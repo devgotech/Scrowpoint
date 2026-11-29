@@ -184,8 +184,34 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.authHandler.Login(w, r)
 		return
 	}
-	if strings.HasPrefix(path, "/api/auth/oauth/") {
+	if path == "/api/auth/oauth/google/config" {
+		rt.authHandler.GoogleConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/google" {
 		rt.authHandler.OAuth(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/facebook/config" {
+		rt.authHandler.FacebookConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/facebook" {
+		rt.authHandler.FacebookOAuth(w, r)
+		return
+	}
+	// Unverified preset-account sign-in for local demos. It trusts whatever
+	// email the client sends, so it must never be reachable in production.
+	if strings.HasPrefix(path, "/api/auth/oauth/preview/") {
+		if os.Getenv("ENV") == "production" {
+			handlers.JSONError(w, http.StatusNotFound, "Not found")
+			return
+		}
+		rt.authHandler.PreviewOAuth(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/auth/oauth/") {
+		handlers.JSONError(w, http.StatusNotFound, "OAuth provider is not available")
 		return
 	}
 	if path == "/api/auth/request-password-reset" {
@@ -289,6 +315,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
 			rt.authHandler.ChangePassword(w, r, userID)
+		case path == "/api/auth/link/google":
+			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID)
 
@@ -311,6 +339,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 4 && parts[1] == "notifications" && parts[3] == "read" && r.Method == http.MethodPut:
 			rt.notificationHandler.MarkAsRead(w, r, userID)
 
+		case path == "/api/kyc/smile/submitted":
+			rt.kycHandler.SmileIDCaptureSubmitted(w, r, userID)
 		case path == "/api/kyc/smile/session":
 			rt.kycHandler.StartSmileIDSession(w, r, userID)
 		case path == "/api/kyc/submit" || path == "/api/kyc/verify":

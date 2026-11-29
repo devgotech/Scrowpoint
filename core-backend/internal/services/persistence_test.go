@@ -31,6 +31,10 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := auth.LinkGoogleAccount(user.ID, &GoogleIdentity{Subject: "persisted-google-sub"}); err != nil {
+		t.Fatal(err)
+	}
+	auth.FacebookAccounts["persisted-facebook-id"] = user.ID
 	draft, err := listings.GetOrCreateDraft(ctx, user.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -105,6 +109,13 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	}
 	if _, _, err := auth2.Login(ctx, "persist@example.com", "password123", "", ""); err != nil {
 		t.Fatalf("password sign-in after restore: %v", err)
+	}
+	googleUser, _, err := auth2.GoogleLogin(&GoogleIdentity{Subject: "persisted-google-sub", Email: "changed@gmail.com"}, "", "", false, "v1")
+	if err != nil || googleUser.ID != user.ID {
+		t.Fatalf("Google sign-in after restore = %v, %v", googleUser, err)
+	}
+	if auth2.FacebookAccounts["persisted-facebook-id"] != user.ID {
+		t.Fatal("Facebook link lost on restore")
 	}
 	invitedMediator, err := auth2.AcceptMediatorInvitation(ctx, invitationToken, "Persisted Mediator", "mediator-password-123")
 	if err != nil || invitedMediator.Role != db.RoleMediator {

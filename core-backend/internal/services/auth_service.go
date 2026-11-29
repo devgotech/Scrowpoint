@@ -52,6 +52,11 @@ type AuthService struct {
 	UserSessions        map[uuid.UUID][]uuid.UUID
 	TokensByValue       map[string]*VerificationToken
 	MediatorInvitations map[string]*MediatorInvitation
+	// GoogleAccounts maps a Google account's stable subject ID to the user it
+	// signs in as.
+	GoogleAccounts map[string]uuid.UUID
+	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
+	FacebookAccounts map[string]uuid.UUID
 }
 
 func NewAuthService() *AuthService {
@@ -62,6 +67,8 @@ func NewAuthService() *AuthService {
 		UserSessions:        make(map[uuid.UUID][]uuid.UUID),
 		TokensByValue:       make(map[string]*VerificationToken),
 		MediatorInvitations: make(map[string]*MediatorInvitation),
+		GoogleAccounts:      make(map[string]uuid.UUID),
+		FacebookAccounts:    make(map[string]uuid.UUID),
 	}
 }
 
@@ -489,6 +496,133 @@ func (s *AuthService) OAuthLoginWithTerms(
 	s.UserSessions[user.ID] = append(s.UserSessions[user.ID], sessionID)
 
 	return user, session, nil
+}
+
+// GoogleLogin signs in with a verified Google identity. See socialLoginLocked.
+func (s *AuthService) GoogleLogin(identity *GoogleIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.GoogleAccounts == nil {
+		s.GoogleAccounts = make(map[string]uuid.UUID)
+	}
+	return s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+}
+
+// FacebookLogin signs in with a verified Facebook identity. See socialLoginLocked.
+func (s *AuthService) FacebookLogin(identity *SocialIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.FacebookAccounts == nil {
+		s.FacebookAccounts = make(map[string]uuid.UUID)
+	}
+	return s.socialLoginLocked(s.FacebookAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+}
+
+// socialLoginLocked finds the user by linked provider account first, then by
+// email (linking the account), and otherwise creates a buyer account, which
+// requires accepting the terms.
+func (s *AuthService) socialLoginLocked(accounts map[string]uuid.UUID, identity *SocialIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	if identity == nil || identity.Subject == "" || identity.Email == "" {
+		return nil, nil, errors.New("invalid sign-in identity")
+	}
+
+	var user *db.User
+	if userID, linked := accounts[identity.Subject]; linked {
+		user = s.UsersByID[userID]
+	}
+	if user == nil {
+		if existing, ok := s.UsersByEmail[identity.Email]; ok {
+			user = existing
+			s.claimUnverifiedAccountLocked(user)
+		} else {
+			if !termsAccepted || termsVersion == "" {
+				return nil, nil, errors.New("accepting the terms of service is required to create an account")
+			}
+			user = s.newOAuthUserLocked(identity.Email, identity.Name, termsVersion)
+		}
+		accounts[identity.Subject] = user.ID
+	}
+	if user.IsSuspended {
+		return nil, nil, errors.New("account is suspended")
+	}
+	return user, s.createSessionLocked(user.ID, userAgent, ip, SessionTTL), nil
+}
+
+// LinkGoogleAccount connects a Google account to a signed-in user so they can
+// sign in with Google later, even if the Google email differs from theirs.
+func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdentity) error {
+	if identity == nil || identity.Subject == "" {
+		return errors.New("invalid Google identity")
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.GoogleAccounts == nil {
+		s.GoogleAccounts = make(map[string]uuid.UUID)
+	}
+	if _, ok := s.UsersByID[userID]; !ok {
+		return errors.New("user not found")
+	}
+	if owner, linked := s.GoogleAccounts[identity.Subject]; linked {
+		if owner == userID {
+			return nil
+		}
+		return errors.New("this Google account is already linked to another Scrowpoint account")
+	}
+	for sub, owner := range s.GoogleAccounts {
+		if owner == userID {
+			delete(s.GoogleAccounts, sub)
+		}
+	}
+	s.GoogleAccounts[identity.Subject] = userID
+	return nil
+}
+
+// claimUnverifiedAccountLocked runs when a sign-in provider proves ownership of an email
+// whose account never verified it. Whoever registered it may not own the
+// address, so their password and sessions are invalidated (account
+// pre-hijacking defence); the real owner can set a password via reset.
+func (s *AuthService) claimUnverifiedAccountLocked(user *db.User) {
+	if user.EmailVerifiedAt != nil {
+		return
+	}
+	now := time.Now()
+	user.PasswordHash = randomPasswordHash()
+	user.EmailVerifiedAt = &now
+	user.UpdatedAt = now
+	s.revokeAllSessionsLocked(user.ID)
+}
+
+func (s *AuthService) newOAuthUserLocked(email, name, termsVersion string) *db.User {
+	now := time.Now()
+	if strings.TrimSpace(name) == "" {
+		name = strings.SplitN(email, "@", 2)[0]
+	}
+	user := &db.User{
+		ID:              uuid.New(),
+		Role:            db.RoleBuyer,
+		Email:           email,
+		PasswordHash:    randomPasswordHash(),
+		Name:            strings.TrimSpace(name),
+		KYCStatus:       db.KYCPending,
+		RatingAvg:       5.00,
+		EmailVerifiedAt: &now,
+		TermsAcceptedAt: &now,
+		TermsVersion:    termsVersion,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	s.UsersByID[user.ID] = user
+	s.UsersByEmail[email] = user
+	return user
+}
+
+// randomPasswordHash gives OAuth-only accounts an unguessable password so the
+// password login path can never match them until the user sets one.
+func randomPasswordHash() string {
+	randomBytes := make([]byte, 24)
+	_, _ = rand.Read(randomBytes)
+	hash, _ := bcrypt.GenerateFromPassword(randomBytes, bcrypt.DefaultCost)
+	return string(hash)
 }
 
 func (s *AuthService) Logout(ctx context.Context, sessionID uuid.UUID) error {

@@ -100,12 +100,53 @@ export interface AuthContextValue {
       termsAccepted?: boolean;
     }
   ) => Promise<UserProfile>;
+  /** Signs in with a Google Identity Services ID token (verified by the backend). */
+  googleLogin: (credential: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  /** Signs in with a Facebook Login access token (verified by the backend). */
+  facebookLogin: (accessToken: string, termsAccepted?: boolean) => Promise<UserProfile>;
   verifyEmailToken: (token: string) => Promise<void>;
   resendVerificationEmail: () => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
   resetPasswordWithToken: (token: string, newPassword: string) => Promise<void>;
   /** Clear auth state */
   logout: () => Promise<void>;
+}
+
+/** Stores the session token from a sign-in response and returns the signed-in profile. */
+function completeSignIn(
+  result: Awaited<ReturnType<typeof authApi.googleLogin>>,
+  fallbackName: string,
+  avatarUrl?: string
+): UserProfile {
+  if (!result.ok || !result.data?.user) {
+    throw new Error(result.error || "Unable to complete sign-in.");
+  }
+
+  const { user: responseUser, token } = result.data;
+  const authenticatedUser: UserProfile = {
+    id: responseUser.id,
+    email: responseUser.email,
+    name: responseUser.name ?? responseUser.full_name ?? fallbackName,
+    role:
+      responseUser.role === "seller" ||
+      responseUser.role === "mediator" ||
+      responseUser.role === "admin"
+        ? responseUser.role
+        : "buyer",
+    phone: responseUser.phone,
+    avatarUrl: avatarUrl,
+    kycStatus: isKYCStatus(responseUser.kycStatus)
+      ? responseUser.kycStatus
+      : isKYCStatus(responseUser.kyc_tier)
+        ? responseUser.kyc_tier
+        : "pending",
+    emailVerifiedAt:
+      responseUser.emailVerifiedAt ??
+      (responseUser.email_verified ? new Date().toISOString() : null),
+  };
+
+  if (token) setAuthSession(token, { ...responseUser });
+  return authenticatedUser;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -254,34 +295,27 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       }
     ) => {
       const result = await authApi.oauth(provider, profile);
-      if (!result.ok || !result.data?.user) {
-        throw new Error(result.error || "Unable to complete sign-in.");
-      }
+      const authenticatedUser = completeSignIn(result, profile.name, profile.avatarUrl);
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
 
-      const { user: responseUser, token } = result.data;
-      const authenticatedUser: UserProfile = {
-        id: responseUser.id,
-        email: responseUser.email,
-        name: responseUser.name ?? responseUser.full_name ?? profile.name,
-        role:
-          responseUser.role === "seller" ||
-          responseUser.role === "mediator" ||
-          responseUser.role === "admin"
-            ? responseUser.role
-            : "buyer",
-        phone: responseUser.phone,
-        avatarUrl: profile.avatarUrl,
-        kycStatus: isKYCStatus(responseUser.kycStatus)
-          ? responseUser.kycStatus
-          : isKYCStatus(responseUser.kyc_tier)
-            ? responseUser.kyc_tier
-            : "pending",
-        emailVerifiedAt:
-          responseUser.emailVerifiedAt ??
-          (responseUser.email_verified ? new Date().toISOString() : null),
-      };
+  const googleLogin = useCallback(
+    async (credential: string, termsAccepted = false) => {
+      const result = await authApi.googleLogin({ credential, termsAccepted });
+      const authenticatedUser = completeSignIn(result, "");
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
 
-      if (token) setAuthSession(token, { ...responseUser });
+  const facebookLogin = useCallback(
+    async (accessToken: string, termsAccepted = false) => {
+      const result = await authApi.facebookLogin({ accessToken, termsAccepted });
+      const authenticatedUser = completeSignIn(result, "");
       setUser(authenticatedUser);
       return authenticatedUser;
     },
@@ -353,6 +387,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       setUser,
       login,
       oauthLogin,
+      googleLogin,
+      facebookLogin,
       verifyEmailToken,
       resendVerificationEmail,
       requestPasswordReset,
@@ -365,6 +401,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     fetchCurrentUser,
     login,
     oauthLogin,
+    googleLogin,
+    facebookLogin,
     verifyEmailToken,
     resendVerificationEmail,
     requestPasswordReset,

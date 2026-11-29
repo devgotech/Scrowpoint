@@ -169,7 +169,29 @@ export const authApi = {
       termsAccepted?: boolean;
     }
   ) =>
-    apiFetch<AuthResponseDTO>(`/api/auth/oauth/${provider}`, {
+    // Unverified preset-account demo sign-in; the backend disables it in production.
+    apiFetch<AuthResponseDTO>(`/api/auth/oauth/preview/${provider}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Google web client ID; responds 503 when Google sign-in isn't configured. */
+  googleConfig: () => apiFetch<{ clientId: string }>("/api/auth/oauth/google/config"),
+
+  /** Exchanges a Google Identity Services ID token for a Scrowpoint session. */
+  googleLogin: (payload: { credential: string; termsAccepted?: boolean }) =>
+    apiFetch<AuthResponseDTO>("/api/auth/oauth/google", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Facebook app ID and Graph API version; responds 503 when not configured. */
+  facebookConfig: () =>
+    apiFetch<{ appId: string; graphVersion: string }>("/api/auth/oauth/facebook/config"),
+
+  /** Exchanges a Facebook Login access token for a Scrowpoint session. */
+  facebookLogin: (payload: { accessToken: string; termsAccepted?: boolean }) =>
+    apiFetch<AuthResponseDTO>("/api/auth/oauth/facebook", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -229,10 +251,19 @@ export interface KYCStatusDTO {
   message?: string;
   providerRef?: string;
   rejectionReason?: string;
+  /** not_started | awaiting_result | in_review | approved | rejected */
+  stage?: string;
 }
 
 export const kycApi = {
   getStatus: () => apiFetch<KYCStatusDTO>("/api/kyc/status"),
+
+  /** Tells the backend Smile ID's capture flow finished for this session. */
+  markSmileIDSubmitted: (sessionId: string) =>
+    apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
+      method: "POST",
+      body: JSON.stringify({ sessionId }),
+    }),
 
   startSmileIDSession: () =>
     apiFetch<{
@@ -241,6 +272,8 @@ export const kycApi = {
       partnerId: string;
       callbackUrl: string;
       sessionId: string;
+      userId: string;
+      jobId: string;
       partnerName: string;
       logoUrl: string;
       policyUrl: string;

@@ -47,9 +47,27 @@ services:
       JWT_EXPIRATION_HOURS: 168
       PAYSTACK_SECRET_KEY: sk_test_scrowpoint_mock_paystack_secret_key
       PAYSTACK_PUBLIC_KEY: pk_test_scrowpoint_mock_paystack_public_key
-      SMILE_ID_PARTNER_ID: smile_partner_test_8492
-      SMILE_ID_API_KEY: smile_api_key_test_9482018492
+      # Smile ID biometric KYC. The callback URL must be public HTTPS that reaches
+      # this backend's /api/kyc/smile/webhook (use a tunnel for local testing).
+      SMILE_ID_PARTNER_ID: ${SMILE_ID_PARTNER_ID:-}
+      SMILE_ID_API_KEY: ${SMILE_ID_API_KEY:-}
+      SMILE_ID_ENVIRONMENT: ${SMILE_ID_ENVIRONMENT:-sandbox}
+      SMILE_ID_CALLBACK_URL: ${SMILE_ID_CALLBACK_URL:-}
       MEDIA_SERVICE_URL: http://media-service:8000
+      # Google sign-in web client ID (public). Set it in a root .env or the shell;
+      # empty disables Google sign-in and the frontend shows the demo button.
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      # Facebook Login. Empty (or the your_... placeholders) shows the demo button.
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      # Verification and password-reset email. Empty in development shows the
+      # code on screen instead of sending it.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
     ports:
       - "8080:8080"
 

@@ -34,10 +34,20 @@ export type KycFlowState =
   | "rejected_retry"
   | "approved";
 
-interface SmileIdentityResult {
-  status: "success" | "failure" | "cancelled";
-  error?: { message?: string };
-}
+// Smile ID hosted web integration v10. It uses the v1 API, which works with
+// the v1 tokens our partner key can issue (v12 needs v3 tokens, which this
+// sandbox key isn't authorised for).
+const SMILE_ID_SCRIPT_URL = "https://cdn.smileidentity.com/inline/v10/js/script.min.js";
+
+// ID types offered, per country, in display order. The widget shows each type
+// that's also in Smile ID's supported list for biometric KYC; BVN_MFA (BVN
+// with a one-time code) additionally needs previewBVNMFA. Each type must also
+// be enabled for biometric KYC on our Smile ID account, or Smile ID rejects
+// the job. Sandbox accepts only Smile ID's test numbers (e.g. 11 zeros for
+// NIN/BVN).
+const SMILE_ID_ID_SELECTION: Record<string, string[]> = {
+  NG: ["NIN_V2", "V_NIN", "BVN", "BVN_MFA", "VOTER_ID", "DRIVERS_LICENSE"],
+};
 
 declare global {
   interface Window {
@@ -54,7 +64,11 @@ declare global {
         theme_color: string;
       };
       partner_params: Record<string, string>;
-      onResult: (result: SmileIdentityResult) => void;
+      id_selection?: Record<string, string[]>;
+      previewBVNMFA?: boolean;
+      onSuccess?: () => void;
+      onClose?: () => void;
+      onError?: (error?: { message?: string } | string) => void;
     }) => void;
   }
 }
@@ -79,7 +93,10 @@ export default function VerifyIdentityPage({
     const refreshStatus = () => kycApi.getStatus().then((res) => {
       if (!mounted || !res.ok || !res.data) return;
       const st = (res.data.status || "").toLowerCase();
-      if (st === "approved" || st === "verified") {
+      if (res.data.stage === "not_started") {
+        // New accounts are "pending" before they've submitted anything.
+        setKycState("active_form");
+      } else if (st === "approved" || st === "verified") {
         setKycState("approved");
       } else if (st === "rejected") {
         setKycState("rejected_retry");
@@ -124,17 +141,27 @@ export default function VerifyIdentityPage({
           policy_url: session.policyUrl,
           theme_color: session.themeColor,
         },
+        // user_id and job_id must match the token; Smile ID rejects the
+        // session otherwise. They also come back in the result callback.
         partner_params: {
+          user_id: session.userId,
+          job_id: session.jobId,
           internal_reference: session.sessionId,
         },
-        onResult: (result) => {
+        id_selection: SMILE_ID_ID_SELECTION,
+        previewBVNMFA: true,
+        onSuccess: () => {
           setIsSubmitting(false);
-          if (result.status === "success") {
-            setKycState("pending_review");
-            setErrorMessage(null);
-          } else if (result.status === "failure") {
-            setErrorMessage(result.error?.message || "Smile ID could not submit the verification.");
-          }
+          setKycState("pending_review");
+          setErrorMessage(null);
+          // Without this the next status poll would show the start form again.
+          void kycApi.markSmileIDSubmitted(session.sessionId);
+        },
+        onClose: () => setIsSubmitting(false),
+        onError: (error) => {
+          setIsSubmitting(false);
+          const message = typeof error === "string" ? error : error?.message;
+          setErrorMessage(message || "Smile ID could not submit the verification.");
         },
       });
     } catch (error) {
@@ -156,7 +183,7 @@ export default function VerifyIdentityPage({
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
       <Script
-        src="https://cdn.usesmileid.com/inline/v12/js/script.min.js"
+        src={SMILE_ID_SCRIPT_URL}
         strategy="afterInteractive"
         onReady={() => setSdkReady(true)}
         onError={() => setErrorMessage("Smile ID could not be loaded. Check your connection and retry.")}

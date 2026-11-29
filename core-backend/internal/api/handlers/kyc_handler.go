@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -33,11 +34,36 @@ func (h *KYCHandler) StartSmileIDSession(w http.ResponseWriter, r *http.Request,
 		os.Getenv("SMILE_ID_CALLBACK_URL"),
 		os.Getenv("FRONTEND_BASE_URL"),
 	)
+	if errors.Is(err, services.ErrKYCAlreadyApproved) {
+		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	JSONSuccess(w, http.StatusOK, session)
+}
+
+// SmileIDCaptureSubmitted is called by the verify page when Smile ID's
+// capture flow reports success for a session.
+func (h *KYCHandler) SmileIDCaptureSubmitted(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SessionID == "" {
+		JSONError(w, http.StatusBadRequest, "sessionId is required")
+		return
+	}
+	if err := h.kycService.MarkSmileIDCaptureSubmitted(r.Context(), userID, req.SessionID); err != nil {
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"status": "awaiting_result"})
 }
 
 func (h *KYCHandler) SmileIDWebhook(w http.ResponseWriter, r *http.Request) {
@@ -56,6 +82,10 @@ func (h *KYCHandler) SmileIDWebhook(w http.ResponseWriter, r *http.Request) {
 		r.Header.Get("Response-Signature"),
 		payload,
 	); err != nil {
+		if errors.Is(err, services.ErrSmileIDResultIgnored) {
+			JSONSuccess(w, http.StatusOK, map[string]string{"status": "ignored"})
+			return
+		}
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -152,9 +152,30 @@ func TestAuthOAuthHandlerAndAdditionalValidation(t *testing.T) {
 	handler := NewAuthHandler(auth, handlerTokenGenerator{})
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodGet, "/api/auth/oauth/google", ""), http.StatusMethodNotAllowed)
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodPost, "/api/auth/oauth/google", "{"), http.StatusBadRequest)
+	// The real Google endpoint ignores client-asserted identities.
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodPost, "/api/auth/oauth/google",
+		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1","termsAccepted":true}`), http.StatusBadRequest)
+	t.Setenv("GOOGLE_OAUTH_CLIENT_ID", "")
+	assertHandlerStatus(t, performHandlerRequest(handler.GoogleConfig, http.MethodGet, "/api/auth/oauth/google/config", ""), http.StatusServiceUnavailable)
+	t.Setenv("GOOGLE_OAUTH_CLIENT_ID", "client-123.apps.googleusercontent.com")
+	assertHandlerStatus(t, performHandlerRequest(handler.GoogleConfig, http.MethodGet, "/api/auth/oauth/google/config", ""), http.StatusOK)
+
+	// Facebook: placeholders count as unconfigured; tokens are required.
+	t.Setenv("FACEBOOK_APP_ID", "your_facebook_app_id")
+	t.Setenv("FACEBOOK_APP_SECRET", "your_facebook_app_secret")
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookConfig, http.MethodGet, "/api/auth/oauth/facebook/config", ""), http.StatusServiceUnavailable)
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookOAuth, http.MethodPost, "/api/auth/oauth/facebook",
+		`{"accessToken":"anything"}`), http.StatusUnauthorized)
+	t.Setenv("FACEBOOK_APP_ID", "1234567890")
+	t.Setenv("FACEBOOK_APP_SECRET", "real-secret")
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookConfig, http.MethodGet, "/api/auth/oauth/facebook/config", ""), http.StatusOK)
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookOAuth, http.MethodPost, "/api/auth/oauth/facebook",
+		`{"email":"spoof@example.com"}`), http.StatusBadRequest)
+
+	assertHandlerStatus(t, performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google", "{"), http.StatusBadRequest)
+	assertHandlerStatus(t, performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google",
 		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1"}`), http.StatusBadRequest)
-	oauthResponse := performHandlerRequest(handler.OAuth, http.MethodPost, "/api/auth/oauth/google",
+	oauthResponse := performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google",
 		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1","termsAccepted":true}`)
 	assertHandlerStatus(t, oauthResponse, http.StatusOK)
 	var authResponse struct {

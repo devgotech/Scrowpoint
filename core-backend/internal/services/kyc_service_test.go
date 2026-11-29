@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -117,24 +119,27 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
-	var requestedPartnerParams, requestedPayload map[string]string
+	var requested map[string]string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v3/token" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/token" {
 			t.Errorf("unexpected Smile ID request %s %s", r.Method, r.URL.Path)
 		}
-		if r.Header.Get("SmileID-Partner-ID") != "12345" || r.Header.Get("SmileID-API-Key") != "sandbox-api-key" {
-			t.Errorf("Smile ID credentials were not sent in provider headers")
+		if ua := r.Header.Get("User-Agent"); strings.HasPrefix(ua, "Go-http-client") {
+			t.Errorf("generic user agent %q is blocked by Smile ID's Cloudflare", ua)
 		}
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Errorf("parse Smile ID token request: %v", err)
+		if err := json.NewDecoder(r.Body).Decode(&requested); err != nil {
+			t.Errorf("decode Smile ID token request: %v", err)
 		}
-		if r.FormValue("product") != "biometric_kyc" || r.FormValue("user_id") != user.ID.String() {
-			t.Errorf("unexpected Smile ID token form fields: %v", r.Form)
+		mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
+		_, _ = mac.Write([]byte(requested["timestamp"] + "12345" + "sid_request"))
+		if requested["partner_id"] != "12345" || requested["signature"] != base64.StdEncoding.EncodeToString(mac.Sum(nil)) {
+			t.Errorf("Smile ID token request is not correctly signed: %v", requested)
 		}
-		_ = json.Unmarshal([]byte(r.FormValue("partner_params")), &requestedPartnerParams)
-		_ = json.Unmarshal([]byte(r.FormValue("payload")), &requestedPayload)
+		if requested["product"] != "biometric_kyc" || requested["user_id"] != user.ID.String() {
+			t.Errorf("unexpected Smile ID token fields: %v", requested)
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"token":"sdk-session-token"}`))
+		_, _ = w.Write([]byte(`{"success":true,"token":"sdk-session-token"}`))
 	}))
 	defer provider.Close()
 
@@ -156,10 +161,9 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	if session.Token != "sdk-session-token" || session.Environment != "sandbox" || session.PartnerID != "12345" {
 		t.Fatalf("unexpected Smile ID session: %+v", session)
 	}
-	if requestedPartnerParams["internal_reference"] != session.SessionID ||
-		requestedPartnerParams["internal_user_id"] != user.ID.String() ||
-		requestedPayload["callback_url"] != session.CallbackURL {
-		t.Fatalf("Smile ID session correlation fields are incorrect: params=%v payload=%v", requestedPartnerParams, requestedPayload)
+	if requested["job_id"] != session.SessionID || requested["callback_url"] != session.CallbackURL ||
+		session.JobID != requested["job_id"] || session.UserID != requested["user_id"] {
+		t.Fatalf("Smile ID session correlation fields are incorrect: %v", requested)
 	}
 
 	webhook := []byte(fmt.Sprintf(
@@ -179,5 +183,238 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	}
 	if err := service.HandleSmileIDWebhook(timestamp, "invalid", webhook); err == nil {
 		t.Fatal("HandleSmileIDWebhook accepted an invalid signature")
+	}
+
+	// An approved user can't start a new session (it would reset them to pending).
+	if _, err := service.StartSmileIDSession(context.Background(), user.ID,
+		"https://public.example/api/kyc/smile/webhook", "https://app.example"); err != ErrKYCAlreadyApproved {
+		t.Fatalf("StartSmileIDSession for approved user = %v, want ErrKYCAlreadyApproved", err)
+	}
+	if got, _ := auth.GetUserByID(context.Background(), user.ID); got.KYCStatus != db.KYCApproved {
+		t.Fatalf("approved user's status changed to %q", got.KYCStatus)
+	}
+}
+
+func TestSmileIDWebhookSignatureInBody(t *testing.T) {
+	auth := NewAuthService()
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "body@example.com", Password: "password-123", Name: "Body"})
+	service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
+	sessionID := uuid.New()
+	service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID.String(), Status: db.KYCPending}}
+	service.activeJobMap[sessionID.String()] = user.ID
+
+	timestamp := "2026-11-28T18:00:00.000Z"
+	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
+	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
+	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	body := func(sig string) []byte {
+		return []byte(fmt.Sprintf(
+			`{"product":"biometric_kyc","status":"block","message":"Face mismatch","timestamp":%q,"signature":%q,"partner_params":{"internal_reference":%q}}`,
+			timestamp, sig, sessionID.String()))
+	}
+
+	if err := service.HandleSmileIDWebhook("", "", body("forged")); err == nil {
+		t.Fatal("accepted a forged in-body signature")
+	}
+	if err := service.HandleSmileIDWebhook("", "", body(signature)); err != nil {
+		t.Fatalf("in-body signature rejected: %v", err)
+	}
+	status, _ := service.GetStatus(context.Background(), user.ID)
+	if status.Status != db.KYCRejected || status.RejectionReason != "Face mismatch" {
+		t.Fatalf("unexpected status after webhook: %+v", status)
+	}
+}
+
+func TestKYCStageDistinguishesNotStartedFromAwaitingResult(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "stage@example.com", Password: "password-123", Name: "Stage"})
+	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{Environment: "sandbox"}))
+
+	stage := func() string {
+		t.Helper()
+		status, err := service.GetStatus(ctx, user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status.Stage
+	}
+
+	// A brand-new account is "pending" but has never started.
+	if got := stage(); got != KYCStageNotStarted {
+		t.Fatalf("new account stage = %q, want not_started", got)
+	}
+
+	// A Smile ID session opened but not finished still counts as not started.
+	sessionID := uuid.NewString()
+	service.Verifications[user.ID] = []*db.UserVerification{{
+		ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending,
+		Metadata: []byte(`{"provider":"SmileID","product":"biometric_kyc"}`),
+	}}
+	service.activeJobMap[sessionID] = user.ID
+	if got := stage(); got != KYCStageNotStarted {
+		t.Fatalf("abandoned session stage = %q, want not_started", got)
+	}
+
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, "not-a-session"); err != ErrKYCSessionNotFound {
+		t.Fatalf("unknown session = %v, want ErrKYCSessionNotFound", err)
+	}
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, uuid.New(), sessionID); err != ErrKYCSessionNotFound {
+		t.Fatalf("another user's session = %v, want ErrKYCSessionNotFound", err)
+	}
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if got := stage(); got != KYCStageAwaitingResult {
+		t.Fatalf("submitted capture stage = %q, want awaiting_result", got)
+	}
+	if !strings.Contains(string(service.Verifications[user.ID][0].Metadata), `"provider":"SmileID"`) {
+		t.Fatal("existing verification metadata was lost")
+	}
+}
+
+func TestSmileIDLegacyResultCallbacks(t *testing.T) {
+	ctx := context.Background()
+	sign := func(timestamp string) string {
+		mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
+		_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
+		return base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	}
+	setup := func(t *testing.T) (*KYCService, *AuthService, uuid.UUID, string) {
+		t.Helper()
+		auth := NewAuthService()
+		user, _ := auth.SignUp(ctx, SignUpInput{Email: uuid.NewString() + "@example.com", Password: "password-123", Name: "Legacy"})
+		service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
+		sessionID := uuid.NewString()
+		service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending}}
+		service.activeJobMap[sessionID] = user.ID
+		return service, auth, user.ID, sessionID
+	}
+	// Shape of a real legacy callback (fields as logged from the sandbox run).
+	callback := func(code, text, jobID, userID string) []byte {
+		ts := "2026-11-29T18:48:09.123Z"
+		return []byte(fmt.Sprintf(`{"ResultCode":%q,"ResultText":%q,"SmileJobID":"0000012345",`+
+			`"PartnerParams":{"job_id":%q,"user_id":%q,"job_type":1,"internal_reference":%q},`+
+			`"ImageLinks":{},"KYCReceipt":"r","timestamp":%q,"signature":%q}`,
+			code, text, jobID, userID, jobID, ts, sign(ts)))
+	}
+
+	cases := []struct {
+		code string
+		want db.KYCStatus
+	}{
+		{"0810", db.KYCApproved},
+		{"1210", db.KYCApproved},
+		{"0812", db.KYCManualReviewRequired},
+		{"1015", db.KYCManualReviewRequired},
+		{"0811", db.KYCRejected},
+		{"1013", db.KYCRejected},
+	}
+	for _, c := range cases {
+		service, auth, userID, sessionID := setup(t)
+		if err := service.HandleSmileIDWebhook("", "", callback(c.code, "text", sessionID, userID.String())); err != nil {
+			t.Fatalf("%s: %v", c.code, err)
+		}
+		user, _ := auth.GetUserByID(ctx, userID)
+		if user.KYCStatus != c.want {
+			t.Errorf("%s: status %q, want %q", c.code, user.KYCStatus, c.want)
+		}
+	}
+
+	// An ID-information callback after approval must not change anything.
+	service, auth, userID, sessionID := setup(t)
+	if err := service.HandleSmileIDWebhook("", "", callback("0810", "Enroll User", sessionID, userID.String())); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.HandleSmileIDWebhook("", "", callback("1012", "Valid ID", sessionID, userID.String())); err != ErrSmileIDResultIgnored {
+		t.Fatalf("unknown code = %v, want ErrSmileIDResultIgnored", err)
+	}
+	if user, _ := auth.GetUserByID(ctx, userID); user.KYCStatus != db.KYCApproved {
+		t.Fatalf("status changed to %q by an ID-information callback", user.KYCStatus)
+	}
+
+	// A forged legacy callback is still rejected.
+	forged := bytes.Replace(callback("0810", "Enroll User", sessionID, userID.String()), []byte(`"signature":"`), []byte(`"signature":"x`), 1)
+	if err := service.HandleSmileIDWebhook("", "", forged); err == nil {
+		t.Fatal("accepted a forged legacy callback")
+	}
+}
+
+func TestReconcilePendingSmileIDJobs(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "reconcile@example.com", Password: "password-123", Name: "Reconcile"})
+
+	// Fake Smile ID job_status: results keyed by job ID.
+	results := map[string]string{} // job_id -> JSON "result" value
+	var lookups []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.URL.Path != "/v1/job_status" || body["user_id"] != user.ID.String() || body["signature"] == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		job, _ := body["job_id"].(string)
+		lookups = append(lookups, job)
+		result, ok := results[job]
+		if !ok {
+			_, _ = w.Write([]byte(`{"job_complete":false,"job_success":false,"result":"Job is not complete"}`))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"job_complete":true,"job_success":true,"result":%s}`, result)
+	}))
+	defer provider.Close()
+
+	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	}))
+	record := func(submittedAgo time.Duration, submitted bool) string {
+		id := uuid.NewString()
+		metadata := `{"provider":"SmileID"}`
+		if submitted {
+			metadata = fmt.Sprintf(`{"provider":"SmileID","captureSubmittedAt":%q}`, time.Now().Add(-submittedAgo).UTC().Format(time.RFC3339))
+		}
+		service.Verifications[user.ID] = append(service.Verifications[user.ID], &db.UserVerification{
+			ID: uuid.New(), UserID: user.ID, ProviderRef: id, Status: db.KYCPending, Metadata: []byte(metadata),
+		})
+		service.activeJobMap[id] = user.ID
+		return id
+	}
+
+	tooRecent := record(30*time.Second, true)
+	abandoned := record(10*time.Minute, false)
+	tooOld := record(72*time.Hour, true)
+	running := record(5*time.Minute, true)
+	done := record(5*time.Minute, true)
+	results[done] = `{"ResultCode":"0810","ResultText":"Enroll User"}`
+	results[tooRecent] = `{"ResultCode":"0811","ResultText":"Failed"}`
+	results[tooOld] = `{"ResultCode":"0811","ResultText":"Failed"}`
+
+	if n := service.ReconcilePendingSmileIDJobs(ctx); n != 1 {
+		t.Fatalf("updated %d verifications, want 1", n)
+	}
+	for _, skipped := range []string{tooRecent, abandoned, tooOld} {
+		for _, looked := range lookups {
+			if looked == skipped {
+				t.Fatalf("looked up a job outside the reconcile window: %s", skipped)
+			}
+		}
+	}
+	if len(lookups) != 2 { // running + done
+		t.Fatalf("lookups = %v, want the running and done jobs only", lookups)
+	}
+	if got, _ := auth.GetUserByID(ctx, user.ID); got.KYCStatus != db.KYCApproved {
+		t.Fatalf("user status = %q, want approved", got.KYCStatus)
+	}
+	_ = running
+
+	// Already-decided jobs aren't looked up again.
+	lookups = nil
+	service.ReconcilePendingSmileIDJobs(ctx)
+	for _, looked := range lookups {
+		if looked == done {
+			t.Fatal("re-checked a job that already has a result")
+		}
 	}
 }

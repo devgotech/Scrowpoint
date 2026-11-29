@@ -27,12 +27,17 @@ import {
   type UserRole,
 } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
+import { setAuthSession } from "@/lib/api";
 
 /**
  * AuthForm Component (Phase 2 §1)
  *
  * Complete Authentication Lifecycle synced with Go Backend (`auth_handler.go` & `auth_service.go`):
- * 1. Third-Party OAuth (`POST /api/auth/oauth/google` & `POST /api/auth/oauth/facebook`)
+ * 1. Third-Party Sign-In: real Google Identity Services (`POST /api/auth/oauth/google`
+ *    with a verified ID token); preset demo accounts (`POST /api/auth/oauth/preview/{provider}`)
+ *    when Google isn't configured, and for Facebook.
  * 2. Manual Registration Multi-Stage Flow:
  *    - Stage 1: Account Credentials (`POST /api/auth/register`)
  *    - Stage 2: 6-Digit Email OTP Verification (`POST /api/auth/verify-email` & `POST /api/auth/resend-verification`)
@@ -191,6 +196,8 @@ export function AuthForm({
   const {
     login,
     oauthLogin,
+    googleLogin,
+    facebookLogin,
     verifyEmailToken,
     resendVerificationEmail,
     setUser,
@@ -326,6 +333,42 @@ export function AuthForm({
         `Unable to complete ${
           provider === "google" ? "Google" : "Facebook"
         } OAuth handshake. Please try again.`
+      );
+    } finally {
+      setIsOauthSubmitting(false);
+    }
+  };
+
+  /**
+   * Google or Facebook returned a token; the backend verifies it with the
+   * provider and opens a session.
+   */
+  const handleVerifiedSocialSignIn = async (
+    providerName: "Google" | "Facebook",
+    signIn: (token: string, termsAccepted: boolean) => Promise<{ email: string; name: string; role: UserRole }>,
+    token: string
+  ) => {
+    setErrorMessage(null);
+    if (mode === "register" && !termsAccepted) {
+      setErrorMessage("Please accept the Terms of Service before creating an account.");
+      return;
+    }
+    setIsOauthSubmitting(true);
+    try {
+      const authenticatedUser = await signIn(token, mode === "register" && termsAccepted);
+      setEmail(authenticatedUser.email);
+      setFullName(authenticatedUser.name);
+      if (mode === "register") {
+        setRegStage("onboarding_ready");
+      } else {
+        continueAfterLogin(authenticatedUser.email, authenticatedUser.role);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      setErrorMessage(
+        message.includes("terms of service")
+          ? `No Scrowpoint account uses this ${providerName} account yet. Create an account first, then sign in with ${providerName}.`
+          : message || `${providerName} sign-in failed. Please try again.`
       );
     } finally {
       setIsOauthSubmitting(false);
@@ -484,8 +527,9 @@ export function AuthForm({
       const authenticatedName =
         typeof backendUser.name === "string" ? backendUser.name : cleanName;
 
-      if (typeof window !== "undefined" && payload.data?.token) {
-        localStorage.setItem("sp_auth_token", payload.data.token);
+      if (payload.data?.token) {
+        // Stores the token and the session cookie that proxy.ts checks on protected routes.
+        setAuthSession(payload.data.token, backendUser);
       }
       setIsPreviewAccount(false);
       setUser({
@@ -934,37 +978,62 @@ export function AuthForm({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={isLoading || isOauthSubmitting}
-                onClick={() => {
-                  setErrorMessage(null);
-                  setOauthProviderModal("google");
-                }}
-                className="h-11 px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
-              >
-                <GoogleLogoSvg />
-                <span>
-                  {mode === "login" ? "Google Sign In" : "Sign up with Google"}
-                </span>
-              </button>
+              <GoogleSignInButton
+                mode={mode}
+                disabled={
+                  isLoading || isOauthSubmitting || (mode === "register" && !termsAccepted)
+                }
+                onCredential={(credential) =>
+                  void handleVerifiedSocialSignIn("Google", googleLogin, credential)
+                }
+                onError={setErrorMessage}
+                fallback={
+                  <button
+                    type="button"
+                    disabled={isLoading || isOauthSubmitting}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setOauthProviderModal("google");
+                    }}
+                    className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
+                  >
+                    <GoogleLogoSvg />
+                    <span>
+                      {mode === "login" ? "Google Sign In" : "Sign up with Google"}
+                    </span>
+                  </button>
+                }
+              />
 
-              <button
-                type="button"
-                disabled={isLoading || isOauthSubmitting}
-                onClick={() => {
-                  setErrorMessage(null);
-                  setOauthProviderModal("facebook");
-                }}
-                className="h-11 px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
+              <FacebookSignInButton
+                disabled={
+                  isLoading || isOauthSubmitting || (mode === "register" && !termsAccepted)
+                }
+                onAccessToken={(accessToken) =>
+                  void handleVerifiedSocialSignIn("Facebook", facebookLogin, accessToken)
+                }
+                onError={setErrorMessage}
+                className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui disabled:cursor-not-allowed disabled:opacity-50"
+                fallback={
+                  <button
+                    type="button"
+                    disabled={isLoading || isOauthSubmitting}
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setOauthProviderModal("facebook");
+                    }}
+                    className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
+                  >
+                    <FacebookLogoSvg />
+                    <span>
+                      {mode === "login" ? "Facebook Sign In" : "Sign up with Facebook"}
+                    </span>
+                  </button>
+                }
               >
                 <FacebookLogoSvg />
-                <span>
-                  {mode === "login"
-                    ? "Facebook Sign In"
-                    : "Sign up with Facebook"}
-                </span>
-              </button>
+                <span>{mode === "login" ? "Continue with Facebook" : "Sign up with Facebook"}</span>
+              </FacebookSignInButton>
             </div>
 
             {/* Inline OAuth Account Picker / Consent Drawer */}
@@ -984,7 +1053,7 @@ export function AuthForm({
                           : "Facebook OAuth 2.0"}
                       </p>
                       <p className="font-mono text-caption text-ink/60">
-                        POST /api/auth/oauth/{oauthProviderModal}
+                        Demo account · POST /api/auth/oauth/preview/{oauthProviderModal}
                       </p>
                     </div>
                   </div>

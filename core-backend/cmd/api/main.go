@@ -245,6 +245,10 @@ func main() {
 	escrowWorker.SetPersistenceHook(persistState)
 	escrowWorker.Start(ctx)
 
+	// Fallback for Smile ID results whose callback never arrived: ask Smile ID
+	// directly for submitted jobs still waiting after a couple of minutes.
+	go kycService.RunSmileIDReconciler(ctx, time.Minute, persistState)
+
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{
 		Addr:    serverAddr,
