@@ -119,27 +119,37 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
-	var requested map[string]string
+	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "clear")
+	var requested, partnerParams, payload map[string]string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/token" {
+		if r.URL.Path == "/v3/services/config" {
+			if r.Header.Get("smileid-token") != "sdk-session-token" || r.URL.Query().Get("country") != "NG" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["BVN_MFA","NATIONAL_ID","NIN_V2"]}}}`))
+			return
+		}
+		if r.Method != http.MethodPost || r.URL.Path != "/v3/token" {
 			t.Errorf("unexpected Smile ID request %s %s", r.Method, r.URL.Path)
 		}
 		if ua := r.Header.Get("User-Agent"); strings.HasPrefix(ua, "Go-http-client") {
 			t.Errorf("generic user agent %q is blocked by Smile ID's Cloudflare", ua)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&requested); err != nil {
-			t.Errorf("decode Smile ID token request: %v", err)
+		if r.Header.Get("smileid-partner-id") != "12345" || r.Header.Get("smileid-api-key") != "sandbox-api-key" {
+			t.Errorf("v3 token request missing partner ID / API key headers")
 		}
-		mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
-		_, _ = mac.Write([]byte(requested["timestamp"] + "12345" + "sid_request"))
-		if requested["partner_id"] != "12345" || requested["signature"] != base64.StdEncoding.EncodeToString(mac.Sum(nil)) {
-			t.Errorf("Smile ID token request is not correctly signed: %v", requested)
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Errorf("v3 token request must be multipart: %v", err)
 		}
+		requested = map[string]string{"product": r.FormValue("product"), "user_id": r.FormValue("user_id")}
+		_ = json.Unmarshal([]byte(r.FormValue("partner_params")), &partnerParams)
+		_ = json.Unmarshal([]byte(r.FormValue("payload")), &payload)
 		if requested["product"] != "biometric_kyc" || requested["user_id"] != user.ID.String() {
 			t.Errorf("unexpected Smile ID token fields: %v", requested)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"success":true,"token":"sdk-session-token"}`))
+		_, _ = w.Write([]byte(`{"token":"sdk-session-token"}`))
 	}))
 	defer provider.Close()
 
@@ -161,9 +171,17 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	if session.Token != "sdk-session-token" || session.Environment != "sandbox" || session.PartnerID != "12345" {
 		t.Fatalf("unexpected Smile ID session: %+v", session)
 	}
-	if requested["job_id"] != session.SessionID || requested["callback_url"] != session.CallbackURL ||
-		session.JobID != requested["job_id"] || session.UserID != requested["user_id"] {
-		t.Fatalf("Smile ID session correlation fields are incorrect: %v", requested)
+	if partnerParams["job_id"] != session.SessionID || partnerParams["internal_reference"] != session.SessionID ||
+		payload["callback_url"] != session.CallbackURL || session.UserID != requested["user_id"] {
+		t.Fatalf("Smile ID session correlation fields are incorrect: params=%v payload=%v", partnerParams, payload)
+	}
+	// The session lists the account's enabled ID types, minus BVN_MFA (not in v3 biometric).
+	if strings.Join(session.IDTypes, ",") != "NATIONAL_ID,NIN_V2" {
+		t.Fatalf("session ID types = %v", session.IDTypes)
+	}
+	// Sandbox binds the chosen test identity into the token.
+	if payload["last_name"] != "Clearwater" || payload["given_names"] != "Amina Fatou" || payload["email"] != "amina.clearwater@example.com" {
+		t.Fatalf("sandbox test identity not bound: %v", payload)
 	}
 
 	webhook := []byte(fmt.Sprintf(
@@ -256,13 +274,13 @@ func TestKYCStageDistinguishesNotStartedFromAwaitingResult(t *testing.T) {
 		t.Fatalf("abandoned session stage = %q, want not_started", got)
 	}
 
-	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, "not-a-session"); err != ErrKYCSessionNotFound {
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, "not-a-session", ""); err != ErrKYCSessionNotFound {
 		t.Fatalf("unknown session = %v, want ErrKYCSessionNotFound", err)
 	}
-	if err := service.MarkSmileIDCaptureSubmitted(ctx, uuid.New(), sessionID); err != ErrKYCSessionNotFound {
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, uuid.New(), sessionID, ""); err != ErrKYCSessionNotFound {
 		t.Fatalf("another user's session = %v, want ErrKYCSessionNotFound", err)
 	}
-	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, sessionID); err != nil {
+	if err := service.MarkSmileIDCaptureSubmitted(ctx, user.ID, sessionID, "job_abc"); err != nil {
 		t.Fatal(err)
 	}
 	if got := stage(); got != KYCStageAwaitingResult {
@@ -416,5 +434,93 @@ func TestReconcilePendingSmileIDJobs(t *testing.T) {
 		if looked == done {
 			t.Fatal("re-checked a job that already has a result")
 		}
+	}
+}
+
+func TestSandboxTestIdentityOnlyInSandbox(t *testing.T) {
+	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "spoof")
+	if identity, ok := sandboxTestIdentity("sandbox"); !ok || identity.lastName != "Masquero" {
+		t.Fatalf("sandbox identity = %+v, %v", identity, ok)
+	}
+	if _, ok := sandboxTestIdentity("production"); ok {
+		t.Fatal("test identity bound in production")
+	}
+	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "approve")
+	if _, ok := sandboxTestIdentity("sandbox"); ok {
+		t.Fatal("unknown outcome name accepted")
+	}
+}
+
+func TestSmileIDV3Decisions(t *testing.T) {
+	cases := []struct {
+		status, reason string
+		want           db.KYCStatus
+		wantReason     bool
+	}{
+		{"clear", "", db.KYCApproved, false},
+		{"block", "spoof_detected", db.KYCRejected, true},
+		{"block", "identifier_not_found", db.KYCRejected, true},
+		{"attention", "medium_risk", db.KYCManualReviewRequired, true},
+		{"error", "service_unavailable", db.KYCManualReviewRequired, true},
+	}
+	for _, c := range cases {
+		got, reason, known := smileIDV3Decision(c.status, "Verification failed", c.reason)
+		if !known || got != c.want || (reason != "") != c.wantReason {
+			t.Errorf("%s/%s = %q %q %v", c.status, c.reason, got, reason, known)
+		}
+	}
+	if _, _, known := smileIDV3Decision("processing", "", ""); known {
+		t.Error("processing treated as a decision")
+	}
+}
+
+func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "v3status@example.com", Password: "password-123", Name: "V3"})
+	var statusCalls []string
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v3/token":
+			_, _ = w.Write([]byte(`{"token":"status-token"}`))
+		case strings.HasPrefix(r.URL.Path, "/v3/status/"):
+			if r.Header.Get("smileid-token") != "status-token" || r.Header.Get("smileid-partner-id") != "12345" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			id := strings.TrimPrefix(r.URL.Path, "/v3/status/")
+			statusCalls = append(statusCalls, id)
+			if id == "job_running" {
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"status":"processing"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"block","message":"Verification failed","reason":"face_verification_failed"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer provider.Close()
+	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	}))
+	submitted := time.Now().Add(-5 * time.Minute).UTC().Format(time.RFC3339)
+	for _, job := range []string{"job_running", "job_done"} {
+		sessionID := uuid.NewString()
+		service.Verifications[user.ID] = append(service.Verifications[user.ID], &db.UserVerification{
+			ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending,
+			Metadata: []byte(fmt.Sprintf(`{"captureSubmittedAt":%q,"smileJobId":%q}`, submitted, job)),
+		})
+		service.activeJobMap[sessionID] = user.ID
+	}
+	if n := service.ReconcilePendingSmileIDJobs(ctx); n != 1 {
+		t.Fatalf("updated %d, want 1 (status calls %v)", n, statusCalls)
+	}
+	got, _ := auth.GetUserByID(ctx, user.ID)
+	if got.KYCStatus != db.KYCRejected {
+		t.Fatalf("status = %q, want rejected", got.KYCStatus)
+	}
+	if reason := service.Verifications[user.ID][1].RejectionReason; !strings.Contains(reason, "didn't match") {
+		t.Fatalf("reason = %q", reason)
 	}
 }

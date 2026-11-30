@@ -376,6 +376,69 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
 }
 
+// CreateKYCHandoff returns a single-use link (shown as a QR code) that lets
+// the signed-in user continue identity verification on their phone.
+func (h *AuthHandler) CreateKYCHandoff(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	user, err := h.authService.GetUserByID(r.Context(), userID)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, "User not found")
+		return
+	}
+	if user.KYCStatus == db.KYCApproved {
+		JSONError(w, http.StatusConflict, "your identity is already verified")
+		return
+	}
+	code, expiresAt, err := h.authService.CreateKYCHandoff(userID, sessionID)
+	if err != nil {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_BASE_URL"), "/")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:3000"
+	}
+	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
+		"url":       frontendURL + "/kyc-handoff?code=" + url.QueryEscape(code),
+		"expiresAt": expiresAt,
+	})
+}
+
+// RedeemKYCHandoff signs a phone in with a handoff code. The session can
+// only use identity-verification endpoints and expires after 30 minutes.
+func (h *AuthHandler) RedeemKYCHandoff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Code == "" {
+		JSONError(w, http.StatusBadRequest, "Verification code is required")
+		return
+	}
+	user, session, err := h.authService.RedeemKYCHandoff(req.Code, r.UserAgent(), r.RemoteAddr)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.KYCHandoffSessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
+
+// IsKYCOnlySession reports whether a session came from a phone handoff.
+func (h *AuthHandler) IsKYCOnlySession(sessionID uuid.UUID) bool {
+	return h.authService.SessionScope(sessionID) == services.SessionScopeKYC
+}
+
 func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

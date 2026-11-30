@@ -4,11 +4,12 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
-import { authApi, clearAuthSession, setAuthSession } from "@/lib/api";
+import { authApi, clearAuthSession, getAuthToken, setAuthSession } from "@/lib/api";
 
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
@@ -226,41 +227,57 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     window.dispatchEvent(new Event("scrowpoint-auth-change"));
   }, []);
 
+  // Re-reads the signed-in user from the backend (with the bearer token), so
+  // things that change server-side, like KYC status, show up without a new
+  // sign-in. Local-only fields such as avatarUrl are kept.
   const fetchCurrentUser = useCallback(async () => {
+    if (!getAuthToken()) return;
     try {
       setIsLoading(true);
-      const res = await fetch("/api/users/me", {
-        headers: {
-          Accept: "application/json",
-        },
-        credentials: "include",
+      const res = await authApi.getMe();
+      if (!res.ok || !res.data?.id) return;
+      const fresh = res.data;
+      let saved: Partial<UserProfile> = {};
+      try {
+        saved = JSON.parse(window.localStorage.getItem(AUTH_STORAGE_KEY) || "{}");
+      } catch {
+        saved = {};
+      }
+      if (saved.id && saved.id !== fresh.id) saved = {};
+      setUser({
+        ...(saved as UserProfile),
+        id: fresh.id,
+        email: fresh.email,
+        name: fresh.name ?? fresh.full_name ?? saved.name ?? fresh.email,
+        role:
+          fresh.role === "seller" || fresh.role === "mediator" || fresh.role === "admin"
+            ? fresh.role
+            : "buyer",
+        phone: fresh.phone ?? saved.phone,
+        kycStatus: isKYCStatus(fresh.kycStatus)
+          ? fresh.kycStatus
+          : isKYCStatus(fresh.kyc_tier)
+            ? fresh.kyc_tier
+            : saved.kycStatus ?? "pending",
+        emailVerifiedAt: fresh.emailVerifiedAt ?? saved.emailVerifiedAt ?? null,
       });
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          // If no server session and no localStorage user, reset
-          if (typeof window !== "undefined" && !localStorage.getItem("sp_auth_user")) {
-            setUser(null);
-          }
-        }
-        return;
-      }
-
-      const json = await res.json();
-      const currentUser = json.data ?? json;
-      if (currentUser?.id && currentUser?.email && currentUser?.role) {
-        setUser({
-          ...currentUser,
-          name: currentUser.name ?? currentUser.full_name ?? currentUser.email,
-          kycStatus: currentUser.kycStatus ?? currentUser.kyc_tier ?? "pending",
-        } as UserProfile);
-      }
     } catch (error) {
       console.error("Unable to refresh the authenticated user.", error);
     } finally {
       setIsLoading(false);
     }
   }, [setUser]);
+
+  // Refresh on load and whenever the tab regains focus.
+  useEffect(() => {
+    const first = window.setTimeout(() => void fetchCurrentUser(), 0);
+    const onFocus = () => void fetchCurrentUser();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [fetchCurrentUser]);
 
   const login = useCallback(
     (

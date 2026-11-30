@@ -8,40 +8,16 @@ import { useAuth } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
 
 /**
- * Curated preset avatar headshots for gadget traders & merchants.
- * High-quality, professional portraits suitable for verified electronics sellers.
+ * Preset avatars: gadget icons in brand colours (public/avatars). No faces,
+ * so nobody can pick an avatar that looks like a real, different person.
  */
 export const PRESET_AVATARS = [
-  {
-    id: "preset-1",
-    label: "Professional Merchant (Adeola)",
-    url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "preset-2",
-    label: "Tech Specialist (Chidi)",
-    url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "preset-3",
-    label: "Certified Hardware Trader",
-    url: "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=300&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "preset-4",
-    label: "Gadget Store Lead",
-    url: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "preset-5",
-    label: "Electronics Auditor",
-    url: "https://images.unsplash.com/photo-1580489944761-15a19d654956?w=300&auto=format&fit=crop&q=80",
-  },
-  {
-    id: "preset-6",
-    label: "Device Operations Lead",
-    url: "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=300&auto=format&fit=crop&q=80",
-  },
+  { id: "smartphone", label: "Smartphone", url: "/avatars/smartphone.svg" },
+  { id: "laptop", label: "Laptop", url: "/avatars/laptop.svg" },
+  { id: "headphones", label: "Headphones", url: "/avatars/headphones.svg" },
+  { id: "smartwatch", label: "Smartwatch", url: "/avatars/smartwatch.svg" },
+  { id: "gamepad", label: "Game controller", url: "/avatars/gamepad.svg" },
+  { id: "camera", label: "Camera", url: "/avatars/camera.svg" },
 ];
 
 export interface AvatarChangeCardProps {
@@ -120,7 +96,7 @@ export function AvatarChangeCard({
   };
 
   const handleSelectPreset = (presetUrl: string) => {
-    updateAvatar(presetUrl, "Preset trader avatar selected and saved.");
+    updateAvatar(presetUrl, "Avatar icon selected.");
   };
 
   const handleRemovePhoto = () => {
@@ -261,7 +237,7 @@ export function AvatarChangeCard({
         <div className="flex items-center justify-between">
           <span className="label flex items-center gap-1.5">
             <Sparkles className="h-3.5 w-3.5 text-ink" />
-            <span>Or Choose A Verified Merchant Preset</span>
+            <span>Or Choose A Gadget Icon</span>
           </span>
           <span className="text-meta text-ink/60 font-secondary hidden sm:inline">
             Tap to preview immediately

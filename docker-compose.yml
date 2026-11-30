@@ -53,6 +53,10 @@ services:
       SMILE_ID_API_KEY: ${SMILE_ID_API_KEY:-}
       SMILE_ID_ENVIRONMENT: ${SMILE_ID_ENVIRONMENT:-sandbox}
       SMILE_ID_CALLBACK_URL: ${SMILE_ID_CALLBACK_URL:-}
+      # Sandbox only: bind a Smile ID test identity so results are fixed:
+      # clear, high_risk, face_mismatch, not_found, spoof, attention, error.
+      # Empty: the hosted flow asks for a name, which must be a test identity.
+      SMILE_ID_SANDBOX_OUTCOME: ${SMILE_ID_SANDBOX_OUTCOME:-}
       MEDIA_SERVICE_URL: http://media-service:8000
       # Google sign-in web client ID (public). Set it in a root .env or the shell;
       # empty disables Google sign-in and the frontend shows the demo button.

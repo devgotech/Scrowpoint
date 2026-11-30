@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Script from "next/script";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,10 +13,24 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
 import { kycApi } from "@/lib/api";
+import { ContinueOnPhonePanel } from "@/components/kyc/ContinueOnPhonePanel";
+import { IdDetailsForm, type IdDetails } from "@/components/kyc/IdDetailsForm";
+import { useAuth } from "@/components/providers/AuthContext";
+
+// True when this page was opened through the "Use your phone" QR handoff.
+const subscribeToNothing = () => () => {};
+function useIsPhoneHandoff() {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => new URLSearchParams(window.location.search).get("device") === "phone",
+    () => false
+  );
+}
 
 /**
  * Screen 6: Identity Verification (KYC) (Phase 2 §2)
@@ -34,20 +48,38 @@ export type KycFlowState =
   | "rejected_retry"
   | "approved";
 
-// Smile ID hosted web integration v10. It uses the v1 API, which works with
-// the v1 tokens our partner key can issue (v12 needs v3 tokens, which this
-// sandbox key isn't authorised for).
-const SMILE_ID_SCRIPT_URL = "https://cdn.smileidentity.com/inline/v10/js/script.min.js";
+// Smile ID Web SDK v12 (current; uses the v3 API and v3 tokens).
+const SMILE_ID_SCRIPT_URL = "https://cdn.usesmileid.com/inline/v12/js/script.min.js";
 
-// ID types offered, per country, in display order. The widget shows each type
-// that's also in Smile ID's supported list for biometric KYC; BVN_MFA (BVN
-// with a one-time code) additionally needs previewBVNMFA. Each type must also
-// be enabled for biometric KYC on our Smile ID account, or Smile ID rejects
-// the job. Sandbox accepts only Smile ID's test numbers (e.g. 11 zeros for
-// NIN/BVN).
-const SMILE_ID_ID_SELECTION: Record<string, string[]> = {
-  NG: ["NIN_V2", "V_NIN", "BVN", "BVN_MFA", "VOTER_ID", "DRIVERS_LICENSE"],
+// Nigerian ID types we can offer, in preference order. The form shows only
+// those Smile ID has enabled for Biometric KYC on our account (the backend
+// reads them from Smile ID per session), so enabling NIN_V2 / BVN in Smile ID
+// makes them appear with no code change. NATIONAL_ID is Smile ID's older
+// 10-digit type, offered only as a last resort. Format rules: IdDetailsForm.
+const SMILE_ID_NG_ID_PREFERENCE = ["NIN_V2", "BVN", "NIN_SLIP", "NATIONAL_ID"];
+
+// Smile ID's sandbox only accepts its test numbers.
+const SANDBOX_TEST_NUMBERS: Record<string, string> = {
+  NATIONAL_ID: "0000000000",
+  NIN_V2: "00000000000",
+  NIN_SLIP: "00000000000",
+  BVN: "00000000000",
+  V_NIN: "0000000000000000",
 };
+
+type SmileSession = NonNullable<Awaited<ReturnType<typeof kycApi.startSmileIDSession>>["data"]>;
+
+function enabledIdTypes(session: SmileSession): string[] {
+  const enabled = new Set(session.idTypes ?? []);
+  return SMILE_ID_NG_ID_PREFERENCE.filter((t) => enabled.has(t));
+}
+
+interface SmileIdentityResult {
+  status: "success" | "failure" | "cancelled";
+  // success: the submission response; job_id is Smile ID's own job id.
+  value?: { job_id?: string; user_id?: string; status?: string; message?: string };
+  error?: { error_code?: string; message?: string; retryable?: boolean };
+}
 
 declare global {
   interface Window {
@@ -65,10 +97,9 @@ declare global {
       };
       partner_params: Record<string, string>;
       id_selection?: Record<string, string[]>;
-      previewBVNMFA?: boolean;
-      onSuccess?: () => void;
-      onClose?: () => void;
-      onError?: (error?: { message?: string } | string) => void;
+      id_info?: Record<string, Record<string, Record<string, string>>>;
+      user_details?: { given_names: string; last_name: string; email?: string; phone_number?: string };
+      onResult: (result: SmileIdentityResult) => void;
     }) => void;
   }
 }
@@ -87,35 +118,60 @@ export default function VerifyIdentityPage({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [pendingSession, setPendingSession] = useState<SmileSession | null>(null);
+  const { user, refreshUser } = useAuth();
+  // Last KYC status seen, so the account (and the menu badge) refreshes when it changes.
+  const lastStatusRef = useRef<string | null>(null);
+  const nameParts = (user?.name || "").trim().split(/\s+/).filter(Boolean);
+  const defaultLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : "";
+  const defaultGivenNames = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : nameParts[0] || "";
+  const isPhoneHandoff = useIsPhoneHandoff();
+
+  // Set when the user chooses to retry, so status polling doesn't flip the
+  // screen back to "rejected" / "in review" before they start again.
+  const retryingRef = useRef(false);
+  const startRetry = () => {
+    retryingRef.current = true;
+    setErrorMessage(null);
+    setKycState("active_form");
+  };
+
+  const refreshStatus = useCallback(async () => {
+    const res = await kycApi.getStatus();
+    if (!res.ok || !res.data) return;
+    const st = (res.data.status || "").toLowerCase();
+    setRejectionReason(res.data.rejectionReason || null);
+    if (lastStatusRef.current !== null && lastStatusRef.current !== st) void refreshUser();
+    lastStatusRef.current = st;
+    if (st === "approved" || st === "verified") {
+      setKycState("approved");
+    } else if (res.data.stage === "not_started") {
+      // New accounts are "pending" before they've submitted anything.
+      setKycState("active_form");
+    } else if (retryingRef.current) {
+      // Keep the start screen until a new verification is submitted.
+    } else if (st === "rejected") {
+      setKycState("rejected_retry");
+    } else if (
+      st === "pending" ||
+      st === "pending_review" ||
+      st === "manual_review_required"
+    ) {
+      setKycState("pending_review");
+    }
+  }, [refreshUser]);
 
   useEffect(() => {
-    let mounted = true;
-    const refreshStatus = () => kycApi.getStatus().then((res) => {
-      if (!mounted || !res.ok || !res.data) return;
-      const st = (res.data.status || "").toLowerCase();
-      if (res.data.stage === "not_started") {
-        // New accounts are "pending" before they've submitted anything.
-        setKycState("active_form");
-      } else if (st === "approved" || st === "verified") {
-        setKycState("approved");
-      } else if (st === "rejected") {
-        setKycState("rejected_retry");
-      } else if (
-        st === "pending" ||
-        st === "pending_review" ||
-        st === "manual_review_required"
-      ) {
-        setKycState("pending_review");
-      }
-    });
-    void refreshStatus();
+    const first = window.setTimeout(() => void refreshStatus(), 0);
     const timer = window.setInterval(() => void refreshStatus(), 5000);
     return () => {
-      mounted = false;
+      window.clearTimeout(first);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [refreshStatus]);
 
+  // Step 1: get a Smile ID session, then show our ID-details form.
   const handleStartVerification = async () => {
     setErrorMessage(null);
     if (!window.SmileIdentity) {
@@ -128,48 +184,77 @@ export default function VerifyIdentityPage({
       if (!response.ok || !response.data) {
         throw new Error(response.error || "Unable to start Smile ID verification.");
       }
-      const session = response.data;
-      window.SmileIdentity({
-        token: session.token,
-        product: "biometric_kyc",
-        environment: session.environment,
-        callback_url: session.callbackUrl,
-        partner_details: {
-          partner_id: session.partnerId,
-          name: session.partnerName,
-          logo_url: session.logoUrl,
-          policy_url: session.policyUrl,
-          theme_color: session.themeColor,
-        },
-        // user_id and job_id must match the token; Smile ID rejects the
-        // session otherwise. They also come back in the result callback.
-        partner_params: {
-          user_id: session.userId,
-          job_id: session.jobId,
-          internal_reference: session.sessionId,
-        },
-        id_selection: SMILE_ID_ID_SELECTION,
-        previewBVNMFA: true,
-        onSuccess: () => {
-          setIsSubmitting(false);
-          setKycState("pending_review");
-          setErrorMessage(null);
-          // Without this the next status poll would show the start form again.
-          void kycApi.markSmileIDSubmitted(session.sessionId);
-        },
-        onClose: () => setIsSubmitting(false),
-        onError: (error) => {
-          setIsSubmitting(false);
-          const message = typeof error === "string" ? error : error?.message;
-          setErrorMessage(message || "Smile ID could not submit the verification.");
-        },
-      });
+      if (enabledIdTypes(response.data).length === 0) {
+        throw new Error(
+          "ID verification isn't available right now: no supported ID type is enabled on our Smile ID account. Please try again later."
+        );
+      }
+      setPendingSession(response.data);
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Unable to start Smile ID verification."
       );
+    } finally {
       setIsSubmitting(false);
     }
+  };
+
+  // Step 2: open Smile ID with the details pre-filled, so it goes straight
+  // to consent and the selfie.
+  const launchSmileId = (session: SmileSession, details: IdDetails) => {
+    if (!window.SmileIdentity) return;
+    setIsSubmitting(true);
+    const idFields: Record<string, string> = { id_number: details.idNumber };
+    if (details.dob) idFields.dob = details.dob;
+    window.SmileIdentity({
+      token: session.token,
+      product: "biometric_kyc",
+      environment: session.environment,
+      callback_url: session.callbackUrl,
+      partner_details: {
+        partner_id: session.partnerId,
+        name: session.partnerName,
+        logo_url: session.logoUrl,
+        policy_url: session.policyUrl,
+        theme_color: session.themeColor,
+      },
+      // Echoed on Smile ID's webhook; the backend matches results by these.
+      partner_params: {
+        job_id: session.sessionId,
+        internal_reference: session.sessionId,
+      },
+      id_info: { NG: { [details.idType]: idFields } },
+      ...(!session.userDetailsBound && details.givenNames && details.lastName
+        ? {
+            user_details: {
+              given_names: details.givenNames,
+              last_name: details.lastName,
+              ...(user?.email ? { email: user.email } : {}),
+              ...(user?.phone && /^\+[1-9]\d{6,14}$/.test(user.phone.replace(/\s/g, ""))
+                ? { phone_number: user.phone.replace(/\s/g, "") }
+                : {}),
+            },
+          }
+        : {}),
+      onResult: (result) => {
+        setIsSubmitting(false);
+        setPendingSession(null);
+        if (result.status === "success") {
+          // Only confirms Smile ID accepted the job; the verdict comes from
+          // the webhook, which this page picks up by polling.
+          retryingRef.current = false;
+          setKycState("pending_review");
+          setErrorMessage(null);
+          void kycApi.markSmileIDSubmitted(session.sessionId, result.value?.job_id);
+        } else if (result.status === "failure") {
+          setErrorMessage(
+            result.error?.error_code === "CONSENT_DENIED"
+              ? "You declined consent, so verification can't continue."
+              : result.error?.message || "Smile ID could not submit the verification."
+          );
+        }
+      },
+    });
   };
 
   const handleCompleteKyc = () => {
@@ -235,12 +320,40 @@ export default function VerifyIdentityPage({
                 </p>
               </div>
 
-              <div className="mx-auto max-w-xl border border-ink-faint bg-surface p-6 sm:p-8 text-center space-y-5 rounded-card">
+              <div
+                className={
+                  isPhoneHandoff
+                    ? "mx-auto max-w-xl"
+                    : "mx-auto max-w-3xl grid gap-4 sm:grid-cols-2 items-stretch"
+                }
+              >
+              <div className="border border-ink-faint bg-surface p-6 sm:p-8 text-center space-y-5 rounded-card h-full flex flex-col">
+                {pendingSession ? (
+                  <IdDetailsForm
+                    idTypes={enabledIdTypes(pendingSession)}
+                    askNames={!pendingSession.userDetailsBound}
+                    defaultGivenNames={defaultGivenNames}
+                    defaultLastName={defaultLastName}
+                    sandboxHint={
+                      pendingSession.environment === "sandbox"
+                        ? (idType) => SANDBOX_TEST_NUMBERS[idType]
+                        : undefined
+                    }
+                    submitting={isSubmitting}
+                    onCancel={() => setPendingSession(null)}
+                    onSubmit={(details) => launchSmileId(pendingSession, details)}
+                  />
+                ) : (
+                <>
+                {!isPhoneHandoff && (
+                  <h2 className="font-primary text-base font-bold text-ink">
+                    Continue on this device
+                  </h2>
+                )}
                 <p className="font-secondary text-sm text-ink/70 leading-relaxed">
-                  Smile ID will securely guide you through identity document capture,
-                  biometric liveness, and consent. Scrowpoint receives the final result
-                  directly from Smile ID and will not mark verification complete from
-                  the browser alone.
+                  Smile ID guides you through choosing your ID, a short selfie
+                  with a liveness check, and entering your ID number. Scrowpoint
+                  receives the result directly from Smile ID.
                 </p>
                 {errorMessage && (
                   <p role="alert" className="text-sm text-red-700">
@@ -251,7 +364,7 @@ export default function VerifyIdentityPage({
                   type="button"
                   disabled={isSubmitting || !sdkReady}
                   onClick={handleStartVerification}
-                  className="btn-primary h-11 px-7 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white transition-colors inline-flex items-center gap-2"
+                  className="btn-primary mt-auto self-center h-11 px-7 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white transition-colors inline-flex items-center gap-2"
                 >
                   {isSubmitting ? (
                     <span>Opening secure verification...</span>
@@ -262,6 +375,10 @@ export default function VerifyIdentityPage({
                     </>
                   )}
                 </button>
+                </>
+                )}
+              </div>
+              {!isPhoneHandoff && <ContinueOnPhonePanel />}
               </div>
             </div>
           )}
@@ -284,9 +401,8 @@ export default function VerifyIdentityPage({
                   <span className="text-accent-orange">.</span>
                 </h2>
                 <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                  Your National Identity document and 3D biometric selfie have
-                  been streamed to our validation engine. Typical turnaround is
-                  under 5 minutes.
+                  Your selfie and ID number are with Smile ID. Results usually
+                  arrive within a few minutes, and this page updates by itself.
                 </p>
               </div>
 
@@ -307,7 +423,7 @@ export default function VerifyIdentityPage({
               <div className="pt-2 flex flex-col sm:flex-row gap-3">
                 <button
                   type="button"
-                  onClick={() => setKycState("active_form")}
+                  onClick={startRetry}
                   className="flex-1 h-11 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors rounded-ui"
                 >
                   Edit Submission
@@ -315,7 +431,7 @@ export default function VerifyIdentityPage({
 
                 <button
                   type="button"
-                  onClick={() => setKycState("approved")}
+                  onClick={() => void refreshStatus()}
                   className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
                 >
                   Check Status Refresh
@@ -343,34 +459,27 @@ export default function VerifyIdentityPage({
                 </div>
               </div>
 
-              {/* Exact Rejection Reasons Callout */}
+              {/* Reason reported by Smile ID */}
               <div className="border border-state-error/40 bg-state-error/10 p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-state-error-strong">
                   <AlertCircle className="h-4 w-4" />
-                  <span>SmileID Flagged 2 Quality Issues:</span>
+                  <span>Reason from Smile ID</span>
                 </div>
-                <ul className="list-disc list-inside text-xs font-secondary text-ink/85 space-y-1.5 pl-1 leading-relaxed">
-                  <li>
-                    <strong>Excessive Lighting Glare:</strong> Specular
-                    highlights obscured your date of birth and NIN registration
-                    number.
-                  </li>
-                  <li>
-                    <strong>Selfie Motion Blur:</strong> The 3D selfie was
-                    captured while moving, preventing facial landmark match.
-                  </li>
-                </ul>
+                <p className="text-sm font-secondary text-ink/85 leading-relaxed">
+                  {rejectionReason || "Smile ID could not verify your identity."}
+                </p>
               </div>
 
               <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                Please retake your documents in an evenly lit room without
-                flash, and keep your face stationary inside the oval.
+                Try again in even, bright light facing a window or lamp, hold
+                still, and keep your whole face inside the oval. A phone camera
+                usually works best.
               </p>
 
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => setKycState("active_form")}
+                  onClick={startRetry}
                   className="w-full h-12 rounded-full bg-state-error-strong hover:bg-state-error-dark text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -398,9 +507,9 @@ export default function VerifyIdentityPage({
                   <span className="text-accent-orange">.</span>
                 </h2>
                 <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                  Your NIMC records and biometric selfie have been sealed in
-                  your audit record. You can now post gadget listings with the
-                  Verified Merchant Badge.
+                  Smile ID verified your ID number with the issuing authority
+                  and matched it to your selfie. You can now post gadget
+                  listings with the Verified Merchant Badge.
                 </p>
               </div>
 
@@ -410,7 +519,7 @@ export default function VerifyIdentityPage({
                     Verification Method:
                   </span>
                   <span className="font-bold text-ink">
-                    SmileID 3D Liveness (NIN)
+                    Smile ID Biometric KYC
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -429,6 +538,12 @@ export default function VerifyIdentityPage({
                 </div>
               </div>
 
+              {isPhoneHandoff ? (
+                <p className="font-secondary text-sm text-ink/80">
+                  <Smartphone className="inline h-4 w-4 mr-1" />
+                  All done on your phone. You can go back to your computer.
+                </p>
+              ) : (
               <div className="pt-2">
                 <button
                   type="button"
@@ -439,6 +554,7 @@ export default function VerifyIdentityPage({
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
+              )}
             </div>
           )}
         </div>

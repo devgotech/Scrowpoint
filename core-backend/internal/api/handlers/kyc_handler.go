@@ -53,13 +53,14 @@ func (h *KYCHandler) SmileIDCaptureSubmitted(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req struct {
-		SessionID string `json:"sessionId"`
+		SessionID  string `json:"sessionId"`
+		SmileJobID string `json:"smileJobId"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SessionID == "" {
 		JSONError(w, http.StatusBadRequest, "sessionId is required")
 		return
 	}
-	if err := h.kycService.MarkSmileIDCaptureSubmitted(r.Context(), userID, req.SessionID); err != nil {
+	if err := h.kycService.MarkSmileIDCaptureSubmitted(r.Context(), userID, req.SessionID, req.SmileJobID); err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -167,4 +168,35 @@ func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSONSuccess(w, http.StatusOK, updatedRecord)
+}
+
+// AdminRequestReverification handles POST /api/admin/users/{id}/kyc/reverify.
+func (h *KYCHandler) AdminRequestReverification(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 6 {
+		JSONError(w, http.StatusNotFound, "Admin endpoint not found")
+		return
+	}
+	userID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid user ID")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	record, err := h.kycService.RequestReverification(r.Context(), adminID, userID, req.Reason)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, record)
 }

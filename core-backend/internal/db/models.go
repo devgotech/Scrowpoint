@@ -172,14 +172,20 @@ const (
 )
 
 type User struct {
-	ID              uuid.UUID  `json:"id" db:"id"`
-	Role            UserRole   `json:"role" db:"role"`
-	Email           string     `json:"email" db:"email"`
-	PasswordHash    string     `json:"-" db:"password_hash"`
-	Name            string     `json:"name" db:"name"`
-	Phone           string     `json:"phone,omitempty" db:"phone"`
-	Location        string     `json:"location,omitempty" db:"location"`
-	AvatarURL       string     `json:"avatarUrl,omitempty" db:"avatar_url"`
+	ID           uuid.UUID `json:"id" db:"id"`
+	Role         UserRole  `json:"role" db:"role"`
+	Email        string    `json:"email" db:"email"`
+	PasswordHash string    `json:"-" db:"password_hash"`
+	Name         string    `json:"name" db:"name"`
+	Phone        string    `json:"phone,omitempty" db:"phone"`
+	Location     string    `json:"location,omitempty" db:"location"`
+	AvatarURL    string    `json:"avatarUrl,omitempty" db:"avatar_url"`
+	// LegalName is the name on the user's ID record, set from Smile ID when
+	// verification passes. Empty until then.
+	LegalName           string     `json:"legalName,omitempty" db:"legal_name"`
+	LegalNameVerifiedAt *time.Time `json:"legalNameVerifiedAt,omitempty" db:"legal_name_verified_at"`
+	// StoreName is the public merchant name shown on listings.
+	StoreName       string     `json:"storeName,omitempty" db:"store_name"`
 	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
 	RatingAvg       float64    `json:"ratingAvg" db:"rating_avg"`
 	RatingCount     int        `json:"ratingCount" db:"rating_count"`

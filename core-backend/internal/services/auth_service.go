@@ -28,6 +28,8 @@ type Session struct {
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	IsRevoked bool      `json:"isRevoked"`
+	// Scope limits what the session may do; empty means full access.
+	Scope string `json:"scope,omitempty"`
 }
 
 type VerificationToken struct {
@@ -57,6 +59,9 @@ type AuthService struct {
 	GoogleAccounts map[string]uuid.UUID
 	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
 	FacebookAccounts map[string]uuid.UUID
+	// KYCHandoffs holds pending desktop-to-phone handoff codes, keyed by the
+	// code's SHA-256 hash. They're short-lived and not persisted.
+	KYCHandoffs map[string]*KYCHandoff
 }
 
 func NewAuthService() *AuthService {
@@ -69,6 +74,7 @@ func NewAuthService() *AuthService {
 		MediatorInvitations: make(map[string]*MediatorInvitation),
 		GoogleAccounts:      make(map[string]uuid.UUID),
 		FacebookAccounts:    make(map[string]uuid.UUID),
+		KYCHandoffs:         make(map[string]*KYCHandoff),
 	}
 }
 
@@ -832,4 +838,84 @@ func generateSecureToken() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// SessionScopeKYC marks a session created by a desktop-to-phone handoff. It
+// may only use the identity-verification endpoints.
+const SessionScopeKYC = "kyc"
+
+const (
+	// KYCHandoffTTL is how long a handoff code (the QR code) stays valid.
+	KYCHandoffTTL = 10 * time.Minute
+	// KYCHandoffSessionTTL is how long the phone's KYC-only session lasts.
+	KYCHandoffSessionTTL = 30 * time.Minute
+)
+
+// KYCHandoff is a single-use code that lets a user continue identity
+// verification on another device.
+type KYCHandoff struct {
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+var ErrKYCHandoffInvalid = errors.New("this verification link is invalid, expired, or already used")
+
+// CreateKYCHandoff issues a single-use handoff code for userID, replacing any
+// earlier one. It can't be created from a handoff session, so a phone can't
+// mint further codes.
+func (s *AuthService) CreateKYCHandoff(userID, fromSessionID uuid.UUID) (string, time.Time, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if session, ok := s.Sessions[fromSessionID]; !ok || session.Scope != "" {
+		return "", time.Time{}, errors.New("continue on phone must be started from your signed-in device")
+	}
+	user, ok := s.UsersByID[userID]
+	if !ok || user.IsSuspended {
+		return "", time.Time{}, errors.New("account is not available")
+	}
+	if s.KYCHandoffs == nil {
+		s.KYCHandoffs = make(map[string]*KYCHandoff)
+	}
+	now := time.Now()
+	for hash, handoff := range s.KYCHandoffs {
+		if now.After(handoff.ExpiresAt) || handoff.UserID == userID {
+			delete(s.KYCHandoffs, hash)
+		}
+	}
+	code := generateSecureToken()
+	expiresAt := now.Add(KYCHandoffTTL)
+	s.KYCHandoffs[hashInvitationToken(code)] = &KYCHandoff{UserID: userID, ExpiresAt: expiresAt}
+	return code, expiresAt, nil
+}
+
+// RedeemKYCHandoff exchanges a handoff code for a KYC-only session. Codes
+// work once.
+func (s *AuthService) RedeemKYCHandoff(code, userAgent, ip string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	hash := hashInvitationToken(strings.TrimSpace(code))
+	handoff, ok := s.KYCHandoffs[hash]
+	if ok {
+		delete(s.KYCHandoffs, hash)
+	}
+	if !ok || time.Now().After(handoff.ExpiresAt) {
+		return nil, nil, ErrKYCHandoffInvalid
+	}
+	user, ok := s.UsersByID[handoff.UserID]
+	if !ok || user.IsSuspended {
+		return nil, nil, ErrKYCHandoffInvalid
+	}
+	session := s.createSessionLocked(user.ID, userAgent, ip, KYCHandoffSessionTTL)
+	session.Scope = SessionScopeKYC
+	return user, session, nil
+}
+
+// SessionScope returns a session's scope ("" for full access).
+func (s *AuthService) SessionScope(sessionID uuid.UUID) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	if session, ok := s.Sessions[sessionID]; ok {
+		return session.Scope
+	}
+	return ""
 }

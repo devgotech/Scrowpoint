@@ -131,6 +131,12 @@ export interface AuthUserDTO {
   kyc_tier?: string;
   emailVerifiedAt?: string | null;
   email_verified?: boolean;
+  location?: string;
+  /** Name on the user's ID record, set when Smile ID verification passes. */
+  legalName?: string;
+  legalNameVerifiedAt?: string;
+  /** Public merchant name shown on listings. */
+  storeName?: string;
 }
 
 export interface AuthResponseDTO {
@@ -231,9 +237,10 @@ export const authApi = {
 
   getMe: () => apiFetch<AuthUserDTO>("/api/users/me"),
 
-  updateProfile: (payload: { full_name?: string; phone?: string; avatar_url?: string }) =>
-    apiFetch<AuthUserDTO>("/api/users/me", {
-      method: "PUT",
+  /** Saves profile fields. The backend refuses name changes once verified. */
+  updateProfile: (payload: { name?: string; storeName?: string; phone?: string; location?: string }) =>
+    apiFetch<AuthUserDTO>("/api/users/me/profile", {
+      method: "POST",
       body: JSON.stringify(payload),
     }),
 };
@@ -258,11 +265,22 @@ export interface KYCStatusDTO {
 export const kycApi = {
   getStatus: () => apiFetch<KYCStatusDTO>("/api/kyc/status"),
 
+  /** Single-use link (10 min) to continue verification on a phone. */
+  createHandoff: () =>
+    apiFetch<{ url: string; expiresAt: string }>("/api/kyc/handoff", { method: "POST" }),
+
+  /** Phone side: exchange a handoff code for a KYC-only session. */
+  redeemHandoff: (code: string) =>
+    apiFetch<AuthResponseDTO>("/api/auth/kyc-handoff/redeem", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
   /** Tells the backend Smile ID's capture flow finished for this session. */
-  markSmileIDSubmitted: (sessionId: string) =>
+  markSmileIDSubmitted: (sessionId: string, smileJobId?: string) =>
     apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
       method: "POST",
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId, smileJobId }),
     }),
 
   startSmileIDSession: () =>
@@ -274,6 +292,10 @@ export const kycApi = {
       sessionId: string;
       userId: string;
       jobId: string;
+      /** True when the token already carries names/email (sandbox test identity). */
+      userDetailsBound?: boolean;
+      /** Nigerian ID types enabled for Biometric KYC on our Smile ID account. */
+      idTypes?: string[];
       partnerName: string;
       logoUrl: string;
       policyUrl: string;

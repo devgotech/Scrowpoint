@@ -214,6 +214,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		handlers.JSONError(w, http.StatusNotFound, "OAuth provider is not available")
 		return
 	}
+	if path == "/api/auth/kyc-handoff/redeem" {
+		rt.authHandler.RedeemKYCHandoff(w, r)
+		return
+	}
 	if path == "/api/auth/request-password-reset" {
 		rt.authHandler.RequestPasswordReset(w, r)
 		return
@@ -300,7 +304,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		userID := claims.UserID
 
+		// Phone handoff sessions may only do identity verification.
+		if rt.authHandler.IsKYCOnlySession(claims.SessionID) && !kycHandoffAllowedPaths[path] {
+			handlers.JSONError(w, http.StatusForbidden, "This session can only be used for identity verification")
+			return
+		}
+
 		switch {
+		case path == "/api/kyc/handoff":
+			rt.authHandler.CreateKYCHandoff(w, r, userID, claims.SessionID)
 		case path == "/api/media/presign" && r.Method == http.MethodPost:
 			rt.mediaHandler.PresignUpload(w, r, userID)
 		case path == "/api/media/complete" && r.Method == http.MethodPost:
@@ -476,6 +488,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.DismissReport(w, r, userID)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend":
 					rt.adminHandler.SuspendUser(w, r, userID)
+				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
+					rt.kycHandler.AdminRequestReverification(w, r, userID)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
@@ -489,4 +503,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			handlers.JSONError(w, http.StatusNotFound, "Endpoint not found")
 		}
 	})).ServeHTTP(w, r)
+}
+
+// kycHandoffAllowedPaths are the only endpoints a phone handoff session may use.
+var kycHandoffAllowedPaths = map[string]bool{
+	"/api/auth/me":             true,
+	"/api/users/me":            true,
+	"/api/auth/logout":         true,
+	"/api/kyc/status":          true,
+	"/api/kyc/history":         true,
+	"/api/kyc/smile/session":   true,
+	"/api/kyc/smile/submitted": true,
 }
