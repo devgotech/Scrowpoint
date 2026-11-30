@@ -255,6 +255,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	if h.holdForSecondFactor(w, user, sess) {
+		return
+	}
 
 	ttl := 7 * 24 * time.Hour
 	token, err := h.tokenGen.GenerateToken(user, sess.ID, ttl)
@@ -308,6 +311,9 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 	user, session, err := h.authService.GoogleLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
 		return
 	}
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
@@ -366,6 +372,9 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 	user, session, err := h.authService.FacebookLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
 		return
 	}
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
@@ -502,6 +511,9 @@ func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, sess) {
 		return
 	}
 

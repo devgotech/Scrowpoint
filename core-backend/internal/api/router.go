@@ -26,6 +26,7 @@ type Router struct {
 	notificationHandler *handlers.NotificationHandler
 	waitlistHandler     *handlers.WaitlistHandler
 	supportHandler      *handlers.SupportHandler
+	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
 	staffHandler        *handlers.StaffHandler
 	jwtMw               *middleware.AuthMiddleware
@@ -69,6 +70,11 @@ func NewRouter(
 // SetStaffHandler enables the admin-only staff management routes.
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
 	rt.staffHandler = h
+}
+
+// RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
+func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
+	rt.identityAdmin = h
 }
 
 func (rt *Router) RegisterExtendedHandlers(
@@ -309,6 +315,11 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			handlers.JSONError(w, http.StatusForbidden, "This session can only be used for identity verification")
 			return
 		}
+		// A sign-in waiting for its 2FA code can only finish that step.
+		if rt.authHandler.IsMFAPendingSession(claims.SessionID) && path != "/api/auth/login/2fa" && path != "/api/auth/logout" {
+			handlers.JSONError(w, http.StatusUnauthorized, "Finish signing in with your authenticator code")
+			return
+		}
 
 		switch {
 		case path == "/api/kyc/handoff":
@@ -327,6 +338,22 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
 			rt.authHandler.ChangePassword(w, r, userID)
+		case path == "/api/auth/login/2fa":
+			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
+		case path == "/api/auth/2fa/setup":
+			rt.authHandler.TwoFactorSetup(w, r, userID)
+		case path == "/api/auth/2fa/enable":
+			rt.authHandler.TwoFactorEnable(w, r, userID)
+		case path == "/api/auth/2fa/disable":
+			rt.authHandler.TwoFactorDisable(w, r, userID)
+		case path == "/api/auth/security":
+			rt.authHandler.UpdateSecuritySettings(w, r, userID)
+		case path == "/api/auth/email/change":
+			rt.authHandler.RequestEmailChange(w, r, userID)
+		case path == "/api/auth/email/change/confirm":
+			rt.authHandler.ConfirmEmailChange(w, r, userID)
+		case path == "/api/users/me/payout-accounts":
+			rt.paymentHandler.AddPayoutAccount(w, r, userID)
 		case path == "/api/auth/link/google":
 			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
@@ -490,6 +517,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.SuspendUser(w, r, userID)
 				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
 					rt.kycHandler.AdminRequestReverification(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
+					rt.identityAdmin.Lookup(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/payout-accounts/review" && r.Method == http.MethodGet:
+					rt.identityAdmin.PayoutReviews(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
+					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):

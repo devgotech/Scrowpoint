@@ -30,6 +30,9 @@ type Session struct {
 	IsRevoked bool      `json:"isRevoked"`
 	// Scope limits what the session may do; empty means full access.
 	Scope string `json:"scope,omitempty"`
+	// LastSeenAt drives the optional 30-minute inactivity sign-out.
+	LastSeenAt  time.Time `json:"lastSeenAt,omitempty"`
+	MFAAttempts int       `json:"mfaAttempts,omitempty"`
 }
 
 type VerificationToken struct {
@@ -62,6 +65,10 @@ type AuthService struct {
 	// KYCHandoffs holds pending desktop-to-phone handoff codes, keyed by the
 	// code's SHA-256 hash. They're short-lived and not persisted.
 	KYCHandoffs map[string]*KYCHandoff
+	// TwoFactor holds authenticator secrets and recovery-code hashes.
+	TwoFactor map[uuid.UUID]*TwoFactorState
+	// EmailChanges holds pending email-change requests.
+	EmailChanges map[uuid.UUID]*pendingEmailChange
 }
 
 func NewAuthService() *AuthService {
@@ -75,6 +82,8 @@ func NewAuthService() *AuthService {
 		GoogleAccounts:      make(map[string]uuid.UUID),
 		FacebookAccounts:    make(map[string]uuid.UUID),
 		KYCHandoffs:         make(map[string]*KYCHandoff),
+		TwoFactor:           make(map[uuid.UUID]*TwoFactorState),
+		EmailChanges:        make(map[uuid.UUID]*pendingEmailChange),
 	}
 }
 
@@ -383,6 +392,7 @@ func (s *AuthService) createSessionLocked(userID uuid.UUID, userAgent, ip string
 		CreatedAt: now,
 		ExpiresAt: now.Add(ttl),
 	}
+	session.LastSeenAt = now
 	s.Sessions[session.ID] = session
 	s.UserSessions[userID] = append(s.UserSessions[userID], session.ID)
 	return session
@@ -407,15 +417,24 @@ func (s *AuthService) CreateSession(_ context.Context, userID uuid.UUID, userAge
 // whose session was revoked or expired, or whose account is suspended, and
 // returns the account's current role so role changes take effect immediately.
 func (s *AuthService) ValidateSession(_ context.Context, userID, sessionID uuid.UUID) (db.UserRole, error) {
-	s.Mu.RLock()
-	defer s.Mu.RUnlock()
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	now := time.Now()
 	session, exists := s.Sessions[sessionID]
-	if !exists || session.UserID != userID || session.IsRevoked || !time.Now().Before(session.ExpiresAt) {
+	if !exists || session.UserID != userID || session.IsRevoked || !now.Before(session.ExpiresAt) {
 		return "", ErrSessionInvalid
 	}
 	user, exists := s.UsersByID[userID]
 	if !exists || user.IsSuspended {
 		return "", ErrSessionInvalid
+	}
+	// Optional inactivity sign-out.
+	if user.SessionIdleLock && !session.LastSeenAt.IsZero() && now.Sub(session.LastSeenAt) > sessionIdleTimeout {
+		session.IsRevoked = true
+		return "", ErrSessionInvalid
+	}
+	if now.Sub(session.LastSeenAt) > time.Minute {
+		session.LastSeenAt = now
 	}
 	return user.Role, nil
 }

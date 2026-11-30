@@ -105,6 +105,8 @@ export interface AuthContextValue {
   googleLogin: (credential: string, termsAccepted?: boolean) => Promise<UserProfile>;
   /** Signs in with a Facebook Login access token (verified by the backend). */
   facebookLogin: (accessToken: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  /** Finishes a sign-in that needs the authenticator (or recovery) code. */
+  completeMfaLogin: (mfaToken: string, code: string) => Promise<UserProfile>;
   verifyEmailToken: (token: string) => Promise<void>;
   resendVerificationEmail: () => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
@@ -114,11 +116,22 @@ export interface AuthContextValue {
 }
 
 /** Stores the session token from a sign-in response and returns the signed-in profile. */
+/** Thrown when sign-in needs the authenticator code; carries the challenge token. */
+export class MfaRequiredError extends Error {
+  constructor(public readonly mfaToken: string) {
+    super("Enter the code from your authenticator app to finish signing in.");
+    this.name = "MfaRequiredError";
+  }
+}
+
 function completeSignIn(
   result: Awaited<ReturnType<typeof authApi.googleLogin>>,
   fallbackName: string,
   avatarUrl?: string
 ): UserProfile {
+  if (result.ok && result.data?.mfaRequired && result.data.mfaToken) {
+    throw new MfaRequiredError(result.data.mfaToken);
+  }
   if (!result.ok || !result.data?.user) {
     throw new Error(result.error || "Unable to complete sign-in.");
   }
@@ -339,6 +352,16 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     [setUser]
   );
 
+  const completeMfaLogin = useCallback(
+    async (mfaToken: string, code: string) => {
+      const result = await authApi.completeMfaLogin(mfaToken, code);
+      const authenticatedUser = completeSignIn(result, "");
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
+
   const verifyEmailToken = useCallback(async (token: string) => {
     const result = await authApi.verifyEmail({ token });
     if (!result.ok) throw new Error(result.error || "Email verification failed.");
@@ -406,6 +429,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       oauthLogin,
       googleLogin,
       facebookLogin,
+      completeMfaLogin,
       verifyEmailToken,
       resendVerificationEmail,
       requestPasswordReset,
@@ -420,6 +444,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     oauthLogin,
     googleLogin,
     facebookLogin,
+    completeMfaLogin,
     verifyEmailToken,
     resendVerificationEmail,
     requestPasswordReset,

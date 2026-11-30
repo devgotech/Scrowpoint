@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { authApi, type AuthUserDTO } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
+import { EmailChangePanel } from "@/components/settings/EmailChangePanel";
 
 /**
  * ProfileDetailsForm (Settings & Profile)
@@ -47,6 +48,8 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [changingEmail, setChangingEmail] = useState(false);
+  const [emailNotice, setEmailNotice] = useState<string | null>(null);
 
   const applyProfile = (p: AuthUserDTO) => {
     setProfile(p);
@@ -180,10 +183,37 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
           <label htmlFor="profile-email" className="label block mb-1.5">
             Sign-in Email <Lock className="inline h-3 w-3 ml-0.5 -mt-0.5" aria-hidden="true" />
           </label>
-          <input id="profile-email" type="email" value={profile?.email ?? ""} readOnly className={lockedClass} />
+          <div className="flex gap-2">
+            <input id="profile-email" type="email" value={profile?.email ?? ""} readOnly className={lockedClass} />
+            {!changingEmail && (
+              <button
+                type="button"
+                disabled={!profile}
+                onClick={() => {
+                  setEmailNotice(null);
+                  setChangingEmail(true);
+                }}
+                className="shrink-0 h-11 px-4 rounded-ui border border-ink/15 hover:border-ink text-xs font-semibold text-ink"
+              >
+                Change
+              </button>
+            )}
+          </div>
           <p className="font-secondary text-meta text-ink/60 mt-1">
-            Used to sign in and for notifications. Message support to change it.
+            {emailNotice ?? "Used to sign in and for notifications."}
           </p>
+          {changingEmail && profile && (
+            <EmailChangePanel
+              currentEmail={profile.email}
+              onCancel={() => setChangingEmail(false)}
+              onChanged={(updated) => {
+                applyProfile(updated);
+                setChangingEmail(false);
+                setEmailNotice(`Your sign-in email is now ${updated.email}.`);
+                void refreshUser();
+              }}
+            />
+          )}
         </div>
 
         {/* Phone */}

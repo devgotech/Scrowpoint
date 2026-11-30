@@ -30,6 +30,8 @@ import { cn } from "@/lib/utils";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
 import { setAuthSession } from "@/lib/api";
+import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
+import { MfaRequiredError } from "@/components/providers/AuthContext";
 
 /**
  * AuthForm Component (Phase 2 §1)
@@ -192,6 +194,8 @@ export function AuthForm({
   const [oauthCustomName, setOauthCustomName] = useState("");
   const [isOauthSubmitting, setIsOauthSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Set when sign-in needs the authenticator code (two-factor accounts).
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
 
   const {
     login,
@@ -364,6 +368,10 @@ export function AuthForm({
         continueAfterLogin(authenticatedUser.email, authenticatedUser.role);
       }
     } catch (err) {
+      if (err instanceof MfaRequiredError) {
+        setMfaToken(err.mfaToken);
+        return;
+      }
       const message = err instanceof Error ? err.message : "";
       setErrorMessage(
         message.includes("terms of service")
@@ -505,6 +513,14 @@ export function AuthForm({
         setErrorMessage(
           payload.error || payload.message || "Unable to authenticate. Please try again."
         );
+        setIsLoading(false);
+        return;
+      }
+
+      // Two-factor sign-in: no session yet, ask for the authenticator code.
+      const challenge = payload.data as { mfaRequired?: boolean; mfaToken?: string } | undefined;
+      if (challenge?.mfaRequired && challenge.mfaToken) {
+        setMfaToken(challenge.mfaToken);
         setIsLoading(false);
         return;
       }
@@ -652,6 +668,20 @@ export function AuthForm({
       );
     }
   };
+
+  if (mfaToken) {
+    return (
+      <MfaCodeStep
+        mfaToken={mfaToken}
+        className={className}
+        onCancel={() => setMfaToken(null)}
+        onSignedIn={(signedIn) => {
+          setMfaToken(null);
+          continueAfterLogin(signedIn.email, signedIn.role);
+        }}
+      />
+    );
+  }
 
   return (
     <div

@@ -76,6 +76,21 @@ export async function apiFetch<T = unknown>(
       headers,
     });
 
+    // The backend ended this session (signed out elsewhere, revoked, or the
+    // inactivity lock): clear it and send the user to sign in again.
+    if (res.status === 401 && token && typeof window !== "undefined") {
+      const text = await res.clone().text();
+      if (text.includes("Session expired or revoked")) {
+        clearAuthSession();
+        window.dispatchEvent(new Event("scrowpoint-auth-change"));
+        if (!window.location.pathname.startsWith("/login")) {
+          // A full load on purpose: it drops all in-memory state of the ended session.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign("/login?expired=1&redirect=" + encodeURIComponent(window.location.pathname));
+        }
+      }
+    }
+
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
       return {
@@ -132,6 +147,8 @@ export interface AuthUserDTO {
   emailVerifiedAt?: string | null;
   email_verified?: boolean;
   location?: string;
+  twoFactorEnabled?: boolean;
+  sessionIdleLock?: boolean;
   /** Name on the user's ID record, set when Smile ID verification passes. */
   legalName?: string;
   legalNameVerifiedAt?: string;
@@ -140,6 +157,9 @@ export interface AuthUserDTO {
 }
 
 export interface AuthResponseDTO {
+  /** Set instead of a session when the account has two-factor sign-in on. */
+  mfaRequired?: boolean;
+  mfaToken?: string;
   access_token?: string;
   token?: string;
   user?: AuthUserDTO;
@@ -236,6 +256,14 @@ export const authApi = {
     }),
 
   getMe: () => apiFetch<AuthUserDTO>("/api/users/me"),
+
+  /** Second sign-in step: the code from the authenticator app (or a recovery code). */
+  completeMfaLogin: (mfaToken: string, code: string) =>
+    apiFetch<AuthResponseDTO>("/api/auth/login/2fa", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${mfaToken}` },
+      body: JSON.stringify({ code }),
+    }),
 
   /** Saves profile fields. The backend refuses name changes once verified. */
   updateProfile: (payload: { name?: string; storeName?: string; phone?: string; location?: string }) =>
@@ -481,11 +509,12 @@ export const ordersApi = {
 // ============================================================================
 // 5. PAYMENTS, PAYSTACK & SELLER WALLET API
 // ============================================================================
+/** Seller earnings, in naira, as returned by /api/seller/earnings-summary. */
 export interface SellerEarningsSummaryDTO {
-  available_balance_kobo: number;
-  locked_in_escrow_kobo: number;
-  total_withdrawn_kobo: number;
-  completed_trades_count: number;
+  availableBalance: number;
+  pendingBalance: number;
+  totalPaidOut: number;
+  currency: string;
 }
 
 export const paymentsApi = {
@@ -772,4 +801,111 @@ export const adminApi = {
         body: JSON.stringify(payload),
       }
     ),
+};
+
+
+// ============================================================================
+// ACCOUNT SECURITY: two-factor sign-in, inactivity lock, email change
+// ============================================================================
+export const securityApi = {
+  beginTwoFactorSetup: () =>
+    apiFetch<{ secret: string; otpauthUrl: string }>("/api/auth/2fa/setup", { method: "POST" }),
+  enableTwoFactor: (code: string) =>
+    apiFetch<{ recoveryCodes: string[] }>("/api/auth/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  disableTwoFactor: (code: string) =>
+    apiFetch<{ message: string }>("/api/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  setSessionIdleLock: (sessionIdleLock: boolean) =>
+    apiFetch<AuthUserDTO>("/api/auth/security", {
+      method: "POST",
+      body: JSON.stringify({ sessionIdleLock }),
+    }),
+  requestEmailChange: (newEmail: string) =>
+    apiFetch<{
+      message: string;
+      twoFactorRequired: boolean;
+      currentCodePreview?: string;
+      newCodePreview?: string;
+    }>("/api/auth/email/change", { method: "POST", body: JSON.stringify({ newEmail }) }),
+  confirmEmailChange: (payload: { currentCode: string; newCode: string; twoFactorCode?: string }) =>
+    apiFetch<AuthUserDTO>("/api/auth/email/change/confirm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
+
+// ============================================================================
+// PAYOUT BANK ACCOUNTS (server-verified against the legal name)
+// ============================================================================
+export interface PayoutAccountDTO {
+  id: string;
+  type: string;
+  maskedDetails: string;
+  bankName?: string;
+  bankCode?: string;
+  accountNumberLast4?: string;
+  accountName?: string;
+  /** matched | review | approved | rejected */
+  nameMatchStatus?: string;
+  nameMatchNote?: string;
+  resolvedBy?: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export const payoutAccountsApi = {
+  list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
+  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
+    apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  requestPayout: (payload: { amount: number; paymentMethodId: string; twoFactorCode?: string }) =>
+    apiFetch<{ id: string; amount: number; status: string; reference: string }>("/api/payouts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
+
+// ============================================================================
+// ADMIN: identity lookup, re-verification, payout account review
+// ============================================================================
+export interface AdminIdentityLookupDTO {
+  user: AuthUserDTO & { legalNameVerifiedAt?: string; createdAt?: string };
+  kycHistory: {
+    id: string;
+    providerRef: string;
+    status: string;
+    rejectionReason?: string;
+    metadata?: string;
+    createdAt: string;
+  }[];
+  payoutAccounts: PayoutAccountDTO[];
+}
+
+export interface PayoutAccountReviewDTO {
+  account: PayoutAccountDTO & { userId: string };
+  userEmail: string;
+  legalName: string;
+}
+
+export const adminIdentityApi = {
+  lookup: (email: string) =>
+    apiFetch<AdminIdentityLookupDTO>(`/api/admin/identity/lookup?email=${encodeURIComponent(email)}`),
+  requestReverification: (userId: string, reason: string) =>
+    apiFetch<unknown>(`/api/admin/users/${encodeURIComponent(userId)}/kyc/reverify`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  payoutReviews: () => apiFetch<PayoutAccountReviewDTO[]>("/api/admin/payout-accounts/review"),
+  reviewPayoutAccount: (id: string, approve: boolean, reason: string) =>
+    apiFetch<PayoutAccountDTO>(`/api/admin/payout-accounts/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, reason }),
+    }),
 };

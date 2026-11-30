@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Camera, Check, RefreshCw, Trash2, Upload, User, Sparkles } from "lucide-react";
+import { Camera, Check, ChevronDown, RefreshCw, Trash2, Upload, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -35,6 +35,10 @@ export function AvatarChangeCard({
   const [isUploading, setIsUploading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Icons are a secondary option: collapsed unless one is already in use.
+  const [showIcons, setShowIcons] = useState(() =>
+    PRESET_AVATARS.some((p) => p.url === user?.avatarUrl)
+  );
 
   const currentAvatarUrl = user?.avatarUrl || null;
   const displayName = user?.name || "Merchant";
@@ -232,19 +236,21 @@ export function AvatarChangeCard({
         </div>
       </div>
 
-      {/* Preset Headshots Library */}
+      {/* Alternative: a gadget icon instead of a photo (collapsed by default) */}
       <div className="pt-4 border-t border-ink-faint space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="label flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-ink" />
-            <span>Or Choose A Gadget Icon</span>
-          </span>
-          <span className="text-meta text-ink/60 font-secondary hidden sm:inline">
-            Tap to preview immediately
-          </span>
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowIcons((v) => !v)}
+          aria-expanded={showIcons}
+          aria-controls="avatar-icon-options"
+          className="flex items-center gap-1.5 text-xs font-semibold text-ink/75 hover:text-ink"
+        >
+          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showIcons && "rotate-180")} />
+          <span>{showIcons ? "Hide icons" : "Don't want to use a photo? Use an icon instead"}</span>
+        </button>
 
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-3">
+        {showIcons && (
+        <div id="avatar-icon-options" className="grid grid-cols-6 gap-2 max-w-sm">
           {PRESET_AVATARS.map((preset) => {
             const isSelected = currentAvatarUrl === preset.url;
             return (
@@ -255,7 +261,7 @@ export function AvatarChangeCard({
                 title={preset.label}
                 aria-label={`Select ${preset.label}`}
                 className={cn(
-                  "group relative aspect-square overflow-hidden border-2 transition-all duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-1 p-0.5 bg-paper cursor-pointer rounded-card",
+                  "group relative aspect-square overflow-hidden border-2 transition-all duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-1 p-0.5 bg-paper cursor-pointer rounded-full",
                   isSelected
                     ? "border-ink"
                     : "border-ink-faint hover:border-ink/40"
@@ -264,7 +270,7 @@ export function AvatarChangeCard({
                 <img
                   src={preset.url}
                   alt={preset.label}
-                  className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-200"
+                  className="h-full w-full object-cover rounded-full"
                   loading="lazy"
                 />
 
@@ -277,6 +283,7 @@ export function AvatarChangeCard({
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );

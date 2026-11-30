@@ -184,6 +184,10 @@ type User struct {
 	// verification passes. Empty until then.
 	LegalName           string     `json:"legalName,omitempty" db:"legal_name"`
 	LegalNameVerifiedAt *time.Time `json:"legalNameVerifiedAt,omitempty" db:"legal_name_verified_at"`
+	// TwoFactorEnabled: sign-in and payouts need an authenticator code.
+	TwoFactorEnabled bool `json:"twoFactorEnabled" db:"two_factor_enabled"`
+	// SessionIdleLock: sessions end after 30 minutes without activity.
+	SessionIdleLock bool `json:"sessionIdleLock" db:"session_idle_lock"`
 	// StoreName is the public merchant name shown on listings.
 	StoreName       string     `json:"storeName,omitempty" db:"store_name"`
 	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
@@ -219,9 +223,16 @@ type SavedPaymentMethod struct {
 	ProviderAuthorizationCode string            `json:"-" db:"provider_authorization_code"`
 	BankName                  string            `json:"bankName,omitempty" db:"bank_name"`
 	AccountNumberLast4        string            `json:"accountNumberLast4,omitempty" db:"account_number_last4"`
-	CreatedAt                 time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt                 time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt                 *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	// Payout bank accounts: what the bank says the account is called, and
+	// whether that matched the owner's verified legal name.
+	BankCode        string     `json:"bankCode,omitempty" db:"bank_code"`
+	AccountName     string     `json:"accountName,omitempty" db:"account_name"`
+	NameMatchStatus string     `json:"nameMatchStatus,omitempty" db:"name_match_status"`
+	NameMatchNote   string     `json:"nameMatchNote,omitempty" db:"name_match_note"`
+	ResolvedBy      string     `json:"resolvedBy,omitempty" db:"resolved_by"`
+	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Listing struct {

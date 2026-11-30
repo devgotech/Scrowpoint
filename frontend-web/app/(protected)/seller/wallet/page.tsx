@@ -1,17 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Plus, ShieldCheck, XCircle } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { BalanceCard } from "@/components/seller/BalanceCard";
-import {
-  BankAccList,
-  SAMPLE_BANKS,
-  type BankAccount,
-} from "@/components/seller/BankAccList";
 import { TransactionHistoryLedger } from "@/components/seller/TransactionHistoryLedger";
+import {
+  apiFetch,
+  authApi,
+  payoutAccountsApi,
+  paymentsApi,
+  type PayoutAccountDTO,
+} from "@/lib/api";
 
 /**
  * Screen: Wallet & Payouts (Phase 3 §2)
@@ -39,144 +41,137 @@ const NIGERIAN_BANKS = [
   { code: "50515", name: "Moniepoint MFB" },
 ];
 
+// What each payout-account name check means for the seller.
+const MATCH_LABELS: Record<string, { label: string; tone: string; icon: React.ReactNode }> = {
+  matched: { label: "Name matches your ID", tone: "text-trust-strong", icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+  approved: { label: "Approved by Scrowpoint", tone: "text-trust-strong", icon: <CheckCircle2 className="h-3.5 w-3.5" /> },
+  review: { label: "Name doesn't match — waiting for review", tone: "text-state-warning-strong", icon: <Clock className="h-3.5 w-3.5" /> },
+  rejected: { label: "Rejected — use an account in your name", tone: "text-state-error-strong", icon: <XCircle className="h-3.5 w-3.5" /> },
+};
+const usable = (a: PayoutAccountDTO) => a.nameMatchStatus === "matched" || a.nameMatchStatus === "approved";
+const naira = (n: number) =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(n);
+
 export default function SellerWalletPage({
   onBackToDashboard,
 }: SellerWalletPageProps) {
-  const [accounts, setAccounts] = useState<BankAccount[]>(SAMPLE_BANKS);
-  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
-  const [withdrawSuccess, setWithdrawSuccess] = useState(false);
+  const [accounts, setAccounts] = useState<PayoutAccountDTO[]>([]);
+  const [available, setAvailable] = useState(0);
+  const [pending, setPending] = useState(0);
+  const [kycApproved, setKycApproved] = useState<boolean | null>(null);
+  const [twoFactorOn, setTwoFactorOn] = useState(false);
 
-  // Add Bank & Live NUBAN Resolution State
+  // Add account
   const [isAddBankModalOpen, setIsAddBankModalOpen] = useState(false);
-  const [bankCode, setBankCode] = useState("044");
+  const [bankCode, setBankCode] = useState("058");
   const [nubanInput, setNubanInput] = useState("");
   const [isResolvingNuban, setIsResolvingNuban] = useState(false);
-  const [resolvedAccountName, setResolvedAccountName] = useState<string | null>(
-    null
-  );
+  const [preview, setPreview] = useState<{ accountName: string; matches: boolean } | null>(null);
   const [nubanError, setNubanError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
+  // Withdraw
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  const [withdrawAccountId, setWithdrawAccountId] = useState("");
+  const [withdrawCode, setWithdrawCode] = useState("");
+  const [withdrawError, setWithdrawError] = useState<string | null>(null);
+  const [withdrawResult, setWithdrawResult] = useState<{ amount: number; reference: string } | null>(null);
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
+
+  const load = useCallback(async () => {
+    const [me, methods, earnings] = await Promise.all([
+      authApi.getMe(),
+      payoutAccountsApi.list(),
+      paymentsApi.getEarningsSummary(),
+    ]);
+    if (me.ok && me.data) {
+      setKycApproved(me.data.kycStatus === "approved");
+      setTwoFactorOn(Boolean(me.data.twoFactorEnabled));
+    }
+    if (methods.ok && Array.isArray(methods.data)) {
+      setAccounts(methods.data.filter((m) => m.type === "bank"));
+    }
+    if (earnings.ok && earnings.data) {
+      setAvailable(earnings.data.availableBalance ?? 0);
+      setPending(earnings.data.pendingBalance ?? 0);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(t);
+  }, [load]);
+
+  // Preview the bank's account name and whether it matches the verified name.
+  // The server checks again when the account is saved.
   const handleResolveNuban = async (accountNum: string, code: string) => {
-    const clean = accountNum.replace(/\D/g, "");
-    if (clean.length !== 10) {
-      setResolvedAccountName(null);
-      return;
-    }
-
-    setIsResolvingNuban(true);
+    setPreview(null);
     setNubanError(null);
-    const bankObj = NIGERIAN_BANKS.find((b) => b.code === code);
-
-    try {
-      const res = await fetch("/api/payments/paystack/resolve-account", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accountNumber: clean,
-          bankCode: code,
-          bankName: bankObj?.name || "Commercial Bank",
-        }),
-      });
-      if (res.ok) {
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        if (data?.accountName) {
-          setResolvedAccountName(String(data.accountName));
-          setIsResolvingNuban(false);
-          return;
-        }
-      }
-    } catch {
-      // Fallback to local NUBAN resolution when backend is unreachable
+    if (accountNum.length !== 10) return;
+    setIsResolvingNuban(true);
+    const res = await apiFetch<{ accountName: string; kycNameMatch: boolean }>(
+      "/api/payments/paystack/resolve-account",
+      { method: "POST", body: JSON.stringify({ accountNumber: accountNum, bankCode: code }) }
+    );
+    setIsResolvingNuban(false);
+    if (res.ok && res.data?.accountName) {
+      setPreview({ accountName: res.data.accountName, matches: res.data.kycNameMatch });
+    } else {
+      setNubanError(res.error || "We couldn't find that account. Check the number and bank.");
     }
-
-    setTimeout(() => {
-      setResolvedAccountName("CHIDI TECH ENTERPRISES");
-      setIsResolvingNuban(false);
-    }, 350);
   };
 
   const handleSaveNewBank = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = nubanInput.replace(/\D/g, "");
-    if (clean.length !== 10 || !resolvedAccountName) {
-      setNubanError("Enter a valid 10-digit NUBAN account number first.");
+    setIsSaving(true);
+    setNubanError(null);
+    const res = await payoutAccountsApi.add({ accountNumber: nubanInput, bankCode });
+    setIsSaving(false);
+    if (!res.ok || !res.data) {
+      setNubanError(res.error || "Couldn't save this account.");
       return;
     }
-
-    const bankObj = NIGERIAN_BANKS.find((b) => b.code === bankCode);
-    const bankName = bankObj?.name || "Nigerian Commercial Bank";
-
-    try {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("sp_access_token") ||
-            localStorage.getItem("sp_access_token")
-          : null;
-      if (token) {
-        await fetch("/api/users/me/payment-methods", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            type: "bank",
-            maskedDetails: `${bankName} •••• ${clean.slice(-4)}`,
-            bankName,
-            accountNumberLast4: clean.slice(-4),
-            isDefault: false,
-          }),
-        });
-      }
-    } catch {}
-
-    const newAcc: BankAccount = {
-      id: `bnk-${Date.now()}`,
-      bankName,
-      accountNumber: clean,
-      accountName: resolvedAccountName,
-      isPrimary: false,
-    };
-
-    setAccounts((prev) => [...prev, newAcc]);
     setIsAddBankModalOpen(false);
     setNubanInput("");
-    setResolvedAccountName(null);
+    setPreview(null);
+    await load();
+  };
+
+  const openWithdraw = () => {
+    setWithdrawResult(null);
+    setWithdrawError(null);
+    setWithdrawCode("");
+    setWithdrawAmount(available > 0 ? String(Math.floor(available)) : "");
+    setWithdrawAccountId((accounts.find((a) => a.isDefault && usable(a)) ?? accounts.find(usable))?.id ?? "");
+    setIsWithdrawModalOpen(true);
   };
 
   const handleExecuteWithdraw = async () => {
-    const primaryAcc = accounts.find((a) => a.isPrimary) || accounts[0];
-    try {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("sp_auth_token") ||
-            localStorage.getItem("sp_access_token") ||
-            localStorage.getItem("sp_access_token")
-          : null;
-      await fetch("/api/payouts", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          amount_kobo: 42000000, // ₦420,000.00 in integer kobo
-          bank_code: "058",
-          account_number: primaryAcc?.accountNumber || "0238491029",
-          account_name: primaryAcc?.accountName || "CHIDI TECH ENTERPRISES",
-        }),
-      });
-    } catch {
-      // Preview fallback
+    setIsWithdrawing(true);
+    setWithdrawError(null);
+    const amount = Number(withdrawAmount);
+    const res = await payoutAccountsApi.requestPayout({
+      amount,
+      paymentMethodId: withdrawAccountId,
+      ...(twoFactorOn ? { twoFactorCode: withdrawCode } : {}),
+    });
+    setIsWithdrawing(false);
+    if (!res.ok || !res.data) {
+      setWithdrawError(res.error || "The payout didn't go through.");
+      return;
     }
-
-    setWithdrawSuccess(true);
-    setTimeout(() => {
-      setIsWithdrawModalOpen(false);
-      setWithdrawSuccess(false);
-    }, 2000);
+    setWithdrawResult({ amount: res.data.amount, reference: res.data.reference });
+    await load();
   };
+
+  const usableAccounts = accounts.filter(usable);
+  const amountNumber = Number(withdrawAmount);
+  const canWithdraw =
+    withdrawAccountId !== "" &&
+    amountNumber > 0 &&
+    amountNumber <= available &&
+    (!twoFactorOn || withdrawCode.length >= 6);
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
@@ -221,15 +216,79 @@ export default function SellerWalletPage({
           </div>
 
           {/* Balance Card */}
-          <BalanceCard onWithdrawClick={() => setIsWithdrawModalOpen(true)} />
+          {kycApproved === false && (
+            <div className="border border-state-warning/40 bg-state-warning/15 p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:justify-between rounded-card">
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="h-5 w-5 text-state-warning-strong shrink-0" />
+                <p className="text-sm text-ink/80">
+                  Verify your identity before adding a payout account or withdrawing. Payouts only go to
+                  bank accounts in your verified legal name.
+                </p>
+              </div>
+              <Link
+                href="/verify-identity"
+                className="shrink-0 h-9 px-4 inline-flex items-center rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold"
+              >
+                Verify now
+              </Link>
+            </div>
+          )}
+
+          <BalanceCard
+            availableNaira={available}
+            lockedInEscrowNaira={pending}
+            onWithdrawClick={openWithdraw}
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Left 6 cols: Bank Accounts */}
             <div className="lg:col-span-6 space-y-6">
-              <BankAccList
-                accounts={accounts}
-                onAddAccount={() => setIsAddBankModalOpen(true)}
-              />
+              <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-primary text-base font-bold text-ink">Payout bank accounts</h2>
+                  <button
+                    type="button"
+                    disabled={!kycApproved}
+                    onClick={() => {
+                      setNubanError(null);
+                      setPreview(null);
+                      setNubanInput("");
+                      setIsAddBankModalOpen(true);
+                    }}
+                    className="h-9 px-4 inline-flex items-center gap-1.5 rounded-full border border-ink/20 hover:border-ink disabled:opacity-40 text-xs font-mono uppercase tracking-wider font-bold"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add account
+                  </button>
+                </div>
+                <p className="text-xs text-ink/65">
+                  Accounts must be in your verified legal name. Others are held for a manual check.
+                </p>
+                {accounts.length === 0 ? (
+                  <p className="text-sm text-ink/60 py-4">No payout accounts yet.</p>
+                ) : (
+                  <ul className="divide-y divide-ink-faint">
+                    {accounts.map((a) => {
+                      const match = MATCH_LABELS[a.nameMatchStatus ?? ""] ?? MATCH_LABELS.review;
+                      return (
+                        <li key={a.id} className="py-3 space-y-1">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-mono text-sm font-bold text-ink">{a.maskedDetails}</span>
+                            {a.isDefault && (
+                              <span className="font-mono text-caption uppercase tracking-wider text-ink/60">Default</span>
+                            )}
+                          </div>
+                          <div className="text-xs text-ink/75">{a.accountName}</div>
+                          <div className={`flex items-center gap-1 text-xs font-semibold ${match.tone}`}>
+                            {match.icon}
+                            <span>{match.label}</span>
+                            {a.resolvedBy === "test" && <span className="text-ink/45 font-normal">(test mode)</span>}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </div>
 
             {/* Right 6 cols: Transaction History */}
@@ -259,8 +318,8 @@ export default function SellerWalletPage({
                 Link NUBAN Settlement Bank<span className="text-accent-orange">.</span>
               </h3>
               <p className="font-secondary text-xs text-ink/70 mt-1">
-                Account name is verified automatically via NIBSS NIP and must
-                match your SmileID KYC identity.
+                We check the account name with your bank. It should match the
+                legal name on your verified ID.
               </p>
             </div>
 
@@ -301,7 +360,7 @@ export default function SellerWalletPage({
                     if (digits.length === 10) {
                       handleResolveNuban(digits, bankCode);
                     } else {
-                      setResolvedAccountName(null);
+                      setPreview(null);
                     }
                   }}
                   placeholder="e.g. 0123456789"
@@ -315,20 +374,36 @@ export default function SellerWalletPage({
                 </div>
               )}
 
-              {resolvedAccountName && !isResolvingNuban && (
-                <div className="p-3.5 bg-trust-strong/10 border border-trust-strong/25 flex items-center justify-between text-xs font-mono">
+              {preview && !isResolvingNuban && (
+                <div
+                  className={`p-3.5 border flex items-start justify-between gap-3 text-xs font-mono rounded-card ${
+                    preview.matches
+                      ? "bg-trust-strong/10 border-trust-strong/25"
+                      : "bg-state-warning/15 border-state-warning/40"
+                  }`}
+                >
                   <div>
-                    <span className="block text-caption uppercase tracking-wider text-trust-strong font-bold">
-                      Verified Account Holder (KYC Match)
+                    <span
+                      className={`block text-caption uppercase tracking-wider font-bold ${
+                        preview.matches ? "text-trust-strong" : "text-state-warning-strong"
+                      }`}
+                    >
+                      {preview.matches ? "Matches your verified name" : "Doesn't match your verified name"}
                     </span>
-                    <span className="font-bold text-ink mt-0.5 block">
-                      {resolvedAccountName}
-                    </span>
+                    <span className="font-bold text-ink mt-0.5 block">{preview.accountName}</span>
+                    {!preview.matches && (
+                      <span className="block mt-1 font-secondary text-ink/70">
+                        You can still save it, but payouts to it wait for a manual check.
+                      </span>
+                    )}
                   </div>
-                  <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0" />
+                  {preview.matches ? (
+                    <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0" />
+                  ) : (
+                    <AlertTriangle className="h-4 w-4 text-state-warning-strong shrink-0" />
+                  )}
                 </div>
               )}
-
               {nubanError && (
                 <p className="text-xs font-mono text-state-error-strong">{nubanError}</p>
               )}
@@ -347,10 +422,10 @@ export default function SellerWalletPage({
               </button>
               <button
                 type="submit"
-                disabled={!resolvedAccountName || isResolvingNuban}
+                disabled={!preview || isResolvingNuban || isSaving}
                 className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-40 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
               >
-                Save Account
+                {isSaving ? "Saving..." : "Save Account"}
               </button>
             </div>
           </form>
@@ -365,55 +440,86 @@ export default function SellerWalletPage({
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/75 backdrop-blur-xs animate-in fade-in"
         >
           <div className="w-full max-w-md border border-ink bg-surface p-6 sm:p-8 space-y-5 rounded-card">
-            {withdrawSuccess ? (
+            {withdrawResult ? (
               <div className="text-center py-4 space-y-3">
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-trust-strong/10 border border-trust-strong/25 text-trust-strong">
                   <CheckCircle2 className="h-6 w-6 text-trust-strong" />
                 </div>
-                <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink uppercase">
-                  ₦420,000 Dispatched to GTBank
-                  <span className="text-accent-orange">.</span>
+                <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink">
+                  {naira(withdrawResult.amount)} payout requested
                 </h3>
                 <p className="font-secondary text-xs text-ink/70">
-                  Payment reference{" "}
-                  <span className="font-mono font-bold text-ink">
-                    NIP-49102-CBN
-                  </span>{" "}
-                  confirmed. Funds settle within seconds via NIBSS NIP.
+                  Reference <span className="font-mono font-bold text-ink">{withdrawResult.reference}</span>
                 </p>
+                <button
+                  type="button"
+                  onClick={() => setIsWithdrawModalOpen(false)}
+                  className="h-10 px-6 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold"
+                >
+                  Done
+                </button>
               </div>
             ) : (
               <>
                 <div>
-                  <span className="label block mb-1">
-                    Confirm NIBSS Bank Transfer
-                  </span>
-                  <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink uppercase">
-                    Withdraw ₦420,000 NGN<span className="text-accent-orange">.</span>
+                  <span className="label block mb-1">Withdraw to your bank</span>
+                  <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink">
+                    Available: {naira(available)}
                   </h3>
-                  <p className="font-secondary text-xs text-ink/70 mt-1">
-                    Funds will be settled directly to Guaranty Trust Bank
-                    (0238491029).
+                </div>
+                {usableAccounts.length === 0 ? (
+                  <p className="text-sm text-ink/75">
+                    {kycApproved === false
+                      ? "Verify your identity first."
+                      : "Add a payout account in your verified name first. Accounts waiting for review can't receive payouts yet."}
                   </p>
-                </div>
-
-                <div className="p-4 border border-ink-faint bg-surface-muted text-xs font-mono space-y-2 rounded-card">
-                  <div className="flex justify-between">
-                    <span className="text-ink/65">
-                      Withdrawal Amount:
-                    </span>
-                    <span className="font-bold text-ink">₦420,000</span>
+                ) : (
+                  <div className="space-y-3">
+                    <label className="block space-y-1">
+                      <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">Amount (₦)</span>
+                      <input
+                        inputMode="numeric"
+                        value={withdrawAmount}
+                        onChange={(e) => setWithdrawAmount(e.target.value.replace(/[^\d]/g, ""))}
+                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm text-ink focus:border-ink focus:outline-none"
+                      />
+                      {amountNumber > available && (
+                        <span className="text-xs text-state-error-strong">That&apos;s more than your available balance.</span>
+                      )}
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">To account</span>
+                      <select
+                        value={withdrawAccountId}
+                        onChange={(e) => setWithdrawAccountId(e.target.value)}
+                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3 text-xs font-mono text-ink focus:border-ink focus:outline-none"
+                      >
+                        {usableAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.maskedDetails} — {a.accountName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {twoFactorOn && (
+                      <label className="block space-y-1">
+                        <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">Authenticator code</span>
+                        <input
+                          value={withdrawCode}
+                          onChange={(e) => setWithdrawCode(e.target.value.toUpperCase().slice(0, 9))}
+                          autoComplete="one-time-code"
+                          placeholder="000000"
+                          className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm tracking-[0.25em] text-ink focus:border-ink focus:outline-none"
+                        />
+                      </label>
+                    )}
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-ink/65">NIP Transfer Fee:</span>
-                    <span className="text-trust-strong font-bold">₦0 (Waived)</span>
-                  </div>
-                  <div className="flex justify-between font-bold pt-2 border-t border-ink-faint text-ink">
-                    <span>Net Received:</span>
-                    <span>₦420,000</span>
-                  </div>
-                </div>
-
+                )}
+                {withdrawError && (
+                  <p role="alert" className="text-sm text-state-error-strong">
+                    {withdrawError}
+                  </p>
+                )}
                 <div className="flex gap-3 pt-2">
                   <button
                     type="button"
@@ -424,10 +530,11 @@ export default function SellerWalletPage({
                   </button>
                   <button
                     type="button"
-                    onClick={handleExecuteWithdraw}
-                    className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
+                    disabled={!canWithdraw || isWithdrawing}
+                    onClick={() => void handleExecuteWithdraw()}
+                    className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-40 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
                   >
-                    Confirm Payout
+                    {isWithdrawing ? "Sending..." : "Withdraw"}
                   </button>
                 </div>
               </>

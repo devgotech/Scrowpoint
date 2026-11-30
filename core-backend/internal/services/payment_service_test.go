@@ -58,8 +58,13 @@ func TestPaymentMethodsDefaultSelectionAndDeletion(t *testing.T) {
 	if !first.IsDefault {
 		t.Fatal("first saved payment method was not made default")
 	}
+	if _, err := service.AddPaymentMethod(ctx, userID, AddPaymentMethodInput{
+		Type: db.PaymentMethodTypeBank, MaskedDetails: "**** 9999",
+	}); err == nil {
+		t.Fatal("bank account added without server-side verification")
+	}
 	second, err := service.AddPaymentMethod(ctx, userID, AddPaymentMethodInput{
-		Type: db.PaymentMethodTypeBank, MaskedDetails: "**** 1234", IsDefault: true,
+		Type: db.PaymentMethodTypeCard, MaskedDetails: "**** 1234", IsDefault: true,
 	})
 	if err != nil {
 		t.Fatalf("AddPaymentMethod returned error: %v", err)
@@ -95,7 +100,17 @@ func TestPaymentMethodsDefaultSelectionAndDeletion(t *testing.T) {
 func TestRequestPayoutUsesAvailableSellerEarnings(t *testing.T) {
 	service, orders := paymentTestFixture("test-secret")
 	ctx := context.Background()
-	sellerID := uuid.New()
+	seller, err := service.authService.SignUp(ctx, SignUpInput{Email: "payout-seller@example.com", Password: "password-123", Name: "Ada Obi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sellerID := seller.ID
+	seller.KYCStatus = db.KYCApproved
+	seller.LegalName = "ADA OBI"
+	account, err := service.AddPayoutAccount(ctx, sellerID, AddPayoutAccountInput{AccountNumber: "0123456789", BankCode: "058"})
+	if err != nil || account.NameMatchStatus != PayoutNameMatched {
+		t.Fatalf("payout account = %+v, %v", account, err)
+	}
 	listing := &db.Listing{ID: uuid.New(), SellerID: sellerID}
 	orders.listingService.ListingsByID[listing.ID] = listing
 
@@ -106,8 +121,11 @@ func TestRequestPayoutUsesAvailableSellerEarnings(t *testing.T) {
 	orders.OrdersByID[order.ID] = order
 	orders.OrdersBySeller[sellerID] = []uuid.UUID{order.ID}
 
+	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 60, PaymentMethodID: uuid.New()}); err == nil {
+		t.Fatal("payout went to an account that isn't the seller's")
+	}
 	payout, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{
-		Amount: 60, PaymentMethodID: uuid.New(),
+		Amount: 60, PaymentMethodID: account.ID,
 	})
 	if err != nil {
 		t.Fatalf("RequestPayout returned error: %v", err)
@@ -122,10 +140,10 @@ func TestRequestPayoutUsesAvailableSellerEarnings(t *testing.T) {
 	if summary.AvailableBalance != 40 || summary.TotalPaidOut != 60 {
 		t.Errorf("unexpected earnings after payout: %+v", summary)
 	}
-	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 41}); err == nil {
+	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 41, PaymentMethodID: account.ID}); err == nil {
 		t.Fatal("RequestPayout allowed withdrawal beyond available earnings")
 	}
-	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 0}); err == nil {
+	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 0, PaymentMethodID: account.ID}); err == nil {
 		t.Fatal("RequestPayout accepted zero amount")
 	}
 }

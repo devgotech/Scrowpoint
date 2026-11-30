@@ -35,6 +35,7 @@ type authState struct {
 	TokensByValue       map[string]*VerificationToken
 	MediatorInvitations map[string]*MediatorInvitation
 	GoogleAccounts      map[string]uuid.UUID
+	TwoFactor           map[uuid.UUID]*TwoFactorState
 	FacebookAccounts    map[string]uuid.UUID
 	// PasswordHashes is stored separately because db.User hides its hash from
 	// JSON so it never leaks into API responses. Without it, nobody could sign
@@ -113,6 +114,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		TokensByValue:       s.Auth.TokensByValue,
 		MediatorInvitations: s.Auth.MediatorInvitations,
 		GoogleAccounts:      s.Auth.GoogleAccounts,
+		TwoFactor:           s.Auth.TwoFactor,
 		FacebookAccounts:    s.Auth.FacebookAccounts,
 		PasswordHashes:      passwordHashes,
 	})
@@ -248,6 +250,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if auth.GoogleAccounts != nil {
 		s.Auth.GoogleAccounts = auth.GoogleAccounts
+	}
+	if auth.TwoFactor != nil {
+		s.Auth.TwoFactor = auth.TwoFactor
 	}
 	if auth.FacebookAccounts != nil {
 		s.Auth.FacebookAccounts = auth.FacebookAccounts

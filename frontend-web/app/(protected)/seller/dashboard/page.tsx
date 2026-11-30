@@ -44,8 +44,8 @@ export default function SellerDashboardPage({
     let mounted = true;
     paymentsApi.getEarningsSummary().then((res) => {
       if (!mounted || !res.ok || !res.data) return;
-      if (typeof res.data.available_balance_kobo === "number") {
-        setWalletBalanceNaira(Math.round(res.data.available_balance_kobo / 100));
+      if (typeof res.data.availableBalance === "number") {
+        setWalletBalanceNaira(Math.round(res.data.availableBalance));
       }
     });
 
