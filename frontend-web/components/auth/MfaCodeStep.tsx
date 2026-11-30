@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useAuth, type UserProfile } from "@/components/providers/AuthContext";
+import { AccountRecoveryFlow } from "@/components/auth/AccountRecoveryFlow";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,6 +26,7 @@ export function MfaCodeStep({
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [recovering, setRecovering] = useState(false);
 
   const valid = useRecovery ? code.replace(/[\s-]/g, "").length === 8 : /^\d{6}$/.test(code);
 
@@ -44,6 +46,17 @@ export function MfaCodeStep({
       setIsSubmitting(false);
     }
   };
+
+  if (recovering) {
+    return (
+      <AccountRecoveryFlow
+        mfaToken={mfaToken}
+        onBack={() => setRecovering(false)}
+        onExit={onCancel}
+        className={className}
+      />
+    );
+  }
 
   return (
     <form
@@ -104,6 +117,16 @@ export function MfaCodeStep({
         </button>
         <button type="button" onClick={onCancel} className="underline text-ink/70 hover:text-accent-orange">
           Back to sign in
+        </button>
+      </div>
+
+      <div className="pt-3 border-t border-ink-faint text-center">
+        <button
+          type="button"
+          onClick={() => setRecovering(true)}
+          className="text-xs font-secondary underline text-ink/60 hover:text-accent-orange"
+        >
+          Lost your authenticator and recovery codes?
         </button>
       </div>
     </form>

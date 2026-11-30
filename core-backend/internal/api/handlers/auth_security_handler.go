@@ -3,7 +3,9 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -224,4 +226,103 @@ func (h *AuthHandler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	JSONSuccess(w, http.StatusOK, user)
+}
+
+// DeliverEmail sends an email with the handler's sender (development without
+// SMTP returns preview=true instead of sending).
+func (h *AuthHandler) DeliverEmail(r *http.Request, to, subject, body string) (bool, error) {
+	return h.deliverEmail(r, to, subject, body)
+}
+
+// requestIP is the address a request appears to come from. It is evidence for
+// an admin reviewer, not a security control, so a forwarded-for header is used
+// when present.
+func requestIP(r *http.Request) string {
+	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// StartAccountRecovery handles POST /api/auth/recovery/start {reason} from a
+// sign-in waiting for its 2FA code. It emails a code to the account address.
+func (h *AuthHandler) StartAccountRecovery(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	email, code, view, err := h.authService.StartAccountRecovery(sessionID, req.Reason, requestIP(r), r.UserAgent())
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	response := map[string]interface{}{"request": view, "email": maskEmail(email)}
+	if code != "" {
+		preview, err := h.deliverEmail(r, email, "Your Scrowpoint account recovery code",
+			"Someone signed in to your Scrowpoint account with your password and asked to remove two-step sign-in "+
+				"because the authenticator app and recovery codes were lost.\n\n"+
+				"If this was you, enter this code: "+code+" (it expires in 15 minutes). Our team will then review the request.\n\n"+
+				"If this wasn't you, someone knows your password. Sign in with your authenticator app to cancel the request, "+
+				"then change your password straight away.")
+		if err != nil {
+			JSONError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if preview {
+			response["codePreview"] = code
+		}
+	}
+	JSONSuccess(w, http.StatusOK, response)
+}
+
+// VerifyAccountRecovery handles POST /api/auth/recovery/verify {code}.
+func (h *AuthHandler) VerifyAccountRecovery(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	code, ok := decodeCode(r)
+	if !ok {
+		JSONError(w, http.StatusBadRequest, "Enter the code from the email")
+		return
+	}
+	view, err := h.authService.VerifyAccountRecoveryEmail(sessionID, code)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"request": view})
+}
+
+// AccountRecoveryStatus handles GET /api/auth/recovery.
+func (h *AuthHandler) AccountRecoveryStatus(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	view, err := h.authService.AccountRecoveryStatus(sessionID)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"request": view})
+}
+
+// maskEmail shows enough of an address to recognise it: j***@example.com.
+func maskEmail(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		return email
+	}
+	return email[:1] + "***" + email[at:]
 }

@@ -68,6 +68,9 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	if user.KYCStatus != db.KYCApproved {
 		return nil, ErrPayoutKYCRequired
 	}
+	if s.authService.PayoutRecoveryHold(userID) != nil {
+		return nil, ErrPayoutRecoveryHold
+	}
 	accountNumber := strings.TrimSpace(in.AccountNumber)
 	if len(accountNumber) != 10 || strings.Trim(accountNumber, "0123456789") != "" {
 		return nil, errors.New("enter a valid 10-digit account number")

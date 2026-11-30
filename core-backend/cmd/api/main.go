@@ -231,7 +231,7 @@ func main() {
 		mediaHandler,
 	)
 	router.RegisterExtendedHandlers(waitlistHandler, supportHandler)
-	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService))
+	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).WithEmail(authHandler.DeliverEmail))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
 	persistingRouter := services.PersistingHandler(router, persistState)
 

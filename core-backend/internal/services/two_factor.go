@@ -261,6 +261,9 @@ func (s *AuthService) CompleteMFALogin(sessionID uuid.UUID, code string) (*db.Us
 	if user == nil || user.IsSuspended {
 		return nil, nil, ErrSessionInvalid
 	}
+	// The owner still has their authenticator, so any open recovery request
+	// (possibly from someone who only knows the password) is void.
+	s.cancelOpenRecoveriesLocked(session.UserID)
 	now := time.Now()
 	session.Scope = ""
 	session.ExpiresAt = now.Add(SessionTTL)

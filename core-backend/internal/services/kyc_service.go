@@ -527,6 +527,9 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 	}
 	if status == db.KYCApproved && event.IDFields != nil {
 		s.recordVerifiedIdentity(sessionID.String(), event.IDType, *event.IDFields)
+	} else if status == db.KYCApproved {
+		// No verified name came back, so a recovery re-check can't be settled.
+		s.holdRecoveryRecheck(sessionID.String(), "")
 	}
 	return nil
 }
@@ -725,6 +728,8 @@ func (s *KYCService) AdminReviewDecision(ctx context.Context, verificationID uui
 		target.Status = db.KYCApproved
 		target.RejectionReason = ""
 		user.KYCStatus = db.KYCApproved
+		// A person reviewed the identity, which settles a recovery re-check.
+		user.RecoveryIdentityCheck = false
 	} else {
 		target.Status = db.KYCRejected
 		target.RejectionReason = reason
@@ -1212,6 +1217,10 @@ func (s *KYCService) recordVerifiedIdentity(sessionID, idType string, fields smi
 		return
 	}
 
+	if s.holdRecoveryRecheck(sessionID, name) {
+		return
+	}
+
 	s.authService.Mu.Lock()
 	defer s.authService.Mu.Unlock()
 	if user := s.authService.UsersByID[userID]; user != nil {
@@ -1268,4 +1277,52 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	s.Mu.Unlock()
 	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, reason)
 	return record, nil
+}
+
+// holdRecoveryRecheck enforces the identity re-check after an account
+// recovery. It returns true when it handled the result: a matching verified
+// name keeps the existing legal name and clears the check; a different (or
+// missing) name sends the verification to manual review instead of approving
+// someone else's identity on this account.
+func (s *KYCService) holdRecoveryRecheck(sessionID, verifiedName string) bool {
+	s.Mu.Lock()
+	userID, ok := s.activeJobMap[sessionID]
+	s.Mu.Unlock()
+	if !ok {
+		return false
+	}
+	now := time.Now()
+	s.authService.Mu.Lock()
+	user := s.authService.UsersByID[userID]
+	if user == nil || !user.RecoveryIdentityCheck {
+		s.authService.Mu.Unlock()
+		return false
+	}
+	if verifiedName != "" && NamesMatch(user.LegalName, verifiedName) {
+		user.RecoveryIdentityCheck = false
+		user.LegalNameVerifiedAt = &now
+		user.UpdatedAt = now
+		s.authService.Mu.Unlock()
+		log.Printf("[KYC] Recovery identity re-check passed for user %s", userID)
+		return true
+	}
+	user.KYCStatus = db.KYCManualReviewRequired
+	user.UpdatedAt = now
+	s.authService.Mu.Unlock()
+
+	reason := "Account recovery: the verified name doesn't match the name on this account"
+	if verifiedName == "" {
+		reason = "Account recovery: the ID check returned no verified name to compare"
+	}
+	s.Mu.Lock()
+	for _, record := range s.Verifications[userID] {
+		if record.ProviderRef == sessionID {
+			record.Status = db.KYCManualReviewRequired
+			record.RejectionReason = reason
+			record.UpdatedAt = now
+		}
+	}
+	s.Mu.Unlock()
+	log.Printf("[KYC] Recovery identity re-check for user %s needs manual review", userID)
+	return true
 }

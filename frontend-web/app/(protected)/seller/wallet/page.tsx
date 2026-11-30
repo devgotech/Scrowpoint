@@ -60,6 +60,8 @@ export default function SellerWalletPage({
   const [pending, setPending] = useState(0);
   const [kycApproved, setKycApproved] = useState<boolean | null>(null);
   const [twoFactorOn, setTwoFactorOn] = useState(false);
+  // Set for 72 hours after a lost-authenticator account recovery.
+  const [payoutHoldUntil, setPayoutHoldUntil] = useState<Date | null>(null);
 
   // Add account
   const [isAddBankModalOpen, setIsAddBankModalOpen] = useState(false);
@@ -88,6 +90,8 @@ export default function SellerWalletPage({
     if (me.ok && me.data) {
       setKycApproved(me.data.kycStatus === "approved");
       setTwoFactorOn(Boolean(me.data.twoFactorEnabled));
+      const hold = me.data.payoutHoldUntil ? new Date(me.data.payoutHoldUntil) : null;
+      setPayoutHoldUntil(hold && hold.getTime() > Date.now() ? hold : null);
     }
     if (methods.ok && Array.isArray(methods.data)) {
       setAccounts(methods.data.filter((m) => m.type === "bank"));
@@ -214,6 +218,18 @@ export default function SellerWalletPage({
               </span>
             </div>
           </div>
+
+          {payoutHoldUntil && (
+            <div className="border border-state-warning/40 bg-state-warning/15 p-4 flex items-start gap-3 rounded-card">
+              <AlertTriangle className="h-5 w-5 text-state-warning-strong shrink-0" />
+              <p className="text-sm text-ink/80">
+                Your account was recently recovered, so withdrawals and payout account changes are paused until{" "}
+                <strong>{payoutHoldUntil.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</strong>.
+                This protects your money if someone else got into your account. Turn two-step sign-in back on under
+                Settings &gt; Security.
+              </p>
+            </div>
+          )}
 
           {/* Balance Card */}
           {kycApproved === false && (

@@ -1,20 +1,11 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
+import { isProtectedPath } from "@/lib/protected-routes";
+
 /**
  * Protect account, checkout, escrow, and admin routes from anonymous requests.
  */
-const PROTECTED_PREFIXES = [
-  "/dashboard",
-  "/seller",
-  "/settings",
-  "/notifications",
-  "/checkout",
-  "/escrow",
-  "/admin",
-  "/disputes",
-  "/verify-identity",
-];
 
 const SESSION_COOKIE_NAME = "sp_session";
 const AUTH_COOKIE_NAME = "sp_token";
@@ -23,9 +14,7 @@ const FALLBACK_COOKIE_NAME = "auth_token";
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-  );
+  const isProtected = isProtectedPath(pathname);
 
   if (isProtected) {
     const token =

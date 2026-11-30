@@ -188,6 +188,12 @@ type User struct {
 	TwoFactorEnabled bool `json:"twoFactorEnabled" db:"two_factor_enabled"`
 	// SessionIdleLock: sessions end after 30 minutes without activity.
 	SessionIdleLock bool `json:"sessionIdleLock" db:"session_idle_lock"`
+	// PayoutHoldUntil: withdrawals and payout-account changes are frozen until
+	// then (set for 72 hours after a lost-authenticator account recovery).
+	PayoutHoldUntil *time.Time `json:"payoutHoldUntil,omitempty" db:"payout_hold_until"`
+	// RecoveryIdentityCheck: after an account recovery, the next ID check must
+	// verify the same legal name before the account is trusted again.
+	RecoveryIdentityCheck bool `json:"recoveryIdentityCheck,omitempty" db:"recovery_identity_check"`
 	// StoreName is the public merchant name shown on listings.
 	StoreName       string     `json:"storeName,omitempty" db:"store_name"`
 	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`

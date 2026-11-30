@@ -69,6 +69,8 @@ type AuthService struct {
 	TwoFactor map[uuid.UUID]*TwoFactorState
 	// EmailChanges holds pending email-change requests.
 	EmailChanges map[uuid.UUID]*pendingEmailChange
+	// Recoveries holds lost-authenticator account recovery requests.
+	Recoveries map[uuid.UUID]*AccountRecovery
 }
 
 func NewAuthService() *AuthService {
@@ -84,6 +86,7 @@ func NewAuthService() *AuthService {
 		KYCHandoffs:         make(map[string]*KYCHandoff),
 		TwoFactor:           make(map[uuid.UUID]*TwoFactorState),
 		EmailChanges:        make(map[uuid.UUID]*pendingEmailChange),
+		Recoveries:          make(map[uuid.UUID]*AccountRecovery),
 	}
 }
 

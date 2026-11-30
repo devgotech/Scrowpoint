@@ -72,6 +72,16 @@ func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
 	rt.staffHandler = h
 }
 
+// mfaPendingAllowedPaths are the only endpoints a sign-in waiting for its 2FA
+// code may use: finish signing in, sign out, or recover a lost authenticator.
+var mfaPendingAllowedPaths = map[string]bool{
+	"/api/auth/login/2fa":       true,
+	"/api/auth/logout":          true,
+	"/api/auth/recovery":        true,
+	"/api/auth/recovery/start":  true,
+	"/api/auth/recovery/verify": true,
+}
+
 // RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
 func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
 	rt.identityAdmin = h
@@ -316,7 +326,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// A sign-in waiting for its 2FA code can only finish that step.
-		if rt.authHandler.IsMFAPendingSession(claims.SessionID) && path != "/api/auth/login/2fa" && path != "/api/auth/logout" {
+		if rt.authHandler.IsMFAPendingSession(claims.SessionID) && !mfaPendingAllowedPaths[path] {
 			handlers.JSONError(w, http.StatusUnauthorized, "Finish signing in with your authenticator code")
 			return
 		}
@@ -340,6 +350,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.ChangePassword(w, r, userID)
 		case path == "/api/auth/login/2fa":
 			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
+		case path == "/api/auth/recovery":
+			rt.authHandler.AccountRecoveryStatus(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/start":
+			rt.authHandler.StartAccountRecovery(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/verify":
+			rt.authHandler.VerifyAccountRecovery(w, r, claims.SessionID)
 		case path == "/api/auth/2fa/setup":
 			rt.authHandler.TwoFactorSetup(w, r, userID)
 		case path == "/api/auth/2fa/enable":
@@ -523,6 +539,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.PayoutReviews(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
 					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
+					rt.identityAdmin.RecoveryRequests(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
+					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):

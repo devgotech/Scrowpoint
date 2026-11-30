@@ -149,6 +149,10 @@ export interface AuthUserDTO {
   location?: string;
   twoFactorEnabled?: boolean;
   sessionIdleLock?: boolean;
+  /** Withdrawals and payout-account changes are frozen until then (after account recovery). */
+  payoutHoldUntil?: string;
+  /** After account recovery: the next ID check must match the legal name. */
+  recoveryIdentityCheck?: boolean;
   /** Name on the user's ID record, set when Smile ID verification passes. */
   legalName?: string;
   legalNameVerifiedAt?: string;
@@ -894,6 +898,47 @@ export interface PayoutAccountReviewDTO {
   legalName: string;
 }
 
+// ============================================================================
+// ACCOUNT RECOVERY: lost authenticator app and recovery codes. Runs on the
+// short-lived token from the sign-in code step (the password is already proven).
+// ============================================================================
+export interface AccountRecoveryDTO {
+  id: string;
+  status: "awaiting_email" | "in_review" | "approved" | "rejected" | "cancelled";
+  reason: string;
+  emailVerifiedAt?: string;
+  requestIp?: string;
+  userAgent?: string;
+  createdAt: string;
+  reviewNote?: string;
+  reviewedAt?: string;
+}
+
+export interface AccountRecoveryReviewDTO {
+  request: AccountRecoveryDTO;
+  user: AuthUserDTO & { createdAt?: string; legalNameVerifiedAt?: string };
+  previousAttempts: number;
+}
+
+const withMfaToken = (mfaToken: string) => ({ Authorization: `Bearer ${mfaToken}` });
+
+export const recoveryApi = {
+  status: (mfaToken: string) =>
+    apiFetch<{ request: AccountRecoveryDTO | null }>("/api/auth/recovery", { headers: withMfaToken(mfaToken) }),
+  start: (mfaToken: string, reason: string) =>
+    apiFetch<{ request: AccountRecoveryDTO; email: string; codePreview?: string }>("/api/auth/recovery/start", {
+      method: "POST",
+      headers: withMfaToken(mfaToken),
+      body: JSON.stringify({ reason }),
+    }),
+  verify: (mfaToken: string, code: string) =>
+    apiFetch<{ request: AccountRecoveryDTO }>("/api/auth/recovery/verify", {
+      method: "POST",
+      headers: withMfaToken(mfaToken),
+      body: JSON.stringify({ code }),
+    }),
+};
+
 export const adminIdentityApi = {
   lookup: (email: string) =>
     apiFetch<AdminIdentityLookupDTO>(`/api/admin/identity/lookup?email=${encodeURIComponent(email)}`),
@@ -902,10 +947,58 @@ export const adminIdentityApi = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  recoveryRequests: () => apiFetch<AccountRecoveryReviewDTO[]>("/api/admin/recovery-requests"),
+  reviewRecovery: (id: string, approve: boolean, note: string) =>
+    apiFetch<{ request: AccountRecoveryDTO; identityRecheck: boolean; payoutHoldUntil?: string }>(
+      `/api/admin/recovery-requests/${encodeURIComponent(id)}/review`,
+      { method: "POST", body: JSON.stringify({ approve, note }) }
+    ),
   payoutReviews: () => apiFetch<PayoutAccountReviewDTO[]>("/api/admin/payout-accounts/review"),
   reviewPayoutAccount: (id: string, approve: boolean, reason: string) =>
     apiFetch<PayoutAccountDTO>(`/api/admin/payout-accounts/${encodeURIComponent(id)}/review`, {
       method: "POST",
       body: JSON.stringify({ approve, reason }),
     }),
+};
+
+// ============================================================================
+// ACCOUNT ACTIVITY: the signed-in user's escrow trades and unread notifications
+// (navbar badges and the /escrow list). Matches the backend JSON as served:
+// orders come paginated with camelCase fields.
+// ============================================================================
+export interface EscrowTradeDTO {
+  id: string;
+  listingId: string;
+  buyerId: string;
+  escrowState: string;
+  totalAmount: number;
+  currency: string;
+  createdAt: string;
+  updatedAt?: string;
+  listing?: { id: string; brand?: string; model?: string; sellerId?: string };
+}
+
+export interface ActivityNotificationDTO {
+  id: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+/** Escrow states where a trade is still open (money held or awaited). */
+export const OPEN_ESCROW_STATES = [
+  "pending_payment",
+  "funds_held",
+  "in_transit",
+  "inspection_period",
+  "disputed",
+];
+
+export const activityApi = {
+  trades: (role: "buyer" | "seller") =>
+    apiFetch<{ items: EscrowTradeDTO[] | null; total: number }>(
+      `/api/orders?role=${role}&limit=50`
+    ),
+  notifications: () => apiFetch<ActivityNotificationDTO[] | null>("/api/notifications"),
 };

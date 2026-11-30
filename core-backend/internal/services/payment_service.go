@@ -512,6 +512,9 @@ func (s *PaymentService) RequestPayout(ctx context.Context, sellerID uuid.UUID, 
 	if seller.KYCStatus != db.KYCApproved {
 		return nil, ErrPayoutKYCRequired
 	}
+	if s.authService.PayoutRecoveryHold(sellerID) != nil {
+		return nil, ErrPayoutRecoveryHold
+	}
 	if err := s.authService.RequireSecondFactor(sellerID, in.TwoFactorCode); err != nil {
 		return nil, err
 	}

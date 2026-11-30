@@ -1,16 +1,18 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Search, ShieldCheck, Landmark } from "lucide-react";
+import { Search, ShieldCheck, Landmark, LifeBuoy } from "lucide-react";
 import {
   adminIdentityApi,
+  type AccountRecoveryReviewDTO,
   type AdminIdentityLookupDTO,
   type PayoutAccountReviewDTO,
 } from "@/lib/api";
 
 /**
- * Admin: identity lookup with re-verification, and the queue of payout bank
- * accounts whose name didn't match the owner's verified legal name.
+ * Admin: identity lookup with re-verification, lost-authenticator account
+ * recovery requests, and the queue of payout bank accounts whose name didn't
+ * match the owner's verified legal name.
  */
 
 const field = "h-10 px-3 border border-ink/15 bg-surface text-xs text-ink focus:border-ink outline-none rounded-ui";
@@ -46,10 +48,35 @@ export function AdminIdentityPanel() {
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [recoveries, setRecoveries] = useState<AccountRecoveryReviewDTO[]>([]);
+  const [recoveryNotes, setRecoveryNotes] = useState<Record<string, string>>({});
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+
   const loadReviews = useCallback(async () => {
-    const res = await adminIdentityApi.payoutReviews();
-    if (res.ok && Array.isArray(res.data)) setReviews(res.data);
+    const [payouts, recovery] = await Promise.all([
+      adminIdentityApi.payoutReviews(),
+      adminIdentityApi.recoveryRequests(),
+    ]);
+    if (payouts.ok && Array.isArray(payouts.data)) setReviews(payouts.data);
+    if (recovery.ok && Array.isArray(recovery.data)) setRecoveries(recovery.data);
   }, []);
+
+  const decideRecovery = async (id: string, approve: boolean) => {
+    setRecoveryMessage(null);
+    const res = await adminIdentityApi.reviewRecovery(id, approve, (recoveryNotes[id] || "").trim());
+    if (!res.ok || !res.data) {
+      setRecoveryMessage(res.error || "Couldn't save the decision.");
+      return;
+    }
+    setRecoveryMessage(
+      approve
+        ? `Approved. Two-step sign-in removed, all sessions signed out, payouts paused until ${fmtDate(res.data.payoutHoldUntil)}${
+            res.data.identityRecheck ? ", and an ID re-check was requested" : ""
+          }. The user was emailed.`
+        : "Declined. Two-step sign-in stays on and the user was emailed."
+    );
+    await loadReviews();
+  };
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadReviews(), 0);
@@ -199,6 +226,75 @@ export function AdminIdentityPanel() {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Lost-authenticator account recovery */}
+      <div className="space-y-3 border-t border-ink-faint pt-6">
+        <div className="flex items-center gap-2">
+          <LifeBuoy className="h-4 w-4 text-ink" />
+          <h2 className="font-primary text-base font-bold text-ink">
+            Account recovery requests <span className="text-ink/50">({recoveries.length})</span>
+          </h2>
+        </div>
+        <p className="text-xs text-ink/60">
+          The requester proved the password and the account email. Approving removes two-step sign-in, signs the user
+          out everywhere, pauses payouts for 72 hours, and asks verified sellers to confirm their ID again. Contact
+          the user through a channel you already trust before approving.
+        </p>
+        {recoveries.length === 0 ? (
+          <p className="text-xs text-ink/60">No recovery requests.</p>
+        ) : (
+          <ul className="space-y-3">
+            {recoveries.map(({ request: rq, user: u, previousAttempts }) => (
+              <li key={rq.id} className="border border-ink-faint p-4 space-y-2 rounded-card">
+                <div className="text-xs grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  <span><span className="text-ink/55">User:</span> {u?.email}</span>
+                  <span><span className="text-ink/55">Legal name:</span> <strong>{u?.legalName || "not verified"}</strong></span>
+                  <span><span className="text-ink/55">KYC:</span> {u?.kycStatus}</span>
+                  <span><span className="text-ink/55">Account created:</span> {fmtDate(u?.createdAt)}</span>
+                  <span><span className="text-ink/55">Requested:</span> {fmtDate(rq.createdAt)}</span>
+                  <span><span className="text-ink/55">Email confirmed:</span> {fmtDate(rq.emailVerifiedAt)}</span>
+                  <span><span className="text-ink/55">From IP:</span> {rq.requestIp || "—"}</span>
+                  <span className="truncate" title={rq.userAgent}><span className="text-ink/55">Device:</span> {rq.userAgent || "—"}</span>
+                </div>
+                <p className="text-xs bg-paper border border-ink-faint p-2.5 rounded-card">
+                  <span className="text-ink/55">What happened:</span> {rq.reason}
+                </p>
+                {previousAttempts > 0 && (
+                  <p className="text-xs text-state-warning-strong">
+                    {previousAttempts} earlier recovery attempt{previousAttempts === 1 ? "" : "s"} on this account.
+                  </p>
+                )}
+                <input
+                  value={recoveryNotes[rq.id] || ""}
+                  onChange={(e) => setRecoveryNotes((prev) => ({ ...prev, [rq.id]: e.target.value }))}
+                  placeholder="How you confirmed it (e.g. called the phone on file, matched ID details)"
+                  aria-label="Recovery review note"
+                  className={`${field} w-full`}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={(recoveryNotes[rq.id] || "").trim().length < 5}
+                    onClick={() => void decideRecovery(rq.id, true)}
+                    className={`${pill} bg-ink text-white`}
+                  >
+                    Approve recovery
+                  </button>
+                  <button
+                    type="button"
+                    disabled={(recoveryNotes[rq.id] || "").trim().length < 5}
+                    onClick={() => void decideRecovery(rq.id, false)}
+                    className={`${pill} border border-state-error-strong text-state-error-strong`}
+                  >
+                    Decline
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {recoveryMessage && <p className="text-sm text-ink/80">{recoveryMessage}</p>}
       </div>
 
       {/* Payout account review */}

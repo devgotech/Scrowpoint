@@ -18,12 +18,10 @@ import {
   ShieldCheck,
   Sparkles,
   User,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   useAuth,
-  type OAuthProviderType,
   type UserRole,
 } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
@@ -67,58 +65,23 @@ const TRADING_LOCATIONS = [
   "Ibadan — Bodija / Ring Road",
   "Enugu / Onitsha",
 ];
-
-interface OAuthPresetAccount {
-  name: string;
-  email: string;
-  role: UserRole;
-  badge: string;
-  providerUid: string;
-  avatarUrl: string;
+/**
+ * Shown when a social provider isn't configured on the backend: a disabled
+ * button that says so, instead of a fake sign-in.
+ */
+function UnavailableSocialButton({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled
+      title={`${label} sign-in isn't available yet`}
+      className="h-11 w-full px-4 border border-ink/10 bg-paper/40 text-ink/45 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-not-allowed rounded-ui"
+    >
+      {children}
+      <span>{label} · coming soon</span>
+    </button>
+  );
 }
-
-const OAUTH_PRESET_ACCOUNTS: Record<OAuthProviderType, OAuthPresetAccount[]> = {
-  google: [
-    {
-      name: "Chidi Okafor",
-      email: "chidi.okafor@gmail.com",
-      role: "seller",
-      badge: "Verified Merchant • Ikeja, Lagos",
-      providerUid: "google-oauth2|109482716501928374",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-    },
-    {
-      name: "Fatima Bello",
-      email: "fatima.bello@gmail.com",
-      role: "buyer",
-      badge: "Verified Buyer • Wuse 2, Abuja",
-      providerUid: "google-oauth2|104829103847561920",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=200&auto=format&fit=crop&q=80",
-    },
-  ],
-  facebook: [
-    {
-      name: "Babatunde Adeleke",
-      email: "b.adeleke@facebook.com",
-      role: "seller",
-      badge: "Facebook Verified • Lekki Phase 1",
-      providerUid: "facebook|10228491029384756",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80",
-    },
-    {
-      name: "Ngozi Madu",
-      email: "ngozi.madu@yahoo.com",
-      role: "buyer",
-      badge: "Facebook Verified • Victoria Island",
-      providerUid: "facebook|10159384726152940",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80",
-    },
-  ],
-};
 
 function GoogleLogoSvg({ className }: { className?: string }) {
   return (
@@ -187,11 +150,6 @@ export function AuthForm({
   const [otpStatusBanner, setOtpStatusBanner] = useState<string | null>(null);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // OAuth Modal state
-  const [oauthProviderModal, setOauthProviderModal] =
-    useState<OAuthProviderType | null>(null);
-  const [oauthCustomEmail, setOauthCustomEmail] = useState("");
-  const [oauthCustomName, setOauthCustomName] = useState("");
   const [isOauthSubmitting, setIsOauthSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Set when sign-in needs the authenticator code (two-factor accounts).
@@ -199,7 +157,6 @@ export function AuthForm({
 
   const {
     login,
-    oauthLogin,
     googleLogin,
     facebookLogin,
     verifyEmailToken,
@@ -292,58 +249,6 @@ export function AuthForm({
   };
 
   /**
-   * Dispatches POST /api/auth/oauth/{provider} with { email, name, providerUid }
-   */
-  const handleExecuteOAuth = async (
-    provider: OAuthProviderType,
-    account: {
-      email: string;
-      name: string;
-      providerUid: string;
-      role?: UserRole;
-      avatarUrl?: string;
-    }
-  ) => {
-    setErrorMessage(null);
-    if (mode === "register" && !termsAccepted) {
-      setErrorMessage("Please accept the Terms of Service before creating an account.");
-      return;
-    }
-    setIsOauthSubmitting(true);
-
-    try {
-      const authenticatedUser = await oauthLogin(provider, {
-        email: account.email,
-        name: account.name,
-        providerUid: account.providerUid,
-        role: mode === "register" ? role : account.role || "seller",
-        avatarUrl: account.avatarUrl,
-        termsAccepted: mode === "register" && termsAccepted,
-      });
-
-      setOauthProviderModal(null);
-      setEmail(authenticatedUser.email);
-      setFullName(authenticatedUser.name);
-
-      if (mode === "register") {
-        // OAuth auto-verifies email in Go backend (`EmailVerifiedAt: &now`),
-        // so jump straight to Stage 3 (Onboarding & KYC Readiness)!
-        setRegStage("onboarding_ready");
-      } else {
-        continueAfterLogin(authenticatedUser.email, authenticatedUser.role);
-      }
-    } catch {
-      setErrorMessage(
-        `Unable to complete ${
-          provider === "google" ? "Google" : "Facebook"
-        } OAuth handshake. Please try again.`
-      );
-    } finally {
-      setIsOauthSubmitting(false);
-    }
-  };
-
-  /**
    * Google or Facebook returned a token; the backend verifies it with the
    * provider and opens a session.
    */
@@ -381,31 +286,6 @@ export function AuthForm({
     } finally {
       setIsOauthSubmitting(false);
     }
-  };
-
-  const handleCustomOAuthSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!oauthProviderModal) return;
-
-    const cleanEmail = oauthCustomEmail.trim();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setErrorMessage("Please enter a valid email address for OAuth sign-in.");
-      return;
-    }
-
-    const derivedName =
-      oauthCustomName.trim() ||
-      cleanEmail
-        .split("@")[0]
-        .replace(/[._-]/g, " ")
-        .replace(/\b\w/g, (l) => l.toUpperCase());
-
-    void handleExecuteOAuth(oauthProviderModal, {
-      email: cleanEmail,
-      name: derivedName,
-      providerUid: `${oauthProviderModal}-oauth2|${Date.now()}`,
-      role,
-    });
   };
 
   /**
@@ -1018,20 +898,9 @@ export function AuthForm({
                 }
                 onError={setErrorMessage}
                 fallback={
-                  <button
-                    type="button"
-                    disabled={isLoading || isOauthSubmitting}
-                    onClick={() => {
-                      setErrorMessage(null);
-                      setOauthProviderModal("google");
-                    }}
-                    className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
-                  >
+                  <UnavailableSocialButton label="Google">
                     <GoogleLogoSvg />
-                    <span>
-                      {mode === "login" ? "Google Sign In" : "Sign up with Google"}
-                    </span>
-                  </button>
+                  </UnavailableSocialButton>
                 }
               />
 
@@ -1045,143 +914,15 @@ export function AuthForm({
                 onError={setErrorMessage}
                 className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui disabled:cursor-not-allowed disabled:opacity-50"
                 fallback={
-                  <button
-                    type="button"
-                    disabled={isLoading || isOauthSubmitting}
-                    onClick={() => {
-                      setErrorMessage(null);
-                      setOauthProviderModal("facebook");
-                    }}
-                    className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui"
-                  >
+                  <UnavailableSocialButton label="Facebook">
                     <FacebookLogoSvg />
-                    <span>
-                      {mode === "login" ? "Facebook Sign In" : "Sign up with Facebook"}
-                    </span>
-                  </button>
+                  </UnavailableSocialButton>
                 }
               >
                 <FacebookLogoSvg />
                 <span>{mode === "login" ? "Continue with Facebook" : "Sign up with Facebook"}</span>
               </FacebookSignInButton>
             </div>
-
-            {/* Inline OAuth Account Picker / Consent Drawer */}
-            {oauthProviderModal && (
-              <div className="mt-3 border border-ink bg-paper p-4 space-y-3.5 animate-in fade-in duration-150 rounded-card">
-                <div className="flex items-center justify-between border-b border-ink-faint pb-2.5">
-                  <div className="flex items-center gap-2">
-                    {oauthProviderModal === "google" ? (
-                      <GoogleLogoSvg />
-                    ) : (
-                      <FacebookLogoSvg />
-                    )}
-                    <div>
-                      <p className="font-primary text-xs font-bold uppercase tracking-wider text-ink">
-                        {oauthProviderModal === "google"
-                          ? "Google OAuth 2.0"
-                          : "Facebook OAuth 2.0"}
-                      </p>
-                      <p className="font-mono text-caption text-ink/60">
-                        Demo account · POST /api/auth/oauth/preview/{oauthProviderModal}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOauthProviderModal(null)}
-                    aria-label="Close OAuth account chooser"
-                    className="h-7 w-7 flex items-center justify-center text-ink/60 hover:text-ink hover:bg-surface border border-transparent hover:border-ink/15 transition-colors"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <p className="font-secondary text-xs text-ink/75">
-                  Select a verified{" "}
-                  {oauthProviderModal === "google" ? "Google" : "Facebook"}{" "}
-                  profile or enter your own account to authenticate:
-                </p>
-
-                <div className="space-y-2">
-                  {OAUTH_PRESET_ACCOUNTS[oauthProviderModal].map((acct) => (
-                    <button
-                      key={acct.providerUid}
-                      type="button"
-                      disabled={isOauthSubmitting}
-                      onClick={() =>
-                        handleExecuteOAuth(oauthProviderModal, {
-                          email: acct.email,
-                          name: acct.name,
-                          providerUid: acct.providerUid,
-                          role: acct.role,
-                          avatarUrl: acct.avatarUrl,
-                        })
-                      }
-                      className="w-full p-2.5 bg-surface border border-ink/15 hover:border-ink transition-colors flex items-center justify-between text-left group cursor-pointer rounded-card"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={acct.avatarUrl}
-                          alt={acct.name}
-                          className="h-8 w-8 object-cover border border-ink/15 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-primary text-xs font-bold text-ink truncate group-hover:text-accent-orange transition-colors">
-                            {acct.name}
-                          </p>
-                          <p className="font-mono text-meta text-ink/65 truncate">
-                            {acct.email}
-                          </p>
-                          <p className="font-secondary text-caption text-trust-strong truncate">
-                            {acct.badge}
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowRight className="h-3.5 w-3.5 text-ink/40 group-hover:text-accent-orange shrink-0 ml-2 transition-colors" />
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleCustomOAuthSubmit}
-                  className="pt-2 border-t border-ink-faint space-y-2"
-                >
-                  <label className="label block">
-                    Or use another{" "}
-                    {oauthProviderModal === "google" ? "Google" : "Facebook"}{" "}
-                    email
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      value={oauthCustomEmail}
-                      onChange={(e) => setOauthCustomEmail(e.target.value)}
-                      placeholder={
-                        oauthProviderModal === "google"
-                          ? "you@gmail.com"
-                          : "you@facebook.com"
-                      }
-                      className="flex-1 h-9 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink rounded-ui"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isOauthSubmitting}
-                      className="px-3.5 h-9 bg-ink hover:bg-accent-orange text-white font-primary text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                    >
-                      {isOauthSubmitting ? "Linking..." : "Continue"}
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={oauthCustomName}
-                    onChange={(e) => setOauthCustomName(e.target.value)}
-                    placeholder="Display Name (optional — e.g. Tunde Bakare)"
-                    className="w-full h-8 px-3 border border-ink-faint bg-surface text-meta font-secondary text-ink outline-none focus:border-ink rounded-ui"
-                  />
-                </form>
-              </div>
-            )}
           </div>
 
           {/* Architectural Divider */}

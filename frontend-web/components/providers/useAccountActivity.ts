@@ -1,0 +1,92 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useAuth } from "@/components/providers/AuthContext";
+import {
+  activityApi,
+  OPEN_ESCROW_STATES,
+  type ActivityNotificationDTO,
+  type EscrowTradeDTO,
+} from "@/lib/api";
+
+export interface EscrowTrade extends EscrowTradeDTO {
+  side: "buying" | "selling";
+}
+
+export interface AccountActivity {
+  /** False until the first fetch finishes (or when signed out). */
+  loaded: boolean;
+  trades: EscrowTrade[];
+  openTrades: EscrowTrade[];
+  notifications: ActivityNotificationDTO[];
+  unreadCount: number;
+  refresh: () => void;
+}
+
+/**
+ * The signed-in user's escrow trades (as buyer and seller) and notifications.
+ * Signed out, everything is empty, so badges never show for guests. Refreshes
+ * on navigation and when the window regains focus.
+ */
+export function useAccountActivity(): AccountActivity {
+  const { isAuthenticated, user } = useAuth();
+  const pathname = usePathname();
+  const [trades, setTrades] = useState<EscrowTrade[]>([]);
+  const [notifications, setNotifications] = useState<ActivityNotificationDTO[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const userId = isAuthenticated ? user?.id ?? null : null;
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    (async () => {
+      const [buying, selling, notes] = await Promise.all([
+        activityApi.trades("buyer"),
+        activityApi.trades("seller"),
+        activityApi.notifications(),
+      ]);
+      if (cancelled) return;
+      const seen = new Set<string>();
+      const merged: EscrowTrade[] = [];
+      for (const [res, side] of [
+        [buying, "buying"],
+        [selling, "selling"],
+      ] as const) {
+        for (const t of (res.ok && res.data?.items) || []) {
+          if (seen.has(t.id)) continue;
+          seen.add(t.id);
+          merged.push({ ...t, side });
+        }
+      }
+      merged.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+      setTrades(merged);
+      setNotifications((notes.ok && notes.data) || []);
+      setLoaded(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, pathname, tick]);
+
+  useEffect(() => {
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refresh]);
+
+  if (!userId) {
+    return { loaded: false, trades: [], openTrades: [], notifications: [], unreadCount: 0, refresh };
+  }
+  const openTrades = trades.filter((t) => OPEN_ESCROW_STATES.includes(t.escrowState));
+  return {
+    loaded,
+    trades,
+    openTrades,
+    notifications,
+    unreadCount: notifications.filter((n) => !n.isRead).length,
+    refresh,
+  };
+}

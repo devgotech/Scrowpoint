@@ -10,6 +10,7 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { authApi, clearAuthSession, getAuthToken, setAuthSession } from "@/lib/api";
+import { isProtectedPath } from "@/lib/protected-routes";
 
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
@@ -391,16 +392,26 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
   );
 
   const logout = useCallback(async () => {
+    // The backend revokes the session named by the bearer token, so it must be sent.
+    const token = getAuthToken();
     try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
+      if (token) {
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          credentials: "include",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
     } catch {
-      // Ignore network errors
+      // Ignore network errors; local sign-out still happens.
     } finally {
       setUser(null);
       clearAuthSession();
+      // Leave private pages with a full navigation so no account data stays
+      // on screen or in memory. Public pages stay where they are.
+      if (typeof window !== "undefined" && isProtectedPath(window.location.pathname)) {
+        window.location.replace("/login");
+      }
     }
   }, [setUser]);
 

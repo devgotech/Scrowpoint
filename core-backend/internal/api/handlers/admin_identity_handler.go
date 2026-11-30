@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -18,6 +19,14 @@ type AdminIdentityHandler struct {
 	auth     *services.AuthService
 	kyc      *services.KYCService
 	payments *services.PaymentService
+	// deliver sends user emails (recovery decisions); nil skips them.
+	deliver func(r *http.Request, to, subject, body string) (bool, error)
+}
+
+// WithEmail lets the handler email users about recovery decisions.
+func (h *AdminIdentityHandler) WithEmail(deliver func(r *http.Request, to, subject, body string) (bool, error)) *AdminIdentityHandler {
+	h.deliver = deliver
+	return h
 }
 
 func NewAdminIdentityHandler(auth *services.AuthService, kyc *services.KYCService, payments *services.PaymentService) *AdminIdentityHandler {
@@ -97,4 +106,75 @@ func (h *AdminIdentityHandler) ReviewPayoutAccount(w http.ResponseWriter, r *htt
 		return
 	}
 	JSONSuccess(w, http.StatusOK, method)
+}
+
+// RecoveryRequests handles GET /api/admin/recovery-requests: lost-authenticator
+// recovery requests waiting for a decision.
+func (h *AdminIdentityHandler) RecoveryRequests(w http.ResponseWriter, r *http.Request) {
+	JSONSuccess(w, http.StatusOK, h.auth.ListAccountRecoveries())
+}
+
+// ReviewRecoveryRequest handles POST /api/admin/recovery-requests/{id}/review
+// {approve, note}.
+func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusNotFound, "Admin endpoint not found")
+		return
+	}
+	requestID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid recovery request ID")
+		return
+	}
+	var req struct {
+		Approve bool   `json:"approve"`
+		Note    string `json:"note"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	decision, err := h.auth.ReviewAccountRecovery(adminID, requestID, req.Approve, req.Note)
+	if errors.Is(err, services.ErrRecoveryNotReviewing) {
+		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if decision.IdentityRecheck {
+		if _, err := h.kyc.RequestReverification(r.Context(), adminID, decision.UserID,
+			"Account recovery: confirm your identity before withdrawals resume"); err != nil {
+			JSONError(w, http.StatusInternalServerError, "Recovery approved, but the identity re-check could not be started: "+err.Error())
+			return
+		}
+	}
+	if h.deliver != nil {
+		subject, body := "Your Scrowpoint account recovery was declined",
+			"We couldn't confirm that the recovery request came from you, so two-step sign-in stays on. "+
+				"Reason: "+req.Note+"\n\nIf you still have trouble, reply to this email."
+		if req.Approve {
+			subject = "Your Scrowpoint account was recovered"
+			body = "Two-step sign-in was removed from your account and all devices were signed out. " +
+				"Sign in with your password, then turn two-step sign-in back on under Settings > Security.\n\n" +
+				"For your protection, withdrawals and payout account changes are paused until " +
+				decision.PayoutHoldUntil.Format(time.RFC1123) + "."
+			if decision.IdentityRecheck {
+				body += " You'll also need to verify your identity again; it must match the name on your account."
+			}
+			body += "\n\nIf you didn't ask for this, contact Scrowpoint support immediately."
+		}
+		_, _ = h.deliver(r, decision.Email, subject, body)
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		"request":         decision.Request,
+		"identityRecheck": decision.IdentityRecheck,
+		"payoutHoldUntil": decision.PayoutHoldUntil,
+	})
 }

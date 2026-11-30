@@ -45,8 +45,11 @@ services:
       DB_NAME: scrowpoint
       JWT_SECRET: scrowpoint-local-dev-jwt-secret-2026
       JWT_EXPIRATION_HOURS: 168
-      PAYSTACK_SECRET_KEY: sk_test_scrowpoint_mock_paystack_secret_key
-      PAYSTACK_PUBLIC_KEY: pk_test_scrowpoint_mock_paystack_public_key
+      # Paystack keys from the root .env. Without them a clearly marked mock key
+      # is used: checkout is simulated and bank names use a test lookup.
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-sk_test_scrowpoint_mock_paystack_secret_key}
+      PAYSTACK_PUBLIC_KEY: ${PAYSTACK_PUBLIC_KEY:-pk_test_scrowpoint_mock_paystack_public_key}
+      PAYSTACK_API_BASE_URL: ${PAYSTACK_API_BASE_URL:-}
       # Smile ID biometric KYC. The callback URL must be public HTTPS that reaches
       # this backend's /api/kyc/smile/webhook (use a tunnel for local testing).
       SMILE_ID_PARTNER_ID: ${SMILE_ID_PARTNER_ID:-}
