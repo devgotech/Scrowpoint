@@ -507,7 +507,7 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 		status, known = smileIDLegacyResultStatus(event.ResultCode)
 		// Codes, not personal data, so they're safe to log for support.
 		log.Printf("[KYC] Smile ID result for session %s (job %s): %s %q",
-			sessionID, sanitizeForLog(event.SmileJobID), event.ResultCode, event.ResultText)
+			sessionID, sanitizeForLog(event.SmileJobID), sanitizeForLog(event.ResultCode), sanitizeForLog(event.ResultText))
 		if !known {
 			// Smile ID also sends an ID-information callback per job; codes
 			// outside the decision table must not change the user's status.
@@ -955,7 +955,7 @@ func (s *KYCService) lookupSmileIDResult(ctx context.Context, job pendingSmileID
 			return "", "", false, err
 		}
 		status, reason, known := smileIDV3Decision(result.Status, result.Message, result.Reason)
-		log.Printf("[KYC] Smile ID status for session %s: %s %s", job.sessionID, result.Status, result.Reason)
+		log.Printf("[KYC] Smile ID status for session %s: %s %s", job.sessionID, sanitizeForLog(result.Status), sanitizeForLog(result.Reason))
 		return status, reason, known, nil
 	}
 	result, err := s.smileIDClient.JobStatus(ctx, job.userID.String(), job.sessionID)

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -56,23 +57,14 @@ func (s *SMTPEmailSender) Send(ctx context.Context, recipient, subject, body str
 	if err != nil {
 		return fmt.Errorf("invalid SMTP_FROM_EMAIL: %w", err)
 	}
-	to, err := mail.ParseAddress(recipient)
+	toAddress, err := cleanRecipient(recipient)
 	if err != nil {
-		return errors.New("invalid email recipient")
+		return err
 	}
-	if strings.ContainsAny(subject, "\r\n") {
-		return errors.New("email subject contains invalid characters")
+	message, err := buildEmailMessage(from, toAddress, subject, body)
+	if err != nil {
+		return err
 	}
-
-	message := strings.Join([]string{
-		"From: " + from.String(),
-		"To: " + to.String(),
-		"Subject: " + subject,
-		"MIME-Version: 1.0",
-		"Content-Type: text/plain; charset=UTF-8",
-		"",
-		body,
-	}, "\r\n")
 	port, err := strconv.Atoi(s.port)
 	if err != nil || port < 1 || port > 65535 {
 		return errors.New("SMTP_PORT must be a valid TCP port")
@@ -119,7 +111,7 @@ func (s *SMTPEmailSender) Send(ctx context.Context, recipient, subject, body str
 	if err := client.Mail(from.Address); err != nil {
 		return fmt.Errorf("set SMTP sender: %w", err)
 	}
-	if err := client.Rcpt(to.Address); err != nil {
+	if err := client.Rcpt(toAddress); err != nil {
 		return fmt.Errorf("set SMTP recipient: %w", err)
 	}
 	writer, err := client.Data()
@@ -137,4 +129,49 @@ func (s *SMTPEmailSender) Send(ctx context.Context, recipient, subject, body str
 		return fmt.Errorf("close SMTP session: %w", err)
 	}
 	return nil
+}
+
+// cleanRecipient accepts only a bare email address ("name@example.com"): no
+// display name, angle brackets, whitespace or control characters. Recipients
+// come from user input (sign-up, password reset, email change), so this is
+// what keeps them from adding headers or text to the message.
+func cleanRecipient(recipient string) (string, error) {
+	invalid := errors.New("invalid email recipient")
+	if recipient == "" || len(recipient) > 254 {
+		return "", invalid
+	}
+	for _, r := range recipient {
+		if r <= ' ' || r == 0x7f || r == '<' || r == '>' || r == '"' || r == ',' || r == ';' {
+			return "", invalid
+		}
+	}
+	parsed, err := mail.ParseAddress(recipient)
+	if err != nil || parsed.Name != "" || parsed.Address != recipient {
+		return "", invalid
+	}
+	return parsed.Address, nil
+}
+
+// buildEmailMessage assembles a plain-text message. The recipient must already
+// be a bare address from cleanRecipient; the subject may not contain control
+// characters, and the body's line endings are normalised to CRLF.
+func buildEmailMessage(from *mail.Address, toAddress, subject, body string) (string, error) {
+	for _, r := range subject {
+		if r < ' ' || r == 0x7f {
+			return "", errors.New("email subject contains invalid characters")
+		}
+	}
+	body = strings.ReplaceAll(body, "\r\n", "\n")
+	body = strings.ReplaceAll(body, "\r", "\n")
+	body = strings.ReplaceAll(body, "\n", "\r\n")
+	return strings.Join([]string{
+		"From: " + from.String(),
+		"To: <" + toAddress + ">",
+		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
+		"MIME-Version: 1.0",
+		"Content-Type: text/plain; charset=UTF-8",
+		"Content-Transfer-Encoding: 8bit",
+		"",
+		body,
+	}, "\r\n"), nil
 }
