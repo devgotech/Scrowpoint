@@ -515,7 +515,11 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 	if event.Status != "legacy" {
 		var known bool
 		status, reviewReason, known = smileIDV3Decision(event.Status, event.Message, event.Reason)
-		log.Printf("[KYC] Smile ID result for session %s: %s %s", sessionID, event.Status, event.Reason)
+		safeStatus := strings.ReplaceAll(event.Status, "\n", "")
+		safeStatus = strings.ReplaceAll(safeStatus, "\r", "")
+		safeReason := strings.ReplaceAll(event.Reason, "\n", "")
+		safeReason = strings.ReplaceAll(safeReason, "\r", "")
+		log.Printf("[KYC] Smile ID result for session %s: %s %s", sessionID, safeStatus, safeReason)
 		if !known {
 			logUnrecognisedSmileIDPayload(payload)
 			return fmt.Errorf("unsupported Smile ID verification status %q", event.Status)
