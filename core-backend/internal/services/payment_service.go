@@ -103,6 +103,8 @@ type EarningsSummaryDTO struct {
 type PayoutRequestInput struct {
 	Amount          float64   `json:"amount"`
 	PaymentMethodID uuid.UUID `json:"paymentMethodId"`
+	// TwoFactorCode is required when the seller has two-factor sign-in on.
+	TwoFactorCode string `json:"twoFactorCode,omitempty"`
 }
 
 type PaymentService struct {
@@ -369,6 +371,10 @@ func (s *PaymentService) AddPaymentMethod(ctx context.Context, userID uuid.UUID,
 	if in.MaskedDetails == "" {
 		return nil, errors.New("maskedDetails is required")
 	}
+	if in.Type == db.PaymentMethodTypeBank {
+		// Bank accounts must be resolved and name-checked by the server.
+		return nil, errors.New("add bank accounts through payout account verification")
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -499,6 +505,20 @@ func (s *PaymentService) RequestPayout(ctx context.Context, sellerID uuid.UUID, 
 		return nil, errors.New("payout amount must be greater than zero")
 	}
 
+	seller, err := s.authService.GetUserByID(ctx, sellerID)
+	if err != nil {
+		return nil, err
+	}
+	if seller.KYCStatus != db.KYCApproved {
+		return nil, ErrPayoutKYCRequired
+	}
+	if s.authService.PayoutRecoveryHold(sellerID) != nil {
+		return nil, ErrPayoutRecoveryHold
+	}
+	if err := s.authService.RequireSecondFactor(sellerID, in.TwoFactorCode); err != nil {
+		return nil, err
+	}
+
 	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 100)
 	if err != nil {
 		return nil, err
@@ -507,6 +527,20 @@ func (s *PaymentService) RequestPayout(ctx context.Context, sellerID uuid.UUID, 
 	// SEC-04 Hardening: Atomically check available balance and write payout under exclusive lock.
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	var method *db.SavedPaymentMethod
+	for _, m := range s.paymentMethods[sellerID] {
+		if m.ID == in.PaymentMethodID && m.DeletedAt == nil {
+			method = m
+			break
+		}
+	}
+	if method == nil || method.Type != db.PaymentMethodTypeBank {
+		return nil, ErrPayoutAccountNotFound
+	}
+	if !payoutAccountUsable(method) {
+		return nil, ErrPayoutAccountNotReady
+	}
 
 	summary := s.calculateEarningsSummaryLocked(orders, sellerID)
 	if in.Amount > summary.AvailableBalance {
@@ -614,7 +648,7 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 							BankCode:      bankCode,
 							BankName:      bankName,
 							AccountName:   strings.ToUpper(pRes.Data.AccountName),
-							KYCNameMatch:  true,
+							KYCNameMatch:  s.kycNameMatches(ctx, userID, pRes.Data.AccountName),
 							Provider:      "paystack_nip_live",
 							VerifiedAt:    time.Now(),
 						}, nil
@@ -624,11 +658,17 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 		}
 	}
 
-	// Deterministic NUBAN account name resolution aligned with user's SmileID KYC identity
+	// Test mode (no live Paystack key): same rules as payout accounts, so the
+	// preview and the saved result agree. Refused in production.
+	if strings.EqualFold(os.Getenv("ENV"), "production") {
+		return nil, ErrBankLookupUnavailable
+	}
 	resolvedName := "CHIDI TECH ENTERPRISES"
 	if userID != uuid.Nil {
-		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil && u.Name != "" {
-			resolvedName = strings.ToUpper(u.Name)
+		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil {
+			if name, _, err := s.lookupAccountName(ctx, accNum, bankCode, u); err == nil {
+				resolvedName = name
+			}
 		}
 	} else {
 		switch accNum {
@@ -644,8 +684,21 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 		BankCode:      bankCode,
 		BankName:      bankName,
 		AccountName:   resolvedName,
-		KYCNameMatch:  true,
+		KYCNameMatch:  s.kycNameMatches(ctx, userID, resolvedName),
 		Provider:      "paystack_nip",
 		VerifiedAt:    time.Now(),
 	}, nil
+}
+
+// kycNameMatches reports whether a bank account name matches the user's
+// verified legal name. Unverified or anonymous users never match.
+func (s *PaymentService) kycNameMatches(ctx context.Context, userID uuid.UUID, accountName string) bool {
+	if userID == uuid.Nil {
+		return false
+	}
+	u, err := s.authService.GetUserByID(ctx, userID)
+	if err != nil || u.KYCStatus != db.KYCApproved {
+		return false
+	}
+	return NamesMatch(payoutLegalName(u), accountName)
 }

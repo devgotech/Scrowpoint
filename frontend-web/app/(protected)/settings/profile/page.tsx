@@ -6,7 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { AvatarChangeCard } from "@/components/settings/AvatarChangeCard";
-import { KYCStatusBadge } from "@/components/settings/KYCStatusBadge";
+import { KYCStatusCard } from "@/components/settings/KYCStatusCard";
 import { ProfileDetailsForm } from "@/components/settings/ProfileDetailsForm";
 import { SecuritySettings } from "@/components/settings/SecuritySettings";
 
@@ -61,14 +61,10 @@ export default function SettingsProfilePage({
           <AvatarChangeCard />
 
           {/* 2. KYC Status Badge */}
-          <KYCStatusBadge
-            status="verified"
-            ninLast4="8492"
-            verifiedAt="Oct 15, 2026"
-          />
+          <KYCStatusCard />
 
           {/* 3. Profile & Store Identity Form */}
-          <ProfileDetailsForm onSave={() => {}} />
+          <ProfileDetailsForm />
 
           {/* 4. Security & 2FA */}
           <SecuritySettings />

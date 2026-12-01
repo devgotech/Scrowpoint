@@ -1,0 +1,324 @@
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+)
+
+// Payout bank accounts: the server resolves the account name itself (never
+// trusting the browser), compares it with the seller's verified legal name,
+// and holds mismatches for admin review. Only matched or approved accounts
+// can receive payouts.
+
+// Name-match states for a payout bank account.
+const (
+	PayoutNameMatched  = "matched"  // bank name matches the verified legal name
+	PayoutNameReview   = "review"   // mismatch, waiting for an admin
+	PayoutNameApproved = "approved" // mismatch, approved by an admin
+	PayoutNameRejected = "rejected" // mismatch, rejected by an admin
+)
+
+// testMismatchAccount is a local-testing account number whose resolved name
+// never matches, to exercise the review path without a live Paystack key.
+const testMismatchAccount = "0000000001"
+
+var (
+	ErrPayoutKYCRequired     = errors.New("verify your identity before adding a payout account or withdrawing")
+	ErrPayoutAccountNotFound = errors.New("payout account not found")
+	ErrPayoutAccountNotReady = errors.New("this payout account is waiting for review; you can withdraw once it's approved")
+	ErrBankLookupUnavailable = errors.New("bank account verification is unavailable right now; please try again later")
+)
+
+// AddPayoutAccountInput is what the seller submits; the server resolves the rest.
+type AddPayoutAccountInput struct {
+	AccountNumber string `json:"accountNumber"`
+	BankCode      string `json:"bankCode"`
+	IsDefault     bool   `json:"isDefault"`
+}
+
+// payoutLegalName is the name payouts are matched against: the official name
+// from the ID record, or the account name for manually approved users.
+func payoutLegalName(user *db.User) string {
+	if strings.TrimSpace(user.LegalName) != "" {
+		return user.LegalName
+	}
+	return user.Name
+}
+
+// AddPayoutAccount resolves a Nigerian bank account and saves it as a payout
+// method, marked matched or held for review depending on the name check.
+func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID, in AddPayoutAccountInput) (*db.SavedPaymentMethod, error) {
+	user, err := s.authService.GetUserByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.KYCStatus != db.KYCApproved {
+		return nil, ErrPayoutKYCRequired
+	}
+	if s.authService.PayoutRecoveryHold(userID) != nil {
+		return nil, ErrPayoutRecoveryHold
+	}
+	accountNumber := strings.TrimSpace(in.AccountNumber)
+	if len(accountNumber) != 10 || strings.Trim(accountNumber, "0123456789") != "" {
+		return nil, errors.New("enter a valid 10-digit account number")
+	}
+	bankCode := strings.TrimSpace(in.BankCode)
+	if bankCode == "" {
+		return nil, errors.New("choose your bank")
+	}
+
+	accountName, provider, err := s.lookupAccountName(ctx, accountNumber, bankCode, user)
+	if err != nil {
+		return nil, err
+	}
+	legalName := payoutLegalName(user)
+	status, note := PayoutNameMatched, ""
+	if !NamesMatch(legalName, accountName) {
+		status = PayoutNameReview
+		note = fmt.Sprintf("Bank account name %q doesn't match verified name %q", accountName, legalName)
+	}
+
+	bankName := nigerianBankDirectory[bankCode]
+	if bankName == "" {
+		bankName = "Bank " + bankCode
+	}
+	last4 := accountNumber[len(accountNumber)-4:]
+	now := time.Now()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.paymentMethods[userID] {
+		if existing.Type == db.PaymentMethodTypeBank && existing.BankCode == bankCode &&
+			existing.AccountNumberLast4 == last4 && existing.AccountName == accountName {
+			return nil, errors.New("this bank account is already saved")
+		}
+	}
+	isDefault := in.IsDefault || len(s.paymentMethods[userID]) == 0
+	if isDefault {
+		for _, m := range s.paymentMethods[userID] {
+			m.IsDefault = false
+		}
+	}
+	method := &db.SavedPaymentMethod{
+		ID:                 uuid.New(),
+		UserID:             userID,
+		Type:               db.PaymentMethodTypeBank,
+		MaskedDetails:      fmt.Sprintf("%s •••• %s", bankName, last4),
+		BankName:           bankName,
+		BankCode:           bankCode,
+		AccountNumberLast4: last4,
+		AccountName:        accountName,
+		NameMatchStatus:    status,
+		NameMatchNote:      note,
+		ResolvedBy:         provider,
+		IsDefault:          isDefault,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+	}
+	s.paymentMethods[userID] = append(s.paymentMethods[userID], method)
+	if status == PayoutNameReview {
+		log.Printf("[PAYOUT] Account %s for user %s held for review: %s", method.ID, userID, note)
+	}
+	return method, nil
+}
+
+// lookupAccountName asks Paystack for the bank's account name. Without a real
+// Paystack key it uses a clearly marked test mode, which is refused in
+// production.
+func (s *PaymentService) lookupAccountName(ctx context.Context, accountNumber, bankCode string, user *db.User) (string, string, error) {
+	if s.hasLivePaystackKey() {
+		endpoint := fmt.Sprintf("%s/bank/resolve?account_number=%s&bank_code=%s",
+			strings.TrimRight(s.paystackAPIURLOrDefault(), "/"), url.QueryEscape(accountNumber), url.QueryEscape(bankCode))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return "", "", err
+		}
+		req.Header.Set("Authorization", "Bearer "+s.paystackSecret)
+		client := s.httpClient
+		if client == nil {
+			client = &http.Client{Timeout: 10 * time.Second}
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return "", "", ErrBankLookupUnavailable
+		}
+		defer res.Body.Close()
+		var body struct {
+			Status  bool   `json:"status"`
+			Message string `json:"message"`
+			Data    struct {
+				AccountName string `json:"account_name"`
+			} `json:"data"`
+		}
+		_ = json.NewDecoder(res.Body).Decode(&body)
+		if res.StatusCode != http.StatusOK || !body.Status || body.Data.AccountName == "" {
+			return "", "", errors.New("we couldn't find that account; check the number and bank")
+		}
+		return strings.ToUpper(strings.TrimSpace(body.Data.AccountName)), "paystack", nil
+	}
+	if strings.EqualFold(os.Getenv("ENV"), "production") {
+		return "", "", ErrBankLookupUnavailable
+	}
+	// Test mode: the account "belongs" to the user, except the mismatch test number.
+	if accountNumber == testMismatchAccount {
+		return "SOMEONE ELSE ENTERPRISES", "test", nil
+	}
+	return strings.ToUpper(payoutLegalName(user)), "test", nil
+}
+
+func (s *PaymentService) hasLivePaystackKey() bool {
+	key := s.paystackSecret
+	return strings.HasPrefix(key, "sk_live_") || (strings.HasPrefix(key, "sk_test_") && !strings.Contains(key, "mock"))
+}
+
+func (s *PaymentService) paystackAPIURLOrDefault() string {
+	if s.paystackAPIURL != "" {
+		return s.paystackAPIURL
+	}
+	return "https://api.paystack.co"
+}
+
+// payoutAccountUsable reports whether payouts may go to this method.
+func payoutAccountUsable(m *db.SavedPaymentMethod) bool {
+	return m.Type == db.PaymentMethodTypeBank &&
+		(m.NameMatchStatus == PayoutNameMatched || m.NameMatchStatus == PayoutNameApproved)
+}
+
+// PayoutAccountReview is a held payout account plus whose it is, for admins.
+type PayoutAccountReview struct {
+	Account   db.SavedPaymentMethod `json:"account"`
+	UserEmail string                `json:"userEmail"`
+	LegalName string                `json:"legalName"`
+}
+
+// ListPayoutAccountsForReview returns accounts waiting for an admin decision.
+func (s *PaymentService) ListPayoutAccountsForReview(ctx context.Context) []PayoutAccountReview {
+	s.mu.RLock()
+	var held []db.SavedPaymentMethod
+	for _, methods := range s.paymentMethods {
+		for _, m := range methods {
+			if m.DeletedAt == nil && m.NameMatchStatus == PayoutNameReview {
+				held = append(held, *m)
+			}
+		}
+	}
+	s.mu.RUnlock()
+	out := make([]PayoutAccountReview, 0, len(held))
+	for _, m := range held {
+		review := PayoutAccountReview{Account: m}
+		if u, err := s.authService.GetUserByID(ctx, m.UserID); err == nil {
+			review.UserEmail = u.Email
+			review.LegalName = payoutLegalName(u)
+		}
+		out = append(out, review)
+	}
+	return out
+}
+
+// ReviewPayoutAccount records an admin's decision on a held account.
+func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodID uuid.UUID, approve bool, reason string) (*db.SavedPaymentMethod, error) {
+	reason = strings.TrimSpace(reason)
+	if len(reason) < 5 {
+		return nil, errors.New("a reason is required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, methods := range s.paymentMethods {
+		for _, m := range methods {
+			if m.ID != methodID {
+				continue
+			}
+			if m.NameMatchStatus != PayoutNameReview {
+				return nil, errors.New("this account isn't waiting for review")
+			}
+			if approve {
+				m.NameMatchStatus = PayoutNameApproved
+			} else {
+				m.NameMatchStatus = PayoutNameRejected
+			}
+			m.NameMatchNote = fmt.Sprintf("%s by admin %s: %s", m.NameMatchStatus, adminID, reason)
+			m.UpdatedAt = time.Now()
+			logReason := strings.ReplaceAll(reason, "\n", "")
+			logReason = strings.ReplaceAll(logReason, "\r", "")
+			log.Printf("[PAYOUT] Admin %s %s payout account %s: %s", adminID, m.NameMatchStatus, m.ID, logReason)
+			updated := *m
+			return &updated, nil
+		}
+	}
+	return nil, ErrPayoutAccountNotFound
+}
+
+// PayoutAccountsForUser returns a user's bank payout accounts (for admins).
+func (s *PaymentService) PayoutAccountsForUser(userID uuid.UUID) []db.SavedPaymentMethod {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []db.SavedPaymentMethod
+	for _, m := range s.paymentMethods[userID] {
+		if m.Type == db.PaymentMethodTypeBank && m.DeletedAt == nil {
+			out = append(out, *m)
+		}
+	}
+	return out
+}
+
+// nameStopWords are titles and filler ignored when comparing names.
+var nameStopWords = map[string]bool{
+	"MR": true, "MRS": true, "MS": true, "MISS": true, "DR": true, "CHIEF": true,
+	"ALHAJI": true, "ALHAJA": true, "PROF": true, "ENGR": true, "BARR": true,
+}
+
+func nameTokens(name string) []string {
+	cleaned := strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) {
+			return unicode.ToUpper(r)
+		}
+		return ' '
+	}, name)
+	var tokens []string
+	for _, t := range strings.Fields(cleaned) {
+		if len(t) >= 2 && !nameStopWords[t] {
+			tokens = append(tokens, t)
+		}
+	}
+	return tokens
+}
+
+// NamesMatch compares a verified legal name with a bank account name,
+// ignoring case, punctuation, titles and word order. It matches when at least
+// two of the legal name's words appear in the account name (or the only word,
+// for one-word names), so "ADEOLA FASHOLA" matches "Adeola Oluwaseun
+// Fashola", but a business name like "CHIDI TECH ENTERPRISES" for "Chidi Obi"
+// goes to review.
+func NamesMatch(legalName, accountName string) bool {
+	legal := nameTokens(legalName)
+	account := map[string]bool{}
+	for _, t := range nameTokens(accountName) {
+		account[t] = true
+	}
+	if len(legal) == 0 || len(account) == 0 {
+		return false
+	}
+	shared := 0
+	for _, t := range legal {
+		if account[t] {
+			shared++
+		}
+	}
+	if len(legal) == 1 {
+		return shared == 1
+	}
+	return shared >= 2
+}

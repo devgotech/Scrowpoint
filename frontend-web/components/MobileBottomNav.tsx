@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Home, Lock, Package, ShieldCheck, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthContext";
+import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
  * - Reconciled Routes:
  *   1. Marketplace: /marketplace
  *   2. Trust & Safety: /trust-and-safety
- *   3. Active Escrow: /escrow/SP-ORD-9421
+ *   3. My Escrow: /escrow (badge = open trades; none for guests)
  *   4. Seller Hub: /seller/dashboard
  *   5. Profile: /settings/profile
  * - Active State Indication + touch targets >= 44px.
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils";
 
 export interface MobileBottomNavProps {
   className?: string;
+  /** Overrides the live open-trade count (previews and tests). */
   activeEscrowTradesCount?: number;
   onNavigate?: (href: string) => void;
   activePath?: string;
@@ -33,13 +35,15 @@ export interface MobileBottomNavProps {
 
 export function MobileBottomNav({
   className,
-  activeEscrowTradesCount = 1,
+  activeEscrowTradesCount,
   onNavigate,
   activePath,
 }: MobileBottomNavProps) {
   const routerPathname = usePathname();
   const currentPath = activePath || routerPathname || "/";
   const { isAuthenticated } = useAuth();
+  const { openTrades } = useAccountActivity();
+  const escrowBadge = isAuthenticated ? activeEscrowTradesCount ?? openTrades.length : 0;
 
   const navItems = [
     {
@@ -59,9 +63,9 @@ export function MobileBottomNav({
     {
       label: "Escrow",
       icon: Lock,
-      href: "/escrow/SP-ORD-9421",
+      href: "/escrow",
       isActive: currentPath.startsWith("/escrow") || currentPath.startsWith("/checkout"),
-      badgeCount: activeEscrowTradesCount,
+      badgeCount: escrowBadge,
       show: true,
     },
     {
@@ -117,8 +121,11 @@ export function MobileBottomNav({
             <div className="relative">
               <Icon className="h-5 w-5" />
               {item.badgeCount && item.badgeCount > 0 ? (
-                <span className="absolute -top-1.5 -right-2 flex h-4 w-4 items-center justify-center rounded-full bg-trust text-micro font-mono font-bold text-ink">
-                  {item.badgeCount}
+                <span
+                  aria-label={`${item.badgeCount} open escrow ${item.badgeCount === 1 ? "trade" : "trades"}`}
+                  className="absolute -top-1.5 -right-2 flex h-4 min-w-4 px-0.5 items-center justify-center rounded-full bg-trust text-micro font-mono font-bold text-ink"
+                >
+                  {item.badgeCount > 9 ? "9+" : item.badgeCount}
                 </span>
               ) : null}
             </div>

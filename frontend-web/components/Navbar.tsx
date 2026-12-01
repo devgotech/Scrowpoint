@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/providers/AuthContext";
+import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,14 +37,25 @@ import { cn } from "@/lib/utils";
 
 export interface NavbarProps {
   className?: string;
+  /** Overrides the live unread count (previews and tests). */
   unreadNotificationsCount?: number;
   onNavigate?: (href: string) => void;
   activePath?: string;
 }
 
+/** "5m ago" style label for notification times. */
+function timeAgo(iso: string): string {
+  const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(seconds)) return "";
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
 export function Navbar({
   className,
-  unreadNotificationsCount = 2,
+  unreadNotificationsCount: unreadOverride,
   onNavigate,
   activePath,
 }: NavbarProps) {
@@ -51,6 +63,10 @@ export function Navbar({
   const currentPath = activePath || routerPathname || "/";
 
   const { user, isAuthenticated, isAdmin, isMediator, isKYCVerified, kycTier, logout } = useAuth();
+  const activity = useAccountActivity();
+  const unreadNotificationsCount = unreadOverride ?? activity.unreadCount;
+  const recentNotifications = activity.notifications.slice(0, 3);
+  const openTradeCount = activity.openTrades.length;
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -243,33 +259,33 @@ export function Navbar({
                       </span>
                     </div>
                     <div className="py-2 space-y-2 text-xs font-secondary">
-                      <div className="p-2.5 bg-paper border border-ink-faint rounded-card">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-semibold text-ink">
-                            Escrow Funded
-                          </span>
-                          <span className="text-caption text-ink/60 font-mono">
-                            10m ago
-                          </span>
+                      {recentNotifications.length === 0 ? (
+                        <div className="py-6 text-center space-y-1">
+                          <Bell className="mx-auto h-5 w-5 text-ink/30" />
+                          <p className="font-semibold text-ink">No notifications yet</p>
+                          <p className="text-ink/60">
+                            Updates on your trades, payouts and verification will show here.
+                          </p>
                         </div>
-                        <p className="text-ink/70">
-                          Order #SP-8921 funds are held securely. You may now ship
-                          the gadget.
-                        </p>
-                      </div>
-                      <div className="p-2.5 hover:bg-paper transition-colors">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="font-semibold text-ink">
-                            KYC Verification
-                          </span>
-                          <span className="text-caption text-ink/60 font-mono">
-                            2h ago
-                          </span>
-                        </div>
-                        <p className="text-ink/70">
-                          Your tier-1 identity documents were reviewed and approved.
-                        </p>
-                      </div>
+                      ) : (
+                        recentNotifications.map((n) => (
+                          <div
+                            key={n.id}
+                            className={cn(
+                              "p-2.5 rounded-card",
+                              n.isRead ? "hover:bg-paper transition-colors" : "bg-paper border border-ink-faint"
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1">
+                              <span className="font-semibold text-ink truncate">{n.title}</span>
+                              <span className="text-caption text-ink/60 font-mono shrink-0">
+                                {timeAgo(n.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-ink/70 line-clamp-2">{n.message}</p>
+                          </div>
+                        ))
+                      )}
                     </div>
                     <div className="pt-2 border-t border-ink-faint text-center">
                       <Link
@@ -442,10 +458,10 @@ export function Navbar({
                       </Link>
 
                       <Link
-                        href="/escrow/SP-ORD-9421"
+                        href="/escrow"
                         onClick={() => {
                           setIsDropdownOpen(false);
-                          onNavigate?.("/escrow/SP-ORD-9421");
+                          onNavigate?.("/escrow");
                         }}
                         className={cn(
                           "flex items-center justify-between px-3 py-2 text-sm transition-colors",
@@ -456,8 +472,11 @@ export function Navbar({
                       >
                         <div className="flex items-center gap-2.5">
                           <Lock className="h-4 w-4" />
-                          <span>Active Escrow Room</span>
+                          <span>My Escrow Trades</span>
                         </div>
+                        {openTradeCount > 0 && (
+                          <span className="font-mono text-caption">{openTradeCount} open</span>
+                        )}
                       </Link>
 
                       <Link

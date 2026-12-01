@@ -20,6 +20,7 @@ import { adminApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 import { MediatorInvitationPanel } from "@/components/admin/MediatorInvitationPanel";
 import { StaffManagementPanel } from "@/components/admin/StaffManagementPanel";
+import { AdminIdentityPanel } from "@/components/admin/AdminIdentityPanel";
 
 /**
  * Screen: Dispute Triage & Pending KYC (Phase 6 §2)
@@ -202,6 +203,8 @@ export default function AdminDashboardPage({
               onReject={(id) => handleReviewKyc(id, "REJECT")}
             />
           )}
+
+          {isAdmin && <AdminIdentityPanel />}
         </div>
       </main>
 

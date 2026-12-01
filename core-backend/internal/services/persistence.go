@@ -34,6 +34,10 @@ type authState struct {
 	UserSessions        map[uuid.UUID][]uuid.UUID
 	TokensByValue       map[string]*VerificationToken
 	MediatorInvitations map[string]*MediatorInvitation
+	GoogleAccounts      map[string]uuid.UUID
+	TwoFactor           map[uuid.UUID]*TwoFactorState
+	FacebookAccounts    map[string]uuid.UUID
+	Recoveries          map[uuid.UUID]*AccountRecovery
 	// PasswordHashes is stored separately because db.User hides its hash from
 	// JSON so it never leaks into API responses. Without it, nobody could sign
 	// in with a password after a restart or redeploy.
@@ -110,6 +114,10 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		UserSessions:        s.Auth.UserSessions,
 		TokensByValue:       s.Auth.TokensByValue,
 		MediatorInvitations: s.Auth.MediatorInvitations,
+		GoogleAccounts:      s.Auth.GoogleAccounts,
+		TwoFactor:           s.Auth.TwoFactor,
+		FacebookAccounts:    s.Auth.FacebookAccounts,
+		Recoveries:          s.Auth.Recoveries,
 		PasswordHashes:      passwordHashes,
 	})
 	s.Auth.Mu.RUnlock()
@@ -241,6 +249,18 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if auth.MediatorInvitations != nil {
 		s.Auth.MediatorInvitations = auth.MediatorInvitations
+	}
+	if auth.GoogleAccounts != nil {
+		s.Auth.GoogleAccounts = auth.GoogleAccounts
+	}
+	if auth.TwoFactor != nil {
+		s.Auth.TwoFactor = auth.TwoFactor
+	}
+	if auth.FacebookAccounts != nil {
+		s.Auth.FacebookAccounts = auth.FacebookAccounts
+	}
+	if auth.Recoveries != nil {
+		s.Auth.Recoveries = auth.Recoveries
 	}
 
 	var listings listingState

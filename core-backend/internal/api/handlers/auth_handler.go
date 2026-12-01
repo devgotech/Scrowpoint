@@ -255,6 +255,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	if h.holdForSecondFactor(w, user, sess) {
+		return
+	}
 
 	ttl := 7 * 24 * time.Hour
 	token, err := h.tokenGen.GenerateToken(user, sess.ID, ttl)
@@ -270,16 +273,218 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *AuthHandler) GoogleConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	clientID := strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if clientID == "" {
+		JSONError(w, http.StatusServiceUnavailable, "Google sign-in is not configured")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"clientId": clientID})
+}
+
 func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	if r.URL.Path != "/api/auth/oauth/google" {
+		JSONError(w, http.StatusNotFound, "OAuth provider is not available")
+		return
+	}
+	var req struct {
+		Credential    string `json:"credential"`
+		TermsAccepted bool   `json:"termsAccepted"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
+		JSONError(w, http.StatusBadRequest, "Google credential is required")
+		return
+	}
+	identity, err := services.VerifyGoogleIdentity(r.Context(), req.Credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	user, session, err := h.authService.GoogleLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
 
+// facebookAppCredentials returns the Facebook app ID and secret, treating the
+// .env.example placeholders ("your_...") as unset.
+func facebookAppCredentials() (string, string) {
+	appID := strings.TrimSpace(os.Getenv("FACEBOOK_APP_ID"))
+	secret := strings.TrimSpace(os.Getenv("FACEBOOK_APP_SECRET"))
+	if appID == "" || secret == "" || strings.HasPrefix(appID, "your_") || strings.HasPrefix(secret, "your_") {
+		return "", ""
+	}
+	return appID, secret
+}
+
+func (h *AuthHandler) FacebookConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	appID, _ := facebookAppCredentials()
+	if appID == "" {
+		JSONError(w, http.StatusServiceUnavailable, "Facebook sign-in is not configured")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"appId": appID, "graphVersion": services.FacebookGraphVersion})
+}
+
+// FacebookOAuth exchanges a Facebook Login access token for a Scrowpoint
+// session after verifying the token with the Graph API.
+func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		AccessToken   string `json:"accessToken"`
+		TermsAccepted bool   `json:"termsAccepted"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccessToken == "" {
+		JSONError(w, http.StatusBadRequest, "Facebook access token is required")
+		return
+	}
+	appID, secret := facebookAppCredentials()
+	identity, err := services.VerifyFacebookIdentity(r.Context(), req.AccessToken, appID, secret)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	user, session, err := h.authService.FacebookLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
+
+// CreateKYCHandoff returns a single-use link (shown as a QR code) that lets
+// the signed-in user continue identity verification on their phone.
+func (h *AuthHandler) CreateKYCHandoff(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	user, err := h.authService.GetUserByID(r.Context(), userID)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, "User not found")
+		return
+	}
+	if user.KYCStatus == db.KYCApproved {
+		JSONError(w, http.StatusConflict, "your identity is already verified")
+		return
+	}
+	code, expiresAt, err := h.authService.CreateKYCHandoff(userID, sessionID)
+	if err != nil {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_BASE_URL"), "/")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:3000"
+	}
+	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
+		"url":       frontendURL + "/kyc-handoff?code=" + url.QueryEscape(code),
+		"expiresAt": expiresAt,
+	})
+}
+
+// RedeemKYCHandoff signs a phone in with a handoff code. The session can
+// only use identity-verification endpoints and expires after 30 minutes.
+func (h *AuthHandler) RedeemKYCHandoff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Code == "" {
+		JSONError(w, http.StatusBadRequest, "Verification code is required")
+		return
+	}
+	user, session, err := h.authService.RedeemKYCHandoff(req.Code, r.UserAgent(), r.RemoteAddr)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.KYCHandoffSessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
+
+// IsKYCOnlySession reports whether a session came from a phone handoff.
+func (h *AuthHandler) IsKYCOnlySession(sessionID uuid.UUID) bool {
+	return h.authService.SessionScope(sessionID) == services.SessionScopeKYC
+}
+
+func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Credential string `json:"credential"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
+		JSONError(w, http.StatusBadRequest, "Google credential is required")
+		return
+	}
+	identity, err := services.VerifyGoogleIdentity(r.Context(), req.Credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err := h.authService.LinkGoogleAccount(userID, identity); err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Google account linked"})
+}
+
+// PreviewOAuth is the unverified demo sign-in used by the preset accounts in
+// the auth form. The router only exposes it outside production.
+func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	// Path: /api/auth/oauth/preview/{provider}
 	pathParts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	provider := "google"
-	if len(pathParts) >= 4 {
-		provider = pathParts[3]
+	if len(pathParts) >= 5 {
+		provider = pathParts[4]
 	}
 
 	var req OAuthRequest
@@ -306,6 +511,9 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, sess) {
 		return
 	}
 

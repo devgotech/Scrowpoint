@@ -705,9 +705,10 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["KYC Badge", "SmileID", "Compliance Status"],
     render: () => (
       <div className="flex flex-wrap items-center gap-4">
-        <KYCStatusBadge status="verified" ninLast4="8492" verifiedAt="Oct 2026" />
-        <KYCStatusBadge status="pending" ninLast4="1029" />
+        <KYCStatusBadge status="verified" idLast4="8492" verifiedAt="Oct 2026" />
+        <KYCStatusBadge status="pending" />
         <KYCStatusBadge status="unverified" />
+        <KYCStatusBadge status="rejected" reason="Your selfie didn't match the photo on your ID record." />
       </div>
     ),
   },

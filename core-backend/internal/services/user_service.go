@@ -27,9 +27,20 @@ type PublicProfileDTO struct {
 }
 
 type UpdateProfileInput struct {
-	Name     string `json:"name"`
-	Phone    string `json:"phone,omitempty"`
-	Location string `json:"location,omitempty"`
+	Name      string `json:"name"`
+	StoreName string `json:"storeName,omitempty"`
+	Phone     string `json:"phone,omitempty"`
+	Location  string `json:"location,omitempty"`
+}
+
+// ErrLegalNameLocked is returned when a verified (or in-review) user tries to
+// change their name. It comes from their ID and changes only by re-verifying.
+var ErrLegalNameLocked = errors.New("your name is locked to your verified ID; contact support if it needs to change")
+
+// legalNameLocked reports whether the user's name may no longer be edited:
+// once verified, and while a compliance officer is reviewing it.
+func legalNameLocked(user *db.User) bool {
+	return user.KYCStatus == db.KYCApproved || user.KYCStatus == db.KYCManualReviewRequired
 }
 
 type UserService struct {
@@ -51,8 +62,17 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID uuid.UUID, in Up
 		return nil, errors.New("user not found")
 	}
 
-	if in.Name != "" {
-		user.Name = strings.TrimSpace(in.Name)
+	if name := strings.TrimSpace(in.Name); name != "" && name != user.Name {
+		if legalNameLocked(user) {
+			return nil, ErrLegalNameLocked
+		}
+		user.Name = name
+	}
+	if storeName := strings.TrimSpace(in.StoreName); storeName != "" {
+		if len(storeName) > 60 {
+			return nil, errors.New("store name must be 60 characters or fewer")
+		}
+		user.StoreName = storeName
 	}
 	if in.Phone != "" {
 		user.Phone = strings.TrimSpace(in.Phone)

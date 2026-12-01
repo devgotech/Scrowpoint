@@ -4,11 +4,13 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
-import { authApi, clearAuthSession, setAuthSession } from "@/lib/api";
+import { authApi, clearAuthSession, getAuthToken, setAuthSession } from "@/lib/api";
+import { isProtectedPath } from "@/lib/protected-routes";
 
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
@@ -100,12 +102,66 @@ export interface AuthContextValue {
       termsAccepted?: boolean;
     }
   ) => Promise<UserProfile>;
+  /** Signs in with a Google Identity Services ID token (verified by the backend). */
+  googleLogin: (credential: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  /** Signs in with a Facebook Login access token (verified by the backend). */
+  facebookLogin: (accessToken: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  /** Finishes a sign-in that needs the authenticator (or recovery) code. */
+  completeMfaLogin: (mfaToken: string, code: string) => Promise<UserProfile>;
   verifyEmailToken: (token: string) => Promise<void>;
   resendVerificationEmail: () => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
   resetPasswordWithToken: (token: string, newPassword: string) => Promise<void>;
   /** Clear auth state */
   logout: () => Promise<void>;
+}
+
+/** Stores the session token from a sign-in response and returns the signed-in profile. */
+/** Thrown when sign-in needs the authenticator code; carries the challenge token. */
+export class MfaRequiredError extends Error {
+  constructor(public readonly mfaToken: string) {
+    super("Enter the code from your authenticator app to finish signing in.");
+    this.name = "MfaRequiredError";
+  }
+}
+
+function completeSignIn(
+  result: Awaited<ReturnType<typeof authApi.googleLogin>>,
+  fallbackName: string,
+  avatarUrl?: string
+): UserProfile {
+  if (result.ok && result.data?.mfaRequired && result.data.mfaToken) {
+    throw new MfaRequiredError(result.data.mfaToken);
+  }
+  if (!result.ok || !result.data?.user) {
+    throw new Error(result.error || "Unable to complete sign-in.");
+  }
+
+  const { user: responseUser, token } = result.data;
+  const authenticatedUser: UserProfile = {
+    id: responseUser.id,
+    email: responseUser.email,
+    name: responseUser.name ?? responseUser.full_name ?? fallbackName,
+    role:
+      responseUser.role === "seller" ||
+      responseUser.role === "mediator" ||
+      responseUser.role === "admin"
+        ? responseUser.role
+        : "buyer",
+    phone: responseUser.phone,
+    avatarUrl: avatarUrl,
+    kycStatus: isKYCStatus(responseUser.kycStatus)
+      ? responseUser.kycStatus
+      : isKYCStatus(responseUser.kyc_tier)
+        ? responseUser.kyc_tier
+        : "pending",
+    emailVerifiedAt:
+      responseUser.emailVerifiedAt ??
+      (responseUser.email_verified ? new Date().toISOString() : null),
+  };
+
+  if (token) setAuthSession(token, { ...responseUser });
+  return authenticatedUser;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -185,41 +241,57 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     window.dispatchEvent(new Event("scrowpoint-auth-change"));
   }, []);
 
+  // Re-reads the signed-in user from the backend (with the bearer token), so
+  // things that change server-side, like KYC status, show up without a new
+  // sign-in. Local-only fields such as avatarUrl are kept.
   const fetchCurrentUser = useCallback(async () => {
+    if (!getAuthToken()) return;
     try {
       setIsLoading(true);
-      const res = await fetch("/api/users/me", {
-        headers: {
-          Accept: "application/json",
-        },
-        credentials: "include",
+      const res = await authApi.getMe();
+      if (!res.ok || !res.data?.id) return;
+      const fresh = res.data;
+      let saved: Partial<UserProfile> = {};
+      try {
+        saved = JSON.parse(window.localStorage.getItem(AUTH_STORAGE_KEY) || "{}");
+      } catch {
+        saved = {};
+      }
+      if (saved.id && saved.id !== fresh.id) saved = {};
+      setUser({
+        ...(saved as UserProfile),
+        id: fresh.id,
+        email: fresh.email,
+        name: fresh.name ?? fresh.full_name ?? saved.name ?? fresh.email,
+        role:
+          fresh.role === "seller" || fresh.role === "mediator" || fresh.role === "admin"
+            ? fresh.role
+            : "buyer",
+        phone: fresh.phone ?? saved.phone,
+        kycStatus: isKYCStatus(fresh.kycStatus)
+          ? fresh.kycStatus
+          : isKYCStatus(fresh.kyc_tier)
+            ? fresh.kyc_tier
+            : saved.kycStatus ?? "pending",
+        emailVerifiedAt: fresh.emailVerifiedAt ?? saved.emailVerifiedAt ?? null,
       });
-
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) {
-          // If no server session and no localStorage user, reset
-          if (typeof window !== "undefined" && !localStorage.getItem("sp_auth_user")) {
-            setUser(null);
-          }
-        }
-        return;
-      }
-
-      const json = await res.json();
-      const currentUser = json.data ?? json;
-      if (currentUser?.id && currentUser?.email && currentUser?.role) {
-        setUser({
-          ...currentUser,
-          name: currentUser.name ?? currentUser.full_name ?? currentUser.email,
-          kycStatus: currentUser.kycStatus ?? currentUser.kyc_tier ?? "pending",
-        } as UserProfile);
-      }
     } catch (error) {
       console.error("Unable to refresh the authenticated user.", error);
     } finally {
       setIsLoading(false);
     }
   }, [setUser]);
+
+  // Refresh on load and whenever the tab regains focus.
+  useEffect(() => {
+    const first = window.setTimeout(() => void fetchCurrentUser(), 0);
+    const onFocus = () => void fetchCurrentUser();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [fetchCurrentUser]);
 
   const login = useCallback(
     (
@@ -254,34 +326,37 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       }
     ) => {
       const result = await authApi.oauth(provider, profile);
-      if (!result.ok || !result.data?.user) {
-        throw new Error(result.error || "Unable to complete sign-in.");
-      }
+      const authenticatedUser = completeSignIn(result, profile.name, profile.avatarUrl);
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
 
-      const { user: responseUser, token } = result.data;
-      const authenticatedUser: UserProfile = {
-        id: responseUser.id,
-        email: responseUser.email,
-        name: responseUser.name ?? responseUser.full_name ?? profile.name,
-        role:
-          responseUser.role === "seller" ||
-          responseUser.role === "mediator" ||
-          responseUser.role === "admin"
-            ? responseUser.role
-            : "buyer",
-        phone: responseUser.phone,
-        avatarUrl: profile.avatarUrl,
-        kycStatus: isKYCStatus(responseUser.kycStatus)
-          ? responseUser.kycStatus
-          : isKYCStatus(responseUser.kyc_tier)
-            ? responseUser.kyc_tier
-            : "pending",
-        emailVerifiedAt:
-          responseUser.emailVerifiedAt ??
-          (responseUser.email_verified ? new Date().toISOString() : null),
-      };
+  const googleLogin = useCallback(
+    async (credential: string, termsAccepted = false) => {
+      const result = await authApi.googleLogin({ credential, termsAccepted });
+      const authenticatedUser = completeSignIn(result, "");
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
 
-      if (token) setAuthSession(token, { ...responseUser });
+  const facebookLogin = useCallback(
+    async (accessToken: string, termsAccepted = false) => {
+      const result = await authApi.facebookLogin({ accessToken, termsAccepted });
+      const authenticatedUser = completeSignIn(result, "");
+      setUser(authenticatedUser);
+      return authenticatedUser;
+    },
+    [setUser]
+  );
+
+  const completeMfaLogin = useCallback(
+    async (mfaToken: string, code: string) => {
+      const result = await authApi.completeMfaLogin(mfaToken, code);
+      const authenticatedUser = completeSignIn(result, "");
       setUser(authenticatedUser);
       return authenticatedUser;
     },
@@ -317,16 +392,26 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
   );
 
   const logout = useCallback(async () => {
+    // The backend revokes the session named by the bearer token, so it must be sent.
+    const token = getAuthToken();
     try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "include",
-      });
+      if (token) {
+        await fetch("/api/auth/logout", {
+          method: "POST",
+          credentials: "include",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
     } catch {
-      // Ignore network errors
+      // Ignore network errors; local sign-out still happens.
     } finally {
       setUser(null);
       clearAuthSession();
+      // Leave private pages with a full navigation so no account data stays
+      // on screen or in memory. Public pages stay where they are.
+      if (typeof window !== "undefined" && isProtectedPath(window.location.pathname)) {
+        window.location.replace("/login");
+      }
     }
   }, [setUser]);
 
@@ -353,6 +438,9 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       setUser,
       login,
       oauthLogin,
+      googleLogin,
+      facebookLogin,
+      completeMfaLogin,
       verifyEmailToken,
       resendVerificationEmail,
       requestPasswordReset,
@@ -365,6 +453,9 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     fetchCurrentUser,
     login,
     oauthLogin,
+    googleLogin,
+    facebookLogin,
+    completeMfaLogin,
     verifyEmailToken,
     resendVerificationEmail,
     requestPasswordReset,

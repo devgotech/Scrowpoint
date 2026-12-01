@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -207,4 +208,28 @@ func (h *PaymentHandler) ResolveBankAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	JSONSuccess(w, http.StatusOK, res)
+}
+
+// AddPayoutAccount handles POST /api/users/me/payout-accounts. The server
+// resolves the account name and checks it against the verified legal name.
+func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var in services.AddPayoutAccountInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	method, err := h.paymentService.AddPayoutAccount(r.Context(), userID, in)
+	if errors.Is(err, services.ErrPayoutKYCRequired) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusCreated, method)
 }

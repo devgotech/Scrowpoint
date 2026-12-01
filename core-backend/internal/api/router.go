@@ -26,6 +26,7 @@ type Router struct {
 	notificationHandler *handlers.NotificationHandler
 	waitlistHandler     *handlers.WaitlistHandler
 	supportHandler      *handlers.SupportHandler
+	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
 	staffHandler        *handlers.StaffHandler
 	jwtMw               *middleware.AuthMiddleware
@@ -69,6 +70,21 @@ func NewRouter(
 // SetStaffHandler enables the admin-only staff management routes.
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
 	rt.staffHandler = h
+}
+
+// mfaPendingAllowedPaths are the only endpoints a sign-in waiting for its 2FA
+// code may use: finish signing in, sign out, or recover a lost authenticator.
+var mfaPendingAllowedPaths = map[string]bool{
+	"/api/auth/login/2fa":       true,
+	"/api/auth/logout":          true,
+	"/api/auth/recovery":        true,
+	"/api/auth/recovery/start":  true,
+	"/api/auth/recovery/verify": true,
+}
+
+// RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
+func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
+	rt.identityAdmin = h
 }
 
 func (rt *Router) RegisterExtendedHandlers(
@@ -184,8 +200,38 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.authHandler.Login(w, r)
 		return
 	}
-	if strings.HasPrefix(path, "/api/auth/oauth/") {
+	if path == "/api/auth/oauth/google/config" {
+		rt.authHandler.GoogleConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/google" {
 		rt.authHandler.OAuth(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/facebook/config" {
+		rt.authHandler.FacebookConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/facebook" {
+		rt.authHandler.FacebookOAuth(w, r)
+		return
+	}
+	// Unverified preset-account sign-in for local demos. It trusts whatever
+	// email the client sends, so it must never be reachable in production.
+	if strings.HasPrefix(path, "/api/auth/oauth/preview/") {
+		if os.Getenv("ENV") == "production" {
+			handlers.JSONError(w, http.StatusNotFound, "Not found")
+			return
+		}
+		rt.authHandler.PreviewOAuth(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/auth/oauth/") {
+		handlers.JSONError(w, http.StatusNotFound, "OAuth provider is not available")
+		return
+	}
+	if path == "/api/auth/kyc-handoff/redeem" {
+		rt.authHandler.RedeemKYCHandoff(w, r)
 		return
 	}
 	if path == "/api/auth/request-password-reset" {
@@ -274,7 +320,20 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		userID := claims.UserID
 
+		// Phone handoff sessions may only do identity verification.
+		if rt.authHandler.IsKYCOnlySession(claims.SessionID) && !kycHandoffAllowedPaths[path] {
+			handlers.JSONError(w, http.StatusForbidden, "This session can only be used for identity verification")
+			return
+		}
+		// A sign-in waiting for its 2FA code can only finish that step.
+		if rt.authHandler.IsMFAPendingSession(claims.SessionID) && !mfaPendingAllowedPaths[path] {
+			handlers.JSONError(w, http.StatusUnauthorized, "Finish signing in with your authenticator code")
+			return
+		}
+
 		switch {
+		case path == "/api/kyc/handoff":
+			rt.authHandler.CreateKYCHandoff(w, r, userID, claims.SessionID)
 		case path == "/api/media/presign" && r.Method == http.MethodPost:
 			rt.mediaHandler.PresignUpload(w, r, userID)
 		case path == "/api/media/complete" && r.Method == http.MethodPost:
@@ -289,6 +348,30 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
 			rt.authHandler.ChangePassword(w, r, userID)
+		case path == "/api/auth/login/2fa":
+			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
+		case path == "/api/auth/recovery":
+			rt.authHandler.AccountRecoveryStatus(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/start":
+			rt.authHandler.StartAccountRecovery(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/verify":
+			rt.authHandler.VerifyAccountRecovery(w, r, claims.SessionID)
+		case path == "/api/auth/2fa/setup":
+			rt.authHandler.TwoFactorSetup(w, r, userID)
+		case path == "/api/auth/2fa/enable":
+			rt.authHandler.TwoFactorEnable(w, r, userID)
+		case path == "/api/auth/2fa/disable":
+			rt.authHandler.TwoFactorDisable(w, r, userID)
+		case path == "/api/auth/security":
+			rt.authHandler.UpdateSecuritySettings(w, r, userID)
+		case path == "/api/auth/email/change":
+			rt.authHandler.RequestEmailChange(w, r, userID)
+		case path == "/api/auth/email/change/confirm":
+			rt.authHandler.ConfirmEmailChange(w, r, userID)
+		case path == "/api/users/me/payout-accounts":
+			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+		case path == "/api/auth/link/google":
+			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID)
 
@@ -311,6 +394,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 4 && parts[1] == "notifications" && parts[3] == "read" && r.Method == http.MethodPut:
 			rt.notificationHandler.MarkAsRead(w, r, userID)
 
+		case path == "/api/kyc/smile/submitted":
+			rt.kycHandler.SmileIDCaptureSubmitted(w, r, userID)
 		case path == "/api/kyc/smile/session":
 			rt.kycHandler.StartSmileIDSession(w, r, userID)
 		case path == "/api/kyc/submit" || path == "/api/kyc/verify":
@@ -446,6 +531,18 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.DismissReport(w, r, userID)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend":
 					rt.adminHandler.SuspendUser(w, r, userID)
+				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
+					rt.kycHandler.AdminRequestReverification(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
+					rt.identityAdmin.Lookup(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/payout-accounts/review" && r.Method == http.MethodGet:
+					rt.identityAdmin.PayoutReviews(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
+					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
+					rt.identityAdmin.RecoveryRequests(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
+					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
@@ -459,4 +556,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			handlers.JSONError(w, http.StatusNotFound, "Endpoint not found")
 		}
 	})).ServeHTTP(w, r)
+}
+
+// kycHandoffAllowedPaths are the only endpoints a phone handoff session may use.
+var kycHandoffAllowedPaths = map[string]bool{
+	"/api/auth/me":             true,
+	"/api/users/me":            true,
+	"/api/auth/logout":         true,
+	"/api/kyc/status":          true,
+	"/api/kyc/history":         true,
+	"/api/kyc/smile/session":   true,
+	"/api/kyc/smile/submitted": true,
 }
