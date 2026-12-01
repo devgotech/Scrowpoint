@@ -33,8 +33,11 @@ const (
 )
 
 var (
-	ErrTwoFactorRequired  = errors.New("enter the 6-digit code from your authenticator app")
-	ErrTwoFactorInvalid   = errors.New("that code isn't valid; check your authenticator app and try again")
+	ErrTwoFactorRequired = errors.New("enter the 6-digit code from your authenticator app")
+	ErrTwoFactorInvalid  = errors.New("that code isn't valid; check your authenticator app and try again")
+	// ErrTwoFactorReused: the code was right but has already been used. Each
+	// code works once, so the user just waits for the next one.
+	ErrTwoFactorReused    = errors.New("that code was already used; wait for the next code in your authenticator app (up to 30 seconds) and enter that one")
 	ErrTwoFactorNotSetUp  = errors.New("start two-factor setup first")
 	ErrTwoFactorAlreadyOn = errors.New("two-factor sign-in is already on")
 	ErrTwoFactorOff       = errors.New("two-factor sign-in isn't on")
@@ -109,25 +112,31 @@ func normaliseRecoveryCode(code string) string {
 // checkSecondFactorLocked verifies an authenticator or recovery code,
 // consuming recovery codes and refusing reused authenticator codes.
 func (s *AuthService) checkSecondFactorLocked(userID uuid.UUID, code string) bool {
+	return s.secondFactorErrorLocked(userID, code) == nil
+}
+
+// secondFactorErrorLocked is checkSecondFactorLocked with the reason: nil,
+// ErrTwoFactorReused (right code, already used) or ErrTwoFactorInvalid.
+func (s *AuthService) secondFactorErrorLocked(userID uuid.UUID, code string) error {
 	state := s.TwoFactor[userID]
 	if state == nil || !state.Enabled {
-		return false
+		return ErrTwoFactorInvalid
 	}
 	if step := matchTOTP(state.Secret, code, time.Now()); step >= 0 {
 		if step <= state.LastStep {
-			return false
+			return ErrTwoFactorReused
 		}
 		state.LastStep = step
-		return true
+		return nil
 	}
 	hash := hashInvitationToken(normaliseRecoveryCode(code))
 	for i, h := range state.RecoveryHashes {
 		if subtle.ConstantTimeCompare([]byte(h), []byte(hash)) == 1 {
 			state.RecoveryHashes = append(state.RecoveryHashes[:i], state.RecoveryHashes[i+1:]...)
-			return true
+			return nil
 		}
 	}
-	return false
+	return ErrTwoFactorInvalid
 }
 
 // BeginTwoFactorSetup creates a new secret and returns it with the
@@ -215,10 +224,7 @@ func (s *AuthService) RequireSecondFactor(userID uuid.UUID, code string) error {
 	if strings.TrimSpace(code) == "" {
 		return ErrTwoFactorRequired
 	}
-	if !s.checkSecondFactorLocked(userID, code) {
-		return ErrTwoFactorInvalid
-	}
-	return nil
+	return s.secondFactorErrorLocked(userID, code)
 }
 
 // TwoFactorEnabled reports whether a user has 2FA on.
@@ -249,7 +255,11 @@ func (s *AuthService) CompleteMFALogin(sessionID uuid.UUID, code string) (*db.Us
 	if session == nil || session.Scope != SessionScopeMFA || session.IsRevoked || !time.Now().Before(session.ExpiresAt) {
 		return nil, nil, ErrMFASessionExpired
 	}
-	if !s.checkSecondFactorLocked(session.UserID, code) {
+	if err := s.secondFactorErrorLocked(session.UserID, code); err != nil {
+		if err == ErrTwoFactorReused {
+			// A correct but already-used code isn't a guess; don't count it.
+			return nil, nil, err
+		}
 		session.MFAAttempts++
 		if session.MFAAttempts >= mfaMaxAttempts {
 			session.IsRevoked = true

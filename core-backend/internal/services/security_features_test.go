@@ -149,8 +149,8 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	if err := auth.RequireSecondFactor(user.ID, ""); err != ErrTwoFactorRequired {
 		t.Fatalf("no code = %v", err)
 	}
-	if err := auth.RequireSecondFactor(user.ID, currentCode(t, secret)); err != ErrTwoFactorInvalid {
-		t.Fatalf("reused code = %v, want ErrTwoFactorInvalid", err)
+	if err := auth.RequireSecondFactor(user.ID, currentCode(t, secret)); err != ErrTwoFactorReused {
+		t.Fatalf("reused code = %v, want ErrTwoFactorReused", err)
 	}
 
 	// Sign-in: the session is held until the second step.
@@ -164,6 +164,11 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	}
 	if _, _, err := auth.CompleteMFALogin(session.ID, "111111"); err != ErrTwoFactorInvalid {
 		t.Fatalf("wrong second step = %v", err)
+	}
+	// A right but already-used code says so, and isn't counted as a guess.
+	attemptsBefore := session.MFAAttempts
+	if _, _, err := auth.CompleteMFALogin(session.ID, currentCode(t, secret)); err != ErrTwoFactorReused || session.MFAAttempts != attemptsBefore {
+		t.Fatalf("reused second step = %v, attempts %d -> %d", err, attemptsBefore, session.MFAAttempts)
 	}
 	// A recovery code works once.
 	if _, done, err := auth.CompleteMFALogin(session.ID, strings.ToLower(recovery[0])); err != nil || done.Scope != "" {

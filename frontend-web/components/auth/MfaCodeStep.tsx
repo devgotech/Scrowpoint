@@ -90,9 +90,14 @@ export function MfaCodeStep({
       />
 
       {error && (
-        <p role="alert" className="text-sm text-state-error-strong text-center">
-          {error}
-        </p>
+        <div role="alert" className="space-y-1 text-center">
+          <p className="text-sm text-state-error-strong">{error}</p>
+          {!useRecovery && /isn't valid/i.test(error) && (
+            <p className="text-xs text-ink/60">
+              Codes change every 30 seconds. If they keep failing, set your phone&apos;s date and time to automatic.
+            </p>
+          )}
+        </div>
       )}
 
       <button
