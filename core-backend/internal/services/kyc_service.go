@@ -1279,7 +1279,9 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	s.Mu.Lock()
 	s.Verifications[userID] = append(s.Verifications[userID], record)
 	s.Mu.Unlock()
-	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, reason)
+	safeReasonForLog := strings.ReplaceAll(reason, "\n", "")
+	safeReasonForLog = strings.ReplaceAll(safeReasonForLog, "\r", "")
+	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, safeReasonForLog)
 	return record, nil
 }
 
