@@ -54,4 +54,6 @@ jobs:
             exit 0
           fi
 
-          gh pr merge "${pr_number}" --repo "${REPOSITORY}" --auto --squash
+          # A merge commit (not squash) keeps dev's history on staging; squashing
+          # makes every later dev -> staging promotion conflict.
+          gh pr merge "${pr_number}" --repo "${REPOSITORY}" --auto --merge
