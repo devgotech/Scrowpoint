@@ -419,6 +419,12 @@ func (s *KYCService) StartSmileIDSession(
 // ErrKYCAlreadyApproved is returned when a verified user tries to start KYC again.
 var ErrKYCAlreadyApproved = errors.New("your identity is already verified")
 
+func sanitizeForLog(value string) string {
+	safe := strings.ReplaceAll(value, "\n", "")
+	safe = strings.ReplaceAll(safe, "\r", "")
+	return safe
+}
+
 // HandleSmileIDWebhook records a Smile ID result. Smile ID returns the
 // signature and timestamp inside the callback body; header values are used
 // when present.
@@ -501,7 +507,7 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 		status, known = smileIDLegacyResultStatus(event.ResultCode)
 		// Codes, not personal data, so they're safe to log for support.
 		log.Printf("[KYC] Smile ID result for session %s (job %s): %s %q",
-			sessionID, event.SmileJobID, event.ResultCode, event.ResultText)
+			sessionID, sanitizeForLog(event.SmileJobID), event.ResultCode, event.ResultText)
 		if !known {
 			// Smile ID also sends an ID-information callback per job; codes
 			// outside the decision table must not change the user's status.
