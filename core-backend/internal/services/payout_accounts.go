@@ -251,7 +251,9 @@ func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodI
 			}
 			m.NameMatchNote = fmt.Sprintf("%s by admin %s: %s", m.NameMatchStatus, adminID, reason)
 			m.UpdatedAt = time.Now()
-			log.Printf("[PAYOUT] Admin %s %s payout account %s: %s", adminID, m.NameMatchStatus, m.ID, reason)
+			logReason := strings.ReplaceAll(reason, "\n", "")
+			logReason = strings.ReplaceAll(logReason, "\r", "")
+			log.Printf("[PAYOUT] Admin %s %s payout account %s: %s", adminID, m.NameMatchStatus, m.ID, logReason)
 			updated := *m
 			return &updated, nil
 		}
