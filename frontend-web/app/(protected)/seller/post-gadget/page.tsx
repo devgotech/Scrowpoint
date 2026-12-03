@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { CLIENT_HEADERS } from "@/lib/api";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -197,17 +198,11 @@ export default function PostGadgetPage({
     setIsSubmitting(true);
     setPublishError(null);
     try {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("sp_auth_token") ||
-            localStorage.getItem("sp_access_token") ||
-            localStorage.getItem("sp_access_token")
-          : null;
       const res = await fetch("/api/listings", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...CLIENT_HEADERS,
         },
         body: JSON.stringify({
           title: `${brand} ${model} ${storage} ${color}`,

@@ -12,6 +12,8 @@
  * - Robust error handling with descriptive exceptions.
  */
 
+import { CLIENT_HEADERS } from "@/lib/api";
+
 export interface PresignRequestPayload {
   fileType: string;
   fileSize: number;
@@ -135,12 +137,6 @@ export async function uploadToPresignedUrl(
   const endpoint = options?.presignEndpoint || "/api/media/presign";
   const fileType = file.type || "application/octet-stream";
   const fileName = file.name;
-  const token =
-    typeof window === "undefined"
-      ? null
-      : localStorage.getItem("sp_auth_token") ||
-        localStorage.getItem("sp_access_token") ||
-        localStorage.getItem("sp_access_token");
 
   // --------------------------------------------------------------------------
   // Step 1: Request presigned S3 URL from Go backend
@@ -153,9 +149,9 @@ export async function uploadToPresignedUrl(
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...CLIENT_HEADERS,
       },
-      credentials: "include",
+      credentials: "same-origin",
       signal: options?.signal,
       body: JSON.stringify({
         fileType,
@@ -213,9 +209,9 @@ export async function uploadToPresignedUrl(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...CLIENT_HEADERS,
     },
-    credentials: "include",
+    credentials: "same-origin",
     signal: options?.signal,
     body: JSON.stringify({
       key: presignData.key || presignData.s3Key,

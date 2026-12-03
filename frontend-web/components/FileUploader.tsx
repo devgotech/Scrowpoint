@@ -56,8 +56,33 @@ export interface FileUploaderProps {
   className?: string;
 }
 
-function readVideoDuration(file: File): Promise<number> {
+/**
+ * A same-origin blob: URL for a picked video file. Only blob: URLs that the
+ * browser itself created are ever handed to a media element, never a URL
+ * built from file data (no javascript:, data: or remote URLs).
+ */
+function videoBlobUrl(file: File): string | null {
+  if (!file.type.startsWith("video/")) return null;
   const objectUrl = URL.createObjectURL(file);
+  let parsed: URL;
+  try {
+    parsed = new URL(objectUrl);
+  } catch {
+    URL.revokeObjectURL(objectUrl);
+    return null;
+  }
+  if (parsed.protocol !== "blob:" || !objectUrl.startsWith(`blob:${window.location.origin}/`)) {
+    URL.revokeObjectURL(objectUrl);
+    return null;
+  }
+  return objectUrl;
+}
+
+function readVideoDuration(file: File): Promise<number> {
+  const objectUrl = videoBlobUrl(file);
+  if (!objectUrl) {
+    return Promise.reject(new Error("Only video files can be uploaded here."));
+  }
   const video = document.createElement("video");
   video.preload = "metadata";
   video.src = objectUrl;

@@ -135,7 +135,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, x-paystack-signature, Response-Signature, Response-Timestamp")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Scrowpoint-Client, x-paystack-signature, Response-Signature, Response-Timestamp")
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")

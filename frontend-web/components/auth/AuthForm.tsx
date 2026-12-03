@@ -27,7 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
-import { setAuthSession } from "@/lib/api";
+import { markAuthSession } from "@/lib/api";
 import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
 import { MfaRequiredError } from "@/components/providers/AuthContext";
 
@@ -424,8 +424,8 @@ export function AuthForm({
         typeof backendUser.name === "string" ? backendUser.name : cleanName;
 
       if (payload.data?.token) {
-        // Stores the token and the session cookie that proxy.ts checks on protected routes.
-        setAuthSession(payload.data.token, backendUser);
+        // The backend set the httpOnly session cookie; keep only the signed-in flag.
+        markAuthSession();
       }
       setIsPreviewAccount(false);
       setUser({

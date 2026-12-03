@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthContext";
 import { MinimalistAuthFooter } from "@/components/footers";
-import { authApi, setAuthSession } from "@/lib/api";
+import { authApi, markAuthSession } from "@/lib/api";
 
 export default function MediatorInvitationPage() {
   return (
@@ -40,7 +40,8 @@ function MediatorInvitationForm() {
       return;
     }
 
-    setAuthSession(authToken);
+    // The backend set the httpOnly session cookie; keep only the signed-in flag.
+    markAuthSession();
     setUser({
       id: user.id,
       email: user.email,

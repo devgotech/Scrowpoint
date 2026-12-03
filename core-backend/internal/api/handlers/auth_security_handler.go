@@ -74,7 +74,7 @@ func (h *AuthHandler) CompleteMFALogin(w http.ResponseWriter, r *http.Request, s
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
 }
 
 // TwoFactorSetup handles POST /api/auth/2fa/setup.

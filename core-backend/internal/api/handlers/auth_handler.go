@@ -168,7 +168,7 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 		verificationCodePreview = verificationCode
 	}
 
-	JSONSuccess(w, http.StatusCreated, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusCreated, AuthResponseData{
 		User:                    user,
 		Token:                   token,
 		ExpiresAt:               time.Now().Add(ttl),
@@ -231,7 +231,7 @@ func (h *AuthHandler) AcceptMediatorInvitation(w http.ResponseWriter, r *http.Re
 		JSONError(w, http.StatusInternalServerError, "Failed to issue security token")
 		return
 	}
-	JSONSuccess(w, http.StatusCreated, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusCreated, AuthResponseData{
 		User:      authenticatedUser,
 		Token:     token,
 		ExpiresAt: session.ExpiresAt,
@@ -266,7 +266,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{
 		User:      user,
 		Token:     token,
 		ExpiresAt: sess.ExpiresAt,
@@ -321,7 +321,7 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
 }
 
 // facebookAppCredentials returns the Facebook app ID and secret, treating the
@@ -382,7 +382,7 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
 }
 
 // CreateKYCHandoff returns a single-use link (shown as a QR code) that lets
@@ -440,7 +440,7 @@ func (h *AuthHandler) RedeemKYCHandoff(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
 }
 
 // IsKYCOnlySession reports whether a session came from a phone handoff.
@@ -523,7 +523,7 @@ func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{
 		User:      user,
 		Token:     token,
 		ExpiresAt: sess.ExpiresAt,
@@ -532,6 +532,7 @@ func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID) {
 	_ = h.authService.Logout(r.Context(), sessionID)
+	ClearSessionCookie(w, r)
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Logged out successfully"})
 }
 
