@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "tw-animate-css"; /* animate-in / fade-in / zoom-in / slide-in-from-* used by dialogs, menus, toasts */
 
 /* ==========================================================================
    SCROWPOINT DESIGN SYSTEM — single source of truth
@@ -47,6 +48,7 @@
   --font-mono: "Space Grotesk", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-inter: var(--font-secondary);
   --font-space-mono: var(--font-mono);
+  --font-heading: var(--font-primary);   /* font-heading — dialog & drawer titles (shadcn) */
 
   /* Small UI text sizes (Tailwind's own text-xs … text-9xl still apply above these) */
   --text-micro: 9px;     /* text-micro   — tiny tags, stamps */
