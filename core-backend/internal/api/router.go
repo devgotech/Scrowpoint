@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"core-backend/internal/api/docs"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
 	"core-backend/internal/db"
@@ -146,6 +147,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// API docs (public, read-only): Swagger UI at /docs, the spec at
+	// /openapi.json and /openapi.yaml. The spec is public data, so it is
+	// served to any origin without credentials.
+	if docs.IsDocsPath(path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		w.Header().Del("Access-Control-Allow-Credentials")
+		docs.Handler(w, r)
+		return
+	}
+
 	// Health Probes & Root
 	if path == "/health" || path == "/api/health" || path == "/" {
 		paystackSecret := os.Getenv("PAYSTACK_SECRET_KEY")
@@ -269,8 +279,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Nigerian Bank Account Name Enquiry / NUBAN Resolution (supports public or authenticated calls)
-	if path == "/api/payments/paystack/resolve-account" && r.Header.Get("Authorization") == "" {
+	// Nigerian Bank Account Name Enquiry / NUBAN Resolution. Anonymous calls get a
+	// plain lookup; signed-in calls (Bearer header or session cookie) go through
+	// the authenticated route, which also matches the name to the verified legal name.
+	if path == "/api/payments/paystack/resolve-account" && !hasSessionCredentials(r) {
 		rt.paymentHandler.ResolveBankAccount(w, r, uuid.Nil)
 		return
 	}
@@ -300,9 +312,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Allow Escrow Room P2P Trade Chat when accessed without Bearer token ONLY in development preview mode
-	if len(parts) == 4 && parts[0] == "api" && parts[1] == "orders" && parts[3] == "messages" && r.Header.Get("Authorization") == "" {
-		if os.Getenv("ENV") != "production" {
+	// Escrow room trade chat without any sign-in: only for local development
+	// previews (ENV=development). Signed-in calls (Bearer or session cookie) go
+	// through the authenticated route, which limits a real order's chat to its
+	// buyer, seller and staff.
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "orders" && parts[3] == "messages" && !hasSessionCredentials(r) {
+		if os.Getenv("ENV") == "development" {
 			rt.orderHandler.HandleOrderMessages(w, r, uuid.Nil)
 			return
 		}
@@ -567,4 +582,15 @@ var kycHandoffAllowedPaths = map[string]bool{
 	"/api/kyc/history":         true,
 	"/api/kyc/smile/session":   true,
 	"/api/kyc/smile/submitted": true,
+}
+
+// hasSessionCredentials reports whether a request carries sign-in credentials:
+// an Authorization header or the httpOnly session cookie. Routes that have both
+// an anonymous and a signed-in form use it to pick the signed-in one.
+func hasSessionCredentials(r *http.Request) bool {
+	if r.Header.Get("Authorization") != "" {
+		return true
+	}
+	cookie, err := r.Cookie(handlers.SessionCookieName)
+	return err == nil && cookie.Value != ""
 }

@@ -105,7 +105,8 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"paystack webhook", http.MethodPost, "/api/payments/webhook", "{}", "", http.StatusBadRequest},
 		{"public listing search", http.MethodGet, "/api/listings", "", "", http.StatusOK},
 		{"public listing detail", http.MethodGet, "/api/listings/" + id, "", "", http.StatusNotFound},
-		{"development order chat", http.MethodGet, "/api/orders/" + id + "/messages", "", "", http.StatusOK},
+		// Anonymous trade chat only exists when ENV=development; this suite runs with ENV=test.
+		{"anonymous order chat outside development", http.MethodGet, "/api/orders/" + id + "/messages", "", "", http.StatusUnauthorized},
 		{"missing auth", http.MethodGet, "/api/auth/me", "", "", http.StatusUnauthorized},
 
 		{"media presign", http.MethodPost, "/api/media/presign", "{", buyerToken, http.StatusBadRequest},
