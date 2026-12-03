@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useId, useRef, useState } from "react";
+import { CLIENT_HEADERS } from "@/lib/api";
 import {
   AlertTriangle,
   Camera,
@@ -156,13 +157,7 @@ export function ChatMessageList({
     let isMounted = true;
     const loadOrderMessages = async () => {
       try {
-        const token =
-          typeof window !== "undefined"
-            ? localStorage.getItem("sp_access_token") ||
-              localStorage.getItem("sp_access_token")
-            : null;
-        const headers: Record<string, string> = {};
-        if (token) headers["Authorization"] = `Bearer ${token}`;
+        const headers: Record<string, string> = { ...CLIENT_HEADERS };
 
         const res = await fetch(
           `/api/orders/${encodeURIComponent(orderId)}/messages`,
@@ -277,15 +272,10 @@ export function ChatMessageList({
     }, 80);
 
     try {
-      const token =
-        typeof window !== "undefined"
-          ? localStorage.getItem("sp_access_token") ||
-            localStorage.getItem("sp_access_token")
-          : null;
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
+        ...CLIENT_HEADERS,
       };
-      if (token) headers["Authorization"] = `Bearer ${token}`;
 
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/messages`,

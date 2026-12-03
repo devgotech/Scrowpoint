@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
-import { kycApi, setAuthSession } from "@/lib/api";
+import { kycApi, markAuthSession } from "@/lib/api";
 
 /**
  * Phone landing page for "Use your phone" on /verify-identity. Exchanges the
@@ -11,7 +10,6 @@ import { kycApi, setAuthSession } from "@/lib/api";
  * verify page in phone mode. Public on purpose: the phone isn't signed in yet.
  */
 export default function KycHandoffPage() {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
@@ -37,10 +35,12 @@ export default function KycHandoffPage() {
         );
         return;
       }
-      setAuthSession(res.data.token, res.data.user ? { ...res.data.user } : undefined);
-      router.replace("/verify-identity?device=phone");
+      // The backend set the httpOnly session cookie for this phone. A full
+      // load lets the app read the signed-in user from it.
+      markAuthSession();
+      window.location.replace("/verify-identity?device=phone");
     })();
-  }, [router]);
+  }, []);
 
   return (
     <main className="min-h-screen bg-paper text-ink flex items-center justify-center px-4 font-secondary">

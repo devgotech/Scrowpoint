@@ -9,7 +9,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from "react";
-import { authApi, clearAuthSession, getAuthToken, setAuthSession } from "@/lib/api";
+import { authApi, clearAuthSession, CLIENT_HEADERS, hasAuthSession, markAuthSession } from "@/lib/api";
 import { isProtectedPath } from "@/lib/protected-routes";
 
 /**
@@ -160,7 +160,8 @@ function completeSignIn(
       (responseUser.email_verified ? new Date().toISOString() : null),
   };
 
-  if (token) setAuthSession(token, { ...responseUser });
+  // The backend has set the httpOnly session cookie; only a flag is kept here.
+  if (token) markAuthSession();
   return authenticatedUser;
 }
 
@@ -241,11 +242,11 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     window.dispatchEvent(new Event("scrowpoint-auth-change"));
   }, []);
 
-  // Re-reads the signed-in user from the backend (with the bearer token), so
+  // Re-reads the signed-in user from the backend (with the session cookie), so
   // things that change server-side, like KYC status, show up without a new
   // sign-in. Local-only fields such as avatarUrl are kept.
   const fetchCurrentUser = useCallback(async () => {
-    if (!getAuthToken()) return;
+    if (!hasAuthSession()) return;
     try {
       setIsLoading(true);
       const res = await authApi.getMe();
@@ -392,14 +393,13 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
   );
 
   const logout = useCallback(async () => {
-    // The backend revokes the session named by the bearer token, so it must be sent.
-    const token = getAuthToken();
+    // The backend revokes the session in the httpOnly cookie and clears it.
     try {
-      if (token) {
+      if (hasAuthSession()) {
         await fetch("/api/auth/logout", {
           method: "POST",
-          credentials: "include",
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: "same-origin",
+          headers: { ...CLIENT_HEADERS },
         });
       }
     } catch {

@@ -1,7 +1,7 @@
 /**
  * Scrowpoint Centralized Typed API Client
  * Connects the Next.js frontend to the Go Core Backend (/api/*)
- * with automatic Bearer token injection and graceful offline/preview fallback.
+ * using the httpOnly session cookie and graceful offline/preview fallback.
  */
 
 export interface ApiEnvelope<T> {
@@ -10,47 +10,45 @@ export interface ApiEnvelope<T> {
   data?: T;
 }
 
-export function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return (
-    localStorage.getItem("sp_auth_token") ||
-    localStorage.getItem("sp_access_token") ||
-    localStorage.getItem("sp_access_token") ||
-    null
-  );
+// The session token lives only in an httpOnly cookie ("sp_token") set by the
+// backend, so scripts on the page can never read or leak it. The browser sends
+// it with every same-origin /api request. The non-secret "sp_session" flag
+// below just tells the UI (and the route guard) that someone is signed in.
+
+const SESSION_FLAG = "sp_session";
+// Older builds kept the token and raw sign-in responses in browser storage.
+const LEGACY_STORAGE_KEYS = ["sp_auth_token", "sp_access_token", "sp_user"];
+
+/** Header the backend requires on cookie-authenticated requests that change data. */
+export const CLIENT_HEADERS: Readonly<Record<string, string>> = { "X-Scrowpoint-Client": "web" };
+
+/** True when this browser has a signed-in session (the flag, not the token). */
+export function hasAuthSession(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split("; ").some((c) => c.startsWith(`${SESSION_FLAG}=`) && c.length > SESSION_FLAG.length + 1);
 }
 
-export function setAuthSession(token: string, user?: Record<string, unknown>) {
+/** Marks the browser as signed in after the backend has set the session cookie. */
+export function markAuthSession() {
   if (typeof window === "undefined") return;
-  localStorage.setItem("sp_auth_token", token);
-  localStorage.setItem("sp_access_token", token);
-  localStorage.setItem("sp_access_token", token);
-  if (user) {
-    localStorage.setItem("sp_user", JSON.stringify(user));
-    localStorage.setItem("sp_auth_user", JSON.stringify(user));
-  }
-
-  // Synchronize session cookie for Next.js middleware route protection
-  const isSecure = window.location.protocol === "https:";
-  document.cookie = `sp_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax${isSecure ? "; Secure" : ""}`;
-  document.cookie = `sp_session=active; path=/; max-age=604800; SameSite=Lax${isSecure ? "; Secure" : ""}`;
+  for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${SESSION_FLAG}=1; Path=/; Max-Age=604800; SameSite=Lax${secure}`;
 }
 
+/** Forgets the local session (the backend clears the httpOnly cookie on logout). */
 export function clearAuthSession() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("sp_auth_token");
-  localStorage.removeItem("sp_access_token");
-  localStorage.removeItem("sp_access_token");
-  localStorage.removeItem("sp_user");
-  localStorage.removeItem("sp_auth_user");
-
-  // Invalidate session cookies
-  document.cookie = "sp_token=; path=/; max-age=0; SameSite=Lax";
-  document.cookie = "sp_session=; path=/; max-age=0; SameSite=Lax";
+  for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
+  window.localStorage.removeItem("sp_auth_user");
+  document.cookie = `${SESSION_FLAG}=; Path=/; Max-Age=0; SameSite=Lax`;
+  // A script-readable token cookie written by older builds (httpOnly ones are
+  // untouched by this and are cleared by the backend instead).
+  document.cookie = "sp_token=; Path=/; Max-Age=0; SameSite=Lax";
 }
 
 /**
- * Core HTTP wrapper that attaches JWT Authorization header, parses JSON envelopes,
+ * Core HTTP wrapper that sends the session cookie and client header, parses JSON envelopes,
  * and returns `{ ok, data, error, status }` without throwing on network unreachable
  * so preview environments can seamlessly fall back.
  */
@@ -60,25 +58,23 @@ export async function apiFetch<T = unknown>(
 ): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
 
-  const token = getAuthToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...CLIENT_HEADERS,
     ...(options.headers as Record<string, string> | undefined),
   };
-
-  if (token && !headers["Authorization"]) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
+  const signedIn = hasAuthSession();
 
   try {
     const res = await fetch(normalizedPath, {
       ...options,
       headers,
+      credentials: "same-origin",
     });
 
     // The backend ended this session (signed out elsewhere, revoked, or the
     // inactivity lock): clear it and send the user to sign in again.
-    if (res.status === 401 && token && typeof window !== "undefined") {
+    if (res.status === 401 && signedIn && typeof window !== "undefined") {
       const text = await res.clone().text();
       if (text.includes("Session expired or revoked")) {
         clearAuthSession();
