@@ -3,11 +3,17 @@
 #
 # Use this Blueprint to deploy the Go Core Backend and Python Media Service
 # on Render ("New +" -> "Blueprint" -> Connect your repository).
+#
+# Every variable below is read by the code. Secrets and per-environment values
+# use `sync: false`: Render asks for them when a service is created and never
+# overwrites what is already set in the dashboard. The same core-backend
+# settings apply to staging and production; only the values differ
+# (ENV=staging vs production, test vs live keys, separate Neon databases).
 # ============================================================================
 
 services:
   # --------------------------------------------------------------------------
-  # 1. CORE ESCROW & STATE MACHINE BACKEND (Go 1.26 Docker Service)
+  # 1. CORE ESCROW & STATE MACHINE BACKEND (Go Docker Service)
   # --------------------------------------------------------------------------
   - type: web
     name: scrowpoint-core-backend
@@ -17,56 +23,110 @@ services:
     plan: starter
     healthCheckPath: /health
     envVars:
+      # --- Runtime ---
       - key: PORT
         value: 8080
+      # "staging" or "production". Anything but "development" turns on secure
+      # cookies and turns off development shortcuts.
       - key: ENV
-        value: production
-      # Set this to Neon's pooled connection string in the Render dashboard.
+        sync: false
+
+      # --- Database (Neon) ---
+      # Pooled connection string (host contains "-pooler"), ?sslmode=require.
       - key: DATABASE_URL
         sync: false
-      # Set this to Neon's direct connection string for startup migrations.
+      # Direct connection string, used for startup migrations.
       - key: DATABASE_URL_UNPOOLED
         sync: false
+
+      # --- Sessions ---
+      # Signs sign-in tokens; the media service must use the same value.
       - key: JWT_SECRET
         generateValue: true
-      - key: JWT_EXPIRATION_HOURS
-        value: 168
+
+      # --- Website address ---
+      # Public URL of the frontend (email links, KYC phone hand-off QR code).
+      - key: FRONTEND_BASE_URL
+        sync: false
+      # Comma-separated list of allowed browser origins (the frontend URL(s)).
+      - key: CORS_ALLOWED_ORIGIN
+        sync: false
+
+      # --- First admin (created on start-up only when no admin exists) ---
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      # At least 12 characters.
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+
+      # --- Paystack (sk_test_ on staging, sk_live_ on production) ---
       - key: PAYSTACK_SECRET_KEY
         sync: false
-      - key: PAYSTACK_PUBLIC_KEY
-        sync: false
+      - key: PAYSTACK_API_BASE_URL
+        value: https://api.paystack.co
+
+      # --- Smile ID identity verification ---
       - key: SMILE_ID_PARTNER_ID
         sync: false
       - key: SMILE_ID_API_KEY
         sync: false
-      - key: MEDIA_SERVICE_URL
-        fromService:
-          type: web
-          name: scrowpoint-media-service
-          envVarKey: RENDER_EXTERNAL_URL
+      # "sandbox" on staging, "production" on production.
+      - key: SMILE_ID_ENVIRONMENT
+        sync: false
+      # https://<this service's URL>/api/kyc/smile/webhook
+      - key: SMILE_ID_CALLBACK_URL
+        sync: false
+      # Sandbox only: force a test outcome (clear, high_risk, ...). Leave empty in production.
+      - key: SMILE_ID_SANDBOX_OUTCOME
+        sync: false
+
+      # --- Social sign-in (empty = that button shows "coming soon") ---
+      - key: GOOGLE_OAUTH_CLIENT_ID
+        sync: false
+      - key: FACEBOOK_APP_ID
+        sync: false
+      - key: FACEBOOK_APP_SECRET
+        sync: false
+
+      # --- Email (required outside development; sign-up fails without it) ---
+      # Resend: host smtp.resend.com, port 465, user "resend", password = API key.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      # A sender on a verified domain, e.g. "Scrowpoint <no-reply@scrowpoint.com>".
+      - key: SMTP_FROM_EMAIL
+        sync: false
+
+      # --- Uploads (S3 or Cloudflare R2) ---
       - key: S3_PRIVATE_BUCKET_NAME
         sync: false
+      # AWS region, or "auto" for R2.
       - key: S3_REGION
         sync: false
+      # R2 only: https://<account id>.r2.cloudflarestorage.com. Leave unset for AWS S3.
       - key: S3_ENDPOINT_URL
         sync: false
       - key: AWS_ACCESS_KEY_ID
         sync: false
       - key: AWS_SECRET_ACCESS_KEY
         sync: false
+      # Largest dispute-evidence video upload, in MB (defaults to 100).
       - key: MAX_VIDEO_UPLOAD_MB
         value: "100"
-      # SEC-10: Restrict CORS to your deployed frontend domain
-      - key: CORS_ALLOWED_ORIGIN
-        sync: false
-      # SEC-02 & SEC-03: Ensure dev bypasses are explicitly disabled
+
+      # --- Development-only switches: keep off ---
       - key: ALLOW_DEV_MOCK_PAYMENTS
         value: "false"
       - key: SEED_DEV_ADMIN
         value: "false"
 
   # --------------------------------------------------------------------------
-  # 2. MEDIA & EXIF-STRIPPING MICROSERVICE (Python 3.11 FastAPI Docker Service)
+  # 2. MEDIA & EXIF-STRIPPING MICROSERVICE (Python FastAPI Docker Service)
   # --------------------------------------------------------------------------
   - type: web
     name: scrowpoint-media-service
@@ -78,36 +138,49 @@ services:
     envVars:
       - key: PORT
         value: 8000
+      - key: HOST
+        value: 0.0.0.0
       - key: ENVIRONMENT
         value: production
-      - key: STORAGE_BACKEND
-        value: s3
-      - key: LOCAL_STORAGE_DIR
-        value: /var/data/scrowpoint_media
+      # Must equal the core backend's JWT_SECRET (it verifies the same tokens).
       - key: JWT_SECRET
         fromService:
           type: web
           name: scrowpoint-core-backend
           envVarKey: JWT_SECRET
-      - key: STRIP_EXIF
-        value: "true"
-      - key: MAX_UPLOAD_SIZE_MB
-        value: "15"
+      # The frontend URL(s), comma-separated.
       - key: CORS_ALLOWED_ORIGIN
         sync: false
-      # Use separate buckets. For R2, set S3_ENDPOINT_URL to the account R2 endpoint
-      # and S3_REGION to "auto". For AWS S3, leave S3_ENDPOINT_URL unset.
-      - key: AWS_ACCESS_KEY_ID
+
+      # --- Storage ---
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: LOCAL_STORAGE_DIR
+        value: /var/data/scrowpoint_media
+      # Use separate buckets. For R2, set S3_ENDPOINT_URL to the account R2
+      # endpoint and S3_REGION to "auto". For AWS S3, leave S3_ENDPOINT_URL unset.
+      - key: S3_PUBLIC_BUCKET_NAME
         sync: false
-      - key: AWS_SECRET_ACCESS_KEY
+      - key: S3_PRIVATE_BUCKET_NAME
         sync: false
       - key: S3_REGION
         sync: false
       - key: S3_ENDPOINT_URL
         sync: false
-      - key: S3_PUBLIC_BUCKET_NAME
+      - key: AWS_ACCESS_KEY_ID
         sync: false
-      - key: S3_PRIVATE_BUCKET_NAME
+      - key: AWS_SECRET_ACCESS_KEY
         sync: false
+      # Public URL of the public bucket or CDN in front of it.
       - key: CDN_BASE_URL
         sync: false
+
+      # --- Image processing ---
+      - key: STRIP_EXIF
+        value: "true"
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "15"
+      - key: MAX_IMAGE_DIMENSION_PX
+        value: "2048"
+      - key: COMPRESSION_QUALITY
+        value: "85"
