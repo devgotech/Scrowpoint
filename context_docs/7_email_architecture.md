@@ -31,6 +31,12 @@ Rules:
 
 Start with one paid user; everything else is a free alias or group. Turn an alias into a shared group when there is a team.
 
+**Set up (4 Dec 2026): Zoho Mail Lite, one user `james@scrowpoint.com`.**
+- Aliases on that user: `hello`, `support`, `disputes`, `payments`, `security`, `legal`, `privacy`, `admin`, `dmarc` (display names "Scrowpoint …").
+- `postmaster@` and `abuse@` are reserved by Zoho as user aliases, so they are **groups** ("Everyone" can send, James as member).
+- DNS in Cloudflare (checked): MX `mx/mx2/mx3.zoho.com` (10/20/50), SPF `v=spf1 include:zohomail.com ~all` (the only SPF record), DKIM `zmail._domainkey`, DMARC `v=DMARC1; p=none; rua=mailto:dmarc@scrowpoint.com`, Zoho verification TXT. The old Namecheap forwarding MX records are removed.
+- Sending and receiving tested, including mail to the `hello@` alias.
+
 | Inbox | Purpose | Owner | Phase |
 |---|---|---|---|
 | `hello@` | General enquiries; replies to welcome and waitlist emails | Founder / ops | 1 |
@@ -94,8 +100,8 @@ Per category `X` (`SECURITY`, `ORDERS`, `PAYMENTS`, `VERIFICATION`, `DISPUTES`, 
 
 ## 7. Rollout checklist
 
-1. Resend: confirm `mail.scrowpoint.com` shows **Verified**.
-2. Workspace or Zoho: create the phase-1 inboxes and aliases; add its DNS records in Cloudflare (one root SPF record; add root DMARC).
+1. ✅ Resend: `mail.scrowpoint.com` shows **Verified** (4 Dec 2026).
+2. ✅ Zoho Mail: phase-1 inboxes and aliases created; DNS records in Cloudflare; send and receive tested; two-factor sign-in on for the super administrator (4 Dec 2026).
 3. Render (production): set `SMTP_*` to Resend, then the per-category `SMTP_FROM_*` / `SMTP_REPLY_TO_*` values from section 3.
 4. Render (staging): keep Mailtrap; per-category variables are optional there.
 5. Build the planned emails category by category, starting with `orders` and `payments`.
