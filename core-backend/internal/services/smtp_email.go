@@ -15,17 +15,20 @@ import (
 	"time"
 )
 
+// EmailSender sends the app's emails. The message's category picks its From
+// address and Reply-To (see email_categories.go).
 type EmailSender interface {
 	Configured() bool
-	Send(context.Context, string, string, string) error
+	SendMessage(context.Context, EmailMessage) error
 }
 
 type SMTPEmailSender struct {
-	host     string
-	port     string
-	username string
-	password string
-	from     string
+	host       string
+	port       string
+	username   string
+	password   string
+	from       string
+	identities map[EmailCategory]emailIdentity
 }
 
 func NewSMTPEmailSenderFromEnv() *SMTPEmailSender {
@@ -33,35 +36,53 @@ func NewSMTPEmailSenderFromEnv() *SMTPEmailSender {
 	if port == "" {
 		port = "587"
 	}
+	from := strings.TrimSpace(os.Getenv("SMTP_FROM_EMAIL"))
 	return &SMTPEmailSender{
-		host:     strings.TrimSpace(os.Getenv("SMTP_HOST")),
-		port:     port,
-		username: strings.TrimSpace(os.Getenv("SMTP_USER")),
-		password: os.Getenv("SMTP_PASSWORD"),
-		from:     strings.TrimSpace(os.Getenv("SMTP_FROM_EMAIL")),
+		host:       strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		port:       port,
+		username:   strings.TrimSpace(os.Getenv("SMTP_USER")),
+		password:   os.Getenv("SMTP_PASSWORD"),
+		from:       from,
+		identities: loadEmailIdentities(from),
 	}
+}
+
+// identityFor returns the From and Reply-To for a category, falling back to
+// SMTP_FROM_EMAIL with no Reply-To.
+func (s *SMTPEmailSender) identityFor(category EmailCategory) emailIdentity {
+	if identity, ok := s.identities[category]; ok && identity.from != "" {
+		return identity
+	}
+	return emailIdentity{from: s.from}
 }
 
 func (s *SMTPEmailSender) Configured() bool {
 	return s.host != "" && s.port != "" && s.username != "" && s.password != "" && s.from != ""
 }
 
-func (s *SMTPEmailSender) Send(ctx context.Context, recipient, subject, body string) error {
+func (s *SMTPEmailSender) SendMessage(ctx context.Context, msg EmailMessage) error {
 	if !s.Configured() {
 		return errors.New("SMTP email delivery is not configured")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	from, err := mail.ParseAddress(s.from)
+	identity := s.identityFor(msg.Category)
+	from, err := mail.ParseAddress(identity.from)
 	if err != nil {
-		return fmt.Errorf("invalid SMTP_FROM_EMAIL: %w", err)
+		return fmt.Errorf("invalid From address for %s emails: %w", msg.Category, err)
 	}
-	toAddress, err := cleanRecipient(recipient)
+	replyTo := ""
+	if identity.replyTo != "" {
+		if replyTo, err = cleanRecipient(identity.replyTo); err != nil {
+			return fmt.Errorf("invalid Reply-To for %s emails (use a bare address): %w", msg.Category, err)
+		}
+	}
+	toAddress, err := cleanRecipient(msg.To)
 	if err != nil {
 		return err
 	}
-	message, err := buildEmailMessage(from, toAddress, subject, body)
+	message, err := buildEmailMessage(from, toAddress, replyTo, msg.Subject, msg.Body)
 	if err != nil {
 		return err
 	}
@@ -152,10 +173,11 @@ func cleanRecipient(recipient string) (string, error) {
 	return parsed.Address, nil
 }
 
-// buildEmailMessage assembles a plain-text message. The recipient must already
-// be a bare address from cleanRecipient; the subject may not contain control
-// characters, and the body's line endings are normalised to CRLF.
-func buildEmailMessage(from *mail.Address, toAddress, subject, body string) (string, error) {
+// buildEmailMessage assembles a plain-text message. The recipient and the
+// optional Reply-To must already be bare addresses from cleanRecipient; the
+// subject may not contain control characters, and the body's line endings are
+// normalised to CRLF.
+func buildEmailMessage(from *mail.Address, toAddress, replyTo, subject, body string) (string, error) {
 	for _, r := range subject {
 		if r < ' ' || r == 0x7f {
 			return "", errors.New("email subject contains invalid characters")
@@ -164,14 +186,20 @@ func buildEmailMessage(from *mail.Address, toAddress, subject, body string) (str
 	body = strings.ReplaceAll(body, "\r\n", "\n")
 	body = strings.ReplaceAll(body, "\r", "\n")
 	body = strings.ReplaceAll(body, "\n", "\r\n")
-	return strings.Join([]string{
+	headers := []string{
 		"From: " + from.String(),
 		"To: <" + toAddress + ">",
-		"Subject: " + mime.QEncoding.Encode("utf-8", subject),
+	}
+	if replyTo != "" {
+		headers = append(headers, "Reply-To: <"+replyTo+">")
+	}
+	headers = append(headers,
+		"Subject: "+mime.QEncoding.Encode("utf-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"Content-Transfer-Encoding: 8bit",
 		"",
 		body,
-	}, "\r\n"), nil
+	)
+	return strings.Join(headers, "\r\n"), nil
 }

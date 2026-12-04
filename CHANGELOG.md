@@ -6,6 +6,11 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **Email architecture** ([context_docs/7_email_architecture.md](context_docs/7_email_architecture.md)): the plan for inboxes on `scrowpoint.com` (Workspace/Zoho) and automated senders on `mail.scrowpoint.com` (Resend).
+- **Per-category email senders with Reply-To**: each email has a category (`security`, `orders`, `payments`, `verification`, `disputes`, `support`, `onboarding`, `internal`) that picks its From (`SMTP_FROM_<CATEGORY>`) and Reply-To (`SMTP_REPLY_TO_<CATEGORY>`), falling back to `SMTP_FROM_EMAIL`. All existing emails (verification codes, password reset, email change, account recovery) are tagged `security`. Reply-To addresses must be bare addresses.
+- **Email log and statistics**: every send is recorded (category, template, result, masked recipient) and persisted; per-day counts and the latest sends are at `GET /api/admin/email-stats?days=30` (admin). Each send also logs one `[EMAIL]` line.
+- **`security.txt`** at `/.well-known/security.txt` on the website, pointing to `security@scrowpoint.com`.
+
 - **Trade chat and account-name lookup work with the sign-in cookie**: both routes only looked for an `Authorization` header, so browser users (who now sign in with the `sp_token` cookie) got 401 in the escrow chat and the anonymous account lookup without the legal-name match. The cookie now counts as signed in.
 - **Trade chat is limited to the order's parties**: a real order's chat can only be read or posted to by its buyer, its seller, and admins/mediators (others get 403). Chat without signing in is only available when `ENV=development`; demo rooms such as `ORD-90210` still work there.
 

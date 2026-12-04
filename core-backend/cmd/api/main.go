@@ -99,7 +99,11 @@ func main() {
 	waitlistService := services.NewWaitlistService()
 	supportService := services.NewSupportService()
 
+	// Email log: per-category send counts and recent sends (masked), persisted
+	// with the other state and readable at GET /api/admin/email-stats.
+	emailLog := services.NewEmailLog()
 	persistentServices := services.PersistentServices{
+		EmailLog:      emailLog,
 		Auth:          authService,
 		Listings:      listingService,
 		Orders:        orderService,
@@ -202,7 +206,7 @@ func main() {
 		log.Fatalf("[FATAL] Initial PostgreSQL application state save failed: %v", err)
 	}
 
-	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv())
+	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog)
 	userHandler := handlers.NewUserHandler(userService)
 	kycHandler := handlers.NewKYCHandler(kycService)
 	listingHandler := handlers.NewListingHandler(listingService)
@@ -231,7 +235,9 @@ func main() {
 		mediaHandler,
 	)
 	router.RegisterExtendedHandlers(waitlistHandler, supportHandler)
-	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).WithEmail(authHandler.DeliverEmail))
+	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).
+		WithEmail(authHandler.DeliverEmail).
+		WithEmailLog(emailLog))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
 	persistingRouter := services.PersistingHandler(router, persistState)
 

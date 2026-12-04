@@ -26,6 +26,8 @@ type PersistentServices struct {
 	Notifications *NotificationService
 	Waitlist      *WaitlistService
 	Support       *SupportService
+	// EmailLog is optional (nil in tests that don't need it).
+	EmailLog *EmailLog
 }
 
 type authState struct {
@@ -207,6 +209,12 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	s.Support.mu.RUnlock()
 	if err != nil {
 		return nil, err
+	}
+
+	if s.EmailLog != nil {
+		if err := collect("email_log", s.EmailLog.exportState()); err != nil {
+			return nil, err
+		}
 	}
 
 	return states, nil
@@ -413,6 +421,14 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if support.TicketSeq != 0 {
 		s.Support.ticketSeq = support.TicketSeq
+	}
+
+	if s.EmailLog != nil {
+		var emailLog emailLogState
+		if err := restore("email_log", &emailLog); err != nil {
+			return err
+		}
+		s.EmailLog.restoreState(emailLog)
 	}
 
 	return nil

@@ -1,0 +1,8 @@
+# Scrowpoint security contact (RFC 9116).
+# Found a vulnerability? Please email us before disclosing it publicly.
+# We aim to reply within 3 business days. Please don't access other users' data,
+# disrupt the service, or run automated scans against production.
+Contact: mailto:security@scrowpoint.com
+Expires: 2027-11-30T23:00:00.000Z
+Preferred-Languages: en
+Canonical: https://www.scrowpoint.com/.well-known/security.txt

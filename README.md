@@ -64,7 +64,7 @@ scrowpoint_workspace/
 
 - **API and media service → Render**, from [`render.yaml`](render.yaml). Production deploys from `main` (`scrowpoint-core-backend-oxlt`, `scrowpoint-media-service-oxlt`); staging from `staging` (`scrowpoint-core-backend`, `scrowpoint-media-service`). Secrets are `sync: false`, so set them in each Render service's **Environment** page.
 - **Website → Vercel** (`frontend-web`). Its only variable is `CORE_BACKEND_URL`: `https://api.scrowpoint.com` for Production, `https://api-staging.scrowpoint.com` for the `staging` Preview. Redeploy after changing it; it's read at build time.
-- **Database → Neon** (separate staging and production branches). **Files → Cloudflare R2** (separate buckets). **Email → Resend** in production, Mailtrap on staging.
+- **Database → Neon** (separate staging and production branches). **Files → Cloudflare R2** (separate buckets). **Email → Resend** in production (sending from `mail.scrowpoint.com`), Mailtrap on staging. Each email category has its own sender and Reply-To; inboxes live on `scrowpoint.com`. See [context_docs/7_email_architecture.md](context_docs/7_email_architecture.md).
 - **DNS → Cloudflare.** `api` and `api-staging` are CNAMEs to the Render services and must stay **DNS only** (grey cloud).
 - **Provider dashboards**: the Smile ID callback and the Paystack webhook point at the API domain for each environment (`/api/kyc/smile/webhook`, `/api/payments/paystack/webhook`). Add both website origins to the Google OAuth client's authorized JavaScript origins.
 - Use Paystack **test** keys and Smile ID **sandbox** on staging; live keys and Smile ID production only on `main`.

@@ -168,14 +168,14 @@ func (h *AuthHandler) RequestEmailChange(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	previewCurrent, err := h.deliverEmail(r, currentEmail, "Confirm your Scrowpoint email change",
+	previewCurrent, err := h.deliverSecurityEmail(r, "email_change_current", currentEmail, "Confirm your Scrowpoint email change",
 		"Someone asked to change the sign-in email on your Scrowpoint account. If it was you, enter this code: "+
 			currentCode+". It expires in 10 minutes. If it wasn't you, ignore this email and change your password.")
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	previewNew, err := h.deliverEmail(r, req.NewEmail, "Verify your new Scrowpoint email",
+	previewNew, err := h.deliverSecurityEmail(r, "email_change_new", req.NewEmail, "Verify your new Scrowpoint email",
 		"Enter this code to confirm this address for your Scrowpoint account: "+newCode+". It expires in 10 minutes.")
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
@@ -217,7 +217,7 @@ func (h *AuthHandler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	// Tell the old address, so an unexpected change gets noticed. Best effort.
-	_, _ = h.deliverEmail(r, oldEmail, "Your Scrowpoint email was changed",
+	_, _ = h.deliverSecurityEmail(r, "email_changed_alert", oldEmail, "Your Scrowpoint email was changed",
 		"The sign-in email on your Scrowpoint account was changed to "+newEmail+
 			". If you didn't do this, contact Scrowpoint support immediately.")
 	user, err := h.authService.GetUserByID(r.Context(), userID)
@@ -228,10 +228,10 @@ func (h *AuthHandler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request,
 	JSONSuccess(w, http.StatusOK, user)
 }
 
-// DeliverEmail sends an email with the handler's sender (development without
-// SMTP returns preview=true instead of sending).
-func (h *AuthHandler) DeliverEmail(r *http.Request, to, subject, body string) (bool, error) {
-	return h.deliverEmail(r, to, subject, body)
+// DeliverEmail sends an email with the handler's sender and records it in the
+// email log (development without SMTP returns preview=true instead of sending).
+func (h *AuthHandler) DeliverEmail(r *http.Request, msg services.EmailMessage) (bool, error) {
+	return h.deliverEmail(r, msg)
 }
 
 // requestIP is the address a request appears to come from. It is evidence for
@@ -268,7 +268,7 @@ func (h *AuthHandler) StartAccountRecovery(w http.ResponseWriter, r *http.Reques
 	}
 	response := map[string]interface{}{"request": view, "email": maskEmail(email)}
 	if code != "" {
-		preview, err := h.deliverEmail(r, email, "Your Scrowpoint account recovery code",
+		preview, err := h.deliverSecurityEmail(r, "account_recovery_code", email, "Your Scrowpoint account recovery code",
 			"Someone signed in to your Scrowpoint account with your password and asked to remove two-step sign-in "+
 				"because the authenticator app and recovery codes were lost.\n\n"+
 				"If this was you, enter this code: "+code+" (it expires in 15 minutes). Our team will then review the request.\n\n"+

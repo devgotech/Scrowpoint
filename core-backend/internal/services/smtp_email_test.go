@@ -36,14 +36,14 @@ func TestCleanRecipientRejectsAnythingButABareAddress(t *testing.T) {
 func TestBuildEmailMessageKeepsHeadersFixed(t *testing.T) {
 	from := &mail.Address{Name: "Scrowpoint", Address: "no-reply@scrowpoint.com"}
 
-	if _, err := buildEmailMessage(from, "ada@example.com", "Hi\r\nBcc: eve@example.com", "body"); err == nil {
+	if _, err := buildEmailMessage(from, "ada@example.com", "", "Hi\r\nBcc: eve@example.com", "body"); err == nil {
 		t.Fatal("subject with CRLF accepted")
 	}
-	if _, err := buildEmailMessage(from, "ada@example.com", "Hi\x00", "body"); err == nil {
+	if _, err := buildEmailMessage(from, "ada@example.com", "", "Hi\x00", "body"); err == nil {
 		t.Fatal("subject with a control character accepted")
 	}
 
-	msg, err := buildEmailMessage(from, "ada@example.com", "Your code ✓", "Line one\nLine two\r\nBcc: not-a-header")
+	msg, err := buildEmailMessage(from, "ada@example.com", "", "Your code ✓", "Line one\nLine two\r\nBcc: not-a-header")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestBuildEmailMessageKeepsHeadersFixed(t *testing.T) {
 		t.Fatalf("body = %q", body)
 	}
 
-	plain, _ := buildEmailMessage(from, "ada@example.com", "Verify your email", "x")
+	plain, _ := buildEmailMessage(from, "ada@example.com", "", "Verify your email", "x")
 	if !strings.Contains(plain, "\r\nSubject: Verify your email\r\n") {
 		t.Fatalf("ASCII subject should stay readable: %q", plain)
 	}

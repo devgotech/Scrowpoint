@@ -98,8 +98,43 @@ services:
         sync: false
       - key: SMTP_PASSWORD
         sync: false
-      # A sender on a verified domain, e.g. "Scrowpoint <no-reply@scrowpoint.com>".
+      # A sender on a verified domain, e.g. "Scrowpoint <hello@mail.scrowpoint.com>".
       - key: SMTP_FROM_EMAIL
+        sync: false
+      # Per-category sender and Reply-To (context_docs/7_email_architecture.md).
+      # From must be on the Resend domain (mail.scrowpoint.com); Reply-To must be a
+      # bare address on scrowpoint.com. Unset From falls back to SMTP_FROM_EMAIL.
+      - key: SMTP_FROM_SECURITY
+        sync: false
+      - key: SMTP_REPLY_TO_SECURITY
+        sync: false
+      - key: SMTP_FROM_ORDERS
+        sync: false
+      - key: SMTP_REPLY_TO_ORDERS
+        sync: false
+      - key: SMTP_FROM_PAYMENTS
+        sync: false
+      - key: SMTP_REPLY_TO_PAYMENTS
+        sync: false
+      - key: SMTP_FROM_VERIFICATION
+        sync: false
+      - key: SMTP_REPLY_TO_VERIFICATION
+        sync: false
+      - key: SMTP_FROM_DISPUTES
+        sync: false
+      - key: SMTP_REPLY_TO_DISPUTES
+        sync: false
+      - key: SMTP_FROM_SUPPORT
+        sync: false
+      - key: SMTP_REPLY_TO_SUPPORT
+        sync: false
+      - key: SMTP_FROM_ONBOARDING
+        sync: false
+      - key: SMTP_REPLY_TO_ONBOARDING
+        sync: false
+      - key: SMTP_FROM_INTERNAL
+        sync: false
+      - key: SMTP_REPLY_TO_INTERNAL
         sync: false
 
       # --- Uploads (S3 or Cloudflare R2) ---

@@ -554,6 +554,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.PayoutReviews(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
 					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/email-stats" && r.Method == http.MethodGet:
+					rt.identityAdmin.EmailStats(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":

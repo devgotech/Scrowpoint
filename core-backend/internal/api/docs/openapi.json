@@ -4747,6 +4747,49 @@
           }
         }
       }
+    },
+    "/api/admin/email-stats": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Email sends per category, template and result",
+        "operationId": "emailStats",
+        "description": "Counts of emails the app sent (`sent`), previewed in development (`preview`) or failed to send (`failed`), by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day, plus the latest 50 sends with masked recipients.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            },
+            "description": "Window in days (1–365)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Totals, byCategory, byTemplate, daily counts and recent sends"
+          },
+          "400": {
+            "description": "days out of range"
+          },
+          "403": {
+            "description": "Not an admin"
+          }
+        }
+      }
     }
   }
 }
