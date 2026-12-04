@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -200,6 +201,10 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 
 	if r.Method == http.MethodGet {
 		msgs, err := h.orderService.GetOrderMessages(r.Context(), orderIDKey, userID)
+		if errors.Is(err, services.ErrOrderChatForbidden) {
+			JSONError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -216,6 +221,10 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 		}
 
 		msg, err := h.orderService.AddOrderMessage(r.Context(), orderIDKey, userID, req)
+		if errors.Is(err, services.ErrOrderChatForbidden) {
+			JSONError(w, http.StatusForbidden, err.Error())
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return

@@ -1,75 +1,103 @@
 ### ============================================================================
-### BUYER'S HIGH - VS CODE REST CLIENT API TEST SUITE
-### Extension: "REST Client" (humao.rest-client)
+### SCROWPOINT — API REQUESTS (VS Code "REST Client" extension: humao.rest-client)
 ### ============================================================================
 ###
-### ⚡ QUICK START INSTRUCTIONS (Solving 401 Unauthorized):
-### 
-### 1. HEALTH CHECKS:
-###    Click "Send Request" on # @name GoBackendHealth (No auth needed! Returns 200 OK)
+### HOW TO USE
+###  1. Pick the API under VARIABLES below (local by default).
+###  2. Click "Send Request" above a request. Requests marked (auth) use the token
+###     from the named sign-in request, e.g. {{LoginBuyer.response.body.data.token}},
+###     so send that sign-in first.
+###  3. Run the sections in order for the full escrow flow:
+###     health -> sign-up -> KYC -> listing -> order -> payment -> delivery -> dispute.
 ###
-### 2. BUYER FLOW:
-###    Step A: Send Request on # @name RegisterBuyer
-###    Step B: Send Request on # @name LoginBuyer
-###    Step C: Send Request on # @name GetBuyerProfile or # @name GetBuyerKYCStatus
-###            (Uses {{LoginBuyer.response.body.data.token}} directly!)
+### HOW AUTH WORKS (Dec 2026)
+###  - Sign-in responses set an httpOnly cookie `sp_token` AND return the token in
+###    the body. These requests send `Authorization: Bearer <token>` (wins over the
+###    cookie). Browsers use the cookie instead; cookie-authenticated POST/PUT/DELETE
+###    must also send `X-Scrowpoint-Client: web` (CSRF protection).
+###  - With two-step sign-in on, /api/auth/login returns
+###    {mfaRequired, mfaToken} instead of a session. That 10-minute token can ONLY
+###    call /api/auth/login/2fa, /api/auth/recovery*, and /api/auth/logout.
+###  - Email codes: with no SMTP configured in development, sign-up returns
+###    `verificationCodePreview`; otherwise the code arrives by email (Mailtrap on
+###    staging).
 ###
-### 3. SELLER FLOW:
-###    Step A: Send Request on # @name RegisterSeller
-###    Step B: Send Request on # @name LoginSeller
-###    Step C: Send Request on # @name GetSellerProfile or # @name CreateDraftListing
-###            (Uses {{LoginSeller.response.body.data.token}} directly!)
-###
-### 4. MANUAL TOKEN OVERRIDE (Optional):
-###    If you prefer to paste a JWT directly, paste it below and replace the header:
-###    # @manualToken = your_token_here
+### Fill in the placeholders marked <...>. Never put real passwords or keys here:
+### this file is committed.
 ### ============================================================================
 
+### ---------------------------------------------------------------- VARIABLES
 @baseUrl = http://localhost:8080
+# @baseUrl = https://api-staging.scrowpoint.com
+# Production: only read-only checks. Never create test data there.
+# @baseUrl = https://api.scrowpoint.com
 @mediaUrl = http://localhost:8000
 
+@buyerEmail = buyer.test@example.com
+@sellerEmail = seller.test@example.com
+@testPassword = Password123!
+# Local dev admin: DEV_ADMIN_EMAIL / DEV_ADMIN_PASSWORD from your root .env
+@adminEmail = <dev-admin-email>
+@adminPassword = <dev-admin-password>
 
-### ----------------------------------------------------------------------------
-### 1. SYSTEM HEALTH PROBES (Public - No Token Required)
-### ----------------------------------------------------------------------------
+@buyerToken = {{LoginBuyer.response.body.data.token}}
+@sellerToken = {{LoginSeller.response.body.data.token}}
+@adminToken = {{LoginAdmin.response.body.data.token}}
 
-# @name GoBackendHealth
+
+### ============================================================================
+### 1. HEALTH & CONFIG (public)
+### ============================================================================
+
+# @name ApiHealth
+# Paystack mode: mock / test / live / not_configured
 GET {{baseUrl}}/health
-Content-Type: application/json
 
 ###
 
-# @name GoBackendApiHealth
-GET {{baseUrl}}/api/health
-Content-Type: application/json
-
-###
-
-# @name GetPlatformConfig
+# @name PlatformConfig
+# Categories, conditions and fee tiers
 GET {{baseUrl}}/api/config
-Content-Type: application/json
 
 ###
 
-# @name PythonMediaHealth
+# @name MediaHealth
 GET {{mediaUrl}}/health
-Content-Type: application/json
 
 
-### ----------------------------------------------------------------------------
-### 2. AUTHENTICATION & LOGIN (BUYER)
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 2. SIGN-UP & SIGN-IN
+### ============================================================================
 
 # @name RegisterBuyer
+# termsAccepted must be true. role "seller" makes a seller; anything else a buyer.
 POST {{baseUrl}}/api/auth/register
 Content-Type: application/json
 
 {
-  "email": "buyer@example.com",
-  "phone": "+2348011112222",
-  "password": "Password123!",
+  "email": "{{buyerEmail}}",
+  "password": "{{testPassword}}",
   "fullName": "Buyer Test User",
-  "role": "buyer"
+  "phone": "+2348011112222",
+  "location": "Lagos",
+  "role": "buyer",
+  "termsAccepted": true
+}
+
+###
+
+# @name RegisterSeller
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "{{sellerEmail}}",
+  "password": "{{testPassword}}",
+  "fullName": "Seller Test Merchant",
+  "phone": "+2348099998888",
+  "location": "Lagos",
+  "role": "seller",
+  "termsAccepted": true
 }
 
 ###
@@ -79,25 +107,8 @@ POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
-  "email": "buyer@example.com",
-  "password": "Password123!"
-}
-
-
-### ----------------------------------------------------------------------------
-### 3. AUTHENTICATION & LOGIN (SELLER & ADMIN)
-### ----------------------------------------------------------------------------
-
-# @name RegisterSeller
-POST {{baseUrl}}/api/auth/register
-Content-Type: application/json
-
-{
-  "email": "seller@example.com",
-  "phone": "+2348099998888",
-  "password": "Password123!",
-  "fullName": "Seller Test Merchant",
-  "role": "seller"
+  "email": "{{buyerEmail}}",
+  "password": "{{testPassword}}"
 }
 
 ###
@@ -107,8 +118,8 @@ POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
-  "email": "seller@example.com",
-  "password": "Password123!"
+  "email": "{{sellerEmail}}",
+  "password": "{{testPassword}}"
 }
 
 ###
@@ -118,159 +129,530 @@ POST {{baseUrl}}/api/auth/login
 Content-Type: application/json
 
 {
-  "email": "admin@scrowpoint.com",
-  "password": "AdminPassword123!"
+  "email": "{{adminEmail}}",
+  "password": "{{adminPassword}}"
 }
-
-
-### ----------------------------------------------------------------------------
-### 4. BUYER PROFILE & BUYER KYC
-### ----------------------------------------------------------------------------
-
-# @name GetBuyerProfile
-GET {{baseUrl}}/api/users/me
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
 
 ###
 
-# @name SubmitBuyerKYC
-# Accepts providerVerificationRef (from SmileID SDK job) OR direct document URLs (from Media Service)
-# For testing simulation:
-#   "providerVerificationRef": "sim_approved"     -> immediately marks status as approved
-#   "providerVerificationRef": "sim_timeout_error"-> simulates 503 fallback to MANUAL_REVIEW_REQUIRED
-#   "providerVerificationRef": "sim_rejected"     -> simulates biometric mismatch rejection
-POST {{baseUrl}}/api/kyc/verify
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+# @name VerifyBuyerEmail
+# (auth) "token" is the 6-digit email code (or RegisterBuyer's verificationCodePreview in dev)
+POST {{baseUrl}}/api/auth/verify-email
+Authorization: Bearer {{buyerToken}}
 Content-Type: application/json
 
 {
-  "providerVerificationRef": "sm_job_mock_buyer_001",
-  "idType": "NIN",
-  "idNumber": "12345678901",
-  "documentUrl": "http://localhost:8000/media/kyc_vault/buyer_nin.webp",
-  "selfieUrl": "http://localhost:8000/media/kyc_vault/buyer_selfie.webp"
+  "token": "<6-digit-code>"
 }
 
 ###
 
-# @name GetBuyerKYCStatus
-GET {{baseUrl}}/api/kyc/status
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
-
-
-### ----------------------------------------------------------------------------
-### 5. SELLER PROFILE & SELLER KYC
-### ----------------------------------------------------------------------------
-
-# @name GetSellerProfile
-GET {{baseUrl}}/api/users/me
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+# @name ResendVerification
+# (auth)
+POST {{baseUrl}}/api/auth/resend-verification
+Authorization: Bearer {{buyerToken}}
 
 ###
 
-# @name SubmitSellerKYC
-# Proving Seller Identity (Use "sim_approved" to auto-approve, or standard ref to leave pending/admin review)
-POST {{baseUrl}}/api/kyc/verify
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+# @name Logout
+# (auth) Revokes the session and clears the cookie
+POST {{baseUrl}}/api/auth/logout
+Authorization: Bearer {{buyerToken}}
+
+
+### ============================================================================
+### 3. SOCIAL SIGN-IN (Google / Facebook)
+### ============================================================================
+
+# @name GoogleConfig
+# Returns the Google client ID, or 503 when Google sign-in isn't configured
+GET {{baseUrl}}/api/auth/oauth/google/config
+
+###
+
+# @name FacebookConfig
+GET {{baseUrl}}/api/auth/oauth/facebook/config
+
+###
+
+# @name GoogleSignIn
+# "credential" is a real Google ID token from the Google button; it's verified server-side
+POST {{baseUrl}}/api/auth/oauth/google
 Content-Type: application/json
 
 {
-  "providerVerificationRef": "sim_approved",
-  "idType": "NIN",
-  "idNumber": "98765432109",
-  "documentUrl": "http://localhost:8000/media/kyc_vault/seller_nin.webp",
-  "selfieUrl": "http://localhost:8000/media/kyc_vault/seller_selfie.webp"
+  "credential": "<google-id-token>",
+  "termsAccepted": true
 }
 
 ###
 
-# @name GetSellerKYCStatus
+# @name PreviewOAuthSignIn
+# DEVELOPMENT/STAGING ONLY demo sign-in (404 when ENV=production). Trusts the email sent.
+POST {{baseUrl}}/api/auth/oauth/preview/google
+Content-Type: application/json
+
+{
+  "email": "preview.user@example.com",
+  "name": "Preview User",
+  "termsAccepted": true
+}
+
+
+### ============================================================================
+### 4. TWO-STEP SIGN-IN (TOTP) & LOST-AUTHENTICATOR RECOVERY
+### ============================================================================
+
+# @name TwoFactorSetup
+# (auth) Returns "secret" and "otpauthUrl"; add the secret to an authenticator app
+POST {{baseUrl}}/api/auth/2fa/setup
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name TwoFactorEnable
+# (auth) Confirms setup; returns 10 one-time recovery codes (shown once)
+POST {{baseUrl}}/api/auth/2fa/enable
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "code": "<6-digit-authenticator-code>"
+}
+
+###
+
+# @name LoginBuyerWith2FA
+# With 2FA on, returns { mfaRequired: true, mfaToken } instead of a session
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{buyerEmail}}",
+  "password": "{{testPassword}}"
+}
+
+###
+
+# @name CompleteLogin2FA
+# Authenticator code or a recovery code. Each authenticator code works once.
+POST {{baseUrl}}/api/auth/login/2fa
+Authorization: Bearer {{LoginBuyerWith2FA.response.body.data.mfaToken}}
+Content-Type: application/json
+
+{
+  "code": "<6-digit-code-or-recovery-code>"
+}
+
+###
+
+# @name RecoveryStart
+# Lost the authenticator AND recovery codes: emails a code to the account
+POST {{baseUrl}}/api/auth/recovery/start
+Authorization: Bearer {{LoginBuyerWith2FA.response.body.data.mfaToken}}
+Content-Type: application/json
+
+{
+  "reason": "My phone was stolen with the recovery codes on it"
+}
+
+###
+
+# @name RecoveryVerify
+# Confirms the emailed code; the request then waits for admin review (section 15)
+POST {{baseUrl}}/api/auth/recovery/verify
+Authorization: Bearer {{LoginBuyerWith2FA.response.body.data.mfaToken}}
+Content-Type: application/json
+
+{
+  "code": "<6-digit-email-code>"
+}
+
+###
+
+# @name RecoveryStatus
+GET {{baseUrl}}/api/auth/recovery
+Authorization: Bearer {{LoginBuyerWith2FA.response.body.data.mfaToken}}
+
+###
+
+# @name TwoFactorDisable
+# (auth) Needs an authenticator or recovery code
+POST {{baseUrl}}/api/auth/2fa/disable
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "code": "<6-digit-code-or-recovery-code>"
+}
+
+
+### ============================================================================
+### 5. ACCOUNT, SECURITY & PASSWORD
+### ============================================================================
+
+# @name GetMe
+# (auth)
+GET {{baseUrl}}/api/users/me
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name UpdateProfile
+# (auth) The name is locked once KYC has verified a legal name
+PUT {{baseUrl}}/api/users/me/profile
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "storeName": "Test Gadgets Ikeja",
+  "phone": "+2348099998888",
+  "location": "Lagos — Ikeja / Computer Village"
+}
+
+###
+
+# @name UpdateAvatar
+# (auth)
+PUT {{baseUrl}}/api/users/me/avatar
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "avatarUrl": "/avatars/smartphone.svg"
+}
+
+###
+
+# @name ListSessions
+# (auth)
+GET {{baseUrl}}/api/auth/sessions
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name SetIdleLock
+# (auth) Sign out after 30 minutes of inactivity
+POST {{baseUrl}}/api/auth/security
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "sessionIdleLock": true
+}
+
+###
+
+# @name ChangePassword
+# (auth)
+POST {{baseUrl}}/api/auth/change-password
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "oldPassword": "{{testPassword}}",
+  "newPassword": "<new-password-8-plus-chars>"
+}
+
+###
+
+# @name RequestEmailChange
+# (auth) Emails one code to the current address and one to the new address
+POST {{baseUrl}}/api/auth/email/change
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "newEmail": "buyer.new@example.com"
+}
+
+###
+
+# @name ConfirmEmailChange
+# (auth) twoFactorCode is required when 2FA is on (otherwise 428)
+POST {{baseUrl}}/api/auth/email/change/confirm
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "currentCode": "<code-from-current-email>",
+  "newCode": "<code-from-new-email>",
+  "twoFactorCode": ""
+}
+
+###
+
+# @name RequestPasswordReset
+# Emails a reset link (dev without SMTP: resetTokenPreview in the response)
+POST {{baseUrl}}/api/auth/request-password-reset
+Content-Type: application/json
+
+{
+  "email": "{{buyerEmail}}"
+}
+
+###
+
+# @name ResetPassword
+POST {{baseUrl}}/api/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "<reset-token-from-the-link>",
+  "newPassword": "<new-password-8-plus-chars>"
+}
+
+
+### ============================================================================
+### 6. IDENTITY VERIFICATION (Smile ID)
+### ============================================================================
+
+# @name StartSmileIDSession
+# (auth) Returns the Smile ID web-SDK session config; 409 if already verified
+POST {{baseUrl}}/api/kyc/smile/session
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name SmileIDCaptureSubmitted
+# (auth) After the capture finishes; the signed webhook then decides the result
+POST {{baseUrl}}/api/kyc/smile/submitted
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "sessionId": "{{StartSmileIDSession.response.body.data.sessionId}}",
+  "smileJobId": ""
+}
+
+###
+
+# @name KYCStatus
+# (auth)
 GET {{baseUrl}}/api/kyc/status
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name KYCHistory
+# (auth)
+GET {{baseUrl}}/api/kyc/history
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name CreatePhoneHandoff
+# (auth) "Continue on your phone": a single-use URL/QR code
+POST {{baseUrl}}/api/kyc/handoff
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name RedeemPhoneHandoff
+# Swaps the code for a 30-minute session that can only do KYC
+POST {{baseUrl}}/api/auth/kyc-handoff/redeem
+Content-Type: application/json
+
+{
+  "code": "<code-from-the-handoff-url>"
+}
+
+###
+
+# @name SmileIDWebhook
+# Called by Smile ID only. Without valid Response-Timestamp / Response-Signature
+# headers it returns 400 "invalid Smile ID webhook signature" (that's correct).
+POST {{baseUrl}}/api/kyc/smile/webhook
+Content-Type: application/json
+
+{}
 
 
-### ----------------------------------------------------------------------------
-### 6. SELLER LISTINGS WORKFLOW (Draft -> Media -> Publish)
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 7. LISTINGS (seller) & MARKETPLACE (public)
+### ============================================================================
 
-# @name CreateOrUpdateDraftListing
+# @name VerifyIMEI
+# Public: Luhn, blacklist and duplicate check
+POST {{baseUrl}}/api/listings/verify-imei
+Content-Type: application/json
+
+{
+  "imei": "353912110934782",
+  "category": "smartphone",
+  "brand": "Apple",
+  "model": "iPhone 15 Pro Max"
+}
+
+###
+
+# @name GetDraft
+# (auth) Gets or creates the seller's draft
+GET {{baseUrl}}/api/listings/draft
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name UpdateDraft
+# (auth)
 POST {{baseUrl}}/api/listings/draft
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+Authorization: Bearer {{sellerToken}}
 Content-Type: application/json
 
 {
   "category": "smartphone",
   "brand": "Apple",
-  "model": "iPhone 15 Pro Max 256GB Titanium",
+  "model": "iPhone 15 Pro Max",
   "storage": "256GB",
-  "condition": "mint",
+  "condition": "like_new",
   "price": 1450000,
   "currency": "NGN",
-  "escrowTerms": "48-hour inspection upon tracked courier delivery.",
-  "description": "Flawless condition, 100% battery health, full original box & receipt.",
-  "fulfillmentMethod": "courier"
+  "description": "Battery health 96%, no scratches, all original parts.",
+  "fulfillmentMethod": "shipping"
 }
 
 ###
 
-# @name AttachMediaToDraft
+# @name AddDraftMedia
+# (auth)
 POST {{baseUrl}}/api/listings/draft/media
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+Authorization: Bearer {{sellerToken}}
 Content-Type: application/json
 
 {
-  "mediaUrl": "http://localhost:8000/media/listing_media/sample_phone.webp",
-  "mediaType": "image/webp",
-  "sortOrder": 1
+  "mediaUrl": "https://media-staging.scrowpoint.com/listings/example-front.webp",
+  "mediaType": "image",
+  "sortOrder": 0
 }
 
 ###
 
-# @name PublishDraftListing
+# @name PublishListing
+# (auth) No body: publishes the stored draft. Needs brand, model, price > 0 and approved seller KYC.
 POST {{baseUrl}}/api/listings
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+Authorization: Bearer {{sellerToken}}
 
 ###
 
-# @name GetMySellerListings
+# @name MyListings
+# (auth)
 GET {{baseUrl}}/api/listings/my-listings
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+Authorization: Bearer {{sellerToken}}
 
 ###
 
-# @name SearchPublicListings (Public - No Token Required)
-GET {{baseUrl}}/api/listings?search=iPhone&category=smartphone
+# @name SearchListings
+# Public
+GET {{baseUrl}}/api/listings?search=iPhone&category=smartphone&page=1&limit=20
+
+###
+
+# @name ListingDetail
+# Public
+GET {{baseUrl}}/api/listings/{{PublishListing.response.body.data.id}}
+
+###
+
+# @name SaveListing
+# (auth) DELETE the same path to unsave
+POST {{baseUrl}}/api/listings/{{PublishListing.response.body.data.id}}/save
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name SavedListings
+# (auth)
+GET {{baseUrl}}/api/users/me/saved-listings
+Authorization: Bearer {{buyerToken}}
 
 
-### ----------------------------------------------------------------------------
-### 7. ORDER CREATION & FEE QUOTE (BUYER)
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 8. ORDERS & DELIVERY (buyer)
+### ============================================================================
 
-# @name CalculatePreCheckoutFeeQuote
-# Tiered Escrow Fee: 5% up to 150k, 2.5% up to 750k, 1.5% remainder
-GET {{baseUrl}}/api/orders/{{CreateOrUpdateDraftListing.response.body.data.id}}/quote
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+# @name QuoteListing
+# (auth) Escrow fee quote; the id can be a listing id or an order id
+GET {{baseUrl}}/api/orders/{{PublishListing.response.body.data.id}}/quote
+Authorization: Bearer {{buyerToken}}
 
 ###
 
 # @name CreateOrder
+# (auth)
 POST {{baseUrl}}/api/orders
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+Authorization: Bearer {{buyerToken}}
 Content-Type: application/json
 
 {
-  "listingId": "{{CreateOrUpdateDraftListing.response.body.data.id}}",
-  "fulfillmentMethod": "courier"
+  "listingId": "{{PublishListing.response.body.data.id}}",
+  "fulfillmentMethod": "shipping"
+}
+
+###
+
+# @name MyOrders
+# (auth) role=buyer (default) or role=seller
+GET {{baseUrl}}/api/orders?role=buyer&page=1&limit=20
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name OrderDetail
+# (auth)
+GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name OrderTracking
+# (auth)
+GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/tracking
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name ConfirmReceipt
+# (auth) Buyer approves and releases escrow (order must be in_transit or inspection_period)
+PUT {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/confirm-receipt
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name OrderReceipt
+# (auth)
+GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/receipt
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name TradeChatMessages
+# (auth)
+GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/messages
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name SendTradeChatMessage
+# (auth) text or attachmentUrl is required
+POST {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/messages
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "sender": "buyer",
+  "senderName": "Buyer Test User",
+  "text": "Hi! When will you ship?"
 }
 
 
-### ----------------------------------------------------------------------------
-### 8. PAYMENTS & ESCROW FUNDING
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 9. PAYMENT & ESCROW
+### ============================================================================
 
-# @name InitializePaystackPayment
+# @name InitializePaystack
+# (auth) Returns authorization_url: Paystack's hosted checkout page
 POST {{baseUrl}}/api/payments/paystack/initialize
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+Authorization: Bearer {{buyerToken}}
 Content-Type: application/json
 
 {
@@ -279,7 +661,24 @@ Content-Type: application/json
 
 ###
 
-# @name SimulatePaystackWebhookSuccess (Simulates Escrow Funding)
+# @name EscrowStatus
+# (auth)
+GET {{baseUrl}}/api/escrow/{{CreateOrder.response.body.data.id}}/status
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name EscrowLedger
+# (auth)
+GET {{baseUrl}}/api/escrow/{{CreateOrder.response.body.data.id}}/ledger
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name PaystackWebhook
+# Called by Paystack only. Without a valid x-paystack-signature it returns 400
+# "Invalid webhook HMAC signature" (that's correct). In development with
+# ALLOW_DEV_MOCK_PAYMENTS=true, "dev_mock_signature" is accepted.
 POST {{baseUrl}}/api/payments/paystack/webhook
 Content-Type: application/json
 x-paystack-signature: dev_mock_signature
@@ -287,199 +686,437 @@ x-paystack-signature: dev_mock_signature
 {
   "event": "charge.success",
   "data": {
-    "reference": "BH-PAY-ORD-MOCK-REF",
-    "amount": 147500000,
-    "currency": "NGN",
+    "reference": "{{InitializePaystack.response.body.data.reference}}",
     "status": "success",
-    "metadata": {
-      "order_id": "{{CreateOrder.response.body.data.id}}"
-    }
+    "metadata": { "order_id": "{{CreateOrder.response.body.data.id}}" }
   }
+}
+
+
+### ============================================================================
+### 10. PAYOUTS (seller)
+### ============================================================================
+
+# @name ResolveBankAccount
+# (auth) NUBAN account-name lookup with a match against the verified legal name.
+# Paystack test mode only resolves 0000000000 at bank 057 (name "Test").
+POST {{baseUrl}}/api/payments/paystack/resolve-account
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "accountNumber": "0000000000",
+  "bankCode": "057"
 }
 
 ###
 
-# @name InspectEscrowStatus
-GET {{baseUrl}}/api/escrow/{{CreateOrder.response.body.data.id}}/status
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+# @name AddPayoutAccount
+# (auth) Needs approved KYC. A name that doesn't match the legal name waits for admin review.
+POST {{baseUrl}}/api/users/me/payout-accounts
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
 
-
-### ----------------------------------------------------------------------------
-### 9. LOGISTICS & 48-HOUR INSPECTION WINDOW
-### ----------------------------------------------------------------------------
-
-# @name GetOrderTracking
-GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/tracking
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
-
-###
-
-# @name BuyerConfirmsReceipt
-# Triggers the 48-Hour inspection timer window
-PUT {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/confirm-receipt
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+{
+  "accountNumber": "0000000000",
+  "bankCode": "057",
+  "isDefault": true
+}
 
 ###
 
-# @name GetOrderReceipt
-GET {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/receipt
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+# @name PaymentMethods
+# (auth) Includes payout bank accounts and their name-match status
+GET {{baseUrl}}/api/users/me/payment-methods
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name EarningsSummary
+# (auth)
+GET {{baseUrl}}/api/seller/earnings-summary
+Authorization: Bearer {{sellerToken}}
+
+###
+
+# @name RequestPayout
+# (auth) Needs approved KYC, an approved payout account, and the authenticator code when 2FA is on.
+# Refused for 72 hours after an account recovery.
+POST {{baseUrl}}/api/payouts
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "amount": 50000,
+  "paymentMethodId": "{{AddPayoutAccount.response.body.data.id}}",
+  "twoFactorCode": ""
+}
+
+###
+
+# @name PayoutHistory
+# (auth)
+GET {{baseUrl}}/api/payouts
+Authorization: Bearer {{sellerToken}}
 
 
-### ----------------------------------------------------------------------------
-### 10. DISPUTES & SUB-CASES (Parent-Child Hierarchy)
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 11. DISPUTE EVIDENCE VIDEO UPLOAD (direct to R2/S3)
+### ============================================================================
 
-# @name OpenDisputeIfItemDamaged
+# @name PresignEvidenceUpload
+# (auth) video/mp4, video/quicktime or video/webm; fileSize <= MAX_VIDEO_UPLOAD_MB (100 MB default).
+# PUT the file to the returned URL, then call CompleteEvidenceUpload.
+POST {{baseUrl}}/api/media/presign
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "fileType": "video/mp4",
+  "fileSize": 10485760,
+  "referenceId": "{{CreateOrder.response.body.data.id}}"
+}
+
+###
+
+# @name CompleteEvidenceUpload
+# (auth)
+POST {{baseUrl}}/api/media/complete
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "key": "{{PresignEvidenceUpload.response.body.data.key}}",
+  "fileType": "video/mp4"
+}
+
+
+### ============================================================================
+### 12. DISPUTES
+### ============================================================================
+
+# @name OpenDispute
+# (auth) Buyer
 POST {{baseUrl}}/api/disputes
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+Authorization: Bearer {{buyerToken}}
 Content-Type: application/json
 
 {
   "orderId": "{{CreateOrder.response.body.data.id}}",
-  "reason": "ITEM_NOT_AS_DESCRIBED",
-  "claimSummary": "Device display has noticeable ghost touches not disclosed in listing media.",
-  "evidenceUrls": [
-    "http://localhost:8000/media/dispute_evidence/screen_glitch.webp"
-  ]
+  "issueType": "not_as_described",
+  "notes": "Battery health is 71%, not the 96% in the listing."
 }
 
 ###
 
-# @name EscalateSubDispute
-POST {{baseUrl}}/api/disputes/1/subcases
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
+# @name DisputeDetail
+# (auth)
+GET {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name DisputeTimeline
+# (auth)
+GET {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/timeline
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name AddDisputeEvidence
+# (auth)
+POST {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/evidence
+Authorization: Bearer {{buyerToken}}
 Content-Type: application/json
 
 {
-  "reason": "COURIER_RETURN_DAMAGE",
-  "claimSummary": "Courier damaged the return parcel during shipment back to seller."
+  "evidenceType": "video",
+  "mediaUrl": "{{PresignEvidenceUpload.response.body.data.key}}",
+  "description": "Unboxing video showing the battery health screen."
 }
 
+###
 
-### ----------------------------------------------------------------------------
-### 11. ADMIN DASHBOARD & COMPLIANCE
-### ----------------------------------------------------------------------------
-
-# @name AdminPlatformSummary
-GET {{baseUrl}}/api/admin/summary
-Authorization: Bearer {{LoginAdmin.response.body.data.token}}
+# @name SubmitDisputeEvidence
+# (auth) Needs at least one photo or video
+POST {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/submit
+Authorization: Bearer {{buyerToken}}
 
 ###
 
-# @name AdminListDisputes
-GET {{baseUrl}}/api/admin/disputes
-Authorization: Bearer {{LoginAdmin.response.body.data.token}}
-
-###
-
-# @name AdminReviewKYC
-POST {{baseUrl}}/api/admin/kyc/{{SubmitBuyerKYC.response.body.data.id}}/review
-Authorization: Bearer {{LoginAdmin.response.body.data.token}}
+# @name SellerRespond
+# (auth) Seller
+POST {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/respond
+Authorization: Bearer {{sellerToken}}
 Content-Type: application/json
 
 {
-  "approve": true,
-  "reason": "All government database records and face match verified successfully"
+  "decision": "accept_fault",
+  "notes": "Happy to take it back."
+}
+
+###
+
+# @name OpenSubCase
+# (auth)
+POST {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/subcases
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "issueType": "missing_accessories",
+  "description": "Original charger was not in the box."
+}
+
+###
+
+# @name AppealVerdict
+# (auth)
+POST {{baseUrl}}/api/disputes/{{OpenDispute.response.body.data.id}}/appeal
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "reason": "The buyer's video doesn't show the device I shipped."
 }
 
 
-### ----------------------------------------------------------------------------
-### 12. FOUNDING COHORT 01 WAITLIST & REFERRAL QUEUE
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 13. NOTIFICATIONS & REPORTS
+### ============================================================================
 
-# @name GetWaitlistStatus
-GET {{baseUrl}}/api/waitlist/status
+# @name Notifications
+# (auth)
+GET {{baseUrl}}/api/notifications?recent=true
+Authorization: Bearer {{buyerToken}}
 
 ###
+
+# @name MarkAllNotificationsRead
+# (auth)
+PUT {{baseUrl}}/api/notifications/mark-all-read
+Authorization: Bearer {{buyerToken}}
+
+###
+
+# @name ReportListing
+# (auth)
+POST {{baseUrl}}/api/reports
+Authorization: Bearer {{buyerToken}}
+Content-Type: application/json
+
+{
+  "targetType": "listing",
+  "targetId": "{{PublishListing.response.body.data.id}}",
+  "reason": "Photos look copied from another site."
+}
+
+
+### ============================================================================
+### 14. WAITLIST & SUPPORT (public)
+### ============================================================================
 
 # @name JoinWaitlist
 POST {{baseUrl}}/api/waitlist
 Content-Type: application/json
 
 {
-  "fullName": "Tunde Bakare",
-  "email": "tunde.bakare@example.com",
-  "phone": "+2348039998877",
-  "role": "both",
-  "city": "Lagos (Lekki / Victoria Island / Ajah)",
-  "favoriteGadgets": ["iPhones & iPads", "MacBooks & Pro Laptops"],
-  "monthlyVolume": "₦500k - ₦2,500,000",
-  "referredBy": "SP-C1-CHIDI"
+  "fullName": "Waitlist Test",
+  "email": "waitlist.test@example.com",
+  "phone": "+2348033334444",
+  "role": "seller",
+  "city": "Lagos",
+  "favoriteGadgets": ["smartphone", "laptop"],
+  "monthlyVolume": "5-10"
 }
-
-
-### ----------------------------------------------------------------------------
-### 13. ESCROW ROOM P2P TRADE CHAT & SYSTEM MILESTONES
-### ----------------------------------------------------------------------------
-
-# @name GetOrderChatMessages
-GET {{baseUrl}}/api/orders/ORD-90210/messages
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
 
 ###
 
-# @name SendOrderChatMessageWithRegexShield
-POST {{baseUrl}}/api/orders/ORD-90210/messages
-Authorization: Bearer {{LoginBuyer.response.body.data.token}}
-Content-Type: application/json
+# @name WaitlistStatus
+GET {{baseUrl}}/api/waitlist/status?email=waitlist.test@example.com
 
-{
-  "sender": "buyer",
-  "senderName": "Adeola (Buyer)",
-  "text": "Package arrived! Call me on 08031234567 or pay 0123456789 — just kidding, keeping everything inside Scrowpoint!"
-}
-
-
-### ----------------------------------------------------------------------------
-### 14. CUSTOMER SUPPORT LIVE CHAT & TICKETS
-### ----------------------------------------------------------------------------
+###
 
 # @name CreateSupportTicket
 POST {{baseUrl}}/api/support/tickets
 Content-Type: application/json
 
 {
-  "sessionId": "sess-demo-001",
-  "category": "escrow_concierge",
-  "message": "How does the 48-hour inspection window work after courier delivery?"
+  "sessionId": "sess-test-001",
+  "userEmail": "{{buyerEmail}}",
+  "userName": "Buyer Test User",
+  "category": "general_escrow",
+  "message": "How long is the inspection window?"
 }
 
 ###
 
-# @name GetSupportMessages
-GET {{baseUrl}}/api/support/messages?sessionId=sess-demo-001
+# @name SupportMessages
+GET {{baseUrl}}/api/support/messages?sessionId=sess-test-001
 
 
-### ----------------------------------------------------------------------------
-### 15. NIGERIAN BANK ACCOUNT NAME ENQUIRY (PAYSTACK NUBAN RESOLUTION)
-### ----------------------------------------------------------------------------
+### ============================================================================
+### 15. ADMIN & MEDIATION (admin unless noted)
+### ============================================================================
 
-# @name ResolveNubanAccount
-POST {{baseUrl}}/api/payments/paystack/resolve-account
-Authorization: Bearer {{LoginSeller.response.body.data.token}}
+# @name AdminSummary
+GET {{baseUrl}}/api/admin/summary
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name AdminDisputes
+# Admin or mediator (mediators see only their assigned cases)
+GET {{baseUrl}}/api/admin/disputes?page=1&limit=20
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name AssignDispute
+# assigneeId is optional (defaults to the calling admin)
+POST {{baseUrl}}/api/admin/disputes/{{OpenDispute.response.body.data.id}}/assign
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{}
+
+###
+
+# @name DisputeEvidence
+# Admin or mediator: presigned private download URLs
+GET {{baseUrl}}/api/admin/disputes/{{OpenDispute.response.body.data.id}}/evidence
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name IssueVerdict
+# Admin or mediator. outcome: refund_buyer, release_to_seller or split
+POST {{baseUrl}}/api/admin/disputes/{{OpenDispute.response.body.data.id}}/verdict
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "accountNumber": "0238491029",
-  "bankCode": "058",
-  "bankName": "Guaranty Trust Bank (GTBank)"
+  "outcome": "refund_buyer",
+  "notes": "Battery health clearly below the listed value."
 }
 
+###
 
-### ----------------------------------------------------------------------------
-### 16. AUTOMATED IMEI / SERIAL NUMBER BLACKLIST & DUPLICATE LOOKUP
-### ----------------------------------------------------------------------------
+# @name KYCPending
+GET {{baseUrl}}/api/admin/kyc/pending
+Authorization: Bearer {{adminToken}}
 
-# @name VerifyGadgetIMEI
-POST {{baseUrl}}/api/listings/verify-imei
+###
+
+# @name ReviewKYC
+POST {{baseUrl}}/api/admin/kyc/<verification-id>/review
+Authorization: Bearer {{adminToken}}
 Content-Type: application/json
 
 {
-  "imei": "358941092837461",
-  "category": "smartphone",
-  "brand": "Apple",
-  "model": "iPhone 15 Pro Max"
+  "approve": true,
+  "reason": "Document and selfie match."
 }
 
+###
 
+# @name IdentityLookup
+# A user's KYC history and payout accounts
+GET {{baseUrl}}/api/admin/identity/lookup?email={{sellerEmail}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name RequestReverification
+POST {{baseUrl}}/api/admin/users/<user-id>/kyc/reverify
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "reason": "Legal name changed after marriage."
+}
+
+###
+
+# @name PayoutAccountsForReview
+GET {{baseUrl}}/api/admin/payout-accounts/review
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name ReviewPayoutAccount
+# reason needs at least 5 characters
+POST {{baseUrl}}/api/admin/payout-accounts/<payment-method-id>/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "approve": true,
+  "reason": "Business account; CAC documents checked."
+}
+
+###
+
+# @name RecoveryRequests
+GET {{baseUrl}}/api/admin/recovery-requests
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name ReviewRecoveryRequest
+# Approving removes 2FA, signs the user out, freezes payouts 72 h and may require an ID re-check
+POST {{baseUrl}}/api/admin/recovery-requests/<recovery-request-id>/review
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "approve": true,
+  "note": "Called the phone number on file; owner confirmed."
+}
+
+###
+
+# @name InviteMediator
+POST {{baseUrl}}/api/admin/mediators/invitations
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "email": "mediator.test@example.com"
+}
+
+###
+
+# @name AcceptMediatorInvitation
+# Public. Password needs at least 12 characters.
+POST {{baseUrl}}/api/auth/mediator-invitations/accept
+Content-Type: application/json
+
+{
+  "token": "{{InviteMediator.response.body.data.token}}",
+  "name": "Mediator Test",
+  "password": "<password-12-plus-chars>"
+}
+
+###
+
+# @name ListStaff
+GET {{baseUrl}}/api/admin/staff
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name ListReports
+GET {{baseUrl}}/api/admin/reports?page=1&limit=20
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name SuspendUser
+POST {{baseUrl}}/api/admin/users/<user-id>/suspend
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "reason": "Repeated fraudulent listings."
+}

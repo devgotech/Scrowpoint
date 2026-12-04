@@ -1,43 +1,68 @@
 openapi: 3.0.3
 info:
   title: Scrowpoint Core Backend API
-  description: |
-    Escrow marketplace API for Auth, KYC, Listings, Orders, Payments (Paystack),
-    Escrow state machine, Disputes, Notifications, and Admin compliance.
-
-    **Try it out:** Click **Authorize**, paste a JWT from `POST /api/auth/login`
-    (`data.token`), then call protected endpoints.
-
-    Companion media service docs: `http://localhost:8000/docs`
-  version: 1.0.0
+  description: "Escrow marketplace API: accounts and two-step sign-in, Smile ID identity checks,\nlistings, orders, Paystack\
+    \ payments, the escrow state machine, payouts, disputes,\nnotifications, waitlist, support and admin/mediation tools.\n\
+    \n**Authentication**\n- **Bearer token** (API clients, and this page): click **Authorize** and paste\n  `data.token` from\
+    \ `POST /api/auth/login`.\n- **Session cookie** (browsers): sign-in responses also set the httpOnly cookie\n  `sp_token`.\
+    \ Cookie-authenticated `POST`/`PUT`/`DELETE` requests must send the\n  header `X-Scrowpoint-Client` (any value), or they\
+    \ are refused with 403.\n- **Two-step sign-in**: when it's on, `POST /api/auth/login` returns\n  `{mfaRequired, mfaToken}`.\
+    \ That 10-minute token can only call\n  `/api/auth/login/2fa`, `/api/auth/recovery*` and `/api/auth/logout`.\n- **Phone\
+    \ KYC hand-off**: `POST /api/auth/kyc-handoff/redeem` returns a\n  30-minute token limited to KYC routes.\n\nResponses\
+    \ use the envelope `{\"data\": ..., \"error\": null}`.\n"
+  version: 2.9.0
   contact:
     name: Scrowpoint Engineering
-
 servers:
-  - url: http://localhost:8080
-    description: Local development
-
+- url: /
+  description: This API (the one serving these docs)
+- url: https://api.scrowpoint.com
+  description: 'Production (live payments: read-only checks only)'
+- url: https://api-staging.scrowpoint.com
+  description: Staging (Paystack test, Smile ID sandbox)
+- url: http://localhost:8080
+  description: Local development
 tags:
-  - name: Health
-  - name: Auth
-  - name: Users
-  - name: KYC
-  - name: Listings
-  - name: Orders
-  - name: Payments
-  - name: Escrow
-  - name: Disputes
-  - name: Notifications
-  - name: Admin
-
+- name: Health
+- name: Auth
+- name: Users
+- name: KYC
+- name: Listings
+- name: Orders
+- name: Payments
+- name: Escrow
+- name: Disputes
+- name: Notifications
+- name: Admin
+- name: Security
+- name: Payouts
+- name: Media
+- name: Waitlist
+- name: Support
+- name: Webhooks
+- name: Mediation
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: "JWT from login / register (Authorization: Bearer <token>)"
-
+      description: 'Session token from a sign-in response (`data.token`): `Authorization: Bearer <token>`'
+    CookieAuth:
+      type: apiKey
+      in: cookie
+      name: sp_token
+      description: httpOnly session cookie set by sign-in responses. With it, POST/PUT/DELETE must also send `X-Scrowpoint-Client`.
+    MfaChallenge:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: '`mfaToken` from `POST /api/auth/login` when two-step sign-in is on.'
+    KycHandoff:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token from `POST /api/auth/kyc-handoff/redeem`; only KYC routes accept it.
   schemas:
     StandardResponse:
       type: object
@@ -46,7 +71,6 @@ components:
         error:
           type: string
           nullable: true
-
     ErrorResponse:
       type: object
       properties:
@@ -55,37 +79,38 @@ components:
         error:
           type: string
           example: Unauthorized
-
     SignUpRequest:
       type: object
-      required: [email, password]
       properties:
         email:
           type: string
-          format: email
-          example: buyer@example.com
         password:
           type: string
-          format: password
-          example: Password123!
+          description: At least 8 characters
         fullName:
           type: string
-          example: Buyer Test User
+          description: Or `name`; one of the two is required
         name:
           type: string
         phone:
           type: string
-          example: "+2348011112222"
         location:
           type: string
         role:
           type: string
-          enum: [buyer, seller, admin]
-          example: buyer
-
+          description: '"seller" creates a seller; anything else a buyer'
+        termsAccepted:
+          type: boolean
+          description: Must be true
+      required:
+      - email
+      - password
+      - termsAccepted
     LoginRequest:
       type: object
-      required: [email, password]
+      required:
+      - email
+      - password
       properties:
         email:
           type: string
@@ -93,25 +118,26 @@ components:
         password:
           type: string
           format: password
-
     ChangePasswordRequest:
       type: object
-      required: [oldPassword, newPassword]
+      required:
+      - oldPassword
+      - newPassword
       properties:
         oldPassword:
           type: string
         newPassword:
           type: string
-
     ResetPasswordRequest:
       type: object
-      required: [token, newPassword]
+      required:
+      - token
+      - newPassword
       properties:
         token:
           type: string
         newPassword:
           type: string
-
     KYCSubmitRequest:
       type: object
       properties:
@@ -124,23 +150,22 @@ components:
           example: NIN
         idNumber:
           type: string
-          example: "12345678901"
+          example: '12345678901'
         documentUrl:
           type: string
           format: uri
         selfieUrl:
           type: string
           format: uri
-
     AdminKYCReviewRequest:
       type: object
-      required: [approve]
+      required:
+      - approve
       properties:
         approve:
           type: boolean
         reason:
           type: string
-
     DraftListingRequest:
       type: object
       properties:
@@ -158,7 +183,11 @@ components:
           example: 256GB
         condition:
           type: string
-          enum: [mint, good, fair, salvage]
+          enum:
+          - mint
+          - good
+          - fair
+          - salvage
         price:
           type: number
           example: 1450000
@@ -172,10 +201,10 @@ components:
         fulfillmentMethod:
           type: string
           example: courier
-
     DraftMediaRequest:
       type: object
-      required: [mediaUrl]
+      required:
+      - mediaUrl
       properties:
         mediaUrl:
           type: string
@@ -186,26 +215,26 @@ components:
         sortOrder:
           type: integer
           example: 1
-
     CreateOrderRequest:
       type: object
-      required: [listingId]
       properties:
         listingId:
           type: string
           format: uuid
         fulfillmentMethod:
           type: string
-          example: courier
-
+          description: shipping or local_handoff
+      required:
+      - listingId
     InitializePaymentRequest:
       type: object
-      required: [orderId]
       properties:
         orderId:
           type: string
           format: uuid
-
+          description: Also accepted as order_id
+      required:
+      - orderId
     PaystackWebhook:
       type: object
       properties:
@@ -231,38 +260,38 @@ components:
                 order_id:
                   type: string
                   format: uuid
-
     FundEscrowRequest:
       type: object
-      required: [orderId, paymentMethod]
+      required:
+      - orderId
+      - paymentMethod
       properties:
         orderId:
           type: string
           format: uuid
         paymentMethod:
           type: string
-          enum: [card, bank, crypto, wallet]
+          enum:
+          - card
+          - bank
+          - crypto
+          - wallet
         gatewayReference:
           type: string
-
     OpenDisputeRequest:
       type: object
-      required: [orderId, reason]
       properties:
         orderId:
           type: string
           format: uuid
-        reason:
+        issueType:
           type: string
-          example: ITEM_NOT_AS_DESCRIBED
-        claimSummary:
+          description: 'Alias: reason'
+        notes:
           type: string
-        evidenceUrls:
-          type: array
-          items:
-            type: string
-            format: uri
-
+          description: 'Alias: claimSummary'
+      required:
+      - orderId
     SubCaseRequest:
       type: object
       properties:
@@ -270,10 +299,11 @@ components:
           type: string
         claimSummary:
           type: string
-
     AddPaymentMethodRequest:
       type: object
-      required: [type, maskedDetails]
+      required:
+      - type
+      - maskedDetails
       properties:
         type:
           type: string
@@ -285,62 +315,70 @@ components:
           type: string
         isDefault:
           type: boolean
-
     PayoutRequest:
       type: object
-      required: [amount, paymentMethodId]
       properties:
         amount:
           type: number
+          description: Greater than 0
         paymentMethodId:
           type: string
           format: uuid
-
+          description: An approved payout account
+        twoFactorCode:
+          type: string
+          description: Required when two-step sign-in is on
+      required:
+      - amount
     UpdateProfileRequest:
       type: object
       properties:
         name:
           type: string
+          description: Locked once KYC has verified a legal name
+        storeName:
+          type: string
+          description: At most 60 characters
         phone:
           type: string
         location:
           type: string
-
 paths:
   /health:
     get:
-      tags: [Health]
+      tags:
+      - Health
       summary: Health probe
       operationId: health
       responses:
-        "200":
+        '200':
           description: Service healthy
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/StandardResponse"
-
+                $ref: '#/components/schemas/StandardResponse'
   /api/health:
     get:
-      tags: [Health]
+      tags:
+      - Health
       summary: API health probe
       operationId: apiHealth
       responses:
-        "200":
+        '200':
           description: Service healthy
-
   /api/config:
     get:
-      tags: [Health]
+      tags:
+      - Health
       summary: Platform config (categories, fee tiers)
       operationId: getConfig
       responses:
-        "200":
+        '200':
           description: Public platform configuration
-
   /api/auth/register:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Register a new user
       operationId: register
       requestBody:
@@ -348,16 +386,18 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SignUpRequest"
+              $ref: '#/components/schemas/SignUpRequest'
       responses:
-        "201":
+        '201':
           description: User created with JWT
-        "400":
+        '400':
           description: Validation error
-
+      description: Same as /api/auth/signup. Sets the `sp_token` cookie; in development without SMTP the response includes
+        `verificationCodePreview`.
   /api/auth/signup:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Register (alias of /register)
       operationId: signup
       requestBody:
@@ -365,14 +405,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SignUpRequest"
+              $ref: '#/components/schemas/SignUpRequest'
       responses:
-        "201":
+        '201':
           description: User created with JWT
-
   /api/auth/login:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Login and obtain JWT
       operationId: login
       requestBody:
@@ -380,1121 +420,2346 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/LoginRequest"
+              $ref: '#/components/schemas/LoginRequest'
       responses:
-        "200":
-          description: Authenticated session
-        "401":
+        '200':
+          description: 'Session (`data.token`, cookie set), or `{mfaRequired: true, mfaToken}` when two-step sign-in is on'
+        '401':
           description: Invalid credentials
-
-  /api/auth/oauth/{provider}:
+  /api/auth/verify-email:
     post:
-      tags: [Auth]
-      summary: OAuth login / link
-      operationId: oauth
-      parameters:
-        - name: provider
-          in: path
-          required: true
-          schema:
-            type: string
-            example: google
+      tags:
+      - Auth
+      summary: Verify email with token
+      operationId: verifyEmail
+      responses:
+        '200':
+          description: Email verified
       requestBody:
+        required: true
         content:
           application/json:
             schema:
               type: object
               properties:
-                email: { type: string }
-                name: { type: string }
-                providerUid: { type: string }
-      responses:
-        "200":
-          description: OAuth session
-
-  /api/auth/verify-email:
-    post:
-      tags: [Auth]
-      summary: Verify email with token
-      operationId: verifyEmail
-      responses:
-        "200":
-          description: Email verified
-
+                token:
+                  type: string
+                  description: The 6-digit email code
+              required:
+              - token
+      security: &id001
+      - &id002
+        BearerAuth: []
+      - &id003
+        CookieAuth: []
   /api/auth/request-password-reset:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Request password reset email
       operationId: requestPasswordReset
       responses:
-        "200":
+        '200':
           description: Reset initiated
-
   /api/auth/reset-password:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Reset password with token
       operationId: resetPassword
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ResetPasswordRequest"
+              $ref: '#/components/schemas/ResetPasswordRequest'
       responses:
-        "200":
+        '200':
           description: Password updated
-
   /api/auth/me:
     get:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Current authenticated user
       operationId: authMe
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Current user
-
   /api/auth/logout:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Logout current session
       operationId: logout
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Logged out
-
   /api/auth/resend-verification:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Resend email verification
       operationId: resendVerification
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Verification resent
-
   /api/auth/change-password:
     post:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: Change password
       operationId: changePassword
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ChangePasswordRequest"
+              $ref: '#/components/schemas/ChangePasswordRequest'
       responses:
-        "200":
+        '200':
           description: Password changed
-
   /api/auth/sessions:
     get:
-      tags: [Auth]
+      tags:
+      - Auth
       summary: List active sessions
       operationId: listSessions
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Sessions list
-
   /api/users/me:
     get:
-      tags: [Users]
+      tags:
+      - Users
       summary: Get my profile
       operationId: getMe
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: User profile
-
   /api/users/me/profile:
     put:
-      tags: [Users]
+      tags:
+      - Users
       summary: Update my profile
       operationId: updateProfile
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/UpdateProfileRequest"
+              $ref: '#/components/schemas/UpdateProfileRequest'
       responses:
-        "200":
+        '200':
           description: Profile updated
-
   /api/users/me/avatar:
     put:
-      tags: [Users]
+      tags:
+      - Users
       summary: Update avatar URL
       operationId: updateAvatar
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Avatar updated
-
   /api/users/me/saved-listings:
     get:
-      tags: [Users]
+      tags:
+      - Users
       summary: Saved / bookmarked listings
       operationId: getSavedListings
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Saved listings
-
   /api/users/{userId}/public-profile:
     get:
-      tags: [Users]
+      tags:
+      - Users
       summary: Public seller / buyer profile
       operationId: getPublicProfile
       parameters:
-        - name: userId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Public profile
-
   /api/users/me/payment-methods:
     get:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: List saved payment methods
       operationId: listPaymentMethods
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Payment methods
     post:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Add payment method
       operationId: addPaymentMethod
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AddPaymentMethodRequest"
+              $ref: '#/components/schemas/AddPaymentMethodRequest'
       responses:
-        "201":
+        '201':
           description: Method saved
-
   /api/users/me/payment-methods/{methodId}:
     delete:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Delete payment method
       operationId: deletePaymentMethod
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: methodId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: methodId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Deleted
-
   /api/kyc/verify:
     post:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: Submit KYC verification
       operationId: submitKYC
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/KYCSubmitRequest"
+              $ref: '#/components/schemas/KYCSubmitRequest'
       responses:
-        "201":
+        '201':
           description: Verification record created
-        "400":
+        '400':
           description: Invalid payload
-
   /api/kyc/submit:
     post:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: Submit KYC (alias of /verify)
       operationId: submitKYCAlias
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/KYCSubmitRequest"
+              $ref: '#/components/schemas/KYCSubmitRequest'
       responses:
-        "201":
+        '201':
           description: Verification record created
-
   /api/kyc/status:
     get:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: Current KYC status
       operationId: getKYCStatus
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: KYC status payload
-
   /api/kyc/history:
     get:
-      tags: [KYC]
+      tags:
+      - KYC
       summary: KYC verification history
       operationId: getKYCHistory
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: History list
-
   /api/listings:
     get:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Search public listings (or seller listings with role=seller)
       operationId: listListings
       parameters:
-        - name: search
-          in: query
-          schema: { type: string }
-        - name: category
-          in: query
-          schema: { type: string }
-        - name: role
-          in: query
-          schema:
-            type: string
-            enum: [seller]
-          description: When seller, requires Bearer token
+      - name: search
+        in: query
+        schema:
+          type: string
+      - name: category
+        in: query
+        schema:
+          type: string
+      - name: role
+        in: query
+        schema:
+          type: string
+          enum:
+          - seller
+        description: When seller, requires Bearer token
       responses:
-        "200":
+        '200':
           description: Listing results
     post:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Publish current draft listing
       operationId: publishListing
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "201":
+        '201':
           description: Listing published
-
   /api/listings/draft:
     post:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Create or update draft listing
       operationId: upsertDraft
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DraftListingRequest"
+              $ref: '#/components/schemas/DraftListingRequest'
       responses:
-        "200":
+        '200':
           description: Draft saved
-
   /api/listings/draft/media:
     post:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Attach media URL to draft
       operationId: attachDraftMedia
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/DraftMediaRequest"
+              $ref: '#/components/schemas/DraftMediaRequest'
       responses:
-        "200":
+        '200':
           description: Media attached
-
   /api/listings/draft/media/reorder:
     put:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Reorder draft media
       operationId: reorderDraftMedia
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Reordered
-
   /api/listings/draft/media/{mediaId}:
     delete:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Remove media from draft
       operationId: deleteDraftMedia
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: mediaId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: mediaId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Removed
-
   /api/listings/my-listings:
     get:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Seller's own listings
       operationId: myListings
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Seller listings
-
   /api/listings/{listingId}:
     get:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Get listing by ID (public)
       operationId: getListing
       parameters:
-        - name: listingId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Listing detail
     put:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Update listing
       operationId: updateListing
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: listingId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Updated
     delete:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Delete listing
       operationId: deleteListing
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: listingId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Deleted
-
   /api/listings/{listingId}/publish:
     post:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Publish listing by ID
       operationId: publishListingById
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: listingId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Published
-
   /api/listings/{listingId}/save:
     post:
-      tags: [Listings]
+      tags:
+      - Listings
       summary: Save / bookmark listing
       operationId: saveListing
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: listingId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Saved
-
   /api/orders:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: List my orders
       operationId: listOrders
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Orders
     post:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Create order from listing
       operationId: createOrder
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/CreateOrderRequest"
+              $ref: '#/components/schemas/CreateOrderRequest'
       responses:
-        "201":
+        '201':
           description: Order created (escrow state created)
-
   /api/orders/{listingOrOrderId}/quote:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Pre-checkout fee quote for a listing
       operationId: orderQuote
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: listingOrOrderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-          description: Listing ID used for fee quote
+      - name: listingOrOrderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Listing ID used for fee quote
       responses:
-        "200":
+        '200':
           description: Tiered fee quote
-
   /api/orders/{orderId}:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Order detail
       operationId: getOrder
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Order
-
   /api/orders/{orderId}/tracking:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Logistics tracking
       operationId: orderTracking
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Tracking info
-
   /api/orders/{orderId}/confirm-receipt:
     put:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Buyer confirms receipt (starts 48h inspection)
       operationId: confirmReceipt
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Inspection period started
-
-  /api/orders/{orderId}/deliver:
-    put:
-      tags: [Orders]
-      summary: Mark order delivered
-      operationId: markDelivered
-      security: [{ BearerAuth: [] }]
-      parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Delivered
-
-  /api/orders/{orderId}/release:
-    put:
-      tags: [Orders]
-      summary: Release escrow funds
-      operationId: releaseOrder
-      security: [{ BearerAuth: [] }]
-      parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Released
-
   /api/orders/{orderId}/dispatch:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Dispatch / order detail for logistics
       operationId: orderDispatch
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Dispatch detail
-
   /api/orders/{orderId}/receipt:
     get:
-      tags: [Orders]
+      tags:
+      - Orders
       summary: Order receipt
       operationId: orderReceipt
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Receipt
-
   /api/payments/paystack/initialize:
     post:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Initialize Paystack payment (moves escrow to pending_payment)
       operationId: initializePaystack
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/InitializePaymentRequest"
+              $ref: '#/components/schemas/InitializePaymentRequest'
       responses:
-        "200":
+        '200':
           description: authorizationUrl, accessCode, reference
-
   /api/payments/initialize:
     post:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Initialize payment (alias)
       operationId: initializePayment
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/InitializePaymentRequest"
+              $ref: '#/components/schemas/InitializePaymentRequest'
       responses:
-        "200":
+        '200':
           description: Payment init response
-
   /api/payments/paystack/webhook:
     post:
-      tags: [Payments]
+      tags:
+      - Webhooks
       summary: Paystack webhook (charge.success funds escrow)
       operationId: paystackWebhook
       parameters:
-        - name: x-paystack-signature
-          in: header
-          schema:
-            type: string
-            example: dev_mock_signature
-          description: Use `dev_mock_signature` in local development
+      - name: x-paystack-signature
+        in: header
+        schema:
+          type: string
+          example: dev_mock_signature
+        description: Use `dev_mock_signature` in local development
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PaystackWebhook"
+              $ref: '#/components/schemas/PaystackWebhook'
       responses:
-        "200":
+        '200':
           description: Webhook processed
-        "400":
+        '400':
           description: Invalid transition or payload
-
+      security: []
+      description: Called by Paystack only. Verified with `x-paystack-signature`; unsigned calls get 400.
   /api/payments/webhook:
     post:
-      tags: [Payments]
+      tags:
+      - Webhooks
       summary: Payment webhook (alias)
       operationId: paymentWebhook
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PaystackWebhook"
+              $ref: '#/components/schemas/PaystackWebhook'
       responses:
-        "200":
+        '200':
           description: Processed
-
+      security: []
+      description: Called by Paystack only. Verified with `x-paystack-signature`; unsigned calls get 400.
   /api/seller/earnings-summary:
     get:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Seller earnings summary
       operationId: earningsSummary
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Balances
-
   /api/payouts:
     get:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: List payouts
       operationId: listPayouts
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Payouts
     post:
-      tags: [Payments]
+      tags:
+      - Payments
       summary: Request payout
       operationId: requestPayout
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PayoutRequest"
+              $ref: '#/components/schemas/PayoutRequest'
       responses:
-        "201":
+        '201':
           description: Payout requested
-
   /api/escrow/fund:
     post:
-      tags: [Escrow]
+      tags:
+      - Escrow
       summary: Fund escrow directly
       operationId: fundEscrow
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/FundEscrowRequest"
+              $ref: '#/components/schemas/FundEscrowRequest'
       responses:
-        "200":
+        '200':
           description: Escrow funded (funds_held)
-
   /api/escrow/{orderId}/status:
     get:
-      tags: [Escrow]
+      tags:
+      - Escrow
       summary: Escrow status for order
       operationId: escrowStatus
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Escrow state
-
   /api/escrow/{orderId}/ledger:
     get:
-      tags: [Escrow]
+      tags:
+      - Escrow
       summary: Escrow ledger entries
       operationId: escrowLedger
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: orderId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       responses:
-        "200":
+        '200':
           description: Ledger
-
   /api/disputes:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Open a dispute on an order
       operationId: openDispute
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/OpenDisputeRequest"
+              $ref: '#/components/schemas/OpenDisputeRequest'
       responses:
-        "201":
+        '201':
           description: Dispute opened
-
   /api/disputes/{disputeId}:
     get:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Get dispute
       operationId: getDispute
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Dispute detail
-
   /api/disputes/{disputeId}/timeline:
     get:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Dispute timeline
       operationId: disputeTimeline
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Timeline events
-
   /api/disputes/{disputeId}/evidence:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Submit evidence
       operationId: submitEvidence
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Evidence recorded
-
   /api/disputes/{disputeId}/submit:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Finalize evidence package
       operationId: finalizeEvidence
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Finalized
-
   /api/disputes/{disputeId}/respond:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Counterparty response
       operationId: disputeRespond
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Response recorded
-
   /api/disputes/{disputeId}/return-label:
     get:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Get return shipping label
       operationId: returnLabel
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Label
-
   /api/disputes/{disputeId}/return-shipped:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Mark return shipped
       operationId: returnShipped
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Marked shipped
-
   /api/disputes/{disputeId}/confirm-return:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Confirm return received
       operationId: confirmReturn
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Confirmed
-
   /api/disputes/{disputeId}/subcases:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Open child sub-case
       operationId: openSubCase
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       requestBody:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SubCaseRequest"
+              $ref: '#/components/schemas/SubCaseRequest'
       responses:
-        "201":
+        '201':
           description: Sub-case opened
-
   /api/disputes/{disputeId}/sub-case:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Open sub-case (alias)
       operationId: openSubCaseAlias
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "201":
+        '201':
           description: Sub-case opened
-
   /api/disputes/{disputeId}/appeal:
     post:
-      tags: [Disputes]
+      tags:
+      - Disputes
       summary: Submit appeal
       operationId: submitAppeal
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: disputeId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Appeal submitted
-
   /api/notifications:
     get:
-      tags: [Notifications]
+      tags:
+      - Notifications
       summary: List notifications
       operationId: listNotifications
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Notifications
-
   /api/notifications/mark-all-read:
     put:
-      tags: [Notifications]
+      tags:
+      - Notifications
       summary: Mark all notifications read
       operationId: markAllNotificationsRead
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: All marked read
-
   /api/notifications/{notificationId}/read:
     put:
-      tags: [Notifications]
+      tags:
+      - Notifications
       summary: Mark one notification read
       operationId: markNotificationRead
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: notificationId
-          in: path
-          required: true
-          schema:
-            type: string
+      - name: notificationId
+        in: path
+        required: true
+        schema:
+          type: string
       responses:
-        "200":
+        '200':
           description: Marked read
-
   /api/reports:
     post:
-      tags: [Admin]
+      tags:
+      - Admin
       summary: Create user report (authenticated)
       operationId: createReport
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "201":
+        '201':
           description: Report created
-
   /api/admin/summary:
     get:
-      tags: [Admin]
+      tags:
+      - Admin
       summary: Platform admin summary
       operationId: adminSummary
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Dashboard summary
-        "403":
+        '403':
           description: Admin role required
-
   /api/admin/disputes:
     get:
-      tags: [Admin]
+      tags:
+      - Admin
       summary: List all disputes
       operationId: adminListDisputes
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Disputes queue
-
-  /api/admin/disputes/assign:
-    post:
-      tags: [Admin]
-      summary: Assign dispute to officer
-      operationId: adminAssignDispute
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: Assigned
-
-  /api/admin/disputes/evidence:
-    get:
-      tags: [Admin]
-      summary: View dispute evidence (admin)
-      operationId: adminDisputeEvidence
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: Evidence package
-
-  /api/admin/disputes/verdict:
-    post:
-      tags: [Admin]
-      summary: Issue dispute verdict
-      operationId: adminVerdict
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: Verdict issued
-
-  /api/admin/appeals/decide:
-    post:
-      tags: [Admin]
-      summary: Decide an appeal
-      operationId: adminDecideAppeal
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: Appeal decided
-
   /api/admin/reports:
     get:
-      tags: [Admin]
+      tags:
+      - Admin
       summary: List moderation reports
       operationId: adminListReports
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
-        "200":
+        '200':
           description: Reports
-
-  /api/admin/reports/dismiss:
-    post:
-      tags: [Admin]
-      summary: Dismiss a report
-      operationId: adminDismissReport
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: Dismissed
-
-  /api/admin/users/suspend:
-    post:
-      tags: [Admin]
-      summary: Suspend a user
-      operationId: adminSuspendUser
-      security: [{ BearerAuth: [] }]
-      responses:
-        "200":
-          description: User suspended
-
   /api/admin/kyc/{verificationId}/review:
     post:
-      tags: [Admin]
+      tags:
+      - Admin
       summary: Manual KYC approve / reject
       operationId: adminKYCReview
-      security: [{ BearerAuth: [] }]
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
-        - name: verificationId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
+      - name: verificationId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AdminKYCReviewRequest"
+              $ref: '#/components/schemas/AdminKYCReviewRequest'
       responses:
-        "200":
+        '200':
           description: Review applied
+  /api/auth/oauth/google/config:
+    get:
+      tags:
+      - Auth
+      summary: Google client ID for the sign-in button (503 if not configured)
+      operationId: googleConfig
+      security: []
+      responses:
+        '200':
+          description: OK
+  /api/auth/oauth/google:
+    post:
+      tags:
+      - Auth
+      summary: Sign in with a Google ID token (verified server-side)
+      operationId: googleSignIn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                credential:
+                  type: string
+                  description: Google ID token
+                termsAccepted:
+                  type: boolean
+                  description: Required to create a new account
+              required:
+              - credential
+      responses:
+        '200':
+          description: Session, or the two-step challenge
+  /api/auth/oauth/facebook/config:
+    get:
+      tags:
+      - Auth
+      summary: Facebook app ID and Graph version (503 if not configured)
+      operationId: facebookConfig
+      security: []
+      responses:
+        '200':
+          description: OK
+  /api/auth/oauth/facebook:
+    post:
+      tags:
+      - Auth
+      summary: Sign in with a Facebook access token (verified with the Graph API)
+      operationId: facebookSignIn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accessToken:
+                  type: string
+                termsAccepted:
+                  type: boolean
+                  description: Required to create a new account
+              required:
+              - accessToken
+      responses:
+        '200':
+          description: OK
+  /api/auth/oauth/preview/{provider}:
+    post:
+      tags:
+      - Auth
+      summary: Demo sign-in for preset accounts (not available when ENV=production)
+      operationId: previewOAuth
+      security: []
+      parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                name:
+                  type: string
+                providerUid:
+                  type: string
+                termsAccepted:
+                  type: boolean
+              required:
+              - email
+      responses:
+        '200':
+          description: Session
+        '404':
+          description: Disabled in production
+  /api/auth/mediator-invitations/accept:
+    post:
+      tags:
+      - Auth
+      summary: Accept a mediator invitation and sign in
+      operationId: acceptMediatorInvitation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                token:
+                  type: string
+                name:
+                  type: string
+                password:
+                  type: string
+                  description: At least 12 characters
+              required:
+              - token
+              - name
+              - password
+      responses:
+        '200':
+          description: OK
+  /api/auth/login/2fa:
+    post:
+      tags:
+      - Security
+      summary: Finish sign-in with an authenticator or recovery code
+      operationId: completeLogin2FA
+      security:
+      - MfaChallenge: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  description: 6-digit authenticator code or a recovery code
+              required:
+              - code
+      responses:
+        '200':
+          description: Session (cookie set)
+        '401':
+          description: Wrong, already-used or expired code
+  /api/auth/2fa/setup:
+    post:
+      tags:
+      - Security
+      summary: Start two-step sign-in setup (returns secret and otpauthUrl)
+      operationId: twoFactorSetup
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/auth/2fa/enable:
+    post:
+      tags:
+      - Security
+      summary: Confirm setup with a code; returns 10 recovery codes
+      operationId: twoFactorEnable
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+              required:
+              - code
+      responses:
+        '200':
+          description: OK
+  /api/auth/2fa/disable:
+    post:
+      tags:
+      - Security
+      summary: Turn off two-step sign-in
+      operationId: twoFactorDisable
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  description: Authenticator or recovery code
+              required:
+              - code
+      responses:
+        '200':
+          description: OK
+  /api/auth/recovery:
+    get:
+      tags:
+      - Security
+      summary: Status of a lost-authenticator recovery request
+      operationId: recoveryStatus
+      security:
+      - MfaChallenge: []
+      responses:
+        '200':
+          description: OK
+  /api/auth/recovery/start:
+    post:
+      tags:
+      - Security
+      summary: Start account recovery (emails a code)
+      operationId: recoveryStart
+      security:
+      - MfaChallenge: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+                  description: At least 10 characters
+              required:
+              - reason
+      responses:
+        '200':
+          description: OK
+  /api/auth/recovery/verify:
+    post:
+      tags:
+      - Security
+      summary: Confirm the emailed recovery code; the request goes to admin review
+      operationId: recoveryVerify
+      security:
+      - MfaChallenge: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+              required:
+              - code
+      responses:
+        '200':
+          description: OK
+  /api/auth/security:
+    post:
+      tags:
+      - Security
+      summary: Turn the 30-minute inactivity sign-out on or off
+      operationId: updateSecuritySettings
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionIdleLock:
+                  type: boolean
+              required:
+              - sessionIdleLock
+      responses:
+        '200':
+          description: OK
+  /api/auth/email/change:
+    post:
+      tags:
+      - Security
+      summary: Email codes to the current and the new address
+      operationId: requestEmailChange
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                newEmail:
+                  type: string
+              required:
+              - newEmail
+      responses:
+        '200':
+          description: OK
+  /api/auth/email/change/confirm:
+    post:
+      tags:
+      - Security
+      summary: Confirm the email change
+      operationId: confirmEmailChange
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                currentCode:
+                  type: string
+                newCode:
+                  type: string
+                twoFactorCode:
+                  type: string
+                  description: Required when two-step sign-in is on (otherwise 428)
+              required:
+              - currentCode
+              - newCode
+      responses:
+        '200':
+          description: OK
+  /api/auth/link/google:
+    post:
+      tags:
+      - Auth
+      summary: Link a Google identity to the signed-in account
+      operationId: linkGoogle
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                credential:
+                  type: string
+                  description: Google ID token
+              required:
+              - credential
+      responses:
+        '200':
+          description: OK
+  /api/kyc/smile/session:
+    post:
+      tags:
+      - KYC
+      summary: Start a Smile ID capture session (409 if already verified)
+      operationId: startSmileIDSession
+      security:
+      - *id002
+      - *id003
+      - KycHandoff: []
+      responses:
+        '200':
+          description: OK
+  /api/kyc/smile/submitted:
+    post:
+      tags:
+      - KYC
+      summary: Mark the Smile ID capture as submitted
+      operationId: smileIDSubmitted
+      security:
+      - *id002
+      - *id003
+      - KycHandoff: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                smileJobId:
+                  type: string
+              required:
+              - sessionId
+      responses:
+        '200':
+          description: OK
+  /api/kyc/handoff:
+    post:
+      tags:
+      - KYC
+      summary: Create a single-use 'continue on your phone' link (409 if already verified)
+      operationId: createKycHandoff
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/auth/kyc-handoff/redeem:
+    post:
+      tags:
+      - KYC
+      summary: Swap a hand-off code for a 30-minute KYC-only session
+      operationId: redeemKycHandoff
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+              required:
+              - code
+      responses:
+        '200':
+          description: OK
+  /api/kyc/smile/webhook:
+    post:
+      tags:
+      - Webhooks
+      summary: Smile ID result callback (signed; called by Smile ID only)
+      operationId: smileIDWebhook
+      description: Verified with the `Response-Timestamp` and `Response-Signature` headers; unsigned calls get 400.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: OK
+  /api/users/me/payout-accounts:
+    post:
+      tags:
+      - Payouts
+      summary: Add a payout bank account (checked against the verified legal name)
+      operationId: addPayoutAccount
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accountNumber:
+                  type: string
+                  description: 10-digit NUBAN
+                bankCode:
+                  type: string
+                isDefault:
+                  type: boolean
+              required:
+              - accountNumber
+              - bankCode
+      responses:
+        '200':
+          description: Saved; nameMatchStatus is matched or review
+        '403':
+          description: KYC not approved, or payouts frozen after account recovery
+  /api/users/me/payment-methods/{methodId}/default:
+    put:
+      tags:
+      - Users
+      summary: Make a payment method the default
+      operationId: setDefaultPaymentMethod
+      security: *id001
+      parameters:
+      - name: methodId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+  /api/payments/paystack/resolve-account:
+    get:
+      tags:
+      - Payouts
+      summary: Look up a bank account name (NUBAN)
+      operationId: resolveBankAccountGet
+      security: *id001
+      parameters:
+      - name: accountNumber
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 10 digits
+      - name: bankCode
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Default 058
+      responses:
+        '200':
+          description: OK
+    post:
+      tags:
+      - Payouts
+      summary: Look up a bank account name (NUBAN)
+      operationId: resolveBankAccount
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                accountNumber:
+                  type: string
+                  description: 10 digits
+                bankCode:
+                  type: string
+                bankName:
+                  type: string
+              required:
+              - accountNumber
+      responses:
+        '200':
+          description: OK
+  /api/media/presign:
+    post:
+      tags:
+      - Media
+      summary: Get a signed upload URL for a dispute evidence video
+      operationId: presignUpload
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fileType:
+                  type: string
+                  description: video/mp4, video/quicktime or video/webm
+                fileSize:
+                  type: integer
+                  description: Bytes; at most MAX_VIDEO_UPLOAD_MB (100 MB by default)
+                referenceId:
+                  type: string
+              required:
+              - fileType
+              - fileSize
+      responses:
+        '200':
+          description: OK
+  /api/media/complete:
+    post:
+      tags:
+      - Media
+      summary: Confirm an uploaded evidence video
+      operationId: completeUpload
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  description: From the presign response
+                fileType:
+                  type: string
+              required:
+              - key
+              - fileType
+      responses:
+        '200':
+          description: OK
+  /api/listings/verify-imei:
+    post:
+      tags:
+      - Listings
+      summary: Check an IMEI/serial (Luhn, blacklist, duplicates)
+      operationId: verifyImei
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                imei:
+                  type: string
+                category:
+                  type: string
+                brand:
+                  type: string
+                model:
+                  type: string
+              required:
+              - imei
+      responses:
+        '200':
+          description: OK
+  /api/orders/{orderId}/messages:
+    get:
+      tags:
+      - Orders
+      summary: Trade chat messages
+      operationId: listOrderMessages
+      security: *id001
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+    post:
+      tags:
+      - Orders
+      summary: Send a trade chat message
+      operationId: sendOrderMessage
+      security: *id001
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sender:
+                  type: string
+                senderName:
+                  type: string
+                text:
+                  type: string
+                  description: text or attachmentUrl is required
+                attachmentUrl:
+                  type: string
+                attachmentCaption:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /api/waitlist:
+    post:
+      tags:
+      - Waitlist
+      summary: Join the founding-cohort waitlist
+      operationId: joinWaitlist
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fullName:
+                  type: string
+                email:
+                  type: string
+                phone:
+                  type: string
+                role:
+                  type: string
+                city:
+                  type: string
+                favoriteGadgets:
+                  type: array
+                  items:
+                    type: string
+                monthlyVolume:
+                  type: string
+                referredBy:
+                  type: string
+              required:
+              - fullName
+              - email
+      responses:
+        '200':
+          description: OK
+  /api/waitlist/status:
+    get:
+      tags:
+      - Waitlist
+      summary: Waitlist position and status
+      operationId: waitlistStatus
+      security: []
+      parameters:
+      - name: email
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: code
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+  /api/support/tickets:
+    post:
+      tags:
+      - Support
+      summary: Open a support ticket
+      operationId: createSupportTicket
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                userId:
+                  type: string
+                userEmail:
+                  type: string
+                userName:
+                  type: string
+                orderId:
+                  type: string
+                category:
+                  type: string
+                  description: Default general_escrow
+                message:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /api/support/messages:
+    get:
+      tags:
+      - Support
+      summary: Support chat messages
+      operationId: listSupportMessages
+      security: []
+      parameters:
+      - name: sessionId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+    post:
+      tags:
+      - Support
+      summary: Send a support chat message
+      operationId: sendSupportMessage
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sessionId:
+                  type: string
+                ticketId:
+                  type: string
+                userId:
+                  type: string
+                userName:
+                  type: string
+                orderId:
+                  type: string
+                text:
+                  type: string
+              required:
+              - text
+      responses:
+        '200':
+          description: OK
+  /api/admin/disputes/{disputeId}/assign:
+    post:
+      tags:
+      - Mediation
+      summary: Assign a dispute (admin)
+      operationId: assignDispute
+      security: *id001
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assigneeId:
+                  type: string
+                  format: uuid
+                  description: Defaults to the calling admin
+      responses:
+        '200':
+          description: OK
+  /api/admin/disputes/{disputeId}/evidence:
+    get:
+      tags:
+      - Mediation
+      summary: Dispute evidence with private download links (admin or assigned mediator)
+      operationId: disputeEvidence
+      security: *id001
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+  /api/admin/disputes/{disputeId}/verdict:
+    post:
+      tags:
+      - Mediation
+      summary: Issue the verdict (admin or assigned mediator)
+      operationId: issueVerdict
+      security: *id001
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome:
+                  type: string
+                  description: refund_buyer, release_to_seller or split
+                notes:
+                  type: string
+              required:
+              - outcome
+      responses:
+        '200':
+          description: OK
+  /api/admin/appeals/{appealId}/decide:
+    post:
+      tags:
+      - Mediation
+      summary: Decide an appeal (admin or mediator)
+      operationId: decideAppeal
+      security: *id001
+      parameters:
+      - name: appealId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                uphold:
+                  type: boolean
+                notes:
+                  type: string
+              required:
+              - uphold
+      responses:
+        '200':
+          description: OK
+  /api/admin/reports/{reportId}/dismiss:
+    post:
+      tags:
+      - Admin
+      summary: Dismiss a moderation report
+      operationId: dismissReport
+      security: *id001
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /api/admin/users/{userId}/suspend:
+    post:
+      tags:
+      - Admin
+      summary: Suspend a user (signs them out everywhere)
+      operationId: suspendUser
+      security: *id001
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: OK
+  /api/admin/users/{userId}/kyc/reverify:
+    post:
+      tags:
+      - Admin
+      summary: Require a user to verify their identity again
+      operationId: requestReverification
+      security: *id001
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              required:
+              - reason
+      responses:
+        '200':
+          description: OK
+  /api/admin/kyc/pending:
+    get:
+      tags:
+      - Admin
+      summary: KYC submissions waiting for review
+      operationId: kycPending
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/admin/identity/lookup:
+    get:
+      tags:
+      - Admin
+      summary: A user's KYC history and payout accounts
+      operationId: identityLookup
+      security: *id001
+      parameters:
+      - name: email
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+  /api/admin/payout-accounts/review:
+    get:
+      tags:
+      - Admin
+      summary: Payout accounts held because the name didn't match
+      operationId: payoutAccountsForReview
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/admin/payout-accounts/{methodId}/review:
+    post:
+      tags:
+      - Admin
+      summary: Approve or reject a held payout account
+      operationId: reviewPayoutAccount
+      security: *id001
+      parameters:
+      - name: methodId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approve:
+                  type: boolean
+                reason:
+                  type: string
+                  description: At least 5 characters
+              required:
+              - approve
+              - reason
+      responses:
+        '200':
+          description: OK
+  /api/admin/recovery-requests:
+    get:
+      tags:
+      - Admin
+      summary: Lost-authenticator recovery requests waiting for review
+      operationId: recoveryRequests
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/admin/recovery-requests/{requestId}/review:
+    post:
+      tags:
+      - Admin
+      summary: Approve or decline a recovery request
+      operationId: reviewRecoveryRequest
+      description: Approval removes two-step sign-in, signs the user out everywhere, freezes payouts for 72 hours, may require
+        a fresh ID check, and emails the user.
+      security: *id001
+      parameters:
+      - name: requestId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                approve:
+                  type: boolean
+                note:
+                  type: string
+                  description: At least 5 characters
+              required:
+              - approve
+              - note
+      responses:
+        '200':
+          description: OK
+  /api/admin/mediators/invitations:
+    post:
+      tags:
+      - Admin
+      summary: Invite a mediator
+      operationId: inviteMediator
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+              required:
+              - email
+      responses:
+        '200':
+          description: OK
+  /api/admin/staff:
+    get:
+      tags:
+      - Admin
+      summary: Staff and pending invitations
+      operationId: listStaff
+      security: *id001
+      responses:
+        '200':
+          description: OK
+  /api/admin/staff/invitations/revoke:
+    post:
+      tags:
+      - Admin
+      summary: Revoke a pending mediator invitation
+      operationId: revokeInvitation
+      security: *id001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+              required:
+              - email
+      responses:
+        '200':
+          description: OK
+  /api/admin/staff/{userId}/deactivate:
+    post:
+      tags:
+      - Admin
+      summary: Deactivate a staff member (unassigns their open cases)
+      operationId: deactivateStaff
+      security: *id001
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+  /api/admin/staff/{userId}/reactivate:
+    post:
+      tags:
+      - Admin
+      summary: Reactivate a staff member
+      operationId: reactivateStaff
+      security: *id001
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK

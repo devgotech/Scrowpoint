@@ -482,10 +482,54 @@ func (s *OrderService) ensureDefaultOrderMessagesLocked(orderIDKey string) []*db
 	return seeded
 }
 
+// ErrOrderChatForbidden: the caller isn't a party to the order whose chat they asked for.
+var ErrOrderChatForbidden = errors.New("you can only see the trade chat of your own orders")
+
+// checkOrderChatAccess limits a real order's trade chat to its buyer, its seller,
+// and staff (admins and mediators). Keys that aren't a real order ID (the demo
+// rooms such as "ORD-90210") hold no user data and stay open.
+func (s *OrderService) checkOrderChatAccess(ctx context.Context, orderIDKey string, userID uuid.UUID) error {
+	orderID, err := uuid.Parse(orderIDKey)
+	if err != nil {
+		return nil
+	}
+	s.Mu.RLock()
+	order, exists := s.OrdersByID[orderID]
+	isSeller := false
+	if exists && userID != uuid.Nil {
+		for _, id := range s.OrdersBySeller[userID] {
+			if id == orderID {
+				isSeller = true
+				break
+			}
+		}
+	}
+	s.Mu.RUnlock()
+	if !exists {
+		return nil
+	}
+	if userID == uuid.Nil {
+		return ErrOrderChatForbidden
+	}
+	if order.BuyerID == userID || isSeller {
+		return nil
+	}
+	if s.authService != nil {
+		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil &&
+			(u.Role == db.RoleAdmin || u.Role == db.RoleMediator) {
+			return nil
+		}
+	}
+	return ErrOrderChatForbidden
+}
+
 func (s *OrderService) GetOrderMessages(ctx context.Context, orderIDKey string, userID uuid.UUID) ([]db.OrderChatMessage, error) {
 	cleanID := strings.TrimSpace(orderIDKey)
 	if cleanID == "" {
 		return nil, errors.New("orderId is required")
+	}
+	if err := s.checkOrderChatAccess(ctx, cleanID, userID); err != nil {
+		return nil, err
 	}
 
 	s.Mu.Lock()
@@ -510,6 +554,9 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	}
 	if strings.TrimSpace(in.Text) == "" && strings.TrimSpace(in.AttachmentURL) == "" {
 		return nil, errors.New("message text or attachmentUrl is required")
+	}
+	if err := s.checkOrderChatAccess(ctx, cleanID, userID); err != nil {
+		return nil, err
 	}
 
 	// If order exists in memory and is disputed, reject direct P2P messages
