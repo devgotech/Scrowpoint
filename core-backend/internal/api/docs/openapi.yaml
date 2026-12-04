@@ -447,11 +447,9 @@ paths:
                   description: The 6-digit email code
               required:
               - token
-      security: &id001
-      - &id002
-        BearerAuth: []
-      - &id003
-        CookieAuth: []
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
   /api/auth/request-password-reset:
     post:
       tags:
@@ -1736,7 +1734,9 @@ paths:
       - Security
       summary: Start two-step sign-in setup (returns secret and otpauthUrl)
       operationId: twoFactorSetup
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -1746,7 +1746,9 @@ paths:
       - Security
       summary: Confirm setup with a code; returns 10 recovery codes
       operationId: twoFactorEnable
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1767,7 +1769,9 @@ paths:
       - Security
       summary: Turn off two-step sign-in
       operationId: twoFactorDisable
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1845,7 +1849,9 @@ paths:
       - Security
       summary: Turn the 30-minute inactivity sign-out on or off
       operationId: updateSecuritySettings
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1866,7 +1872,9 @@ paths:
       - Security
       summary: Email codes to the current and the new address
       operationId: requestEmailChange
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1887,7 +1895,9 @@ paths:
       - Security
       summary: Confirm the email change
       operationId: confirmEmailChange
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1914,7 +1924,9 @@ paths:
       - Auth
       summary: Link a Google identity to the signed-in account
       operationId: linkGoogle
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -1937,8 +1949,8 @@ paths:
       summary: Start a Smile ID capture session (409 if already verified)
       operationId: startSmileIDSession
       security:
-      - *id002
-      - *id003
+      - BearerAuth: []
+      - CookieAuth: []
       - KycHandoff: []
       responses:
         '200':
@@ -1950,8 +1962,8 @@ paths:
       summary: Mark the Smile ID capture as submitted
       operationId: smileIDSubmitted
       security:
-      - *id002
-      - *id003
+      - BearerAuth: []
+      - CookieAuth: []
       - KycHandoff: []
       requestBody:
         required: true
@@ -1975,7 +1987,9 @@ paths:
       - KYC
       summary: Create a single-use 'continue on your phone' link (409 if already verified)
       operationId: createKycHandoff
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -2023,7 +2037,9 @@ paths:
       - Payouts
       summary: Add a payout bank account (checked against the verified legal name)
       operationId: addPayoutAccount
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2052,7 +2068,9 @@ paths:
       - Users
       summary: Make a payment method the default
       operationId: setDefaultPaymentMethod
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: methodId
         in: path
@@ -2069,7 +2087,9 @@ paths:
       - Payouts
       summary: Look up a bank account name (NUBAN)
       operationId: resolveBankAccountGet
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: accountNumber
         in: query
@@ -2091,7 +2111,9 @@ paths:
       - Payouts
       summary: Look up a bank account name (NUBAN)
       operationId: resolveBankAccount
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2117,7 +2139,9 @@ paths:
       - Media
       summary: Get a signed upload URL for a dispute evidence video
       operationId: presignUpload
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2145,7 +2169,9 @@ paths:
       - Media
       summary: Confirm an uploaded evidence video
       operationId: completeUpload
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2197,7 +2223,9 @@ paths:
       - Orders
       summary: Trade chat messages
       operationId: listOrderMessages
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: orderId
         in: path
@@ -2213,7 +2241,9 @@ paths:
       - Orders
       summary: Send a trade chat message
       operationId: sendOrderMessage
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: orderId
         in: path
@@ -2385,7 +2415,9 @@ paths:
       - Mediation
       summary: Assign a dispute (admin)
       operationId: assignDispute
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: disputeId
         in: path
@@ -2413,7 +2445,9 @@ paths:
       - Mediation
       summary: Dispute evidence with private download links (admin or assigned mediator)
       operationId: disputeEvidence
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: disputeId
         in: path
@@ -2430,7 +2464,9 @@ paths:
       - Mediation
       summary: Issue the verdict (admin or assigned mediator)
       operationId: issueVerdict
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: disputeId
         in: path
@@ -2461,7 +2497,9 @@ paths:
       - Mediation
       summary: Decide an appeal (admin or mediator)
       operationId: decideAppeal
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: appealId
         in: path
@@ -2491,7 +2529,9 @@ paths:
       - Admin
       summary: Dismiss a moderation report
       operationId: dismissReport
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: reportId
         in: path
@@ -2517,7 +2557,9 @@ paths:
       - Admin
       summary: Suspend a user (signs them out everywhere)
       operationId: suspendUser
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: userId
         in: path
@@ -2543,7 +2585,9 @@ paths:
       - Admin
       summary: Require a user to verify their identity again
       operationId: requestReverification
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: userId
         in: path
@@ -2571,7 +2615,9 @@ paths:
       - Admin
       summary: KYC submissions waiting for review
       operationId: kycPending
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -2581,7 +2627,9 @@ paths:
       - Admin
       summary: A user's KYC history and payout accounts
       operationId: identityLookup
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: email
         in: query
@@ -2597,7 +2645,9 @@ paths:
       - Admin
       summary: Payout accounts held because the name didn't match
       operationId: payoutAccountsForReview
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -2607,7 +2657,9 @@ paths:
       - Admin
       summary: Approve or reject a held payout account
       operationId: reviewPayoutAccount
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: methodId
         in: path
@@ -2639,7 +2691,9 @@ paths:
       - Admin
       summary: Lost-authenticator recovery requests waiting for review
       operationId: recoveryRequests
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -2651,7 +2705,9 @@ paths:
       operationId: reviewRecoveryRequest
       description: Approval removes two-step sign-in, signs the user out everywhere, freezes payouts for 72 hours, may require
         a fresh ID check, and emails the user.
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: requestId
         in: path
@@ -2683,7 +2739,9 @@ paths:
       - Admin
       summary: Invite a mediator
       operationId: inviteMediator
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2704,7 +2762,9 @@ paths:
       - Admin
       summary: Staff and pending invitations
       operationId: listStaff
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       responses:
         '200':
           description: OK
@@ -2714,7 +2774,9 @@ paths:
       - Admin
       summary: Revoke a pending mediator invitation
       operationId: revokeInvitation
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       requestBody:
         required: true
         content:
@@ -2735,7 +2797,9 @@ paths:
       - Admin
       summary: Deactivate a staff member (unassigns their open cases)
       operationId: deactivateStaff
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: userId
         in: path
@@ -2752,7 +2816,9 @@ paths:
       - Admin
       summary: Reactivate a staff member
       operationId: reactivateStaff
-      security: *id001
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
       parameters:
       - name: userId
         in: path
@@ -2763,3 +2829,32 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/email-stats:
+    get:
+      tags:
+      - Admin
+      summary: Email sends per category, template and result
+      operationId: emailStats
+      description: Counts of emails the app sent (`sent`), previewed in development (`preview`) or failed to send (`failed`),
+        by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day,
+        plus the latest 50 sends with masked recipients.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 365
+          default: 30
+        description: Window in days (1–365)
+      responses:
+        '200':
+          description: Totals, byCategory, byTemplate, daily counts and recent sends
+        '400':
+          description: days out of range
+        '403':
+          description: Not an admin

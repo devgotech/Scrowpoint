@@ -24,6 +24,7 @@ type AuthHandler struct {
 	authService *services.AuthService
 	tokenGen    TokenGenerator
 	emailSender services.EmailSender
+	emailLog    *services.EmailLog
 }
 
 func NewAuthHandler(
@@ -153,8 +154,9 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusInternalServerError, "Unable to create email verification code")
 		return
 	}
-	preview, err := h.deliverEmail(
+	preview, err := h.deliverSecurityEmail(
 		r,
+		"email_verification",
 		user.Email,
 		"Verify your Scrowpoint email",
 		fmt.Sprintf("Your Scrowpoint email verification code is %s. It expires in 10 minutes.", verificationCode),
@@ -578,8 +580,9 @@ func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusNotFound, "User not found")
 		return
 	}
-	preview, err := h.deliverEmail(
+	preview, err := h.deliverSecurityEmail(
 		r,
+		"email_verification_resend",
 		user.Email,
 		"Your Scrowpoint verification code",
 		fmt.Sprintf("Your new Scrowpoint email verification code is %s. It expires in 10 minutes.", token),
@@ -626,8 +629,9 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 			frontendURL = "http://localhost:3000"
 		}
 		resetURL := frontendURL + "/forgot-password?token=" + url.QueryEscape(token)
-		preview, err := h.deliverEmail(
+		preview, err := h.deliverSecurityEmail(
 			r,
+			"password_reset",
 			req.Email,
 			"Reset your Scrowpoint password",
 			"Use this secure link to reset your Scrowpoint password. It expires in one hour:\n\n"+resetURL,
@@ -643,23 +647,38 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 	JSONSuccess(w, http.StatusOK, response)
 }
 
-func (h *AuthHandler) deliverEmail(r *http.Request, to, subject, body string) (bool, error) {
-	if h.emailSender == nil {
+// deliverEmail sends msg and records the result in the email log. In
+// development without SMTP it returns preview=true instead of sending, so the
+// caller can show the code in the API response.
+func (h *AuthHandler) deliverEmail(r *http.Request, msg services.EmailMessage) (bool, error) {
+	if h.emailSender == nil || !h.emailSender.Configured() {
 		if os.Getenv("ENV") == "development" {
+			h.emailLog.Record(msg, services.EmailResultPreview, nil)
 			return true, nil
 		}
-		return false, errors.New("SMTP email delivery is not configured")
+		err := errors.New("SMTP email delivery is not configured")
+		h.emailLog.Record(msg, services.EmailResultFailed, err)
+		return false, err
 	}
-	if !h.emailSender.Configured() {
-		if os.Getenv("ENV") == "development" {
-			return true, nil
-		}
-		return false, errors.New("SMTP email delivery is not configured")
-	}
-	if err := h.emailSender.Send(r.Context(), to, subject, body); err != nil {
+	if err := h.emailSender.SendMessage(r.Context(), msg); err != nil {
+		h.emailLog.Record(msg, services.EmailResultFailed, err)
 		return false, fmt.Errorf("email delivery failed: %w", err)
 	}
+	h.emailLog.Record(msg, services.EmailResultSent, nil)
 	return false, nil
+}
+
+// deliverSecurityEmail sends an account-security email (codes, resets, alerts).
+func (h *AuthHandler) deliverSecurityEmail(r *http.Request, template, to, subject, body string) (bool, error) {
+	return h.deliverEmail(r, services.EmailMessage{
+		Category: services.EmailSecurity, Template: template, To: to, Subject: subject, Body: body,
+	})
+}
+
+// WithEmailLog records every email this handler sends.
+func (h *AuthHandler) WithEmailLog(emailLog *services.EmailLog) *AuthHandler {
+	h.emailLog = emailLog
+	return h
 }
 
 func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {

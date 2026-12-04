@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,11 +21,13 @@ type AdminIdentityHandler struct {
 	kyc      *services.KYCService
 	payments *services.PaymentService
 	// deliver sends user emails (recovery decisions); nil skips them.
-	deliver func(r *http.Request, to, subject, body string) (bool, error)
+	deliver func(r *http.Request, msg services.EmailMessage) (bool, error)
+	// emailLog backs the email statistics endpoint; nil disables it.
+	emailLog *services.EmailLog
 }
 
 // WithEmail lets the handler email users about recovery decisions.
-func (h *AdminIdentityHandler) WithEmail(deliver func(r *http.Request, to, subject, body string) (bool, error)) *AdminIdentityHandler {
+func (h *AdminIdentityHandler) WithEmail(deliver func(r *http.Request, msg services.EmailMessage) (bool, error)) *AdminIdentityHandler {
 	h.deliver = deliver
 	return h
 }
@@ -156,10 +159,11 @@ func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *h
 		}
 	}
 	if h.deliver != nil {
-		subject, body := "Your Scrowpoint account recovery was declined",
+		template, subject, body := "account_recovery_declined", "Your Scrowpoint account recovery was declined",
 			"We couldn't confirm that the recovery request came from you, so two-step sign-in stays on. "+
 				"Reason: "+req.Note+"\n\nIf you still have trouble, reply to this email."
 		if req.Approve {
+			template = "account_recovery_approved"
 			subject = "Your Scrowpoint account was recovered"
 			body = "Two-step sign-in was removed from your account and all devices were signed out. " +
 				"Sign in with your password, then turn two-step sign-in back on under Settings > Security.\n\n" +
@@ -170,11 +174,39 @@ func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *h
 			}
 			body += "\n\nIf you didn't ask for this, contact Scrowpoint support immediately."
 		}
-		_, _ = h.deliver(r, decision.Email, subject, body)
+		_, _ = h.deliver(r, services.EmailMessage{
+			Category: services.EmailSecurity, Template: template, To: decision.Email, Subject: subject, Body: body,
+		})
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{
 		"request":         decision.Request,
 		"identityRecheck": decision.IdentityRecheck,
 		"payoutHoldUntil": decision.PayoutHoldUntil,
 	})
+}
+
+// WithEmailLog enables GET /api/admin/email-stats.
+func (h *AdminIdentityHandler) WithEmailLog(emailLog *services.EmailLog) *AdminIdentityHandler {
+	h.emailLog = emailLog
+	return h
+}
+
+// EmailStats handles GET /api/admin/email-stats?days=30: email sends per
+// category, template and result, per day, plus the latest sends (recipients
+// masked).
+func (h *AdminIdentityHandler) EmailStats(w http.ResponseWriter, r *http.Request) {
+	if h.emailLog == nil {
+		JSONError(w, http.StatusServiceUnavailable, "Email statistics are not enabled")
+		return
+	}
+	days := 30
+	if raw := r.URL.Query().Get("days"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 365 {
+			JSONError(w, http.StatusBadRequest, "days must be a number from 1 to 365")
+			return
+		}
+		days = parsed
+	}
+	JSONSuccess(w, http.StatusOK, h.emailLog.Stats(days))
 }
