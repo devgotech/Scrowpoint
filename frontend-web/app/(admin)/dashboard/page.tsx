@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Scale } from "lucide-react";
+import { ArrowLeft, CheckCircle2, LifeBuoy, Scale } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -16,7 +16,7 @@ import {
   SAMPLE_PENDING_KYC,
   type PendingKYCRecord,
 } from "@/components/admin/KYCManualApprovalQueue";
-import { adminApi } from "@/lib/api";
+import { adminApi, adminSupportApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 import { MediatorInvitationPanel } from "@/components/admin/MediatorInvitationPanel";
 import { StaffManagementPanel } from "@/components/admin/StaffManagementPanel";
@@ -44,6 +44,7 @@ export default function AdminDashboardPage({
   const [kycActionNotice, setKycActionNotice] = useState<string | null>(null);
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
+  const [openSupportTickets, setOpenSupportTickets] = useState<number | null>(null);
 
   // Sample rows appear only when the backend is unreachable (offline previews).
   // A real response, even an empty one, always wins: mediators only receive
@@ -72,6 +73,9 @@ export default function AdminDashboardPage({
       setDisputeCases(mapped);
     });
     if (isAdmin) {
+      adminSupportApi.list("open").then((res) => {
+        if (mounted && res.ok && res.data) setOpenSupportTickets(res.data.tickets?.length ?? 0);
+      });
       adminApi.listPendingKYC().then((res) => {
         if (!mounted) return;
         if (!res.ok || !Array.isArray(res.data)) {
@@ -190,6 +194,24 @@ export default function AdminDashboardPage({
             cases={disputeCases}
             onSelectCase={handleSelectCase}
           />
+
+          {isAdmin && (
+            <Link
+              href="/admin/support"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <LifeBuoy className="h-4 w-4 text-trust-strong" />
+                Support inbox
+                {openSupportTickets !== null && (
+                  <span className="font-mono text-xs text-accent-orange">
+                    {openSupportTickets} waiting on us
+                  </span>
+                )}
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
 
           {isAdmin && <MediatorInvitationPanel />}
 

@@ -71,6 +71,7 @@ const FAT_FOOTER_COLUMNS: FooterColumn[] = [
     title: "Company & Legal",
     links: [
       { label: "About Scrowpoint", href: "/trust-and-safety" },
+      { label: "Help & Support", href: "/support" },
       { label: "Terms of Service", href: "/legal/terms" },
       { label: "Privacy & Data Protection", href: "/legal/privacy" },
       { label: "Buyer Protection", href: "/legal/buyer-protection" },

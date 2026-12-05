@@ -1,26 +1,66 @@
 "use client";
 
-import React, { useState } from "react";
-import { Send, ShieldCheck, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { LifeBuoy, Send, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FAQQuickLinks } from "./FAQQuickLinks";
 import { cn } from "@/lib/utils";
+import { supportApi, type SupportMessageDTO } from "@/lib/api";
+import { useAuth } from "@/components/providers/AuthContext";
 
 /**
- * SupportChatWindow Component
- *
- * Requirements (5_screen_flows.md Phase 5 §3 & 4_ui_system.md):
- * - Live Escrow Support interactive drawer/window.
- * - Components: SupportChatWindow with FAQQuickLinks.
- * - Design tokens: 8px container radius, 4px controls, anti-pill discipline.
+ * Support chat. Messages go to the Scrowpoint support team, who reply from the
+ * admin support inbox; replies appear here and are emailed to the customer.
+ * There are no automatic answers beyond the one acknowledgement that confirms
+ * the ticket number.
  */
 
-export interface SupportChatMessage {
+export const SUPPORT_EMAIL = "support@scrowpoint.com";
+const SESSION_KEY = "sp_support_session_id";
+const VALID_SESSION = /^[A-Za-z0-9_-]{24,128}$/;
+const POLL_MS = 15000;
+
+interface ChatMessage {
   id: string;
   sender: "agent" | "user";
+  senderName?: string;
   text: string;
   time: string;
+  failed?: boolean;
 }
+
+/** The conversation key is private: anyone holding it can read the chat, so it must be random. */
+function supportSessionId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const existing = window.localStorage.getItem(SESSION_KEY);
+    if (existing && VALID_SESSION.test(existing)) return existing;
+    const generated = `sp-sup-${window.crypto.randomUUID()}`;
+    window.localStorage.setItem(SESSION_KEY, generated);
+    return generated;
+  } catch {
+    return `sp-sup-${window.crypto.randomUUID()}`;
+  }
+}
+
+function toChatMessage(m: SupportMessageDTO): ChatMessage {
+  return {
+    id: m.id,
+    sender: m.sender === "user" ? "user" : "agent",
+    senderName: m.sender === "agent" ? m.senderName : undefined,
+    text: m.text,
+    time: m.time || "",
+  };
+}
+
+const WELCOME: ChatMessage = {
+  id: "welcome",
+  sender: "agent",
+  senderName: "Scrowpoint Support",
+  text: "Hi! Tell us what you need help with. Our support team reads every message and replies here.",
+  time: "",
+};
 
 export interface SupportChatWindowProps {
   isOpen: boolean;
@@ -28,239 +68,211 @@ export interface SupportChatWindowProps {
   className?: string;
 }
 
-export function SupportChatWindow({
-  isOpen,
-  onClose,
-  className,
-}: SupportChatWindowProps) {
+export function SupportChatWindow({ isOpen, onClose, className }: SupportChatWindowProps) {
+  const { isAuthenticated, user } = useAuth();
+  // Only read in event handlers and effects, never rendered, so the server's
+  // empty value can't cause a hydration mismatch.
+  const [sessionId] = useState(supportSessionId);
   const [inputText, setInputText] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
   const [ticketNumber, setTicketNumber] = useState<string | null>(null);
-  const [sessionId] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      const existing = localStorage.getItem("sp_support_session_id");
-      if (existing) return existing;
-      const generated = `sp-sup-${Date.now()}`;
-      try {
-        localStorage.setItem("sp_support_session_id", generated);
-      } catch {}
-      return generated;
+  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    if (!sessionId) return;
+    const res = await supportApi.conversation(sessionId);
+    if (!res.ok || !res.data) return;
+    if (res.data.ticket?.ticketNumber) setTicketNumber(res.data.ticket.ticketNumber);
+    if (Array.isArray(res.data.messages) && res.data.messages.length > 0) {
+      setMessages((current) => {
+        const failed = current.filter((m) => m.failed);
+        return [...res.data!.messages.map(toChatMessage), ...failed];
+      });
     }
-    return "default-concierge-session";
-  });
+  }, [sessionId]);
 
-  const [messages, setMessages] = useState<SupportChatMessage[]>([
-    {
-      id: "sup-1",
-      sender: "agent",
-      text: "Hello! Welcome to Scrowpoint Escrow Support. Need assistance with an active trade, 48-hour inspection, or KYC?",
-      time: "Just now",
-    },
-  ]);
-
-  React.useEffect(() => {
-    if (!isOpen) return;
-    let isMounted = true;
-
-    const fetchSupportHistory = async () => {
-      try {
-        const res = await fetch(
-          `/api/support/messages?sessionId=${encodeURIComponent(sessionId)}`
-        );
-        if (!res.ok || !isMounted) return;
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        if (data?.ticket?.ticketNumber) {
-          setTicketNumber(String(data.ticket.ticketNumber));
-        }
-        if (Array.isArray(data?.messages) && data.messages.length > 0) {
-          setMessages(
-            data.messages.map((m: Record<string, unknown>, idx: number) => ({
-              id: String(m.id || `sup-${idx}`),
-              sender: m.sender === "user" ? "user" : "agent",
-              text: String(m.text || ""),
-              time: String(m.time || "Just now"),
-            }))
-          );
-        }
-      } catch {
-        // Fallback to local support state when backend is unreachable
-      }
-    };
-
-    fetchSupportHistory();
+  // Load the conversation when opened, then check for staff replies.
+  useEffect(() => {
+    if (!isOpen || !sessionId) return;
+    const first = window.setTimeout(() => void load(), 0);
+    const timer = ticketNumber ? window.setInterval(() => void load(), POLL_MS) : undefined;
     return () => {
-      isMounted = false;
+      window.clearTimeout(first);
+      if (timer) window.clearInterval(timer);
     };
-  }, [isOpen, sessionId]);
+  }, [isOpen, sessionId, ticketNumber, load]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [messages, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSend = async (textToSend?: string) => {
-    const text = textToSend || inputText;
-    if (!text.trim()) return;
+  const needsEmail = !isAuthenticated && !ticketNumber;
 
-    const userMsg: SupportChatMessage = {
-      id: `msg-${Date.now()}`,
-      sender: "user",
-      text,
-      time: "Just now",
-    };
+  const handleSend = async () => {
+    const text = inputText.trim();
+    if (!text || sending || !sessionId) return;
+    const email = guestEmail.trim();
+    if (needsEmail && email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+      setError("Please check your email address, or leave it empty.");
+      return;
+    }
+    setError(null);
+    setSending(true);
+    const localId = `local-${Date.now()}`;
+    setMessages((prev) => [...prev, { id: localId, sender: "user", text, time: "Sending…" }]);
+    setInputText("");
 
-    setMessages((prev) => [...prev, userMsg]);
-    if (!textToSend) setInputText("");
+    const res = ticketNumber
+      ? await supportApi.sendMessage({ sessionId, text })
+      : await supportApi.startTicket({
+          sessionId,
+          message: text,
+          category: "general",
+          userEmail: needsEmail && email ? email : undefined,
+        });
+    setSending(false);
 
-    try {
-      const endpoint = ticketNumber
-        ? "/api/support/messages"
-        : "/api/support/tickets";
-      const bodyPayload = ticketNumber
-        ? { sessionId, ticketId: ticketNumber, text }
-        : { sessionId, category: "escrow_concierge", message: text };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyPayload),
-      });
-
-      if (res.ok) {
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        if (data?.ticket?.ticketNumber) {
-          setTicketNumber(String(data.ticket.ticketNumber));
-        }
-        if (data?.agentReply?.text) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: String(data.agentReply.id || `msg-agent-${Date.now()}`),
-              sender: "agent",
-              text: String(data.agentReply.text),
-              time: String(data.agentReply.time || "Just now"),
-            },
-          ]);
-          return;
-        }
-      }
-    } catch {
-      // Fallback to local concierge reply below
+    if (!res.ok || !res.data) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === localId ? { ...m, time: "Not sent", failed: true } : m))
+      );
+      setInputText(text);
+      setError(
+        res.status === 429
+          ? res.error || "You're sending messages too quickly. Please wait a few minutes."
+          : `Your message didn't send. Please try again, or email ${SUPPORT_EMAIL}.`
+      );
+      return;
     }
 
-    setTimeout(() => {
-      let reply =
-        "A Senior Escrow Officer has received your inquiry. Average response time is under 3 minutes.";
-      if (text.includes("48-hour")) {
-        reply =
-          "The 48-hour inspection SLA begins upon verified courier delivery. Funds remain locked until you confirm satisfaction or report an issue.";
-      } else if (text.includes("payout")) {
-        reply =
-          "Seller payouts disburse via automated NIP settlement within 15 minutes of buyer sign-off or normal inspection expiration.";
-      } else if (text.includes("dispute")) {
-        reply =
-          "You can open a dispute directly from your Escrow Room by tapping 'Report Issue'. An escrow officer will halt payout release immediately.";
-      }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `msg-agent-${Date.now()}`,
-          sender: "agent",
-          text: reply,
-          time: "Just now",
-        },
-      ]);
-    }, 550);
+    const data = res.data;
+    if (data.ticket?.ticketNumber) setTicketNumber(data.ticket.ticketNumber);
+    setMessages((prev) => {
+      const next = prev.filter((m) => m.id !== localId && !m.failed);
+      next.push(toChatMessage(data.userMessage));
+      if (data.agentReply) next.push(toChatMessage(data.agentReply));
+      return next;
+    });
   };
 
   return (
     <div
       className={cn(
-        "w-[340px] sm:w-[380px] h-[520px] border border-ink/15 bg-surface shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 z-50 rounded-ui",
+        "w-[340px] sm:w-[380px] h-[540px] border border-ink/15 bg-surface shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 z-50 rounded-ui",
         className
       )}
+      role="dialog"
+      aria-label="Scrowpoint support chat"
     >
       {/* Header */}
       <div className="bg-ink text-white p-3.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center bg-trust text-ink font-bold">
-            <ShieldCheck className="h-4 w-4" />
+            <LifeBuoy className="h-4 w-4" />
           </div>
           <div>
-            <h4 className="font-primary text-xs font-bold leading-tight tracking-[-0.02em]">
-              Scrowpoint Escrow Support
-            </h4>
-            <span className="font-mono text-caption text-white/70 flex items-center gap-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-trust" />
-              <span>Officers Online (SLA 3m)</span>
+            <h4 className="font-primary text-xs font-bold leading-tight tracking-[-0.02em]">Scrowpoint Support</h4>
+            <span className="font-mono text-caption text-white/70">
+              {ticketNumber ? `Ticket ${ticketNumber} · we reply here and by email` : "We reply here and by email"}
             </span>
           </div>
         </div>
-
         <button
           type="button"
           onClick={onClose}
           className="text-white/60 hover:text-white p-1 transition-colors cursor-pointer"
-          aria-label="Close Support Window"
+          aria-label="Close support chat"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
-      {/* FAQ Quick Links */}
-      <FAQQuickLinks onSelect={(faq) => handleSend(faq)} />
+      {!ticketNumber && <FAQQuickLinks />}
 
-      {/* Messages Stream */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/70">
+      {/* Messages */}
+      <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/70" aria-live="polite">
         {messages.map((msg) => {
           const isUser = msg.sender === "user";
-
           return (
             <div
               key={msg.id}
-              className={cn(
-                "flex flex-col max-w-[85%]",
-                isUser ? "ml-auto items-end" : "mr-auto items-start"
-              )}
+              className={cn("flex flex-col max-w-[85%]", isUser ? "ml-auto items-end" : "mr-auto items-start")}
             >
+              {!isUser && msg.senderName && (
+                <span className="font-mono text-micro text-ink/55 mb-0.5 px-1">{msg.senderName}</span>
+              )}
               <div
                 className={cn(
-                  "p-3 text-xs font-secondary leading-relaxed",
-                  isUser
-                    ? "bg-ink text-white"
-                    : "bg-surface text-ink border border-ink-faint rounded-card"
+                  "p-3 text-xs font-secondary leading-relaxed whitespace-pre-wrap break-words",
+                  isUser ? "bg-ink text-white" : "bg-surface text-ink border border-ink-faint rounded-card",
+                  msg.failed && "opacity-60"
                 )}
               >
                 {msg.text}
               </div>
-              <span className="font-mono text-micro text-ink/55 mt-0.5 px-1">
-                {msg.time}
-              </span>
+              {msg.time && (
+                <span className={cn("font-mono text-micro mt-0.5 px-1", msg.failed ? "text-state-error" : "text-ink/55")}>
+                  {msg.time}
+                </span>
+              )}
             </div>
           );
         })}
       </div>
 
-      {/* Input Dock */}
-      <div className="p-3 bg-surface border-t border-ink-faint flex items-center gap-2 shrink-0">
-        <input
-          type="text"
-          value={inputText}
-          onChange={(e) => setInputText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") handleSend();
-          }}
-          placeholder="Ask an escrow specialist..."
-          className="flex-1 h-9 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
-        />
-        <Button
-          type="button"
-          variant="default"
-          size="sm"
-          onClick={() => handleSend()}
-          className="h-9 px-3.5 rounded-full text-xs font-semibold"
-        >
-          <Send className="h-3.5 w-3.5" />
-        </Button>
+      {/* Composer */}
+      <div className="p-3 bg-surface border-t border-ink-faint space-y-2 shrink-0">
+        {error && <p className="text-micro font-secondary text-state-error">{error}</p>}
+        {needsEmail && (
+          <input
+            type="email"
+            value={guestEmail}
+            onChange={(e) => setGuestEmail(e.target.value)}
+            placeholder="Your email, so we can reply (optional)"
+            autoComplete="email"
+            className="w-full h-9 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
+          />
+        )}
+        {isAuthenticated && !ticketNumber && user?.email && (
+          <p className="text-micro font-secondary text-ink/60">We&apos;ll email replies to {user.email}.</p>
+        )}
+        <div className="flex items-end gap-2">
+          <textarea
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            rows={1}
+            maxLength={4000}
+            placeholder="Type your message…"
+            aria-label="Message to Scrowpoint support"
+            className="flex-1 min-h-9 max-h-24 py-2 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui resize-none"
+          />
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            onClick={() => void handleSend()}
+            disabled={sending || !inputText.trim()}
+            className="h-9 px-3.5 rounded-full text-xs font-semibold"
+            aria-label="Send message"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+        <p className="text-micro font-secondary text-ink/50">
+          Prefer email? Write to <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> ·{" "}
+          <Link className="underline" href="/support">Help centre</Link>
+        </p>
       </div>
     </div>
   );

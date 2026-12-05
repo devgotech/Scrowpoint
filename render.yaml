@@ -17,6 +17,9 @@ services:
   # --------------------------------------------------------------------------
   - type: web
     name: scrowpoint-core-backend
+    # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users
+    # in Nigeria. A service's region is fixed when it is created.
+    region: frankfurt
     runtime: docker
     rootDir: core-backend
     dockerfilePath: ./Dockerfile
@@ -128,6 +131,9 @@ services:
         sync: false
       - key: SMTP_REPLY_TO_SUPPORT
         sync: false
+      # Optional: where support-chat alerts go (default support@scrowpoint.com).
+      - key: SUPPORT_INBOX_EMAIL
+        sync: false
       - key: SMTP_FROM_ONBOARDING
         sync: false
       - key: SMTP_REPLY_TO_ONBOARDING
@@ -165,6 +171,9 @@ services:
   # --------------------------------------------------------------------------
   - type: web
     name: scrowpoint-media-service
+    # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users
+    # in Nigeria. A service's region is fixed when it is created.
+    region: frankfurt
     runtime: docker
     rootDir: media-service
     dockerfilePath: ./Dockerfile

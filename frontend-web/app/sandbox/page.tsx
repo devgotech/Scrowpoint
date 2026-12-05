@@ -734,7 +734,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["FAQ", "Suggestions", "Support Assistance"],
     render: () => (
       <div className="w-full max-w-md mx-auto">
-        <FAQQuickLinks onSelect={() => {}} />
+        <FAQQuickLinks />
       </div>
     ),
   },

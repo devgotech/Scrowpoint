@@ -998,3 +998,91 @@ export const activityApi = {
     ),
   notifications: () => apiFetch<ActivityNotificationDTO[] | null>("/api/notifications"),
 };
+
+// ---------------------------------------------------------------------------
+// Customer support chat and the staff support inbox
+// ---------------------------------------------------------------------------
+
+export type SupportTicketStatus = "open" | "answered" | "closed";
+
+export interface SupportTicketDTO {
+  id: string;
+  ticketNumber: string;
+  sessionId: string;
+  userId?: string;
+  userEmail?: string;
+  userName?: string;
+  orderId?: string;
+  category: string;
+  status: SupportTicketStatus;
+  /** True when name and email came from the customer's signed-in account. */
+  signedIn: boolean;
+  waitingSince?: string;
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportMessageDTO {
+  id: string;
+  ticketId?: string;
+  sessionId: string;
+  sender: "user" | "agent";
+  senderName: string;
+  staffUserId?: string;
+  text: string;
+  time: string;
+  createdAt: string;
+}
+
+export interface SupportTicketSummaryDTO extends SupportTicketDTO {
+  lastMessage: string;
+  lastSender: "user" | "agent";
+  messageCount: number;
+  customerWaitingSec: number;
+}
+
+export interface SupportExchangeDTO {
+  ticket?: SupportTicketDTO;
+  userMessage: SupportMessageDTO;
+  /** Only the first message of a ticket gets an automatic acknowledgement. */
+  agentReply: SupportMessageDTO | null;
+}
+
+export const supportApi = {
+  conversation: (sessionId: string) =>
+    apiFetch<{ messages: SupportMessageDTO[]; ticket: SupportTicketDTO | null }>(
+      `/api/support/messages?sessionId=${encodeURIComponent(sessionId)}`,
+      { cache: "no-store" }
+    ),
+
+  /** Opens a ticket (or adds to the session's open one). Guests may add an email for replies. */
+  startTicket: (input: { sessionId: string; message: string; category?: string; orderId?: string; userEmail?: string; userName?: string }) =>
+    apiFetch<SupportExchangeDTO>("/api/support/tickets", { method: "POST", body: JSON.stringify(input) }),
+
+  sendMessage: (input: { sessionId: string; text: string; userEmail?: string; userName?: string }) =>
+    apiFetch<SupportExchangeDTO>("/api/support/messages", { method: "POST", body: JSON.stringify(input) }),
+};
+
+export const adminSupportApi = {
+  list: (status: SupportTicketStatus | "all" = "open") =>
+    apiFetch<{ tickets: SupportTicketSummaryDTO[] }>(`/api/admin/support/tickets?status=${status}`, { cache: "no-store" }),
+
+  thread: (ticketNumber: string) =>
+    apiFetch<{ ticket: SupportTicketDTO; messages: SupportMessageDTO[] }>(
+      `/api/admin/support/tickets/${encodeURIComponent(ticketNumber)}`,
+      { cache: "no-store" }
+    ),
+
+  reply: (ticketNumber: string, text: string, close = false) =>
+    apiFetch<{ ticket: SupportTicketDTO; message: SupportMessageDTO; emailed: boolean }>(
+      `/api/admin/support/tickets/${encodeURIComponent(ticketNumber)}/reply`,
+      { method: "POST", body: JSON.stringify({ text, close }) }
+    ),
+
+  setStatus: (ticketNumber: string, status: "open" | "closed") =>
+    apiFetch<{ ticket: SupportTicketDTO }>(
+      `/api/admin/support/tickets/${encodeURIComponent(ticketNumber)}/status`,
+      { method: "POST", body: JSON.stringify({ status }) }
+    ),
+};

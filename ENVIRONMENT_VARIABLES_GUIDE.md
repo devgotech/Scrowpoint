@@ -93,6 +93,7 @@ this flow, so do not post invitation links publicly.
 | `SMTP_USER` | SMTP username | `resend` (or empty for local Mailpit) | Mailtrap / Resend test user | `resend` (or SES IAM SMTP user) |
 | `SMTP_PASSWORD` | SMTP password / API key | Test API key (or empty when using UI demo OTP banner) | Sandbox API key | Live Resend / AWS SES SMTP key |
 | `SMTP_FROM_EMAIL` | Sender address for escrow receipts & OTP codes | `dev-security@scrowpoint.local` | `staging-security@scrowpoint.com` | `security@scrowpoint.com` |
+| `SUPPORT_INBOX_EMAIL` | Where support-chat alerts go (new tickets and customer messages); optional | *(none: previews only)* | `support@scrowpoint.com` | `support@scrowpoint.com` (default) |
 
 ### E. Custodial Escrow Payments (Paystack) & Biometric KYC (SmileID)
 

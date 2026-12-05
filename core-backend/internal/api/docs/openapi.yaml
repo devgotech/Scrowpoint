@@ -2345,8 +2345,10 @@ paths:
             schema:
               type: object
               properties:
-                sessionId:
+                sessionId: &id001
                   type: string
+                  description: Random conversation key from the browser (24-128 letters, digits, '-' or '_'). Anyone holding
+                    it can read the chat.
                 userId:
                   type: string
                 userEmail:
@@ -2357,28 +2359,46 @@ paths:
                   type: string
                 category:
                   type: string
-                  description: Default general_escrow
+                  description: Default general
                 message:
                   type: string
+                  description: Up to 4000 characters
+              required:
+              - sessionId
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Ticket opened (or the message was added to the session's ticket)
+        '400':
+          description: Invalid session id, email or message
+        '429':
+          description: Too many new tickets from this network
+      description: Guests can use it. When the request carries a valid session (Bearer token or `sp_token` cookie), the ticket's
+        name and email come from the account and any `userId`/`userEmail`/`userName` in the body are ignored. Guests may give
+        an email for replies; a guest's claimed `userId` is ignored. Opening a ticket emails the support inbox (`SUPPORT_INBOX_EMAIL`)
+        and sends the customer a receipt (at most 3 a day per address; it never repeats their message). The response's `agentReply`
+        is a one-time acknowledgement with the ticket number. Limited to 10 new tickets per hour per network.
   /api/support/messages:
     get:
       tags:
       - Support
-      summary: Support chat messages
+      summary: Read a support conversation
       operationId: listSupportMessages
       security: []
       parameters:
       - name: sessionId
         in: query
-        required: false
+        required: true
         schema:
           type: string
+        description: Random conversation key from the browser (24-128 letters, digits, '-' or '_'). Anyone holding it can
+          read the chat.
       responses:
         '200':
-          description: OK
+          description: messages and ticket (null until the first message)
+        '400':
+          description: Invalid session id
+      description: Returns the welcome message and the conversation for `sessionId`, including staff replies. Reading creates
+        nothing.
     post:
       tags:
       - Support
@@ -2392,8 +2412,7 @@ paths:
             schema:
               type: object
               properties:
-                sessionId:
-                  type: string
+                sessionId: *id001
                 ticketId:
                   type: string
                 userId:
@@ -2404,11 +2423,24 @@ paths:
                   type: string
                 text:
                   type: string
+                  description: Up to 4000 characters
+                userEmail:
+                  type: string
+                  description: 'Guests only: where to email replies'
               required:
               - text
       responses:
-        '200':
-          description: OK
+        '201':
+          description: Message saved
+        '400':
+          description: Invalid session id, email or message
+        '429':
+          description: Too many messages
+      description: Guests can use it. When the request carries a valid session (Bearer token or `sp_token` cookie), the ticket's
+        name and email come from the account and any `userId`/`userEmail`/`userName` in the body are ignored. Guests may give
+        an email for replies; a guest's claimed `userId` is ignored. Opens a ticket if the session has none and reopens an
+        answered or closed one. Follow-ups get no automatic reply; the support inbox is emailed at most every 10 minutes per
+        ticket. Limited to 30 messages per 10 minutes per conversation.
   /api/admin/disputes/{disputeId}/assign:
     post:
       tags:
@@ -2838,7 +2870,7 @@ paths:
       description: Counts of emails the app sent (`sent`), previewed in development (`preview`) or failed to send (`failed`),
         by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day,
         plus the latest 50 sends with masked recipients.
-      security:
+      security: &id002
       - BearerAuth: []
       - CookieAuth: []
       parameters:
@@ -2858,3 +2890,121 @@ paths:
           description: days out of range
         '403':
           description: Not an admin
+  /api/admin/support/tickets:
+    get:
+      tags:
+      - Admin
+      summary: Support inbox
+      description: Tickets from the support chat, newest activity first, with the latest message and how long an `open` ticket
+        has waited. Admins only.
+      operationId: listSupportTickets
+      security: *id002
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - open
+          - answered
+          - closed
+          - all
+          default: open
+      responses:
+        '200':
+          description: tickets
+        '400':
+          description: Unknown status
+        '403':
+          description: Admins only
+  /api/admin/support/tickets/{ticketNumber}:
+    get:
+      tags:
+      - Admin
+      summary: Support ticket and messages
+      description: The full conversation, including which staff member wrote each reply. Admins only.
+      operationId: getSupportTicket
+      security: *id002
+      parameters:
+      - &id003
+        name: ticketNumber
+        in: path
+        required: true
+        schema:
+          type: string
+        description: e.g. SUP-4101
+      responses:
+        '200':
+          description: ticket and messages
+        '404':
+          description: No such ticket
+        '403':
+          description: Admins only
+  /api/admin/support/tickets/{ticketNumber}/reply:
+    post:
+      tags:
+      - Admin
+      summary: Reply to a support ticket
+      description: 'Adds a reply to the customer''s chat and emails it to them (category `support`). Marks the ticket `answered`,
+        or `closed` with `close: true`. Admins only.'
+      operationId: replySupportTicket
+      security: *id002
+      parameters:
+      - *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - text
+              properties:
+                text:
+                  type: string
+                  description: Up to 4000 characters
+                close:
+                  type: boolean
+      responses:
+        '201':
+          description: ticket, message and whether the email was sent (`emailed`)
+        '400':
+          description: Empty or too long
+        '404':
+          description: No such ticket
+        '403':
+          description: Admins only
+  /api/admin/support/tickets/{ticketNumber}/status:
+    post:
+      tags:
+      - Admin
+      summary: Close or reopen a support ticket
+      description: A customer message also reopens a closed ticket. Admins only.
+      operationId: setSupportTicketStatus
+      security: *id002
+      parameters:
+      - *id003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - status
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - closed
+                  - open
+      responses:
+        '200':
+          description: ticket
+        '400':
+          description: Unknown status
+        '404':
+          description: No such ticket
+        '403':
+          description: Admins only

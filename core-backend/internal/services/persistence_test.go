@@ -47,7 +47,7 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ticket, err := support.CreateTicket(ctx, CreateSupportTicketInput{SessionID: "persist-session", InitialMessage: "Help"})
+	ticket, err := support.CreateTicket(ctx, CreateSupportTicketInput{SessionID: "persist-session-0000000000001", InitialMessage: "Help"})
 	if err != nil {
 		t.Fatal(err)
 	}
