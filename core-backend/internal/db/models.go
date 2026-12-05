@@ -464,8 +464,14 @@ type SupportTicket struct {
 	OrderID      string    `json:"orderId,omitempty" db:"order_id"`
 	Category     string    `json:"category" db:"category"`
 	Status       string    `json:"status" db:"status"`
-	CreatedAt    time.Time `json:"createdAt" db:"created_at"`
-	UpdatedAt    time.Time `json:"updatedAt" db:"updated_at"`
+	// SignedIn is true when the customer's identity came from their session
+	// rather than from what they typed.
+	SignedIn bool `json:"signedIn" db:"signed_in"`
+	// WaitingSince is when the customer's oldest unanswered message arrived.
+	WaitingSince *time.Time `json:"waitingSince,omitempty" db:"waiting_since"`
+	ClosedAt     *time.Time `json:"closedAt,omitempty" db:"closed_at"`
+	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt    time.Time  `json:"updatedAt" db:"updated_at"`
 }
 
 type SupportMessage struct {
@@ -474,9 +480,12 @@ type SupportMessage struct {
 	SessionID  string    `json:"sessionId" db:"session_id"`
 	Sender     string    `json:"sender" db:"sender"`
 	SenderName string    `json:"senderName" db:"sender_name"`
-	Text       string    `json:"text" db:"message_text"`
-	Time       string    `json:"time" db:"-"`
-	CreatedAt  time.Time `json:"createdAt" db:"created_at"`
+	// StaffUserID records which staff member wrote a reply. It is removed from
+	// what customers see.
+	StaffUserID string    `json:"staffUserId,omitempty" db:"staff_user_id"`
+	Text        string    `json:"text" db:"message_text"`
+	Time        string    `json:"time" db:"-"`
+	CreatedAt   time.Time `json:"createdAt" db:"created_at"`
 }
 
 type EscrowQuote struct {

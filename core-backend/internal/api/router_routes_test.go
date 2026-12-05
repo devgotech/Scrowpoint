@@ -97,8 +97,13 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"request password reset", http.MethodPost, "/api/auth/request-password-reset", "{}", "", http.StatusBadRequest},
 		{"reset password", http.MethodPost, "/api/auth/reset-password", "{}", "", http.StatusBadRequest},
 		{"waitlist status", http.MethodGet, "/api/waitlist/status", "", "", http.StatusOK},
-		{"support messages", http.MethodGet, "/api/support/messages", "", "", http.StatusOK},
-		{"support ticket", http.MethodPost, "/api/support/tickets", `{"sessionId":"router-session","message":"help"}`, "", http.StatusCreated},
+		{"support messages", http.MethodGet, "/api/support/messages?sessionId=router-session-000000000001", "", "", http.StatusOK},
+		{"support ticket", http.MethodPost, "/api/support/tickets", `{"sessionId":"router-session-000000000002","message":"help"}`, "", http.StatusCreated},
+		{"support inbox for admins", http.MethodGet, "/api/admin/support/tickets", "", adminToken, http.StatusOK},
+		{"support inbox closed to buyers", http.MethodGet, "/api/admin/support/tickets", "", buyerToken, http.StatusForbidden},
+		{"support inbox closed to mediators", http.MethodGet, "/api/admin/support/tickets", "", mediatorToken, http.StatusForbidden},
+		{"support thread not found", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", adminToken, http.StatusNotFound},
+		{"support reply needs text", http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", `{"text":""}`, adminToken, http.StatusBadRequest},
 		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837461"}`, "", http.StatusOK},
 		{"public bank resolution", http.MethodGet, "/api/payments/paystack/resolve-account?account_number=0123456789", "", "", http.StatusOK},
 		{"public profile", http.MethodGet, "/api/users/" + id + "/public-profile", "", "", http.StatusNotFound},
@@ -201,6 +206,17 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body: %s", recorder.Code, test.want, recorder.Body.String())
 			}
 		})
+	}
+
+	// A signed-in customer's support ticket uses their account, not the body.
+	supportRequest := httptest.NewRequest(http.MethodPost, "/api/support/tickets",
+		strings.NewReader(`{"sessionId":"router-signed-in-0000000000001","message":"help","userEmail":"eve@example.com"}`))
+	supportRequest.Header.Set("Authorization", "Bearer "+buyerToken)
+	supportRecorder := httptest.NewRecorder()
+	router.ServeHTTP(supportRecorder, supportRequest)
+	if supportRecorder.Code != http.StatusCreated || !strings.Contains(supportRecorder.Body.String(), `"userEmail":"router-buyer@example.com"`) ||
+		!strings.Contains(supportRecorder.Body.String(), `"signedIn":true`) {
+		t.Fatalf("signed-in support ticket = %d %s", supportRecorder.Code, supportRecorder.Body.String())
 	}
 
 	invitationToken, _, err := auth.CreateMediatorInvitation(context.Background(), admin.ID, "accepted-mediator@example.com")

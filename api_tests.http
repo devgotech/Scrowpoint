@@ -937,22 +937,71 @@ GET {{baseUrl}}/api/waitlist/status?email=waitlist.test@example.com
 
 ###
 
+# Guests can open a ticket; with an Authorization header the name and email
+# come from the account instead. sessionId must be 24-128 random characters.
+# Opening a ticket emails the support inbox and sends the customer a receipt.
 # @name CreateSupportTicket
 POST {{baseUrl}}/api/support/tickets
 Content-Type: application/json
 
 {
-  "sessionId": "sess-test-001",
+  "sessionId": "sp-sup-api-tests-0000000000001",
   "userEmail": "{{buyerEmail}}",
   "userName": "Buyer Test User",
-  "category": "general_escrow",
+  "category": "general",
   "message": "How long is the inspection window?"
 }
 
 ###
 
 # @name SupportMessages
-GET {{baseUrl}}/api/support/messages?sessionId=sess-test-001
+GET {{baseUrl}}/api/support/messages?sessionId=sp-sup-api-tests-0000000000001
+
+###
+
+# @name SendSupportMessage
+POST {{baseUrl}}/api/support/messages
+Content-Type: application/json
+
+{
+  "sessionId": "sp-sup-api-tests-0000000000001",
+  "text": "Any update?"
+}
+
+###
+
+# Staff support inbox (admin). status: open | answered | closed | all
+# @name AdminSupportTickets
+GET {{baseUrl}}/api/admin/support/tickets?status=open
+Authorization: Bearer {{adminToken}}
+
+###
+
+# @name AdminSupportTicket
+GET {{baseUrl}}/api/admin/support/tickets/{{CreateSupportTicket.response.body.data.ticket.ticketNumber}}
+Authorization: Bearer {{adminToken}}
+
+###
+
+# Appears in the customer's chat and is emailed to them.
+# @name AdminSupportReply
+POST {{baseUrl}}/api/admin/support/tickets/{{CreateSupportTicket.response.body.data.ticket.ticketNumber}}/reply
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "text": "The inspection window is 48 hours from when you confirm delivery.",
+  "close": true
+}
+
+###
+
+# @name AdminSupportStatus
+POST {{baseUrl}}/api/admin/support/tickets/{{CreateSupportTicket.response.body.data.ticket.ticketNumber}}/status
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{ "status": "open" }
 
 
 ### ============================================================================

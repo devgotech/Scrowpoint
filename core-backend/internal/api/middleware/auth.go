@@ -135,6 +135,49 @@ func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 	})
 }
 
+// OptionalClaims returns the caller's claims when the request carries a valid,
+// unrevoked session, and nil otherwise. It never writes a response, so routes
+// that work for guests can still recognise signed-in users. As in
+// Authenticate, a cookie-authenticated request that changes something must
+// carry the client header; without it the caller is treated as a guest.
+func (m *AuthMiddleware) OptionalClaims(r *http.Request) *CustomClaims {
+	var tokenStr string
+	fromCookie := false
+	if authHeader := r.Header.Get("Authorization"); authHeader != "" {
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+			return nil
+		}
+		tokenStr = parts[1]
+	} else if cookie, err := r.Cookie(handlers.SessionCookieName); err == nil && cookie.Value != "" {
+		tokenStr = cookie.Value
+		fromCookie = true
+	} else {
+		return nil
+	}
+	if fromCookie && !isSafeMethod(r.Method) && r.Header.Get(handlers.ClientHeader) == "" {
+		return nil
+	}
+	claims := &CustomClaims{}
+	token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
+		return m.jwtSecret, nil
+	})
+	if err != nil || !token.Valid {
+		return nil
+	}
+	if m.sessions != nil {
+		role, err := m.sessions.ValidateSession(r.Context(), claims.UserID, claims.SessionID)
+		if err != nil {
+			return nil
+		}
+		claims.Role = role
+	}
+	return claims
+}
+
 func RequireRole(roles ...db.UserRole) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

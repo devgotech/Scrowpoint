@@ -131,6 +131,9 @@ services:
         sync: false
       - key: SMTP_REPLY_TO_SUPPORT
         sync: false
+      # Optional: where support-chat alerts go (default support@scrowpoint.com).
+      - key: SUPPORT_INBOX_EMAIL
+        sync: false
       - key: SMTP_FROM_ONBOARDING
         sync: false
       - key: SMTP_REPLY_TO_ONBOARDING

@@ -6,6 +6,15 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **Customer support reaches real people**: the support chat used to answer with canned replies ("A Senior Escrow Officer has received your inquiry… under 3 minutes") while no one was told about the ticket. Now:
+  - Each new ticket emails the support inbox (`SUPPORT_INBOX_EMAIL`, default `support@scrowpoint.com`), and follow-ups do too, at most every 10 minutes per ticket. The customer gets a "we've received your message" email with the ticket number.
+  - Admins read and answer tickets in the new **Support inbox** (`/admin/support`, linked from the admin dashboard and from each alert email). Replies appear in the customer's chat and are emailed to them; tickets can be closed and reopened.
+  - The chat sends one honest acknowledgement per ticket and no automatic answers, checks for staff replies while open, lets guests leave an email for replies, and no longer shows invented replies when sending fails.
+  - Signed-in customers' tickets use their account's name and email; guests can't claim a user id, and receipts never repeat a guest's message (so the form can't be used to send text from our domain). New tickets, messages and receipts are rate-limited.
+  - Conversation keys are now random (they were the time in milliseconds, so other people's chats could be guessed and read), and reading a conversation no longer stores anything.
+  - New staff endpoints: `GET /api/admin/support/tickets`, `GET /api/admin/support/tickets/{n}`, `POST …/{n}/reply`, `POST …/{n}/status`.
+- **Help centre at `/support`**: common questions (escrow, the 48-hour inspection, payouts, disputes, identity checks, sign-in problems), "Start a chat", email, and security contact. Linked from every footer and from the chat, whose quick links now open these answers instead of sending them as tickets.
+- **API services move to Frankfurt**: `render.yaml` sets `region: frankfurt` (next to the Neon database in London and closer to users in Nigeria); see [context_docs/8_render_region_move.md](context_docs/8_render_region_move.md).
 - **API responses no longer wait seconds on a database save**: after every request (even `/health`) the API rewrote every section of the saved state to Postgres in a ~15-statement transaction, one request at a time. With the database in another region that took 3–6 s per request, so the website's health check (5 s limit) showed the API as unavailable and sign-in timed out. The API now writes only the sections that changed, in a single statement; requests that change nothing make no database call.
 - **GitHub issue templates**: bug report and feature request forms (environment, area, steps, priority); blank issues are off and security reports point to `security@scrowpoint.com`.
 

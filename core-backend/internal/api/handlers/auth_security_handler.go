@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
@@ -36,6 +37,11 @@ func (h *AuthHandler) holdForSecondFactor(w http.ResponseWriter, user *db.User, 
 	}
 	JSONSuccess(w, http.StatusOK, MFAChallengeData{MFARequired: true, MFAToken: token, ExpiresAt: time.Now().Add(10 * time.Minute)})
 	return true
+}
+
+// LookupUser returns the account with the given id.
+func (h *AuthHandler) LookupUser(ctx context.Context, userID uuid.UUID) (*db.User, error) {
+	return h.authService.GetUserByID(ctx, userID)
 }
 
 // IsMFAPendingSession reports whether a session is waiting for its 2FA code.

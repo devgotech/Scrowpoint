@@ -201,6 +201,10 @@ export function DashboardUtilityBar({
               Docs
             </Link>
 
+            <Link href="/support" className="hover:text-accent-orange transition-colors">
+              Help centre
+            </Link>
+
             {/* Support Trigger */}
             <button
               type="button"
