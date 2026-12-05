@@ -6,6 +6,8 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **Deploys no longer fail on a state-save collision**: during a Render deploy the old and new instances can save at the same time; each save wrote the service sections in random order, so Postgres could cancel one as a deadlock and the new instance exited ("Initial PostgreSQL application state save failed"). Sections are now saved in a fixed order, the start-up save retries up to 5 times with increasing pauses, and database errors now include Postgres's own message.
+
 - **Email architecture** ([context_docs/7_email_architecture.md](context_docs/7_email_architecture.md)): the plan for inboxes on `scrowpoint.com` (Workspace/Zoho) and automated senders on `mail.scrowpoint.com` (Resend).
 - **Per-category email senders with Reply-To**: each email has a category (`security`, `orders`, `payments`, `verification`, `disputes`, `support`, `onboarding`, `internal`) that picks its From (`SMTP_FROM_<CATEGORY>`) and Reply-To (`SMTP_REPLY_TO_<CATEGORY>`), falling back to `SMTP_FROM_EMAIL`. All existing emails (verification codes, password reset, email change, account recovery) are tagged `security`. Reply-To addresses must be bare addresses.
 - **Email log and statistics**: every send is recorded (category, template, result, masked recipient) and persisted; per-day counts and the latest sends are at `GET /api/admin/email-stats?days=30` (admin). Each send also logs one `[EMAIL]` line.
