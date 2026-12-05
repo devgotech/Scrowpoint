@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -445,4 +446,32 @@ func NewStatePersistFunc(store stateWriter, services PersistentServices) func(co
 		}
 		return store.SaveServiceStates(ctx, states)
 	}
+}
+
+// PersistWithRetry runs persist up to attempts times, waiting a little longer
+// after each failure. It covers brief database hiccups at start-up, such as a
+// sleeping Neon compute waking up or a save colliding with the previous
+// instance during a deploy. It returns the last error.
+func PersistWithRetry(ctx context.Context, persist func(context.Context) error, attempts int, firstDelay time.Duration) error {
+	if attempts < 1 {
+		attempts = 1
+	}
+	delay := firstDelay
+	var err error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err = persist(ctx); err == nil {
+			return nil
+		}
+		if attempt == attempts {
+			break
+		}
+		log.Printf("[WARN] PostgreSQL state save failed (attempt %d of %d), retrying in %s: %v", attempt, attempts, delay, err)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
+	return err
 }
