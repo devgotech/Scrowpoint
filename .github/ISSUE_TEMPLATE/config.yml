@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://scrowpoint.com/.well-known/security.txt
+    about: Please email security@scrowpoint.com privately instead of opening a public issue.
