@@ -2824,7 +2824,7 @@
         "tags": [
           "Auth"
         ],
-        "summary": "Accept a mediator invitation and sign in",
+        "summary": "Accept a staff invitation (mediator or support) and sign in",
         "operationId": "acceptMediatorInvitation",
         "security": [],
         "requestBody": {
@@ -4615,7 +4615,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Invite a mediator",
+        "summary": "Invite a mediator or support agent",
         "operationId": "inviteMediator",
         "security": [
           {
@@ -4631,14 +4631,23 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  }
-                },
                 "required": [
                   "email"
-                ]
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "mediator",
+                      "support"
+                    ],
+                    "default": "mediator"
+                  }
+                }
               }
             }
           }
@@ -4647,7 +4656,8 @@
           "200": {
             "description": "OK"
           }
-        }
+        },
+        "description": "Admins only. Returns a one-time token for the invite link (valid 24 hours). role is mediator (default) or support; admins cannot be invited. Mediators work assigned dispute cases; support agents can only use the support inbox."
       }
     },
     "/api/admin/staff": {
@@ -4669,7 +4679,8 @@
           "200": {
             "description": "OK"
           }
-        }
+        },
+        "description": "Admins only. Lists staff accounts (admin, mediator, support) and pending invitations with their role."
       }
     },
     "/api/admin/staff/invitations/revoke": {
@@ -4677,7 +4688,7 @@
         "tags": [
           "Admin"
         ],
-        "summary": "Revoke a pending mediator invitation",
+        "summary": "Revoke a pending staff invitation",
         "operationId": "revokeInvitation",
         "security": [
           {
@@ -4827,7 +4838,7 @@
           "Admin"
         ],
         "summary": "Support inbox",
-        "description": "Tickets from the support chat, newest activity first, with the latest message and how long an `open` ticket has waited. Admins only.",
+        "description": "Tickets from the support chat, newest activity first, with the latest message and how long an `open` ticket has waited. Admins only. Admins and support agents.",
         "operationId": "listSupportTickets",
         "security": [
           {
@@ -4873,7 +4884,7 @@
           "Admin"
         ],
         "summary": "Support ticket and messages",
-        "description": "The full conversation, including which staff member wrote each reply. Admins only.",
+        "description": "The full conversation, including which staff member wrote each reply. Admins only. Admins and support agents.",
         "operationId": "getSupportTicket",
         "security": [
           {
@@ -4913,7 +4924,7 @@
           "Admin"
         ],
         "summary": "Reply to a support ticket",
-        "description": "Adds a reply to the customer's chat and emails it to them (category `support`). Marks the ticket `answered`, or `closed` with `close: true`. Admins only.",
+        "description": "Adds a reply to the customer's chat and emails it to them (category `support`). Marks the ticket `answered`, or `closed` with `close: true`. Admins only. Admins and support agents.",
         "operationId": "replySupportTicket",
         "security": [
           {
@@ -4978,7 +4989,7 @@
           "Admin"
         ],
         "summary": "Close or reopen a support ticket",
-        "description": "A customer message also reopens a closed ticket. Admins only.",
+        "description": "A customer message also reopens a closed ticket. Admins only. Admins and support agents.",
         "operationId": "setSupportTicketStatus",
         "security": [
           {
@@ -5035,6 +5046,56 @@
             "description": "Admins only"
           }
         }
+      }
+    },
+    "/api/admin/staff/invitations": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Invite a mediator or support agent (same as /api/admin/mediators/invitations)",
+        "operationId": "inviteStaff",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "mediator",
+                      "support"
+                    ],
+                    "default": "mediator"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "description": "Admins only. Returns a one-time token for the invite link (valid 24 hours). role is mediator (default) or support; admins cannot be invited. Mediators work assigned dispute cases; support agents can only use the support inbox."
       }
     }
   }

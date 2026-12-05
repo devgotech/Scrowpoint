@@ -10,7 +10,6 @@ import (
 	"core-backend/internal/api/docs"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
-	"core-backend/internal/db"
 	"core-backend/internal/services"
 )
 
@@ -506,20 +505,9 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.GetDispute(w, r)
 
 		case strings.HasPrefix(path, "/api/admin/"):
-			allowedRoles := []db.UserRole{db.RoleAdmin}
-			isMediatorRoute := (path == "/api/admin/disputes" && r.Method == http.MethodGet) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
-					parts[4] == "evidence" && r.Method == http.MethodGet) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
-					parts[4] == "verdict" && r.Method == http.MethodPost) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" &&
-					parts[4] == "decide" && r.Method == http.MethodPost)
-			if isMediatorRoute {
-				allowedRoles = append(allowedRoles, db.RoleMediator)
-			}
-			middleware.RequireRole(allowedRoles...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			middleware.RequirePermission(adminRoutePermission(path, r.Method, parts))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
-				case path == "/api/admin/mediators/invitations":
+				case path == "/api/admin/mediators/invitations" || path == "/api/admin/staff/invitations":
 					rt.authHandler.CreateMediatorInvitation(w, r, userID)
 				case rt.staffHandler != nil && path == "/api/admin/staff":
 					rt.staffHandler.ListStaff(w, r)
@@ -538,7 +526,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "reply":
 					rt.supportHandler.ReplyToTicket(w, r, parts[4], userID, rt.staffName(r, userID))
 				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "status":
-					rt.supportHandler.SetTicketStatus(w, r, parts[4])
+					rt.supportHandler.SetTicketStatus(w, r, parts[4], userID, rt.staffName(r, userID))
 				case path == "/api/admin/disputes" && r.Method == http.MethodGet:
 					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
@@ -608,6 +596,22 @@ func (rt *Router) supportViewer(r *http.Request) *handlers.SupportViewer {
 		return nil
 	}
 	return &handlers.SupportViewer{UserID: user.ID, Email: user.Email, Name: user.Name}
+}
+
+// adminRoutePermission is the permission an /api/admin/... route needs.
+// Anything not listed here is administration (admins only).
+func adminRoutePermission(path, method string, parts []string) middleware.Permission {
+	switch {
+	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
+		return middleware.PermSupport
+	case path == "/api/admin/disputes" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost:
+		return middleware.PermDisputes
+	default:
+		return middleware.PermAdmin
+	}
 }
 
 // staffName is the display name of the staff member replying to a ticket.

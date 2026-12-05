@@ -1,15 +1,31 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { adminApi } from "@/lib/api";
+import { adminApi, type InvitableStaffRole } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
+const ROLE_OPTIONS: { value: InvitableStaffRole; label: string; description: string }[] = [
+  {
+    value: "mediator",
+    label: "Mediator",
+    description: "Reviews and resolves the dispute cases assigned to them. No access to accounts, identity checks or support.",
+  },
+  {
+    value: "support",
+    label: "Support agent",
+    description: "Reads and answers customer support tickets. No access to disputes, accounts, identity checks or payouts.",
+  },
+];
+
+/** Admin-only: invite a mediator or a support agent with a one-time link. */
 export function MediatorInvitationPanel() {
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<InvitableStaffRole>("mediator");
   const [inviteUrl, setInviteUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const selected = ROLE_OPTIONS.find((option) => option.value === role) ?? ROLE_OPTIONS[0];
 
   const createInvitation = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -18,10 +34,10 @@ export function MediatorInvitationPanel() {
     setInviteUrl("");
     setIsSubmitting(true);
 
-    const result = await adminApi.createMediatorInvitation({ email });
+    const result = await adminApi.createMediatorInvitation({ email, role });
     setIsSubmitting(false);
     if (!result.ok || !result.data) {
-      setError(result.error || "Unable to create the mediator invitation.");
+      setError(result.error || "Unable to create the invitation.");
       return;
     }
 
@@ -29,15 +45,16 @@ export function MediatorInvitationPanel() {
     url.searchParams.set("token", result.data.token);
     setInviteUrl(url.toString());
     setEmail("");
-    setMessage(`One-time invitation created for ${result.data.email}. It expires in 24 hours.`);
+    const invitedAs = ROLE_OPTIONS.find((option) => option.value === result.data!.role)?.label ?? "staff member";
+    setMessage(`One-time ${invitedAs.toLowerCase()} invitation created for ${result.data.email}. It expires in 24 hours.`);
   };
 
   const copyInvitation = async () => {
     try {
       await navigator.clipboard.writeText(inviteUrl);
-      setMessage("Invitation link copied. Share it directly with the invited mediator.");
+      setMessage("Invitation link copied. Share it directly with the person you invited.");
     } catch (copyError) {
-      console.error("Unable to copy the mediator invitation link.", copyError);
+      console.error("Unable to copy the invitation link.", copyError);
       setError("Could not copy the link. Select and copy it manually.");
     }
   };
@@ -46,31 +63,54 @@ export function MediatorInvitationPanel() {
     <section className="border border-ink-faint bg-surface p-5 space-y-4 rounded-card">
       <div>
         <h2 className="font-primary text-base font-bold tracking-[-0.03em]">
-          Invite a mediator
+          Invite staff
         </h2>
         <p className="mt-1 text-xs text-ink/65">
-          Mediators can review and resolve disputes, but cannot manage accounts or KYC.
-          The invitation link is single-use and expires after 24 hours.
+          Each person gets their own account. The invitation link is single-use and expires after 24 hours.
         </p>
       </div>
 
-      <form onSubmit={createInvitation} className="flex flex-col sm:flex-row gap-3">
-        <label className="sr-only" htmlFor="mediator-invite-email">
-          Mediator email
-        </label>
-        <input
-          id="mediator-invite-email"
-          type="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="mediator@example.com"
-          className="min-w-0 flex-1 border border-ink/20 px-3 py-2 text-sm outline-none focus:border-accent-orange"
-        />
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Creating…" : "Create invitation"}
-        </Button>
+      <form onSubmit={createInvitation} className="space-y-3">
+        <fieldset className="flex flex-wrap gap-2">
+          <legend className="sr-only">Role</legend>
+          {ROLE_OPTIONS.map((option) => (
+            <label
+              key={option.value}
+              className={`cursor-pointer border px-3 py-1.5 text-xs font-semibold rounded-full ${
+                role === option.value ? "border-ink bg-ink text-white" : "border-ink/20 text-ink hover:border-ink"
+              }`}
+            >
+              <input
+                type="radio"
+                name="staff-role"
+                value={option.value}
+                checked={role === option.value}
+                onChange={() => setRole(option.value)}
+                className="sr-only"
+              />
+              {option.label}
+            </label>
+          ))}
+        </fieldset>
+        <p className="text-xs text-ink/65">{selected.description}</p>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <label className="sr-only" htmlFor="staff-invite-email">
+            Email of the person to invite
+          </label>
+          <input
+            id="staff-invite-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder={role === "support" ? "agent@example.com" : "mediator@example.com"}
+            className="min-w-0 flex-1 border border-ink/20 px-3 py-2 text-sm outline-none focus:border-accent-orange"
+          />
+          <Button type="submit" disabled={isSubmitting}>
+            {isSubmitting ? "Creating…" : `Invite ${selected.label.toLowerCase()}`}
+          </Button>
+        </div>
       </form>
 
       {message && <p role="status" className="text-xs text-trust-strong">{message}</p>}
@@ -78,11 +118,11 @@ export function MediatorInvitationPanel() {
 
       {inviteUrl && (
         <div className="flex flex-col sm:flex-row gap-2">
-          <label className="sr-only" htmlFor="mediator-invite-link">
-            One-time mediator invitation link
+          <label className="sr-only" htmlFor="staff-invite-link">
+            One-time invitation link
           </label>
           <input
-            id="mediator-invite-link"
+            id="staff-invite-link"
             readOnly
             value={inviteUrl}
             className="min-w-0 flex-1 border border-ink/20 bg-paper px-3 py-2 text-xs rounded-card"

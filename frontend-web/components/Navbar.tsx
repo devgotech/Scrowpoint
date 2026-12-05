@@ -62,7 +62,7 @@ export function Navbar({
   const routerPathname = usePathname();
   const currentPath = activePath || routerPathname || "/";
 
-  const { user, isAuthenticated, isAdmin, isMediator, isKYCVerified, kycTier, logout } = useAuth();
+  const { user, isAuthenticated, isAdmin, isMediator, isSupport, isKYCVerified, kycTier, logout } = useAuth();
   const activity = useAccountActivity();
   const unreadNotificationsCount = unreadOverride ?? activity.unreadCount;
   const recentNotifications = activity.notifications.slice(0, 3);
@@ -498,12 +498,12 @@ export function Navbar({
                         </div>
                       </Link>
 
-                      {(isAdmin || isMediator) && (
+                      {(isAdmin || isMediator || isSupport) && (
                         <Link
-                          href="/admin/dashboard"
+                          href={isSupport ? "/admin/support" : "/admin/dashboard"}
                           onClick={() => {
                             setIsDropdownOpen(false);
-                            onNavigate?.("/admin/dashboard");
+                            onNavigate?.(isSupport ? "/admin/support" : "/admin/dashboard");
                           }}
                           className={cn(
                             "flex items-center justify-between px-3 py-2 text-sm transition-colors",
@@ -514,7 +514,7 @@ export function Navbar({
                         >
                           <div className="flex items-center gap-2.5">
                             <ShieldAlert className="h-4 w-4 text-state-warning" />
-                            <span>{isMediator ? "Mediation Desk" : "Admin Dispute Portal"}</span>
+                            <span>{isSupport ? "Support Desk" : isMediator ? "Mediation Desk" : "Admin Dispute Portal"}</span>
                           </div>
                         </Link>
                       )}

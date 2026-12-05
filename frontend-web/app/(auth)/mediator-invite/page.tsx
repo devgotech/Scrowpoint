@@ -4,10 +4,15 @@ import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { useAuth } from "@/components/providers/AuthContext";
+import { normalizeRole, useAuth } from "@/components/providers/AuthContext";
 import { MinimalistAuthFooter } from "@/components/footers";
 import { authApi, markAuthSession } from "@/lib/api";
 
+/**
+ * Route: /mediator-invite?token=… — accepts any staff invitation (mediator or
+ * support agent). The token decides the role; the path keeps its old name so
+ * links already sent keep working.
+ */
 export default function MediatorInvitationPage() {
   return (
     <Suspense fallback={null}>
@@ -36,22 +41,23 @@ function MediatorInvitationForm() {
     const user = result.data?.user;
     const authToken = result.data?.token || result.data?.access_token;
     if (!result.ok || !user || !authToken) {
-      setError(result.error || "Unable to activate this mediator account.");
+      setError(result.error || "Unable to activate this account.");
       return;
     }
 
     // The backend set the httpOnly session cookie; keep only the signed-in flag.
     markAuthSession();
+    const role = normalizeRole(user.role);
     setUser({
       id: user.id,
       email: user.email,
       name: user.name || name,
-      role: "mediator",
+      role,
       phone: user.phone,
       kycStatus: "pending",
       emailVerifiedAt: user.emailVerifiedAt || new Date().toISOString(),
     });
-    router.replace("/admin/dashboard");
+    router.replace(role === "support" ? "/admin/support" : "/admin/dashboard");
   };
 
   return (
@@ -73,10 +79,10 @@ function MediatorInvitationForm() {
 
       <main className="my-auto w-full max-w-md self-center px-4 py-10 sm:px-6">
         <h1 className="font-primary text-2xl font-bold tracking-[-0.04em]">
-          Set up your mediator account
+          Set up your Scrowpoint staff account
         </h1>
         <p className="mt-2 text-sm text-ink/65">
-          Create your account to access dispute mediation.
+          You&apos;ve been invited to join the Scrowpoint team. Choose your name and a password to get started.
         </p>
 
         {!token ? (
@@ -116,7 +122,7 @@ function MediatorInvitationForm() {
               disabled={isSubmitting}
               className="w-full bg-ink px-4 py-3 text-sm font-bold text-white hover:bg-accent-orange disabled:opacity-60"
             >
-              {isSubmitting ? "Activating account…" : "Activate mediator account"}
+              {isSubmitting ? "Activating account…" : "Activate staff account"}
             </button>
           </form>
         )}

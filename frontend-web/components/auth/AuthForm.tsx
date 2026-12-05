@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
+  normalizeRole,
   useAuth,
   type UserRole,
 } from "@/components/providers/AuthContext";
@@ -203,7 +204,9 @@ export function AuthForm({
     const defaultPath =
       authenticatedRole === "admin"
         ? "/admin/dashboard"
-        : authenticatedRole === "seller"
+        : authenticatedRole === "support"
+          ? "/admin/support"
+          : authenticatedRole === "seller"
           ? "/seller/dashboard"
           : "/marketplace";
     const requestedPath = new URLSearchParams(window.location.search).get("redirect");
@@ -221,6 +224,7 @@ export function AuthForm({
     const roleMatchesPath =
       authenticatedRole === "admin" ||
       authenticatedRole === "mediator" ||
+      authenticatedRole === "support" ||
       !isAdminPath;
 
     router.push(roleMatchesPath && safeRequestedPath ? safeRequestedPath : defaultPath);
@@ -441,12 +445,7 @@ export function AuthForm({
         return;
       }
 
-      const backendRole: UserRole =
-        backendUser.role === "admin" ||
-        backendUser.role === "mediator" ||
-        backendUser.role === "seller"
-          ? backendUser.role
-          : "buyer";
+      const backendRole: UserRole = normalizeRole(backendUser.role);
       const authenticatedEmail =
         typeof backendUser.email === "string" ? backendUser.email : cleanEmail;
       const authenticatedName =
