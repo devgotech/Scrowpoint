@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"core-backend/internal/api/docs"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
 	"core-backend/internal/db"
@@ -26,7 +27,9 @@ type Router struct {
 	notificationHandler *handlers.NotificationHandler
 	waitlistHandler     *handlers.WaitlistHandler
 	supportHandler      *handlers.SupportHandler
+	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
+	staffHandler        *handlers.StaffHandler
 	jwtMw               *middleware.AuthMiddleware
 }
 
@@ -63,6 +66,26 @@ func NewRouter(
 		mediaHandler:        mediaHandler,
 		jwtMw:               jwtMw,
 	}
+}
+
+// SetStaffHandler enables the admin-only staff management routes.
+func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
+	rt.staffHandler = h
+}
+
+// mfaPendingAllowedPaths are the only endpoints a sign-in waiting for its 2FA
+// code may use: finish signing in, sign out, or recover a lost authenticator.
+var mfaPendingAllowedPaths = map[string]bool{
+	"/api/auth/login/2fa":       true,
+	"/api/auth/logout":          true,
+	"/api/auth/recovery":        true,
+	"/api/auth/recovery/start":  true,
+	"/api/auth/recovery/verify": true,
+}
+
+// RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
+func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
+	rt.identityAdmin = h
 }
 
 func (rt *Router) RegisterExtendedHandlers(
@@ -113,7 +136,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, x-paystack-signature")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Scrowpoint-Client, x-paystack-signature, Response-Signature, Response-Timestamp")
 	w.Header().Set("Access-Control-Allow-Credentials", "true")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -121,6 +144,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	// API docs (public, read-only): Swagger UI at /docs, the spec at
+	// /openapi.json and /openapi.yaml. The spec is public data, so it is
+	// served to any origin without credentials.
+	if docs.IsDocsPath(path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		w.Header().Del("Access-Control-Allow-Credentials")
+		docs.Handler(w, r)
 		return
 	}
 
@@ -170,16 +202,46 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.authHandler.SignUp(w, r)
 		return
 	}
+	if path == "/api/auth/mediator-invitations/accept" {
+		rt.authHandler.AcceptMediatorInvitation(w, r)
+		return
+	}
 	if path == "/api/auth/login" {
 		rt.authHandler.Login(w, r)
 		return
 	}
-	if strings.HasPrefix(path, "/api/auth/oauth/") {
+	if path == "/api/auth/oauth/google/config" {
+		rt.authHandler.GoogleConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/google" {
 		rt.authHandler.OAuth(w, r)
 		return
 	}
-	if path == "/api/auth/verify-email" {
-		rt.authHandler.VerifyEmail(w, r)
+	if path == "/api/auth/oauth/facebook/config" {
+		rt.authHandler.FacebookConfig(w, r)
+		return
+	}
+	if path == "/api/auth/oauth/facebook" {
+		rt.authHandler.FacebookOAuth(w, r)
+		return
+	}
+	// Unverified preset-account sign-in for local demos. It trusts whatever
+	// email the client sends, so it must never be reachable in production.
+	if strings.HasPrefix(path, "/api/auth/oauth/preview/") {
+		if os.Getenv("ENV") == "production" {
+			handlers.JSONError(w, http.StatusNotFound, "Not found")
+			return
+		}
+		rt.authHandler.PreviewOAuth(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/auth/oauth/") {
+		handlers.JSONError(w, http.StatusNotFound, "OAuth provider is not available")
+		return
+	}
+	if path == "/api/auth/kyc-handoff/redeem" {
+		rt.authHandler.RedeemKYCHandoff(w, r)
 		return
 	}
 	if path == "/api/auth/request-password-reset" {
@@ -217,8 +279,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Nigerian Bank Account Name Enquiry / NUBAN Resolution (supports public or authenticated calls)
-	if path == "/api/payments/paystack/resolve-account" && r.Header.Get("Authorization") == "" {
+	// Nigerian Bank Account Name Enquiry / NUBAN Resolution. Anonymous calls get a
+	// plain lookup; signed-in calls (Bearer header or session cookie) go through
+	// the authenticated route, which also matches the name to the verified legal name.
+	if path == "/api/payments/paystack/resolve-account" && !hasSessionCredentials(r) {
 		rt.paymentHandler.ResolveBankAccount(w, r, uuid.Nil)
 		return
 	}
@@ -229,6 +293,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "/api/payments/paystack/webhook" || path == "/api/payments/webhook" {
 		rt.paymentHandler.PaystackWebhook(w, r)
+		return
+	}
+	if path == "/api/kyc/smile/webhook" {
+		rt.kycHandler.SmileIDWebhook(w, r)
 		return
 	}
 	if path == "/api/listings" && r.Method == http.MethodGet && r.URL.Query().Get("role") != "seller" {
@@ -244,9 +312,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Allow Escrow Room P2P Trade Chat when accessed without Bearer token ONLY in development preview mode
-	if len(parts) == 4 && parts[0] == "api" && parts[1] == "orders" && parts[3] == "messages" && r.Header.Get("Authorization") == "" {
-		if os.Getenv("ENV") != "production" {
+	// Escrow room trade chat without any sign-in: only for local development
+	// previews (ENV=development). Signed-in calls (Bearer or session cookie) go
+	// through the authenticated route, which limits a real order's chat to its
+	// buyer, seller and staff.
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "orders" && parts[3] == "messages" && !hasSessionCredentials(r) {
+		if os.Getenv("ENV") == "development" {
 			rt.orderHandler.HandleOrderMessages(w, r, uuid.Nil)
 			return
 		}
@@ -264,7 +335,20 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		userID := claims.UserID
 
+		// Phone handoff sessions may only do identity verification.
+		if rt.authHandler.IsKYCOnlySession(claims.SessionID) && !kycHandoffAllowedPaths[path] {
+			handlers.JSONError(w, http.StatusForbidden, "This session can only be used for identity verification")
+			return
+		}
+		// A sign-in waiting for its 2FA code can only finish that step.
+		if rt.authHandler.IsMFAPendingSession(claims.SessionID) && !mfaPendingAllowedPaths[path] {
+			handlers.JSONError(w, http.StatusUnauthorized, "Finish signing in with your authenticator code")
+			return
+		}
+
 		switch {
+		case path == "/api/kyc/handoff":
+			rt.authHandler.CreateKYCHandoff(w, r, userID, claims.SessionID)
 		case path == "/api/media/presign" && r.Method == http.MethodPost:
 			rt.mediaHandler.PresignUpload(w, r, userID)
 		case path == "/api/media/complete" && r.Method == http.MethodPost:
@@ -275,8 +359,34 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.Logout(w, r, claims.SessionID)
 		case path == "/api/auth/resend-verification":
 			rt.authHandler.ResendVerification(w, r, userID)
+		case path == "/api/auth/verify-email":
+			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
 			rt.authHandler.ChangePassword(w, r, userID)
+		case path == "/api/auth/login/2fa":
+			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
+		case path == "/api/auth/recovery":
+			rt.authHandler.AccountRecoveryStatus(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/start":
+			rt.authHandler.StartAccountRecovery(w, r, claims.SessionID)
+		case path == "/api/auth/recovery/verify":
+			rt.authHandler.VerifyAccountRecovery(w, r, claims.SessionID)
+		case path == "/api/auth/2fa/setup":
+			rt.authHandler.TwoFactorSetup(w, r, userID)
+		case path == "/api/auth/2fa/enable":
+			rt.authHandler.TwoFactorEnable(w, r, userID)
+		case path == "/api/auth/2fa/disable":
+			rt.authHandler.TwoFactorDisable(w, r, userID)
+		case path == "/api/auth/security":
+			rt.authHandler.UpdateSecuritySettings(w, r, userID)
+		case path == "/api/auth/email/change":
+			rt.authHandler.RequestEmailChange(w, r, userID)
+		case path == "/api/auth/email/change/confirm":
+			rt.authHandler.ConfirmEmailChange(w, r, userID)
+		case path == "/api/users/me/payout-accounts":
+			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+		case path == "/api/auth/link/google":
+			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID)
 
@@ -299,6 +409,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 4 && parts[1] == "notifications" && parts[3] == "read" && r.Method == http.MethodPut:
 			rt.notificationHandler.MarkAsRead(w, r, userID)
 
+		case path == "/api/kyc/smile/submitted":
+			rt.kycHandler.SmileIDCaptureSubmitted(w, r, userID)
+		case path == "/api/kyc/smile/session":
+			rt.kycHandler.StartSmileIDSession(w, r, userID)
 		case path == "/api/kyc/submit" || path == "/api/kyc/verify":
 			rt.kycHandler.SubmitKYC(w, r, userID)
 		case path == "/api/kyc/status":
@@ -391,26 +505,63 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.GetDispute(w, r)
 
 		case strings.HasPrefix(path, "/api/admin/"):
-			middleware.RequireRole(db.RoleAdmin)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			allowedRoles := []db.UserRole{db.RoleAdmin}
+			isMediatorRoute := (path == "/api/admin/disputes" && r.Method == http.MethodGet) ||
+				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
+					parts[4] == "evidence" && r.Method == http.MethodGet) ||
+				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
+					parts[4] == "verdict" && r.Method == http.MethodPost) ||
+				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" &&
+					parts[4] == "decide" && r.Method == http.MethodPost)
+			if isMediatorRoute {
+				allowedRoles = append(allowedRoles, db.RoleMediator)
+			}
+			middleware.RequireRole(allowedRoles...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
+				case path == "/api/admin/mediators/invitations":
+					rt.authHandler.CreateMediatorInvitation(w, r, userID)
+				case rt.staffHandler != nil && path == "/api/admin/staff":
+					rt.staffHandler.ListStaff(w, r)
+				case rt.staffHandler != nil && path == "/api/admin/staff/invitations/revoke":
+					rt.staffHandler.RevokeInvitation(w, r)
+				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "deactivate":
+					rt.staffHandler.SetActive(w, r, userID, false)
+				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "reactivate":
+					rt.staffHandler.SetActive(w, r, userID, true)
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
 				case path == "/api/admin/disputes" && r.Method == http.MethodGet:
-					rt.adminHandler.ListDisputes(w, r)
-				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "disputes" && parts[3] == "assign":
+					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
 					rt.adminHandler.AssignDispute(w, r, userID)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && r.Method == http.MethodGet:
-					rt.adminHandler.GetDisputeEvidence(w, r)
-				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "disputes" && parts[3] == "verdict":
-					rt.adminHandler.IssueVerdict(w, r, userID)
-				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "appeals" && parts[3] == "decide":
-					rt.adminHandler.DecideAppeal(w, r, userID)
+					rt.adminHandler.GetDisputeEvidence(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict":
+					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
+					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
 					rt.adminHandler.ListReports(w, r)
-				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "reports" && parts[3] == "dismiss":
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && parts[4] == "dismiss":
 					rt.adminHandler.DismissReport(w, r, userID)
-				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "users" && parts[3] == "suspend":
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend":
 					rt.adminHandler.SuspendUser(w, r, userID)
+				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
+					rt.kycHandler.AdminRequestReverification(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
+					rt.identityAdmin.Lookup(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/payout-accounts/review" && r.Method == http.MethodGet:
+					rt.identityAdmin.PayoutReviews(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
+					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/email-stats" && r.Method == http.MethodGet:
+					rt.identityAdmin.EmailStats(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
+					rt.identityAdmin.RecoveryRequests(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
+					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
+					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
 					rt.kycHandler.AdminReview(w, r)
 				default:
@@ -422,4 +573,26 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			handlers.JSONError(w, http.StatusNotFound, "Endpoint not found")
 		}
 	})).ServeHTTP(w, r)
+}
+
+// kycHandoffAllowedPaths are the only endpoints a phone handoff session may use.
+var kycHandoffAllowedPaths = map[string]bool{
+	"/api/auth/me":             true,
+	"/api/users/me":            true,
+	"/api/auth/logout":         true,
+	"/api/kyc/status":          true,
+	"/api/kyc/history":         true,
+	"/api/kyc/smile/session":   true,
+	"/api/kyc/smile/submitted": true,
+}
+
+// hasSessionCredentials reports whether a request carries sign-in credentials:
+// an Authorization header or the httpOnly session cookie. Routes that have both
+// an anonymous and a signed-in form use it to pick the signed-in one.
+func hasSessionCredentials(r *http.Request) bool {
+	if r.Header.Get("Authorization") != "" {
+		return true
+	}
+	cookie, err := r.Cookie(handlers.SessionCookieName)
+	return err == nil && cookie.Value != ""
 }

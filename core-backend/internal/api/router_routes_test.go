@@ -35,6 +35,12 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
+	mediator, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-mediator@example.com", Password: "password-123", Name: "Router Mediator", Role: db.RoleMediator,
+	})
+	if err != nil {
+		t.Fatalf("create mediator: %v", err)
+	}
 	tokenMiddleware := middleware.NewAuthMiddleware("router-test-secret")
 	buyerToken, err := tokenMiddleware.GenerateToken(buyer, uuid.New(), time.Hour)
 	if err != nil {
@@ -43,6 +49,10 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	adminToken, err := tokenMiddleware.GenerateToken(admin, uuid.New(), time.Hour)
 	if err != nil {
 		t.Fatalf("generate admin token: %v", err)
+	}
+	mediatorToken, err := tokenMiddleware.GenerateToken(mediator, uuid.New(), time.Hour)
+	if err != nil {
+		t.Fatalf("generate mediator token: %v", err)
 	}
 
 	listings := services.NewListingService(auth)
@@ -83,7 +93,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"signup", http.MethodPost, "/api/auth/register", "{}", "", http.StatusBadRequest},
 		{"login", http.MethodPost, "/api/auth/login", "{}", "", http.StatusUnauthorized},
 		{"oauth", http.MethodPost, "/api/auth/oauth/google", "{}", "", http.StatusBadRequest},
-		{"verify email", http.MethodPost, "/api/auth/verify-email", "{}", "", http.StatusBadRequest},
+		{"verify email", http.MethodPost, "/api/auth/verify-email", "{}", buyerToken, http.StatusBadRequest},
 		{"request password reset", http.MethodPost, "/api/auth/request-password-reset", "{}", "", http.StatusBadRequest},
 		{"reset password", http.MethodPost, "/api/auth/reset-password", "{}", "", http.StatusBadRequest},
 		{"waitlist status", http.MethodGet, "/api/waitlist/status", "", "", http.StatusOK},
@@ -95,14 +105,15 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"paystack webhook", http.MethodPost, "/api/payments/webhook", "{}", "", http.StatusBadRequest},
 		{"public listing search", http.MethodGet, "/api/listings", "", "", http.StatusOK},
 		{"public listing detail", http.MethodGet, "/api/listings/" + id, "", "", http.StatusNotFound},
-		{"development order chat", http.MethodGet, "/api/orders/" + id + "/messages", "", "", http.StatusOK},
+		// Anonymous trade chat only exists when ENV=development; this suite runs with ENV=test.
+		{"anonymous order chat outside development", http.MethodGet, "/api/orders/" + id + "/messages", "", "", http.StatusUnauthorized},
 		{"missing auth", http.MethodGet, "/api/auth/me", "", "", http.StatusUnauthorized},
 
 		{"media presign", http.MethodPost, "/api/media/presign", "{", buyerToken, http.StatusBadRequest},
 		{"media complete", http.MethodPost, "/api/media/complete", "{", buyerToken, http.StatusBadRequest},
 		{"current user", http.MethodGet, "/api/auth/me", "", buyerToken, http.StatusOK},
 		{"logout", http.MethodPost, "/api/auth/logout", "", buyerToken, http.StatusOK},
-		{"resend verification", http.MethodPost, "/api/auth/resend-verification", "", buyerToken, http.StatusOK},
+		{"resend verification without SMTP outside development", http.MethodPost, "/api/auth/resend-verification", "", buyerToken, http.StatusBadGateway},
 		{"change password", http.MethodPost, "/api/auth/change-password", "{", buyerToken, http.StatusBadRequest},
 		{"sessions", http.MethodGet, "/api/auth/sessions", "", buyerToken, http.StatusOK},
 		{"update profile", http.MethodPut, "/api/users/me/profile", `{"name":"Changed"}`, buyerToken, http.StatusOK},
@@ -153,15 +164,27 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"dispute appeal", http.MethodPost, "/api/disputes/" + id + "/appeal", "{}", buyerToken, http.StatusBadRequest},
 		{"admin route forbidden", http.MethodGet, "/api/admin/summary", "", buyerToken, http.StatusForbidden},
 		{"admin summary", http.MethodGet, "/api/admin/summary", "", adminToken, http.StatusOK},
+		{"mediator disputes", http.MethodGet, "/api/admin/disputes", "", mediatorToken, http.StatusOK},
+		{"mediator summary forbidden", http.MethodGet, "/api/admin/summary", "", mediatorToken, http.StatusForbidden},
+		{"mediator reports forbidden", http.MethodGet, "/api/admin/reports", "", mediatorToken, http.StatusForbidden},
+		{"mediator dispute assignment forbidden", http.MethodPost, "/api/admin/disputes/" + id + "/assign", "{}", mediatorToken, http.StatusForbidden},
+		{"mediator kyc forbidden", http.MethodPost, "/api/admin/kyc/" + id + "/review", "{}", mediatorToken, http.StatusForbidden},
+		{"mediator invitation forbidden", http.MethodPost, "/api/admin/mediators/invitations", `{"email":"new-mediator@example.com"}`, mediatorToken, http.StatusForbidden},
+		{"admin mediator invitation", http.MethodPost, "/api/admin/mediators/invitations", `{"email":"new-mediator@example.com"}`, adminToken, http.StatusCreated},
+		{"mediator invitation acceptance invalid token", http.MethodPost, "/api/auth/mediator-invitations/accept", `{"token":"invalid","name":"New Mediator","password":"mediator-password-123"}`, "", http.StatusBadRequest},
 		{"admin disputes", http.MethodGet, "/api/admin/disputes", "", adminToken, http.StatusOK},
-		{"admin assign", http.MethodPost, "/api/admin/disputes/assign", "", adminToken, http.StatusBadRequest},
+		{"admin assign", http.MethodPost, "/api/admin/disputes/" + id + "/assign", "", adminToken, http.StatusBadRequest},
 		{"admin evidence", http.MethodGet, "/api/admin/disputes/" + id + "/evidence", "", adminToken, http.StatusNotFound},
-		{"admin verdict", http.MethodPost, "/api/admin/disputes/verdict", "{}", adminToken, http.StatusBadRequest},
-		{"admin appeal decision", http.MethodPost, "/api/admin/appeals/decide", "{}", adminToken, http.StatusBadRequest},
+		{"admin verdict", http.MethodPost, "/api/admin/disputes/" + id + "/verdict", "{}", adminToken, http.StatusBadRequest},
+		{"mediator verdict", http.MethodPost, "/api/admin/disputes/" + id + "/verdict", "{}", mediatorToken, http.StatusBadRequest},
+		{"admin appeal decision", http.MethodPost, "/api/admin/appeals/" + id + "/decide", "{}", adminToken, http.StatusBadRequest},
+		{"mediator appeal decision", http.MethodPost, "/api/admin/appeals/" + id + "/decide", "{}", mediatorToken, http.StatusBadRequest},
 		{"admin reports", http.MethodGet, "/api/admin/reports", "", adminToken, http.StatusOK},
-		{"admin dismiss report", http.MethodPost, "/api/admin/reports/dismiss", "{}", adminToken, http.StatusBadRequest},
-		{"admin suspend user", http.MethodPost, "/api/admin/users/suspend", "{}", adminToken, http.StatusBadRequest},
+		{"admin dismiss report", http.MethodPost, "/api/admin/reports/" + id + "/dismiss", "{}", adminToken, http.StatusBadRequest},
+		{"admin suspend user", http.MethodPost, "/api/admin/users/" + id + "/suspend", "{}", adminToken, http.StatusBadRequest},
 		{"admin kyc review", http.MethodPost, "/api/admin/kyc/" + id + "/review", "{}", adminToken, http.StatusBadRequest},
+		{"admin pending kyc", http.MethodGet, "/api/admin/kyc/pending", "", adminToken, http.StatusOK},
+		{"mediator pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", mediatorToken, http.StatusForbidden},
 		{"admin unknown route", http.MethodGet, "/api/admin/unknown", "", adminToken, http.StatusNotFound},
 		{"unknown authenticated route", http.MethodGet, "/api/unknown", "", buyerToken, http.StatusNotFound},
 	}
@@ -178,5 +201,23 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body: %s", recorder.Code, test.want, recorder.Body.String())
 			}
 		})
+	}
+
+	invitationToken, _, err := auth.CreateMediatorInvitation(context.Background(), admin.ID, "accepted-mediator@example.com")
+	if err != nil {
+		t.Fatalf("create mediator invitation for acceptance route: %v", err)
+	}
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/api/auth/mediator-invitations/accept",
+		strings.NewReader(`{"token":"`+invitationToken+`","name":"Accepted Mediator","password":"mediator-password-123"}`),
+	)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("mediator invitation acceptance status = %d, want %d; body: %s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+	if accepted := auth.UsersByEmail["accepted-mediator@example.com"]; accepted == nil || accepted.Role != db.RoleMediator {
+		t.Fatalf("invitation acceptance did not create a mediator account: %+v", accepted)
 	}
 }

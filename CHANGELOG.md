@@ -1,6 +1,83 @@
 # Changelog — Scrowpoint Workspace (`scrowpoint_workspace`)
 
-All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, `media-service`, frontend screens, and Render deployment configuration) are documented here.
+All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, `media-service`, `frontend-web`, CI, and Render/Vercel deployment configuration) are documented here. Newest first.
+
+---
+
+## [Unreleased]
+
+- **An unfinished sign-up can be started again**: someone who left at the email-code step (for example after a refresh) can sign up again with the same email instead of being told the account exists. The new details and password replace the old ones and any earlier session is ended. This only applies while the email is unverified and the account has no verified identity, legal name, 2FA, Google/Facebook link or admin/mediator role; otherwise the email stays taken.
+- **Signing in to an unverified account goes to the email-code step**: password and 2FA sign-ins send a fresh code and finish at the code screen, then continue into the app.
+- **Password reset no longer shows a fake "verified" account**: the success button used a demo sign-in that made a local, verified-looking user until the next refresh. It now goes to the sign-in page with the email filled in. Completing a reset from the emailed link marks the email as verified and signs out every other session. The frontend also no longer keeps a stale "verified" flag when the server says the email is unverified.
+
+- **Deploys no longer fail on a state-save collision**: during a Render deploy the old and new instances can save at the same time; each save wrote the service sections in random order, so Postgres could cancel one as a deadlock and the new instance exited ("Initial PostgreSQL application state save failed"). Sections are now saved in a fixed order, the start-up save retries up to 5 times with increasing pauses, and database errors now include Postgres's own message.
+
+- **Email architecture** ([context_docs/7_email_architecture.md](context_docs/7_email_architecture.md)): the plan for inboxes on `scrowpoint.com` (Workspace/Zoho) and automated senders on `mail.scrowpoint.com` (Resend).
+- **Per-category email senders with Reply-To**: each email has a category (`security`, `orders`, `payments`, `verification`, `disputes`, `support`, `onboarding`, `internal`) that picks its From (`SMTP_FROM_<CATEGORY>`) and Reply-To (`SMTP_REPLY_TO_<CATEGORY>`), falling back to `SMTP_FROM_EMAIL`. All existing emails (verification codes, password reset, email change, account recovery) are tagged `security`. Reply-To addresses must be bare addresses.
+- **Email log and statistics**: every send is recorded (category, template, result, masked recipient) and persisted; per-day counts and the latest sends are at `GET /api/admin/email-stats?days=30` (admin). Each send also logs one `[EMAIL]` line.
+- **`security.txt`** at `/.well-known/security.txt` on the website, pointing to `security@scrowpoint.com`.
+
+- **Trade chat and account-name lookup work with the sign-in cookie**: both routes only looked for an `Authorization` header, so browser users (who now sign in with the `sp_token` cookie) got 401 in the escrow chat and the anonymous account lookup without the legal-name match. The cookie now counts as signed in.
+- **Trade chat is limited to the order's parties**: a real order's chat can only be read or posted to by its buyer, its seller, and admins/mediators (others get 403). Chat without signing in is only available when `ENV=development`; demo rooms such as `ORD-90210` still work there.
+
+- **`render.yaml` matches the code**: lists exactly the variables each service reads (core backend: database, sessions, website URLs, first admin, Paystack, Smile ID, Google/Facebook, SMTP, R2/S3, `MAX_VIDEO_UPLOAD_MB`; media service: storage and image settings). Secrets and per-environment values use `sync: false`, so a Blueprint sync never overwrites dashboard values, and `ENV` is no longer hard-coded to `production`. Removed keys the code never reads (`MEDIA_SERVICE_URL`, `JWT_EXPIRATION_HOURS`, `PAYSTACK_PUBLIC_KEY`).
+- **Swagger docs now served**: `/docs` (Swagger UI), `/openapi.json` and `/openapi.yaml` on every API. The handler existed but was never registered, so these returned 401. The spec moves to 2.9.0: 121 paths / 130 operations (51 new: two-step sign-in and recovery, Google/Facebook, Smile ID v3 and phone hand-off, email change, payout accounts, evidence uploads, waitlist, support, admin identity and staff tools), corrected admin paths, removed dead routes, and documents both Bearer and `sp_token` cookie sign-in. "Try it out" defaults to the API serving the page.
+- **Docs**: README, `BRANCHING_AND_RELEASES.md` and `api_tests.http` updated for the API domains (`api.scrowpoint.com`, `api-staging.scrowpoint.com`), Vercel hosting, merge-commit promotions and the current API.
+
+---
+
+## [2.9.0] — 2026-12-03
+### Security hardening: httpOnly sessions, CodeQL fixes and conflict-free promotions
+
+- **Session token in an httpOnly cookie**: sign-in responses set `sp_token` (`HttpOnly`, `SameSite=Lax`, `Secure` outside development), so page scripts can no longer read it. The auth middleware accepts the cookie when there is no `Authorization` header; cookie-authenticated `POST`/`PUT`/`DELETE` requests must also send `X-Scrowpoint-Client` (CSRF protection). Logout and rejected sessions clear the cookie. The frontend stopped storing the token or raw sign-in responses in `localStorage` and keeps only a non-secret `sp_session` flag. Bearer tokens still work for API clients.
+- **CodeQL fixes**: recipients must be a bare, validated address and the `To:` header is built from it only; email subjects reject control characters and body line endings are normalised (`go/email-injection`). Smile ID webhook and status values are stripped of line breaks before logging (`go/log-injection`). Video previews only use same-origin `blob:` URLs for `video/*` files (`js/xss-through-dom`).
+- **Clearer 2FA errors**: a correct but already-used authenticator code now says "already used; wait for the next code" instead of "invalid", and doesn't count toward the 5-try limit. Wrong codes show a hint to set the phone's clock to automatic.
+- **Promotions use merge commits**: the dev → staging promotion merges with `--merge` instead of `--squash`, which had made every promotion conflict. CodeQL now also runs on `main`, which its ruleset requires.
+- **Dependencies**: refreshed vulnerable frontend packages (including the `cross-spawn` audit failure), added the `font-heading` token and `tw-animate-css` import; Dependabot bumps for `golang-jwt/jwt` 5.2.2, `pgx` 5.9.2, `x/crypto` 0.52.0 and the AWS S3 SDK.
+- **`.env` files are no longer tracked** in git (`core-backend/.env`, `media-service/.env*`).
+
+## [2.8.0] — 2026-11-30
+### Two-step sign-in, account recovery, payout safety and admin identity tools
+
+- **Two-step sign-in (TOTP)**: set up from Settings → Security with a QR code, confirm with a code, and get 10 one-time recovery codes. Password, Google and Facebook sign-ins then return a short-lived challenge token that can only finish sign-in, log out or start recovery (`POST /api/auth/login/2fa`).
+- **Lost-authenticator recovery**: from the code screen, explain what happened and confirm a code emailed to the account; an admin reviews the request. Approval removes 2FA, signs out every session, freezes withdrawals and payout-account changes for 72 hours, and makes verified sellers pass a fresh ID check whose name must match the one on file. Signing in with the authenticator cancels an open request.
+- **Payout accounts in the verified legal name**: bank accounts are resolved through Paystack and must match the KYC legal name; mismatches wait for admin review. Withdrawals need approved KYC and, with 2FA on, an authenticator code.
+- **Email change** confirmed by codes sent to both the old and the new address (and the authenticator code when 2FA is on).
+- **Optional inactivity sign-out** after 30 minutes.
+- **Admin identity panel**: look up a user's verification history, request re-verification, review held payout accounts and account-recovery requests.
+- **Fixes**: logout now revokes the session on the server and leaves private pages; the mobile escrow badge and the notification bell use live data (none for guests); new `/escrow` trades page with an empty state; unconfigured Google/Facebook buttons show "coming soon" instead of a demo account picker; avatar icons collapsed behind a "use an icon instead" option; Paystack keys read from the root `.env` in Docker Compose.
+
+## [2.7.0] — 2026-11-29
+### Verified social sign-in and Smile ID v3 identity checks
+
+- **Google and Facebook sign-in** verify the provider's token on the backend (Google ID token, Facebook Graph API) instead of trusting the browser.
+- **Smile ID v3 / web SDK v12** biometric KYC with dynamic ID types per country, a signed webhook as the source of truth, and reconciliation of jobs whose webhook never arrived.
+- **Continue on your phone**: a QR code hands a desktop KYC session to a phone with a 30-minute, KYC-only session.
+- **Verified legal names**: the name on the ID becomes the account's legal name, locked until an admin requests re-verification.
+- Navigation bar configuration updates.
+
+## [2.6.0] — 2026-11-20
+### Token-driven design system, staff access control and session fixes
+
+- **Design tokens**: every colour, radius and small font size lives in one `@theme` in `globals.css`, with a responsive base radius (8/6/4 px).
+- **Next.js 16.4.6** security upgrade.
+- **`npm run dev:local` / `dev:staging`** point the local frontend at the local or the staging API (production is blocked unless explicitly allowed).
+- **Sessions validated on every request**: logout, suspension and role changes take effect immediately; sign-up creates a real session.
+- **Mediators** only see and rule on disputes assigned to them; sellers need approved KYC.
+- **Fixes**: password hashes now survive restarts (they were dropped from saved state, locking everyone out), admin assign/suspend/dismiss routes match the frontend, and the KYC review queue works.
+- **Cookie consent modal** (NDPR) component and sandbox demo.
+- CodeQL code scanning gate documented as a branch ruleset.
+
+## [2.5.0] — 2026-11-08
+### Storage choices, Neon, CI and registration consent
+
+- **S3 or Cloudflare R2** storage; dispute videos upload straight to storage through signed URLs instead of through the API, with larger size and duration limits.
+- **Neon Postgres** configuration and persisted service state.
+- **Tests** with over 80% statement coverage on the backend.
+- **GitHub workflows** for `dev`, `staging` and `main` pull-request checks.
+- **Mediators join by admin invitation only.**
+- **Sandbox integrations and registration consent flow** (Terms and Privacy acceptance at sign-up), plus auth fixes.
+- Renamed the remaining "Buyer's High" references to Scrowpoint; fixed broken links, interactions, storage and deploy routes; health status in the UI.
 
 ---
 

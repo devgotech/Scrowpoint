@@ -29,6 +29,9 @@ func main() {
 	env := os.Getenv("ENV")
 	if env == "" {
 		env = "development"
+		if err := os.Setenv("ENV", env); err != nil {
+			log.Fatalf("[FATAL] Could not set runtime environment: %v", err)
+		}
 	}
 
 	port := os.Getenv("PORT")
@@ -50,14 +53,13 @@ func main() {
 		if env == "production" {
 			log.Fatalf("[FATAL] PAYSTACK_SECRET_KEY must be configured in production mode")
 		}
-		paystackSecret = "sk_test_buyers_high_mock_paystack_secret_key"
-		log.Println("[WARN] Running with mock Paystack test secret key for development")
+		log.Println("[WARN] PAYSTACK_SECRET_KEY is not configured; checkout will be unavailable")
 	}
 
 	smilePartnerID := os.Getenv("SMILE_ID_PARTNER_ID")
 	smileAPIKey := os.Getenv("SMILE_ID_API_KEY")
 
-	log.Printf("[INFO] Initializing Buyer's High Escrow Core Backend (Environment: %s)...", env)
+	log.Printf("[INFO] Initializing Scrowpoint Escrow Core Backend (Environment: %s)...", env)
 
 	startupCtx, startupCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	postgres, err := db.OpenPostgres(startupCtx, os.Getenv("DATABASE_URL"), os.Getenv("DATABASE_URL_UNPOOLED"))
@@ -70,20 +72,38 @@ func main() {
 	jwtMw := middleware.NewAuthMiddleware(jwtSecret)
 
 	authService := services.NewAuthService()
+	jwtMw.SetSessionValidator(authService)
 	userService := services.NewUserService(authService)
-	smileClient := services.NewSmileIDClient(smilePartnerID, smileAPIKey)
+	smileClient := services.NewSmileIDClient(
+		smilePartnerID,
+		smileAPIKey,
+		services.SmileIDClientConfig{Environment: os.Getenv("SMILE_ID_ENVIRONMENT")},
+	)
 	kycService := services.NewKYCService(authService, smileClient)
 	listingService := services.NewListingService(authService)
 	orderService := services.NewOrderService(listingService, authService)
 	escrowService := services.NewEscrowService(orderService, authService)
-	paymentService := services.NewPaymentService(paystackSecret, escrowService, orderService, authService)
+	paymentService := services.NewPaymentService(
+		paystackSecret,
+		escrowService,
+		orderService,
+		authService,
+		services.PaymentServiceConfig{
+			PaystackAPIBaseURL: os.Getenv("PAYSTACK_API_BASE_URL"),
+			FrontendBaseURL:    os.Getenv("FRONTEND_BASE_URL"),
+		},
+	)
 	disputeService := services.NewDisputeService(orderService, escrowService, authService)
 	moderationService := services.NewModerationService(authService, disputeService, orderService, kycService)
 	notificationService := services.NewNotificationService()
 	waitlistService := services.NewWaitlistService()
 	supportService := services.NewSupportService()
 
+	// Email log: per-category send counts and recent sends (masked), persisted
+	// with the other state and readable at GET /api/admin/email-stats.
+	emailLog := services.NewEmailLog()
 	persistentServices := services.PersistentServices{
+		EmailLog:      emailLog,
 		Auth:          authService,
 		Listings:      listingService,
 		Orders:        orderService,
@@ -108,9 +128,8 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// SEC-03 Hardening: Admin account is only auto-seeded during local development.
-	// In production, administrative accounts must be provisioned via migration or secure CLI.
-	if env != "production" && os.Getenv("SEED_DEV_ADMIN") != "false" {
+	// Development may seed a demo admin; production uses an explicit one-time secret bootstrap.
+	if env == "development" && os.Getenv("SEED_DEV_ADMIN") != "false" {
 		devAdminEmail := os.Getenv("DEV_ADMIN_EMAIL")
 		if devAdminEmail == "" {
 			devAdminEmail = "admin@scrowpoint.com"
@@ -133,15 +152,61 @@ func main() {
 			adminUser.EmailVerifiedAt = &now
 			adminUser.KYCStatus = db.KYCApproved
 			log.Printf("[DEV-SEED] Development Admin seeded: %s", adminUser.Email)
+		} else if repaired, _ := authService.RepairAdminPassword(ctx, devAdminEmail, devAdminPass); repaired {
+			log.Printf("[DEV-SEED] Restored the missing password on development admin: %s", devAdminEmail)
 		}
-	} else if env == "production" {
-		log.Println("[INFO] Production mode active: Automatic admin account seeding is disabled.")
+	} else if env == "production" || env == "staging" {
+		bootstrapEmail := strings.TrimSpace(os.Getenv("BOOTSTRAP_ADMIN_EMAIL"))
+		bootstrapPassword := os.Getenv("BOOTSTRAP_ADMIN_PASSWORD")
+		if (bootstrapEmail == "") != (bootstrapPassword == "") {
+			log.Fatal("[FATAL] BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD must be configured together")
+		}
+		if bootstrapEmail != "" {
+			if len(bootstrapPassword) < 12 {
+				log.Fatal("[FATAL] BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters long")
+			}
+			authService.Mu.RLock()
+			hasAdmin := false
+			for _, user := range authService.UsersByID {
+				if user.Role == db.RoleAdmin {
+					hasAdmin = true
+					break
+				}
+			}
+			authService.Mu.RUnlock()
+			if hasAdmin {
+				repaired, err := authService.RepairAdminPassword(ctx, bootstrapEmail, bootstrapPassword)
+				if err != nil {
+					log.Fatalf("[FATAL] %s admin password repair failed: %v", strings.ToUpper(env), err)
+				}
+				if repaired {
+					log.Printf("[BOOTSTRAP] Restored the missing password on %s admin: %s", strings.ToUpper(env), bootstrapEmail)
+				} else {
+					log.Printf("[INFO] %s admin already exists; bootstrap credentials were not used.", strings.ToUpper(env))
+				}
+			} else {
+				adminUser, err := authService.SignUp(ctx, services.SignUpInput{
+					Email:    bootstrapEmail,
+					Password: bootstrapPassword,
+					Name:     "Platform Administrator",
+					Role:     db.RoleAdmin,
+				})
+				if err != nil {
+					log.Fatalf("[FATAL] Production admin bootstrap failed: %v", err)
+				}
+				now := time.Now()
+				adminUser.EmailVerifiedAt = &now
+				log.Printf("[BOOTSTRAP] Initial %s admin provisioned: %s", strings.ToUpper(env), adminUser.Email)
+			}
+		} else {
+			log.Printf("[INFO] %s admin bootstrap is disabled; no bootstrap credentials configured.", strings.ToUpper(env))
+		}
 	}
 	if err := services.PersistWithRetry(context.Background(), persistState, 5, 2*time.Second); err != nil {
 		log.Fatalf("[FATAL] Initial PostgreSQL application state save failed: %v", err)
 	}
 
-	authHandler := handlers.NewAuthHandler(authService, jwtMw)
+	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog)
 	userHandler := handlers.NewUserHandler(userService)
 	kycHandler := handlers.NewKYCHandler(kycService)
 	listingHandler := handlers.NewListingHandler(listingService)
@@ -170,6 +235,10 @@ func main() {
 		mediaHandler,
 	)
 	router.RegisterExtendedHandlers(waitlistHandler, supportHandler)
+	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).
+		WithEmail(authHandler.DeliverEmail).
+		WithEmailLog(emailLog))
+	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
 	persistingRouter := services.PersistingHandler(router, persistState)
 
 	cronInterval := 30 * time.Second
@@ -182,6 +251,10 @@ func main() {
 	)
 	escrowWorker.SetPersistenceHook(persistState)
 	escrowWorker.Start(ctx)
+
+	// Fallback for Smile ID results whose callback never arrived: ask Smile ID
+	// directly for submitted jobs still waiting after a couple of minutes.
+	go kycService.RunSmileIDReconciler(ctx, time.Minute, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{
@@ -214,7 +287,7 @@ func main() {
 }
 
 func loadLocalEnv() error {
-	for _, path := range []string{".env.local", "../.env.local"} {
+	for _, path := range []string{".env", ".env.local", "../.env", "../.env.local"} {
 		file, err := os.Open(path)
 		if err != nil {
 			if os.IsNotExist(err) {

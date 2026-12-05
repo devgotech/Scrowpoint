@@ -45,11 +45,56 @@ services:
       DB_NAME: scrowpoint
       JWT_SECRET: scrowpoint-local-dev-jwt-secret-2026
       JWT_EXPIRATION_HOURS: 168
-      PAYSTACK_SECRET_KEY: sk_test_scrowpoint_mock_paystack_secret_key
-      PAYSTACK_PUBLIC_KEY: pk_test_scrowpoint_mock_paystack_public_key
-      SMILE_ID_PARTNER_ID: smile_partner_test_8492
-      SMILE_ID_API_KEY: smile_api_key_test_9482018492
+      # Paystack keys from the root .env. Without them a clearly marked mock key
+      # is used: checkout is simulated and bank names use a test lookup.
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-sk_test_scrowpoint_mock_paystack_secret_key}
+      PAYSTACK_PUBLIC_KEY: ${PAYSTACK_PUBLIC_KEY:-pk_test_scrowpoint_mock_paystack_public_key}
+      PAYSTACK_API_BASE_URL: ${PAYSTACK_API_BASE_URL:-}
+      # Smile ID biometric KYC. The callback URL must be public HTTPS that reaches
+      # this backend's /api/kyc/smile/webhook (use a tunnel for local testing).
+      SMILE_ID_PARTNER_ID: ${SMILE_ID_PARTNER_ID:-}
+      SMILE_ID_API_KEY: ${SMILE_ID_API_KEY:-}
+      SMILE_ID_ENVIRONMENT: ${SMILE_ID_ENVIRONMENT:-sandbox}
+      SMILE_ID_CALLBACK_URL: ${SMILE_ID_CALLBACK_URL:-}
+      # Sandbox only: bind a Smile ID test identity so results are fixed:
+      # clear, high_risk, face_mismatch, not_found, spoof, attention, error.
+      # Empty: the hosted flow asks for a name, which must be a test identity.
+      SMILE_ID_SANDBOX_OUTCOME: ${SMILE_ID_SANDBOX_OUTCOME:-}
       MEDIA_SERVICE_URL: http://media-service:8000
+      # Google sign-in web client ID (public). Set it in a root .env or the shell;
+      # empty disables Google sign-in and the frontend shows the demo button.
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      # Facebook Login. Empty (or the your_... placeholders) shows the demo button.
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      # Verification and password-reset email. Empty in development shows the
+      # code on screen instead of sending it.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      # Optional per-category senders (see context_docs/7_email_architecture.md).
+      SMTP_FROM_SECURITY: ${SMTP_FROM_SECURITY:-}
+      SMTP_REPLY_TO_SECURITY: ${SMTP_REPLY_TO_SECURITY:-}
+      SMTP_FROM_ORDERS: ${SMTP_FROM_ORDERS:-}
+      SMTP_REPLY_TO_ORDERS: ${SMTP_REPLY_TO_ORDERS:-}
+      SMTP_FROM_PAYMENTS: ${SMTP_FROM_PAYMENTS:-}
+      SMTP_REPLY_TO_PAYMENTS: ${SMTP_REPLY_TO_PAYMENTS:-}
+      SMTP_FROM_VERIFICATION: ${SMTP_FROM_VERIFICATION:-}
+      SMTP_REPLY_TO_VERIFICATION: ${SMTP_REPLY_TO_VERIFICATION:-}
+      SMTP_FROM_DISPUTES: ${SMTP_FROM_DISPUTES:-}
+      SMTP_REPLY_TO_DISPUTES: ${SMTP_REPLY_TO_DISPUTES:-}
+      SMTP_FROM_SUPPORT: ${SMTP_FROM_SUPPORT:-}
+      SMTP_REPLY_TO_SUPPORT: ${SMTP_REPLY_TO_SUPPORT:-}
+      SMTP_FROM_ONBOARDING: ${SMTP_FROM_ONBOARDING:-}
+      SMTP_REPLY_TO_ONBOARDING: ${SMTP_REPLY_TO_ONBOARDING:-}
+      SMTP_FROM_INTERNAL: ${SMTP_FROM_INTERNAL:-}
+      SMTP_REPLY_TO_INTERNAL: ${SMTP_REPLY_TO_INTERNAL:-}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:3000}
+      # Development only: seeds a local admin account (ignored outside ENV=development).
+      DEV_ADMIN_EMAIL: ${DEV_ADMIN_EMAIL:-}
+      DEV_ADMIN_PASSWORD: ${DEV_ADMIN_PASSWORD:-}
     ports:
       - "8080:8080"
 

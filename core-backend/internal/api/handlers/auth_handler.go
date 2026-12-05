@@ -2,7 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -19,23 +23,34 @@ type TokenGenerator interface {
 type AuthHandler struct {
 	authService *services.AuthService
 	tokenGen    TokenGenerator
+	emailSender services.EmailSender
+	emailLog    *services.EmailLog
 }
 
-func NewAuthHandler(authService *services.AuthService, tokenGen TokenGenerator) *AuthHandler {
-	return &AuthHandler{
+func NewAuthHandler(
+	authService *services.AuthService,
+	tokenGen TokenGenerator,
+	emailSenders ...services.EmailSender,
+) *AuthHandler {
+	handler := &AuthHandler{
 		authService: authService,
 		tokenGen:    tokenGen,
 	}
+	if len(emailSenders) > 0 {
+		handler.emailSender = emailSenders[0]
+	}
+	return handler
 }
 
 type SignupRequest struct {
-	Email    string      `json:"email"`
-	Password string      `json:"password"`
-	Name     string      `json:"name,omitempty"`
-	FullName string      `json:"fullName,omitempty"`
-	Phone    string      `json:"phone,omitempty"`
-	Location string      `json:"location,omitempty"`
-	Role     db.UserRole `json:"role,omitempty"`
+	Email         string      `json:"email"`
+	Password      string      `json:"password"`
+	Name          string      `json:"name,omitempty"`
+	FullName      string      `json:"fullName,omitempty"`
+	Phone         string      `json:"phone,omitempty"`
+	Location      string      `json:"location,omitempty"`
+	Role          db.UserRole `json:"role,omitempty"`
+	TermsAccepted bool        `json:"termsAccepted"`
 }
 
 type LoginRequest struct {
@@ -44,9 +59,10 @@ type LoginRequest struct {
 }
 
 type OAuthRequest struct {
-	Email       string `json:"email"`
-	Name        string `json:"name"`
-	ProviderUID string `json:"providerUid"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+	ProviderUID   string `json:"providerUid"`
+	TermsAccepted bool   `json:"termsAccepted"`
 }
 
 type ResetPasswordRequest struct {
@@ -59,11 +75,24 @@ type ChangePasswordRequest struct {
 	NewPassword string `json:"newPassword"`
 }
 
-type AuthResponseData struct {
-	User      *db.User  `json:"user"`
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
+type CreateMediatorInvitationRequest struct {
+	Email string `json:"email"`
 }
+
+type AcceptMediatorInvitationRequest struct {
+	Token    string `json:"token"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
+}
+
+type AuthResponseData struct {
+	User                    *db.User  `json:"user"`
+	Token                   string    `json:"token"`
+	ExpiresAt               time.Time `json:"expiresAt"`
+	VerificationCodePreview string    `json:"verificationCodePreview,omitempty"`
+}
+
+const TermsOfServiceVersion = "SPP-TOS-2026-009"
 
 func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -74,6 +103,10 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 	var req SignupRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	if !req.TermsAccepted {
+		JSONError(w, http.StatusBadRequest, "You must accept the Terms of Service before creating an account")
 		return
 	}
 
@@ -89,31 +122,121 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 		assignedRole = db.RoleSeller
 	}
 
+	acceptedAt := time.Now().UTC()
 	user, err := h.authService.SignUp(r.Context(), services.SignUpInput{
-		Email:    req.Email,
-		Password: req.Password,
-		Name:     displayName,
-		Phone:    req.Phone,
-		Location: req.Location,
-		Role:     assignedRole,
+		Email:           req.Email,
+		Password:        req.Password,
+		Name:            displayName,
+		Phone:           req.Phone,
+		Location:        req.Location,
+		Role:            assignedRole,
+		TermsAcceptedAt: &acceptedAt,
+		TermsVersion:    TermsOfServiceVersion,
 	})
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	sessID := uuid.New()
-	ttl := 7 * 24 * time.Hour
-	token, err := h.tokenGen.GenerateToken(user, sessID, ttl)
+	session, err := h.authService.CreateSession(r.Context(), user.ID, r.UserAgent(), r.RemoteAddr)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to create session")
+		return
+	}
+	ttl := services.SessionTTL
+	token, err := h.tokenGen.GenerateToken(user, session.ID, ttl)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, "Failed to issue security token")
 		return
 	}
+	verificationCode, err := h.authService.RequestEmailVerification(r.Context(), user.ID)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Unable to create email verification code")
+		return
+	}
+	preview, err := h.deliverSecurityEmail(
+		r,
+		"email_verification",
+		user.Email,
+		"Verify your Scrowpoint email",
+		fmt.Sprintf("Your Scrowpoint email verification code is %s. It expires in 10 minutes.", verificationCode),
+	)
+	if err != nil {
+		JSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	verificationCodePreview := ""
+	if preview {
+		verificationCodePreview = verificationCode
+	}
 
-	JSONSuccess(w, http.StatusCreated, AuthResponseData{
-		User:      user,
+	writeAuthResponse(w, r, http.StatusCreated, AuthResponseData{
+		User:                    user,
+		Token:                   token,
+		ExpiresAt:               time.Now().Add(ttl),
+		VerificationCodePreview: verificationCodePreview,
+	})
+}
+
+func (h *AuthHandler) CreateMediatorInvitation(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req CreateMediatorInvitationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	token, expiresAt, err := h.authService.CreateMediatorInvitation(r.Context(), adminID, req.Email)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
+		"token":     token,
+		"email":     strings.ToLower(strings.TrimSpace(req.Email)),
+		"expiresAt": expiresAt,
+	})
+}
+
+func (h *AuthHandler) AcceptMediatorInvitation(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req AcceptMediatorInvitationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	user, err := h.authService.AcceptMediatorInvitation(r.Context(), req.Token, req.Name, req.Password)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	authenticatedUser, session, err := h.authService.Login(
+		r.Context(),
+		user.Email,
+		req.Password,
+		r.UserAgent(),
+		r.RemoteAddr,
+	)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to create mediator session")
+		return
+	}
+	ttl := 7 * 24 * time.Hour
+	token, err := h.tokenGen.GenerateToken(authenticatedUser, session.ID, ttl)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to issue security token")
+		return
+	}
+	writeAuthResponse(w, r, http.StatusCreated, AuthResponseData{
+		User:      authenticatedUser,
 		Token:     token,
-		ExpiresAt: time.Now().Add(ttl),
+		ExpiresAt: session.ExpiresAt,
 	})
 }
 
@@ -134,6 +257,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	if h.holdForSecondFactor(w, user, sess) {
+		return
+	}
 
 	ttl := 7 * 24 * time.Hour
 	token, err := h.tokenGen.GenerateToken(user, sess.ID, ttl)
@@ -142,11 +268,24 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{
 		User:      user,
 		Token:     token,
 		ExpiresAt: sess.ExpiresAt,
 	})
+}
+
+func (h *AuthHandler) GoogleConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	clientID := strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if clientID == "" {
+		JSONError(w, http.StatusServiceUnavailable, "Google sign-in is not configured")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"clientId": clientID})
 }
 
 func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
@@ -154,11 +293,200 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	if r.URL.Path != "/api/auth/oauth/google" {
+		JSONError(w, http.StatusNotFound, "OAuth provider is not available")
+		return
+	}
+	var req struct {
+		Credential    string `json:"credential"`
+		TermsAccepted bool   `json:"termsAccepted"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
+		JSONError(w, http.StatusBadRequest, "Google credential is required")
+		return
+	}
+	identity, err := services.VerifyGoogleIdentity(r.Context(), req.Credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	user, session, err := h.authService.GoogleLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
 
+// facebookAppCredentials returns the Facebook app ID and secret, treating the
+// .env.example placeholders ("your_...") as unset.
+func facebookAppCredentials() (string, string) {
+	appID := strings.TrimSpace(os.Getenv("FACEBOOK_APP_ID"))
+	secret := strings.TrimSpace(os.Getenv("FACEBOOK_APP_SECRET"))
+	if appID == "" || secret == "" || strings.HasPrefix(appID, "your_") || strings.HasPrefix(secret, "your_") {
+		return "", ""
+	}
+	return appID, secret
+}
+
+func (h *AuthHandler) FacebookConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	appID, _ := facebookAppCredentials()
+	if appID == "" {
+		JSONError(w, http.StatusServiceUnavailable, "Facebook sign-in is not configured")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"appId": appID, "graphVersion": services.FacebookGraphVersion})
+}
+
+// FacebookOAuth exchanges a Facebook Login access token for a Scrowpoint
+// session after verifying the token with the Graph API.
+func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		AccessToken   string `json:"accessToken"`
+		TermsAccepted bool   `json:"termsAccepted"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccessToken == "" {
+		JSONError(w, http.StatusBadRequest, "Facebook access token is required")
+		return
+	}
+	appID, secret := facebookAppCredentials()
+	identity, err := services.VerifyFacebookIdentity(r.Context(), req.AccessToken, appID, secret)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	user, session, err := h.authService.FacebookLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, session) {
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
+
+// CreateKYCHandoff returns a single-use link (shown as a QR code) that lets
+// the signed-in user continue identity verification on their phone.
+func (h *AuthHandler) CreateKYCHandoff(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	user, err := h.authService.GetUserByID(r.Context(), userID)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, "User not found")
+		return
+	}
+	if user.KYCStatus == db.KYCApproved {
+		JSONError(w, http.StatusConflict, "your identity is already verified")
+		return
+	}
+	code, expiresAt, err := h.authService.CreateKYCHandoff(userID, sessionID)
+	if err != nil {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	frontendURL := strings.TrimRight(os.Getenv("FRONTEND_BASE_URL"), "/")
+	if frontendURL == "" {
+		frontendURL = "http://localhost:3000"
+	}
+	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
+		"url":       frontendURL + "/kyc-handoff?code=" + url.QueryEscape(code),
+		"expiresAt": expiresAt,
+	})
+}
+
+// RedeemKYCHandoff signs a phone in with a handoff code. The session can
+// only use identity-verification endpoints and expires after 30 minutes.
+func (h *AuthHandler) RedeemKYCHandoff(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Code == "" {
+		JSONError(w, http.StatusBadRequest, "Verification code is required")
+		return
+	}
+	user, session, err := h.authService.RedeemKYCHandoff(req.Code, r.UserAgent(), r.RemoteAddr)
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	token, err := h.tokenGen.GenerateToken(user, session.ID, services.KYCHandoffSessionTTL)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
+		return
+	}
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{User: user, Token: token, ExpiresAt: session.ExpiresAt})
+}
+
+// IsKYCOnlySession reports whether a session came from a phone handoff.
+func (h *AuthHandler) IsKYCOnlySession(sessionID uuid.UUID) bool {
+	return h.authService.SessionScope(sessionID) == services.SessionScopeKYC
+}
+
+func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Credential string `json:"credential"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
+		JSONError(w, http.StatusBadRequest, "Google credential is required")
+		return
+	}
+	identity, err := services.VerifyGoogleIdentity(r.Context(), req.Credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	if err != nil {
+		JSONError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	if err := h.authService.LinkGoogleAccount(userID, identity); err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Google account linked"})
+}
+
+// PreviewOAuth is the unverified demo sign-in used by the preset accounts in
+// the auth form. The router only exposes it outside production.
+func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+
+	// Path: /api/auth/oauth/preview/{provider}
 	pathParts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	provider := "google"
-	if len(pathParts) >= 4 {
-		provider = pathParts[3]
+	if len(pathParts) >= 5 {
+		provider = pathParts[4]
 	}
 
 	var req OAuthRequest
@@ -167,9 +495,27 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, sess, err := h.authService.OAuthLogin(r.Context(), provider, req.Email, req.Name, req.ProviderUID, r.UserAgent(), r.RemoteAddr)
+	var acceptedAt *time.Time
+	if req.TermsAccepted {
+		now := time.Now().UTC()
+		acceptedAt = &now
+	}
+	user, sess, err := h.authService.OAuthLoginWithTerms(
+		r.Context(),
+		provider,
+		req.Email,
+		req.Name,
+		req.ProviderUID,
+		r.UserAgent(),
+		r.RemoteAddr,
+		acceptedAt,
+		TermsOfServiceVersion,
+	)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if h.holdForSecondFactor(w, user, sess) {
 		return
 	}
 
@@ -179,7 +525,7 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, AuthResponseData{
+	writeAuthResponse(w, r, http.StatusOK, AuthResponseData{
 		User:      user,
 		Token:     token,
 		ExpiresAt: sess.ExpiresAt,
@@ -188,6 +534,7 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request, sessionID uuid.UUID) {
 	_ = h.authService.Logout(r.Context(), sessionID)
+	ClearSessionCookie(w, r)
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Logged out successfully"})
 }
 
@@ -200,7 +547,7 @@ func (h *AuthHandler) GetCurrentUser(w http.ResponseWriter, r *http.Request, use
 	JSONSuccess(w, http.StatusOK, user)
 }
 
-func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
+func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
@@ -214,7 +561,7 @@ func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.authService.VerifyEmail(r.Context(), req.Token); err != nil {
+	if err := h.authService.VerifyEmailForUser(r.Context(), userID, req.Token); err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -228,11 +575,30 @@ func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	user, err := h.authService.GetUserByID(r.Context(), userID)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, "User not found")
+		return
+	}
+	preview, err := h.deliverSecurityEmail(
+		r,
+		"email_verification_resend",
+		user.Email,
+		"Your Scrowpoint verification code",
+		fmt.Sprintf("Your new Scrowpoint email verification code is %s. It expires in 10 minutes.", token),
+	)
+	if err != nil {
+		JSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 
-	JSONSuccess(w, http.StatusOK, map[string]string{
-		"message": "Verification link sent to registered email",
-		"token":   token,
-	})
+	response := map[string]string{
+		"message": "Verification code sent to your registered email",
+	}
+	if preview {
+		response["verificationCodePreview"] = token
+	}
+	JSONSuccess(w, http.StatusOK, response)
 }
 
 func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Request) {
@@ -249,10 +615,70 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	_, _ = h.authService.RequestPasswordReset(r.Context(), req.Email)
-	JSONSuccess(w, http.StatusOK, map[string]string{
-		"message": "If this email exists, a password reset link has been dispatched",
+	token, err := h.authService.RequestPasswordReset(r.Context(), req.Email)
+	if err != nil {
+		JSONError(w, http.StatusInternalServerError, "Unable to create password reset token")
+		return
+	}
+	response := map[string]string{
+		"message": "If this email exists, a password reset link has been sent",
+	}
+	if token != "" {
+		frontendURL := strings.TrimRight(os.Getenv("FRONTEND_BASE_URL"), "/")
+		if frontendURL == "" {
+			frontendURL = "http://localhost:3000"
+		}
+		resetURL := frontendURL + "/forgot-password?token=" + url.QueryEscape(token)
+		preview, err := h.deliverSecurityEmail(
+			r,
+			"password_reset",
+			req.Email,
+			"Reset your Scrowpoint password",
+			"Use this secure link to reset your Scrowpoint password. It expires in one hour:\n\n"+resetURL,
+		)
+		if err != nil {
+			JSONError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		if preview {
+			response["resetTokenPreview"] = token
+		}
+	}
+	JSONSuccess(w, http.StatusOK, response)
+}
+
+// deliverEmail sends msg and records the result in the email log. In
+// development without SMTP it returns preview=true instead of sending, so the
+// caller can show the code in the API response.
+func (h *AuthHandler) deliverEmail(r *http.Request, msg services.EmailMessage) (bool, error) {
+	if h.emailSender == nil || !h.emailSender.Configured() {
+		if os.Getenv("ENV") == "development" {
+			h.emailLog.Record(msg, services.EmailResultPreview, nil)
+			return true, nil
+		}
+		err := errors.New("SMTP email delivery is not configured")
+		h.emailLog.Record(msg, services.EmailResultFailed, err)
+		return false, err
+	}
+	if err := h.emailSender.SendMessage(r.Context(), msg); err != nil {
+		h.emailLog.Record(msg, services.EmailResultFailed, err)
+		return false, fmt.Errorf("email delivery failed: %w", err)
+	}
+	h.emailLog.Record(msg, services.EmailResultSent, nil)
+	return false, nil
+}
+
+// deliverSecurityEmail sends an account-security email (codes, resets, alerts).
+func (h *AuthHandler) deliverSecurityEmail(r *http.Request, template, to, subject, body string) (bool, error) {
+	return h.deliverEmail(r, services.EmailMessage{
+		Category: services.EmailSecurity, Template: template, To: to, Subject: subject, Body: body,
 	})
+}
+
+// WithEmailLog records every email this handler sends.
+func (h *AuthHandler) WithEmailLog(emailLog *services.EmailLog) *AuthHandler {
+	h.emailLog = emailLog
+	return h
 }
 
 func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {

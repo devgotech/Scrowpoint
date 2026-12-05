@@ -1,25 +1,36 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import Script from "next/script";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  CheckCircle2,
   Clock,
   Lock,
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
-import { DocumentUploadArea } from "@/components/onboarding/DocumentUploadArea";
-import { CameraCaptureWidget } from "@/components/onboarding/CameraCaptureWidget";
 import { kycApi } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { ContinueOnPhonePanel } from "@/components/kyc/ContinueOnPhonePanel";
+import { IdDetailsForm, type IdDetails } from "@/components/kyc/IdDetailsForm";
+import { useAuth } from "@/components/providers/AuthContext";
+
+// True when this page was opened through the "Use your phone" QR handoff.
+const subscribeToNothing = () => () => {};
+function useIsPhoneHandoff() {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => new URLSearchParams(window.location.search).get("device") === "phone",
+    () => false
+  );
+}
 
 /**
  * Screen 6: Identity Verification (KYC) (Phase 2 §2)
@@ -28,7 +39,7 @@ import { cn } from "@/lib/utils";
  * Design System Compliance (4_ui_system.md — Design Variation 7):
  * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Warm Stone (#F0EFEA)
  * - Deep Carbon Ink (#111113), Vermilion Orange (#FF5A25), Forest Trust Green (#15803d)
- * - 0px sharp architectural cards (border-[#111113]/12) paired with 999px pill primary CTAs
+ * - 0px sharp architectural cards (border-ink-faint) paired with 999px pill primary CTAs
  */
 
 export type KycFlowState =
@@ -36,6 +47,62 @@ export type KycFlowState =
   | "pending_review"
   | "rejected_retry"
   | "approved";
+
+// Smile ID Web SDK v12 (current; uses the v3 API and v3 tokens).
+const SMILE_ID_SCRIPT_URL = "https://cdn.usesmileid.com/inline/v12/js/script.min.js";
+
+// Nigerian ID types we can offer, in preference order. The form shows only
+// those Smile ID has enabled for Biometric KYC on our account (the backend
+// reads them from Smile ID per session), so enabling NIN_V2 / BVN in Smile ID
+// makes them appear with no code change. NATIONAL_ID is Smile ID's older
+// 10-digit type, offered only as a last resort. Format rules: IdDetailsForm.
+const SMILE_ID_NG_ID_PREFERENCE = ["NIN_V2", "BVN", "NIN_SLIP", "NATIONAL_ID"];
+
+// Smile ID's sandbox only accepts its test numbers.
+const SANDBOX_TEST_NUMBERS: Record<string, string> = {
+  NATIONAL_ID: "0000000000",
+  NIN_V2: "00000000000",
+  NIN_SLIP: "00000000000",
+  BVN: "00000000000",
+  V_NIN: "0000000000000000",
+};
+
+type SmileSession = NonNullable<Awaited<ReturnType<typeof kycApi.startSmileIDSession>>["data"]>;
+
+function enabledIdTypes(session: SmileSession): string[] {
+  const enabled = new Set(session.idTypes ?? []);
+  return SMILE_ID_NG_ID_PREFERENCE.filter((t) => enabled.has(t));
+}
+
+interface SmileIdentityResult {
+  status: "success" | "failure" | "cancelled";
+  // success: the submission response; job_id is Smile ID's own job id.
+  value?: { job_id?: string; user_id?: string; status?: string; message?: string };
+  error?: { error_code?: string; message?: string; retryable?: boolean };
+}
+
+declare global {
+  interface Window {
+    SmileIdentity?: (options: {
+      token: string;
+      product: "biometric_kyc";
+      environment: "sandbox" | "production";
+      callback_url: string;
+      partner_details: {
+        partner_id: string;
+        name: string;
+        logo_url: string;
+        policy_url: string;
+        theme_color: string;
+      };
+      partner_params: Record<string, string>;
+      id_selection?: Record<string, string[]>;
+      id_info?: Record<string, Record<string, Record<string, string>>>;
+      user_details?: { given_names: string; last_name: string; email?: string; phone_number?: string };
+      onResult: (result: SmileIdentityResult) => void;
+    }) => void;
+  }
+}
 
 export interface VerifyIdentityPageProps {
   onCompleteKyc?: () => void;
@@ -48,51 +115,146 @@ export default function VerifyIdentityPage({
 }: VerifyIdentityPageProps) {
   const router = useRouter();
   const [kycState, setKycState] = useState<KycFlowState>("active_form");
-  const [currentStep, setCurrentStep] = useState<1 | 2>(1);
-  const [, setHasDoc] = useState(false);
-  const [, setHasSelfie] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sdkReady, setSdkReady] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+  const [pendingSession, setPendingSession] = useState<SmileSession | null>(null);
+  const { user, refreshUser } = useAuth();
+  // Last KYC status seen, so the account (and the menu badge) refreshes when it changes.
+  const lastStatusRef = useRef<string | null>(null);
+  const nameParts = (user?.name || "").trim().split(/\s+/).filter(Boolean);
+  const defaultLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : "";
+  const defaultGivenNames = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : nameParts[0] || "";
+  const isPhoneHandoff = useIsPhoneHandoff();
+
+  // Set when the user chooses to retry, so status polling doesn't flip the
+  // screen back to "rejected" / "in review" before they start again.
+  const retryingRef = useRef(false);
+  const startRetry = () => {
+    retryingRef.current = true;
+    setErrorMessage(null);
+    setKycState("active_form");
+  };
+
+  const refreshStatus = useCallback(async () => {
+    const res = await kycApi.getStatus();
+    if (!res.ok || !res.data) return;
+    const st = (res.data.status || "").toLowerCase();
+    setRejectionReason(res.data.rejectionReason || null);
+    if (lastStatusRef.current !== null && lastStatusRef.current !== st) void refreshUser();
+    lastStatusRef.current = st;
+    if (st === "approved" || st === "verified") {
+      setKycState("approved");
+    } else if (res.data.stage === "not_started") {
+      // New accounts are "pending" before they've submitted anything.
+      setKycState("active_form");
+    } else if (retryingRef.current) {
+      // Keep the start screen until a new verification is submitted.
+    } else if (st === "rejected") {
+      setKycState("rejected_retry");
+    } else if (
+      st === "pending" ||
+      st === "pending_review" ||
+      st === "manual_review_required"
+    ) {
+      setKycState("pending_review");
+    }
+  }, [refreshUser]);
 
   useEffect(() => {
-    let mounted = true;
-    kycApi.getStatus().then((res) => {
-      if (!mounted || !res.ok || !res.data) return;
-      const st = (res.data.status || "").toLowerCase();
-      if (st === "approved" || st === "verified") {
-        setKycState("approved");
-      } else if (st === "rejected") {
-        setKycState("rejected_retry");
-      } else if (st === "pending_review" || st === "manual_review_required") {
-        setKycState("pending_review");
-      }
-    });
+    const first = window.setTimeout(() => void refreshStatus(), 0);
+    const timer = window.setInterval(() => void refreshStatus(), 5000);
     return () => {
-      mounted = false;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
     };
-  }, []);
+  }, [refreshStatus]);
 
-  const handleSubmitForReview = async () => {
-    setIsSubmitting(true);
-    const res = await kycApi.submit({
-      id_type: "NIN",
-      id_number: "49102910482",
-      first_name: "Chidi",
-      last_name: "Okafor",
-      dob: "1994-06-15",
-      selfie_url: "https://scrowpoint-media.s3.amazonaws.com/kyc/selfie-liveness.jpg",
-    });
-
-    if (res.ok && res.data) {
-      setIsSubmitting(false);
-      const st = (res.data.status || "").toLowerCase();
-      setKycState(st === "approved" ? "approved" : "pending_review");
+  // Step 1: get a Smile ID session, then show our ID-details form.
+  const handleStartVerification = async () => {
+    setErrorMessage(null);
+    if (!window.SmileIdentity) {
+      setErrorMessage("Smile ID could not be loaded. Check your connection and try again.");
       return;
     }
-
-    setTimeout(() => {
+    setIsSubmitting(true);
+    try {
+      const response = await kycApi.startSmileIDSession();
+      if (!response.ok || !response.data) {
+        throw new Error(response.error || "Unable to start Smile ID verification.");
+      }
+      if (enabledIdTypes(response.data).length === 0) {
+        throw new Error(
+          "ID verification isn't available right now: no supported ID type is enabled on our Smile ID account. Please try again later."
+        );
+      }
+      setPendingSession(response.data);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Unable to start Smile ID verification."
+      );
+    } finally {
       setIsSubmitting(false);
-      setKycState("pending_review");
-    }, 800);
+    }
+  };
+
+  // Step 2: open Smile ID with the details pre-filled, so it goes straight
+  // to consent and the selfie.
+  const launchSmileId = (session: SmileSession, details: IdDetails) => {
+    if (!window.SmileIdentity) return;
+    setIsSubmitting(true);
+    const idFields: Record<string, string> = { id_number: details.idNumber };
+    if (details.dob) idFields.dob = details.dob;
+    window.SmileIdentity({
+      token: session.token,
+      product: "biometric_kyc",
+      environment: session.environment,
+      callback_url: session.callbackUrl,
+      partner_details: {
+        partner_id: session.partnerId,
+        name: session.partnerName,
+        logo_url: session.logoUrl,
+        policy_url: session.policyUrl,
+        theme_color: session.themeColor,
+      },
+      // Echoed on Smile ID's webhook; the backend matches results by these.
+      partner_params: {
+        job_id: session.sessionId,
+        internal_reference: session.sessionId,
+      },
+      id_info: { NG: { [details.idType]: idFields } },
+      ...(!session.userDetailsBound && details.givenNames && details.lastName
+        ? {
+            user_details: {
+              given_names: details.givenNames,
+              last_name: details.lastName,
+              ...(user?.email ? { email: user.email } : {}),
+              ...(user?.phone && /^\+[1-9]\d{6,14}$/.test(user.phone.replace(/\s/g, ""))
+                ? { phone_number: user.phone.replace(/\s/g, "") }
+                : {}),
+            },
+          }
+        : {}),
+      onResult: (result) => {
+        setIsSubmitting(false);
+        setPendingSession(null);
+        if (result.status === "success") {
+          // Only confirms Smile ID accepted the job; the verdict comes from
+          // the webhook, which this page picks up by polling.
+          retryingRef.current = false;
+          setKycState("pending_review");
+          setErrorMessage(null);
+          void kycApi.markSmileIDSubmitted(session.sessionId, result.value?.job_id);
+        } else if (result.status === "failure") {
+          setErrorMessage(
+            result.error?.error_code === "CONSENT_DENIED"
+              ? "You declined consent, so verification can't continue."
+              : result.error?.message || "Smile ID could not submit the verification."
+          );
+        }
+      },
+    });
   };
 
   const handleCompleteKyc = () => {
@@ -104,58 +266,36 @@ export default function VerifyIdentityPage({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F7F4] text-[#111113] flex flex-col font-secondary antialiased selection:bg-[#FF5A25] selection:text-white">
+    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+      <Script
+        src={SMILE_ID_SCRIPT_URL}
+        strategy="afterInteractive"
+        onReady={() => setSdkReady(true)}
+        onError={() => setErrorMessage("Smile ID could not be loaded. Check your connection and retry.")}
+      />
       <Navbar />
 
       <main className="flex-1 w-full py-8 sm:py-12">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-          {/* Breadcrumb & Flow State Switcher */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 mb-8 border-b border-[#111113]/12">
+          {/* Breadcrumb */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 mb-8 border-b border-ink-faint">
             <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em]">
               <Link
                 href="/"
                 onClick={onNavigateHome}
-                className="inline-flex items-center gap-1.5 text-[#111113]/65 hover:text-[#FF5A25] transition-colors"
+                className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Home</span>
               </Link>
-              <span aria-hidden="true" className="text-[#111113]/25">
+              <span aria-hidden="true" className="text-ink/25">
                 /
               </span>
-              <span className="font-bold text-[#111113]">
+              <span className="font-bold text-ink">
                 SmileID Biometric KYC
               </span>
             </div>
 
-            {/* State Switcher for Reviewing All 4 Specification States */}
-            <div className="flex items-center gap-1 bg-white border border-[#111113]/12 p-1 self-start sm:self-auto overflow-x-auto max-w-full">
-              <span className="font-mono text-[10px] uppercase tracking-wider font-bold text-[#111113]/55 px-2.5">
-                Preview State:
-              </span>
-              {(
-                [
-                  { id: "active_form", label: "Upload & Selfie" },
-                  { id: "pending_review", label: "Pending Review" },
-                  { id: "rejected_retry", label: "Rejected/Retry" },
-                  { id: "approved", label: "Approved" },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setKycState(s.id)}
-                  className={cn(
-                    "px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors whitespace-nowrap",
-                    kycState === s.id
-                      ? "bg-[#111113] text-white font-bold"
-                      : "text-[#111113]/65 hover:text-[#111113] hover:bg-[#F8F7F4]"
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
           </div>
 
           {/* =================================================================
@@ -165,134 +305,81 @@ export default function VerifyIdentityPage({
             <div className="max-w-4xl mx-auto space-y-8">
               {/* Unboxed Editorial Header */}
               <div className="text-center space-y-3">
-                <div className="flex items-center justify-center gap-2 text-xs font-mono uppercase tracking-[0.15em] text-[#15803d] font-bold">
-                  <ShieldCheck className="h-4 w-4 text-[#22c55e]" />
+                <div className="flex items-center justify-center gap-2 text-xs font-mono uppercase tracking-[0.15em] text-trust-strong font-bold">
+                  <ShieldCheck className="h-4 w-4 text-trust" />
                   <span>SmileID Biometric Protocol</span>
                 </div>
-                <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-[#111113] uppercase">
+                <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase">
                   VERIFY IDENTITY TO LIST GADGETS
-                  <span className="text-[#FF5A25]">.</span>
+                  <span className="text-accent-orange">.</span>
                 </h1>
-                <p className="font-secondary text-sm sm:text-base text-[#111113]/70 max-w-xl mx-auto leading-relaxed">
+                <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-xl mx-auto leading-relaxed">
                   To protect buyers from stolen devices and fraudulent bank
                   reversals, all merchants complete mandatory NIMC/BVN and 3D
                   liveness verification.
                 </p>
               </div>
 
-              {/* 2-Step Architectural Progress Bar */}
-              <div className="grid grid-cols-2 border border-[#111113]/12 bg-white divide-x divide-[#111113]/12 max-w-md mx-auto">
+              <div
+                className={
+                  isPhoneHandoff
+                    ? "mx-auto max-w-xl"
+                    : "mx-auto max-w-3xl grid gap-4 sm:grid-cols-2 items-stretch"
+                }
+              >
+              <div className="border border-ink-faint bg-surface p-6 sm:p-8 text-center space-y-5 rounded-card h-full flex flex-col">
+                {pendingSession ? (
+                  <IdDetailsForm
+                    idTypes={enabledIdTypes(pendingSession)}
+                    askNames={!pendingSession.userDetailsBound}
+                    defaultGivenNames={defaultGivenNames}
+                    defaultLastName={defaultLastName}
+                    sandboxHint={
+                      pendingSession.environment === "sandbox"
+                        ? (idType) => SANDBOX_TEST_NUMBERS[idType]
+                        : undefined
+                    }
+                    submitting={isSubmitting}
+                    onCancel={() => setPendingSession(null)}
+                    onSubmit={(details) => launchSmileId(pendingSession, details)}
+                  />
+                ) : (
+                <>
+                {!isPhoneHandoff && (
+                  <h2 className="font-primary text-base font-bold text-ink">
+                    Continue on this device
+                  </h2>
+                )}
+                <p className="font-secondary text-sm text-ink/70 leading-relaxed">
+                  Smile ID guides you through choosing your ID, a short selfie
+                  with a liveness check, and entering your ID number. Scrowpoint
+                  receives the result directly from Smile ID.
+                </p>
+                {errorMessage && (
+                  <p role="alert" className="text-sm text-red-700">
+                    {errorMessage}
+                  </p>
+                )}
                 <button
                   type="button"
-                  onClick={() => setCurrentStep(1)}
-                  className={cn(
-                    "p-4 text-left transition-colors relative",
-                    currentStep === 1
-                      ? "bg-[#111113] text-white"
-                      : "bg-white text-[#111113]/65 hover:bg-[#F8F7F4]"
-                  )}
+                  disabled={isSubmitting || !sdkReady}
+                  onClick={handleStartVerification}
+                  className="btn-primary mt-auto self-center h-11 px-7 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white transition-colors inline-flex items-center gap-2"
                 >
-                  {currentStep === 1 && (
-                    <div className="absolute top-0 inset-x-0 h-[3px] bg-[#FF5A25]" />
+                  {isSubmitting ? (
+                    <span>Opening secure verification...</span>
+                  ) : (
+                    <>
+                      <ShieldCheck className="h-4 w-4 text-trust" />
+                      <span>{sdkReady ? "Start Smile ID Verification" : "Loading Smile ID..."}</span>
+                    </>
                   )}
-                  <span
-                    className={cn(
-                      "font-mono text-[10px] uppercase tracking-widest font-bold block mb-0.5",
-                      currentStep === 1
-                        ? "text-[#FF5A25]"
-                        : "text-[#111113]/50"
-                    )}
-                  >
-                    [01] Document
-                  </span>
-                  <span className="font-primary text-sm font-bold tracking-[-0.02em]">
-                    Government ID
-                  </span>
                 </button>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(2)}
-                  className={cn(
-                    "p-4 text-left transition-colors relative",
-                    currentStep === 2
-                      ? "bg-[#111113] text-white"
-                      : "bg-white text-[#111113]/65 hover:bg-[#F8F7F4]"
-                  )}
-                >
-                  {currentStep === 2 && (
-                    <div className="absolute top-0 inset-x-0 h-[3px] bg-[#FF5A25]" />
-                  )}
-                  <span
-                    className={cn(
-                      "font-mono text-[10px] uppercase tracking-widest font-bold block mb-0.5",
-                      currentStep === 2
-                        ? "text-[#FF5A25]"
-                        : "text-[#111113]/50"
-                    )}
-                  >
-                    [02] Biometrics
-                  </span>
-                  <span className="font-primary text-sm font-bold tracking-[-0.02em]">
-                    3D Liveness Selfie
-                  </span>
-                </button>
+                </>
+                )}
               </div>
-
-              {/* Step Content */}
-              {currentStep === 1 ? (
-                <div className="space-y-6">
-                  <DocumentUploadArea
-                    onComplete={(res) => {
-                      if (res.frontFile) setHasDoc(true);
-                    }}
-                  />
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(2)}
-                      className="btn-primary h-11 px-7 rounded-full bg-[#111113] hover:bg-[#FF5A25] text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center gap-2"
-                    >
-                      <span>Proceed to Biometric Selfie</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  <CameraCaptureWidget
-                    onCaptureComplete={() => setHasSelfie(true)}
-                  />
-
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setCurrentStep(1)}
-                      className="h-11 px-5 border border-[#111113]/15 bg-white text-xs font-mono uppercase tracking-wider font-bold text-[#111113] hover:border-[#111113] transition-colors inline-flex items-center gap-2"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span>Back to Document</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isSubmitting}
-                      onClick={handleSubmitForReview}
-                      className="btn-primary h-11 px-7 rounded-full bg-[#111113] hover:bg-[#FF5A25] disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white transition-colors inline-flex items-center gap-2"
-                    >
-                      {isSubmitting ? (
-                        <span>Validating with SmileID...</span>
-                      ) : (
-                        <>
-                          <CheckCircle2 className="h-4 w-4 text-[#22c55e]" />
-                          <span>Submit Verification</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
+              {!isPhoneHandoff && <ContinueOnPhonePanel />}
+              </div>
             </div>
           )}
 
@@ -300,34 +387,33 @@ export default function VerifyIdentityPage({
               STATE 2: PENDING REVIEW
               ================================================================= */}
           {kycState === "pending_review" && (
-            <div className="max-w-xl mx-auto border border-[#111113]/12 bg-white p-8 text-center space-y-6">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center bg-[#ecc94b]/20 border border-[#ecc94b]/50 text-[#975a16]">
-                <Clock className="h-7 w-7 text-[#975a16] animate-spin" />
+            <div className="max-w-xl mx-auto border border-ink-faint bg-surface p-8 text-center space-y-6 rounded-card">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center bg-state-warning/20 border border-state-warning/50 text-state-warning-strong">
+                <Clock className="h-7 w-7 text-state-warning-strong animate-spin" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-flex items-center rounded-full bg-[#ecc94b]/20 px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#975a16]">
+                <span className="inline-flex items-center rounded-full bg-state-warning/20 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-widest text-state-warning-strong">
                   Verification Pending
                 </span>
-                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-[#111113] uppercase">
+                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
                   Identity In Review with SmileID
-                  <span className="text-[#FF5A25]">.</span>
+                  <span className="text-accent-orange">.</span>
                 </h2>
-                <p className="font-secondary text-xs sm:text-sm text-[#111113]/70 leading-relaxed">
-                  Your National Identity document and 3D biometric selfie have
-                  been streamed to our validation engine. Typical turnaround is
-                  under 5 minutes.
+                <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
+                  Your selfie and ID number are with Smile ID. Results usually
+                  arrive within a few minutes, and this page updates by itself.
                 </p>
               </div>
 
               {/* Locked State Notice */}
-              <div className="border border-[#111113]/12 bg-[#F0EFEA] p-4 text-left flex items-start gap-3">
-                <Lock className="h-5 w-5 text-[#111113] shrink-0 mt-0.5" />
+              <div className="border border-ink-faint bg-surface-muted p-4 text-left flex items-start gap-3 rounded-card">
+                <Lock className="h-5 w-5 text-ink shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <span className="font-primary text-xs font-bold text-[#111113] block">
+                  <span className="font-primary text-xs font-bold text-ink block">
                     Marketplace Listing Locked
                   </span>
-                  <span className="font-secondary text-xs text-[#111113]/70 leading-relaxed block">
+                  <span className="font-secondary text-xs text-ink/70 leading-relaxed block">
                     You cannot publish gadget listings or withdraw escrow
                     balances until your identity is verified.
                   </span>
@@ -337,16 +423,16 @@ export default function VerifyIdentityPage({
               <div className="pt-2 flex flex-col sm:flex-row gap-3">
                 <button
                   type="button"
-                  onClick={() => setKycState("active_form")}
-                  className="flex-1 h-11 border border-[#111113]/15 bg-white text-xs font-mono uppercase tracking-wider font-bold text-[#111113] hover:border-[#111113] transition-colors"
+                  onClick={startRetry}
+                  className="flex-1 h-11 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors rounded-ui"
                 >
                   Edit Submission
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setKycState("approved")}
-                  className="btn-primary flex-1 h-11 rounded-full bg-[#111113] hover:bg-[#FF5A25] text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
+                  onClick={() => void refreshStatus()}
+                  className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
                 >
                   Check Status Refresh
                 </button>
@@ -358,50 +444,43 @@ export default function VerifyIdentityPage({
               STATE 3: REJECTED / RETRY (Uses --destructive #f56565 / #c53030)
               ================================================================= */}
           {kycState === "rejected_retry" && (
-            <div className="max-w-xl mx-auto border-2 border-[#f56565] bg-white p-8 space-y-6">
-              <div className="flex items-center gap-3 pb-4 border-b border-[#111113]/12">
-                <div className="flex h-12 w-12 items-center justify-center bg-[#f56565]/15 text-[#c53030]">
+            <div className="max-w-xl mx-auto border-2 border-state-error bg-surface p-8 space-y-6 rounded-card">
+              <div className="flex items-center gap-3 pb-4 border-b border-ink-faint">
+                <div className="flex h-12 w-12 items-center justify-center bg-state-error/15 text-state-error-strong">
                   <ShieldAlert className="h-6 w-6" />
                 </div>
                 <div>
-                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#c53030]">
+                  <span className="font-mono text-xs font-bold uppercase tracking-wider text-state-error-strong">
                     Verification Failed
                   </span>
-                  <h2 className="font-primary text-xl font-bold tracking-[-0.03em] text-[#111113]">
+                  <h2 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink">
                     Biometric Check Rejected
                   </h2>
                 </div>
               </div>
 
-              {/* Exact Rejection Reasons Callout */}
-              <div className="border border-[#f56565]/40 bg-[#f56565]/10 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#c53030]">
+              {/* Reason reported by Smile ID */}
+              <div className="border border-state-error/40 bg-state-error/10 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-state-error-strong">
                   <AlertCircle className="h-4 w-4" />
-                  <span>SmileID Flagged 2 Quality Issues:</span>
+                  <span>Reason from Smile ID</span>
                 </div>
-                <ul className="list-disc list-inside text-xs font-secondary text-[#111113]/85 space-y-1.5 pl-1 leading-relaxed">
-                  <li>
-                    <strong>Excessive Lighting Glare:</strong> Specular
-                    highlights obscured your date of birth and NIN registration
-                    number.
-                  </li>
-                  <li>
-                    <strong>Selfie Motion Blur:</strong> The 3D selfie was
-                    captured while moving, preventing facial landmark match.
-                  </li>
-                </ul>
+                <p className="text-sm font-secondary text-ink/85 leading-relaxed">
+                  {rejectionReason || "Smile ID could not verify your identity."}
+                </p>
               </div>
 
-              <p className="font-secondary text-xs sm:text-sm text-[#111113]/70 leading-relaxed">
-                Please retake your documents in an evenly lit room without
-                flash, and keep your face stationary inside the oval.
+              <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
+                Try again in even, bright light facing a window or lamp, hold
+                still, and keep your whole face inside the oval. A phone camera
+                usually works best.
               </p>
 
               <div className="pt-2">
                 <button
                   type="button"
-                  onClick={() => setKycState("active_form")}
-                  className="w-full h-12 rounded-full bg-[#c53030] hover:bg-[#9b2c2c] text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
+                  onClick={startRetry}
+                  className="w-full h-12 rounded-full bg-state-error-strong hover:bg-state-error-dark text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
                 >
                   <RotateCcw className="h-4 w-4" />
                   <span>Retry Biometric Verification</span>
@@ -414,61 +493,68 @@ export default function VerifyIdentityPage({
               STATE 4: APPROVED / VERIFIED
               ================================================================= */}
           {kycState === "approved" && (
-            <div className="max-w-xl mx-auto border border-[#111113]/15 bg-white p-8 text-center space-y-6">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#15803d]/10 border border-[#15803d]/30 text-[#15803d]">
-                <ShieldCheck className="h-7 w-7 text-[#15803d]" />
+            <div className="max-w-xl mx-auto border border-ink/15 bg-surface p-8 text-center space-y-6 rounded-card">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-trust-strong/10 border border-trust-strong/30 text-trust-strong">
+                <ShieldCheck className="h-7 w-7 text-trust-strong" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-flex items-center rounded-full bg-[#15803d]/10 px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-widest text-[#15803d]">
+                <span className="inline-flex items-center rounded-full bg-trust-strong/10 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-widest text-trust-strong">
                   Government ID Verified
                 </span>
-                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-[#111113] uppercase">
+                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
                   Verified Merchant Status Active
-                  <span className="text-[#FF5A25]">.</span>
+                  <span className="text-accent-orange">.</span>
                 </h2>
-                <p className="font-secondary text-xs sm:text-sm text-[#111113]/70 leading-relaxed">
-                  Your NIMC records and biometric selfie have been sealed in
-                  your audit record. You can now post gadget listings with the
-                  Verified Merchant Badge.
+                <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
+                  Smile ID verified your ID number with the issuing authority
+                  and matched it to your selfie. You can now post gadget
+                  listings with the Verified Merchant Badge.
                 </p>
               </div>
 
-              <div className="border border-[#111113]/12 bg-[#F0EFEA] p-4 text-left font-mono text-xs space-y-2">
+              <div className="border border-ink-faint bg-surface-muted p-4 text-left font-mono text-xs space-y-2 rounded-card">
                 <div className="flex justify-between">
-                  <span className="text-[#111113]/65">
+                  <span className="text-ink/65">
                     Verification Method:
                   </span>
-                  <span className="font-bold text-[#111113]">
-                    SmileID 3D Liveness (NIN)
+                  <span className="font-bold text-ink">
+                    Smile ID Biometric KYC
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#111113]/65">
+                  <span className="text-ink/65">
                     Trust Badge Granted:
                   </span>
-                  <span className="font-bold text-[#15803d]">
+                  <span className="font-bold text-trust-strong">
                     Government ID Verified
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#111113]/65">48H Inspection SLA:</span>
-                  <span className="font-bold text-[#111113]">
+                  <span className="text-ink/65">48H Inspection SLA:</span>
+                  <span className="font-bold text-ink">
                     Active on All Sales
                   </span>
                 </div>
               </div>
 
+              {isPhoneHandoff ? (
+                <p className="font-secondary text-sm text-ink/80">
+                  <Smartphone className="inline h-4 w-4 mr-1" />
+                  All done on your phone. You can go back to your computer.
+                </p>
+              ) : (
               <div className="pt-2">
                 <button
                   type="button"
                   onClick={handleCompleteKyc}
-                  className="btn-primary w-full h-12 rounded-full bg-[#111113] hover:bg-[#FF5A25] text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
+                  className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
                 >
                   <span>Go to Merchant Desk &amp; Post Gadget</span>
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
+              )}
             </div>
           )}
         </div>

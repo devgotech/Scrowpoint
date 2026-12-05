@@ -27,13 +27,24 @@ type PersistentServices struct {
 	Notifications *NotificationService
 	Waitlist      *WaitlistService
 	Support       *SupportService
+	// EmailLog is optional (nil in tests that don't need it).
+	EmailLog *EmailLog
 }
 
 type authState struct {
-	UsersByID     map[uuid.UUID]*db.User
-	Sessions      map[uuid.UUID]*Session
-	UserSessions  map[uuid.UUID][]uuid.UUID
-	TokensByValue map[string]*VerificationToken
+	UsersByID           map[uuid.UUID]*db.User
+	Sessions            map[uuid.UUID]*Session
+	UserSessions        map[uuid.UUID][]uuid.UUID
+	TokensByValue       map[string]*VerificationToken
+	MediatorInvitations map[string]*MediatorInvitation
+	GoogleAccounts      map[string]uuid.UUID
+	TwoFactor           map[uuid.UUID]*TwoFactorState
+	FacebookAccounts    map[string]uuid.UUID
+	Recoveries          map[uuid.UUID]*AccountRecovery
+	// PasswordHashes is stored separately because db.User hides its hash from
+	// JSON so it never leaks into API responses. Without it, nobody could sign
+	// in with a password after a restart or redeploy.
+	PasswordHashes map[uuid.UUID]string
 }
 
 type listingState struct {
@@ -94,7 +105,24 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 
 	s.Auth.Mu.RLock()
-	err := collect("auth", authState{s.Auth.UsersByID, s.Auth.Sessions, s.Auth.UserSessions, s.Auth.TokensByValue})
+	passwordHashes := make(map[uuid.UUID]string, len(s.Auth.UsersByID))
+	for id, user := range s.Auth.UsersByID {
+		if user.PasswordHash != "" {
+			passwordHashes[id] = user.PasswordHash
+		}
+	}
+	err := collect("auth", authState{
+		UsersByID:           s.Auth.UsersByID,
+		Sessions:            s.Auth.Sessions,
+		UserSessions:        s.Auth.UserSessions,
+		TokensByValue:       s.Auth.TokensByValue,
+		MediatorInvitations: s.Auth.MediatorInvitations,
+		GoogleAccounts:      s.Auth.GoogleAccounts,
+		TwoFactor:           s.Auth.TwoFactor,
+		FacebookAccounts:    s.Auth.FacebookAccounts,
+		Recoveries:          s.Auth.Recoveries,
+		PasswordHashes:      passwordHashes,
+	})
 	s.Auth.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -184,6 +212,12 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		return nil, err
 	}
 
+	if s.EmailLog != nil {
+		if err := collect("email_log", s.EmailLog.exportState()); err != nil {
+			return nil, err
+		}
+	}
+
 	return states, nil
 }
 
@@ -206,7 +240,10 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if auth.UsersByID != nil {
 		s.Auth.UsersByID = auth.UsersByID
 		s.Auth.UsersByEmail = make(map[string]*db.User, len(auth.UsersByID))
-		for _, user := range auth.UsersByID {
+		for id, user := range auth.UsersByID {
+			if hash, ok := auth.PasswordHashes[id]; ok {
+				user.PasswordHash = hash
+			}
 			s.Auth.UsersByEmail[user.Email] = user
 		}
 	}
@@ -218,6 +255,21 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if auth.TokensByValue != nil {
 		s.Auth.TokensByValue = auth.TokensByValue
+	}
+	if auth.MediatorInvitations != nil {
+		s.Auth.MediatorInvitations = auth.MediatorInvitations
+	}
+	if auth.GoogleAccounts != nil {
+		s.Auth.GoogleAccounts = auth.GoogleAccounts
+	}
+	if auth.TwoFactor != nil {
+		s.Auth.TwoFactor = auth.TwoFactor
+	}
+	if auth.FacebookAccounts != nil {
+		s.Auth.FacebookAccounts = auth.FacebookAccounts
+	}
+	if auth.Recoveries != nil {
+		s.Auth.Recoveries = auth.Recoveries
 	}
 
 	var listings listingState
@@ -370,6 +422,14 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if support.TicketSeq != 0 {
 		s.Support.ticketSeq = support.TicketSeq
+	}
+
+	if s.EmailLog != nil {
+		var emailLog emailLogState
+		if err := restore("email_log", &emailLog); err != nil {
+			return err
+		}
+		s.EmailLog.restoreState(emailLog)
 	}
 
 	return nil

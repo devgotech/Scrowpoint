@@ -24,7 +24,7 @@ const Avatar = React.forwardRef<
       <div
         ref={ref}
         className={cn(
-          "relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[#111113]/15 bg-[#F0EFEA]",
+          "relative flex h-9 w-9 shrink-0 overflow-hidden rounded-full border border-ink/15 bg-surface-muted",
           className
         )}
         {...props}
@@ -41,14 +41,14 @@ const AvatarImage = React.forwardRef<
   React.ImgHTMLAttributes<HTMLImageElement>
 >(({ className, src, alt, ...props }, ref) => {
   const context = React.useContext(AvatarContext);
+  const setImageLoaded = context?.setImageLoaded;
+  const setImageError = context?.setImageError;
 
   React.useEffect(() => {
     // Reset status when src changes
-    if (context) {
-      context.setImageLoaded(false);
-      context.setImageError(false);
-    }
-  }, [src]);
+    setImageLoaded?.(false);
+    setImageError?.(false);
+  }, [src, setImageError, setImageLoaded]);
 
   if (!src || context?.imageError) {
     return null;
@@ -87,7 +87,7 @@ const AvatarFallback = React.forwardRef<
     <div
       ref={ref}
       className={cn(
-        "flex h-full w-full items-center justify-center rounded-full bg-[#F0EFEA] font-primary text-xs font-semibold uppercase text-[#111113] select-none",
+        "flex h-full w-full items-center justify-center rounded-full bg-surface-muted font-primary text-xs font-semibold uppercase text-ink select-none",
         className
       )}
       {...props}

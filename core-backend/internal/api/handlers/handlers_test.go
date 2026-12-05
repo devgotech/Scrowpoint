@@ -42,14 +42,17 @@ func assertHandlerStatus(t *testing.T, recorder *httptest.ResponseRecorder, want
 }
 
 func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
+	t.Setenv("ENV", "development")
 	auth := services.NewAuthService()
 	handler := NewAuthHandler(auth, handlerTokenGenerator{})
 
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodGet, "/api/auth/signup", ""), http.StatusMethodNotAllowed)
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup", "{"), http.StatusBadRequest)
+	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
+		`{"email":"no-terms@example.com","password":"password-123","name":"No Terms"}`), http.StatusBadRequest)
 
 	signup := performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"handler@example.com","password":"password-123","name":"Handler User","role":"admin"}`)
+		`{"email":"handler@example.com","password":"password-123","name":"Handler User","role":"admin","termsAccepted":true}`)
 	assertHandlerStatus(t, signup, http.StatusCreated)
 	var signupResponse struct {
 		Data AuthResponseData `json:"data"`
@@ -60,6 +63,21 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 	if signupResponse.Data.Token != "test-token" || signupResponse.Data.User.Role != db.RoleBuyer {
 		t.Fatalf("signup response did not issue token or restrict public role: %+v", signupResponse.Data)
 	}
+	if signupResponse.Data.User.TermsAcceptedAt == nil || signupResponse.Data.User.TermsVersion != TermsOfServiceVersion {
+		t.Fatal("signup did not persist the accepted terms version and timestamp")
+	}
+	mediatorSignup := performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
+		`{"email":"public-mediator@example.com","password":"password-123","name":"Public Mediator","role":"mediator","termsAccepted":true}`)
+	assertHandlerStatus(t, mediatorSignup, http.StatusCreated)
+	var mediatorSignupResponse struct {
+		Data AuthResponseData `json:"data"`
+	}
+	if err := json.Unmarshal(mediatorSignup.Body.Bytes(), &mediatorSignupResponse); err != nil {
+		t.Fatalf("decode public mediator signup response: %v", err)
+	}
+	if mediatorSignupResponse.Data.User.Role != db.RoleBuyer {
+		t.Fatalf("public signup provisioned mediator role: %q", mediatorSignupResponse.Data.User.Role)
+	}
 
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login",
 		`{"email":"handler@example.com","password":"wrong-password"}`), http.StatusUnauthorized)
@@ -67,13 +85,27 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 		`{"email":"handler@example.com","password":"password-123"}`), http.StatusOK)
 
 	user := signupResponse.Data.User
-	token, err := auth.RequestEmailVerification(context.Background(), user.ID)
-	if err != nil {
-		t.Fatalf("RequestEmailVerification: %v", err)
+	resendVerification := func(w http.ResponseWriter, r *http.Request) {
+		handler.ResendVerification(w, r, user.ID)
 	}
-	assertHandlerStatus(t, performHandlerRequest(handler.VerifyEmail, http.MethodPost, "/api/auth/verify-email",
+	resend := performHandlerRequest(resendVerification, http.MethodPost, "/api/auth/resend-verification", "")
+	assertHandlerStatus(t, resend, http.StatusOK)
+	var resendResponse struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(resend.Body.Bytes(), &resendResponse); err != nil {
+		t.Fatalf("decode resend verification response: %v", err)
+	}
+	token := resendResponse.Data["verificationCodePreview"]
+	if len(token) != 6 {
+		t.Fatalf("development resend preview = %q, want a 6-digit code", token)
+	}
+	verifyEmail := func(w http.ResponseWriter, r *http.Request) {
+		handler.VerifyEmail(w, r, user.ID)
+	}
+	assertHandlerStatus(t, performHandlerRequest(verifyEmail, http.MethodPost, "/api/auth/verify-email",
 		`{"token":"`+token+`"}`), http.StatusOK)
-	assertHandlerStatus(t, performHandlerRequest(handler.VerifyEmail, http.MethodPost, "/api/auth/verify-email", `{}`), http.StatusBadRequest)
+	assertHandlerStatus(t, performHandlerRequest(verifyEmail, http.MethodPost, "/api/auth/verify-email", `{}`), http.StatusBadRequest)
 
 	recorder := httptest.NewRecorder()
 	handler.GetCurrentUser(recorder, httptest.NewRequest(http.MethodGet, "/api/auth/me", nil), user.ID)
@@ -83,21 +115,87 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusNotFound)
 }
 
+func TestResendVerificationPreviewRequiresDevelopmentModeWithoutSMTP(t *testing.T) {
+	auth := services.NewAuthService()
+	user, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "preview@example.com", Password: "password-123", Name: "Preview User",
+	})
+	if err != nil {
+		t.Fatalf("SignUp: %v", err)
+	}
+	handler := NewAuthHandler(auth, handlerTokenGenerator{})
+	resend := func(w http.ResponseWriter, r *http.Request) {
+		handler.ResendVerification(w, r, user.ID)
+	}
+
+	t.Setenv("ENV", "development")
+	devResponse := performHandlerRequest(resend, http.MethodPost, "/api/auth/resend-verification", "")
+	assertHandlerStatus(t, devResponse, http.StatusOK)
+	var previewResponse struct {
+		Data map[string]string `json:"data"`
+	}
+	if err := json.Unmarshal(devResponse.Body.Bytes(), &previewResponse); err != nil {
+		t.Fatalf("decode development resend response: %v", err)
+	}
+	if len(previewResponse.Data["verificationCodePreview"]) != 6 {
+		t.Fatalf("development resend did not return a 6-digit preview: %+v", previewResponse.Data)
+	}
+
+	t.Setenv("ENV", "staging")
+	stagingResponse := performHandlerRequest(resend, http.MethodPost, "/api/auth/resend-verification", "")
+	assertHandlerStatus(t, stagingResponse, http.StatusBadGateway)
+}
+
 func TestAuthOAuthHandlerAndAdditionalValidation(t *testing.T) {
-	handler := NewAuthHandler(services.NewAuthService(), handlerTokenGenerator{})
+	t.Setenv("ENV", "development")
+	auth := services.NewAuthService()
+	handler := NewAuthHandler(auth, handlerTokenGenerator{})
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodGet, "/api/auth/oauth/google", ""), http.StatusMethodNotAllowed)
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodPost, "/api/auth/oauth/google", "{"), http.StatusBadRequest)
+	// The real Google endpoint ignores client-asserted identities.
 	assertHandlerStatus(t, performHandlerRequest(handler.OAuth, http.MethodPost, "/api/auth/oauth/google",
-		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1"}`), http.StatusOK)
+		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1","termsAccepted":true}`), http.StatusBadRequest)
+	t.Setenv("GOOGLE_OAUTH_CLIENT_ID", "")
+	assertHandlerStatus(t, performHandlerRequest(handler.GoogleConfig, http.MethodGet, "/api/auth/oauth/google/config", ""), http.StatusServiceUnavailable)
+	t.Setenv("GOOGLE_OAUTH_CLIENT_ID", "client-123.apps.googleusercontent.com")
+	assertHandlerStatus(t, performHandlerRequest(handler.GoogleConfig, http.MethodGet, "/api/auth/oauth/google/config", ""), http.StatusOK)
+
+	// Facebook: placeholders count as unconfigured; tokens are required.
+	t.Setenv("FACEBOOK_APP_ID", "your_facebook_app_id")
+	t.Setenv("FACEBOOK_APP_SECRET", "your_facebook_app_secret")
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookConfig, http.MethodGet, "/api/auth/oauth/facebook/config", ""), http.StatusServiceUnavailable)
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookOAuth, http.MethodPost, "/api/auth/oauth/facebook",
+		`{"accessToken":"anything"}`), http.StatusUnauthorized)
+	t.Setenv("FACEBOOK_APP_ID", "1234567890")
+	t.Setenv("FACEBOOK_APP_SECRET", "real-secret")
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookConfig, http.MethodGet, "/api/auth/oauth/facebook/config", ""), http.StatusOK)
+	assertHandlerStatus(t, performHandlerRequest(handler.FacebookOAuth, http.MethodPost, "/api/auth/oauth/facebook",
+		`{"email":"spoof@example.com"}`), http.StatusBadRequest)
+
+	assertHandlerStatus(t, performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google", "{"), http.StatusBadRequest)
+	assertHandlerStatus(t, performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google",
+		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1"}`), http.StatusBadRequest)
+	oauthResponse := performHandlerRequest(handler.PreviewOAuth, http.MethodPost, "/api/auth/oauth/preview/google",
+		`{"email":"oauth-handler@example.com","name":"OAuth Handler","providerUid":"provider-1","termsAccepted":true}`)
+	assertHandlerStatus(t, oauthResponse, http.StatusOK)
+	var authResponse struct {
+		Data AuthResponseData `json:"data"`
+	}
+	if err := json.Unmarshal(oauthResponse.Body.Bytes(), &authResponse); err != nil {
+		t.Fatalf("decode OAuth response: %v", err)
+	}
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login", "{"), http.StatusBadRequest)
 	assertHandlerStatus(t, performHandlerRequest(handler.ResetPassword, http.MethodPost, "/api/auth/password/reset/confirm", "{"), http.StatusBadRequest)
 	assertHandlerStatus(t, performHandlerRequest(handler.ResetPassword, http.MethodPost, "/api/auth/password/reset/confirm",
 		`{"token":"missing","newPassword":"new-password"}`), http.StatusBadRequest)
-	assertHandlerStatus(t, performHandlerRequest(handler.VerifyEmail, http.MethodGet, "/api/auth/verify-email", ""), http.StatusMethodNotAllowed)
-	assertHandlerStatus(t, performHandlerRequest(handler.VerifyEmail, http.MethodPost, "/api/auth/verify-email", "{"), http.StatusBadRequest)
+	verifyEmail := func(w http.ResponseWriter, r *http.Request) {
+		handler.VerifyEmail(w, r, uuid.New())
+	}
+	assertHandlerStatus(t, performHandlerRequest(verifyEmail, http.MethodGet, "/api/auth/verify-email", ""), http.StatusMethodNotAllowed)
+	assertHandlerStatus(t, performHandlerRequest(verifyEmail, http.MethodPost, "/api/auth/verify-email", "{"), http.StatusBadRequest)
 
 	recorder := httptest.NewRecorder()
-	handler.ResendVerification(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email/resend", nil), uuid.New())
+	handler.ResendVerification(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email/resend", nil), authResponse.Data.User.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.ChangePassword(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/password/change", strings.NewReader("{")), uuid.New())
@@ -108,10 +206,11 @@ func TestAuthOAuthHandlerAndAdditionalValidation(t *testing.T) {
 }
 
 func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
+	t.Setenv("ENV", "development")
 	auth := services.NewAuthService()
 	handler := NewAuthHandler(auth, handlerTokenGenerator{err: errors.New("token unavailable")})
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"token@example.com","password":"password-123","name":"Token User"}`), http.StatusInternalServerError)
+		`{"email":"token@example.com","password":"password-123","name":"Token User","termsAccepted":true}`), http.StatusInternalServerError)
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login",
 		`{"email":"token@example.com","password":"password-123"}`), http.StatusInternalServerError)
 
@@ -254,6 +353,12 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.HandleListings(recorder, httptest.NewRequest(http.MethodGet, "/api/listings?role=seller", nil), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.HandleListings(recorder, httptest.NewRequest(http.MethodPost, "/api/listings", nil), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusForbidden) // not KYC-verified yet
+	auth.Mu.Lock()
+	seller.KYCStatus = db.KYCApproved
+	auth.Mu.Unlock()
 	recorder = httptest.NewRecorder()
 	handler.HandleListings(recorder, httptest.NewRequest(http.MethodPost, "/api/listings", nil), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
@@ -592,10 +697,10 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 
 	adminHandler := NewAdminHandler(disputeService, nil, &MediaHandler{})
 	recorder = httptest.NewRecorder()
-	adminHandler.ListDisputes(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes?page=1&limit=10", nil))
+	adminHandler.ListDisputes(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes?page=1&limit=10", nil), admin.ID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	adminHandler.ListDisputes(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes", nil))
+	adminHandler.ListDisputes(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes", nil), admin.ID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.AssignDispute(recorder, httptest.NewRequest(http.MethodPost,
@@ -603,17 +708,19 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.GetDisputeEvidence(recorder, httptest.NewRequest(http.MethodGet,
-		"/api/admin/disputes/"+disputeID.String()+"/evidence", nil))
+		"/api/admin/disputes/"+disputeID.String()+"/evidence", nil), admin.ID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusServiceUnavailable)
 	recorder = httptest.NewRecorder()
 	adminHandler.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/disputes/"+disputeID.String()+"/verdict",
-		strings.NewReader(`{"outcome":"split","notes":"Split verdict"}`)), admin.ID)
-	assertHandlerStatus(t, recorder, http.StatusOK)
+		strings.NewReader(`{"outcome":"split","notes":"Split verdict"}`)), admin.ID, db.RoleAdmin)
+	// The return was already confirmed, which resolved the dispute with a
+	// refund; a second verdict would move escrow money twice, so it is refused.
+	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	adminHandler.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/appeals/"+appealResponse.Data.ID.String()+"/decision",
-		strings.NewReader(`{"uphold":true,"notes":"Confirmed"}`)), admin.ID)
+		strings.NewReader(`{"uphold":true,"notes":"Confirmed"}`)), admin.ID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 }
 
@@ -881,13 +988,13 @@ func TestHandlerValidationResponses(t *testing.T) {
 	admin.AssignDispute(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/disputes/not-a-uuid/assign", nil), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.GetDisputeEvidence(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes/not-a-uuid/evidence", nil))
+	admin.GetDisputeEvidence(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/disputes/not-a-uuid/evidence", nil), userID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/disputes/not-a-uuid/verdict", strings.NewReader("{}")), userID)
+	admin.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/disputes/not-a-uuid/verdict", strings.NewReader("{}")), userID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/appeals/not-a-uuid/decision", strings.NewReader("{}")), userID)
+	admin.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/appeals/not-a-uuid/decision", strings.NewReader("{}")), userID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	admin.DismissReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID)
@@ -1045,7 +1152,29 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	listings := services.NewListingService(auth)
 	orders := services.NewOrderService(listings, auth)
 	escrow := services.NewEscrowService(orders, auth)
-	paymentService := services.NewPaymentService("sk_test_mock", escrow, orders, auth)
+	paystack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Reference string `json:"reference"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Errorf("decode Paystack initialization request: %v", err)
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": true,
+			"data": map[string]string{
+				"authorization_url": "https://checkout.paystack.com/test-code",
+				"access_code":       "test-code",
+				"reference":         request.Reference,
+			},
+		})
+	}))
+	defer paystack.Close()
+	paymentService := services.NewPaymentService("sk_test_mock", escrow, orders, auth, services.PaymentServiceConfig{
+		PaystackAPIBaseURL: paystack.URL,
+		FrontendBaseURL:    "https://frontend.example",
+	})
 	paymentHandler := NewPaymentHandler(paymentService)
 	userID := seller.ID
 
@@ -1109,13 +1238,19 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	paymentHandler.InitializePaystack(recorder, httptest.NewRequest(http.MethodPost, "/api/payments/initialize",
 		strings.NewReader(`{"orderId":"`+order.ID.String()+`"}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
+	var initialization struct {
+		Data services.PaystackInitResponse `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &initialization); err != nil {
+		t.Fatalf("decode Paystack initialization response: %v", err)
+	}
 	recorder = httptest.NewRecorder()
 	paymentHandler.PaystackWebhook(recorder, httptest.NewRequest(http.MethodPost, "/api/payments/webhook", strings.NewReader(`{}`)))
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	t.Setenv("ENV", "test")
 	t.Setenv("ALLOW_DEV_MOCK_PAYMENTS", "true")
 	webhookRequest := httptest.NewRequest(http.MethodPost, "/api/payments/webhook",
-		strings.NewReader(`{"event":"unknown.event","data":{"reference":"unknown","metadata":{"order_id":"`+order.ID.String()+`"}}}`))
+		strings.NewReader(`{"event":"unknown.event","data":{"reference":"`+initialization.Data.Reference+`"}}`))
 	webhookRequest.Header.Set("x-paystack-signature", "dev_mock_signature")
 	recorder = httptest.NewRecorder()
 	paymentHandler.PaystackWebhook(recorder, webhookRequest)

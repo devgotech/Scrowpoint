@@ -3,8 +3,13 @@ package services
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"math/big"
+	"net/mail"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +28,11 @@ type Session struct {
 	CreatedAt time.Time `json:"createdAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	IsRevoked bool      `json:"isRevoked"`
+	// Scope limits what the session may do; empty means full access.
+	Scope string `json:"scope,omitempty"`
+	// LastSeenAt drives the optional 30-minute inactivity sign-out.
+	LastSeenAt  time.Time `json:"lastSeenAt,omitempty"`
+	MFAAttempts int       `json:"mfaAttempts,omitempty"`
 }
 
 type VerificationToken struct {
@@ -32,38 +42,139 @@ type VerificationToken struct {
 	ExpiresAt time.Time
 }
 
+type MediatorInvitation struct {
+	Email      string     `json:"email"`
+	InvitedBy  uuid.UUID  `json:"invitedBy"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
+}
+
 type AuthService struct {
-	Mu            sync.RWMutex
-	UsersByID     map[uuid.UUID]*db.User
-	UsersByEmail  map[string]*db.User
-	Sessions      map[uuid.UUID]*Session
-	UserSessions  map[uuid.UUID][]uuid.UUID
-	TokensByValue map[string]*VerificationToken
+	Mu                  sync.RWMutex
+	UsersByID           map[uuid.UUID]*db.User
+	UsersByEmail        map[string]*db.User
+	Sessions            map[uuid.UUID]*Session
+	UserSessions        map[uuid.UUID][]uuid.UUID
+	TokensByValue       map[string]*VerificationToken
+	MediatorInvitations map[string]*MediatorInvitation
+	// GoogleAccounts maps a Google account's stable subject ID to the user it
+	// signs in as.
+	GoogleAccounts map[string]uuid.UUID
+	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
+	FacebookAccounts map[string]uuid.UUID
+	// KYCHandoffs holds pending desktop-to-phone handoff codes, keyed by the
+	// code's SHA-256 hash. They're short-lived and not persisted.
+	KYCHandoffs map[string]*KYCHandoff
+	// TwoFactor holds authenticator secrets and recovery-code hashes.
+	TwoFactor map[uuid.UUID]*TwoFactorState
+	// EmailChanges holds pending email-change requests.
+	EmailChanges map[uuid.UUID]*pendingEmailChange
+	// Recoveries holds lost-authenticator account recovery requests.
+	Recoveries map[uuid.UUID]*AccountRecovery
 }
 
 func NewAuthService() *AuthService {
 	return &AuthService{
-		UsersByID:     make(map[uuid.UUID]*db.User),
-		UsersByEmail:  make(map[string]*db.User),
-		Sessions:      make(map[uuid.UUID]*Session),
-		UserSessions:  make(map[uuid.UUID][]uuid.UUID),
-		TokensByValue: make(map[string]*VerificationToken),
+		UsersByID:           make(map[uuid.UUID]*db.User),
+		UsersByEmail:        make(map[string]*db.User),
+		Sessions:            make(map[uuid.UUID]*Session),
+		UserSessions:        make(map[uuid.UUID][]uuid.UUID),
+		TokensByValue:       make(map[string]*VerificationToken),
+		MediatorInvitations: make(map[string]*MediatorInvitation),
+		GoogleAccounts:      make(map[string]uuid.UUID),
+		FacebookAccounts:    make(map[string]uuid.UUID),
+		KYCHandoffs:         make(map[string]*KYCHandoff),
+		TwoFactor:           make(map[uuid.UUID]*TwoFactorState),
+		EmailChanges:        make(map[uuid.UUID]*pendingEmailChange),
+		Recoveries:          make(map[uuid.UUID]*AccountRecovery),
 	}
 }
 
 type SignUpInput struct {
-	Email    string      `json:"email"`
-	Password string      `json:"password"`
-	Name     string      `json:"name"`
-	Phone    string      `json:"phone,omitempty"`
-	Location string      `json:"location,omitempty"`
-	Role     db.UserRole `json:"role,omitempty"`
+	Email           string      `json:"email"`
+	Password        string      `json:"password"`
+	Name            string      `json:"name"`
+	Phone           string      `json:"phone,omitempty"`
+	Location        string      `json:"location,omitempty"`
+	Role            db.UserRole `json:"role,omitempty"`
+	TermsAcceptedAt *time.Time  `json:"termsAcceptedAt,omitempty"`
+	TermsVersion    string      `json:"termsVersion,omitempty"`
 }
 
 func (s *AuthService) SignUp(ctx context.Context, in SignUpInput) (*db.User, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if existing, exists := s.UsersByEmail[email]; exists && s.canResumeSignUpLocked(existing) {
+		return s.resumeSignUpLocked(existing, in)
+	}
+	return s.createUserLocked(in, in.Role, false)
+}
+
+// canResumeSignUpLocked reports whether signing up again with this account's
+// email may take the account over. That is only allowed while the account has
+// never proven it owns the inbox and has nothing worth protecting: someone
+// who stopped at the email-code step (or typed an email that isn't theirs)
+// can start again instead of being told the account already exists.
+func (s *AuthService) canResumeSignUpLocked(user *db.User) bool {
+	if user.EmailVerifiedAt != nil || user.IsSuspended {
+		return false
+	}
+	if user.Role != db.RoleBuyer && user.Role != db.RoleSeller {
+		return false
+	}
+	if user.KYCStatus == db.KYCApproved || user.LegalName != "" {
+		return false
+	}
+	if state := s.TwoFactor[user.ID]; state != nil && state.Enabled {
+		return false
+	}
+	for _, linked := range s.GoogleAccounts {
+		if linked == user.ID {
+			return false
+		}
+	}
+	for _, linked := range s.FacebookAccounts {
+		if linked == user.ID {
+			return false
+		}
+	}
+	return true
+}
+
+// resumeSignUpLocked gives an unverified account the details from a new
+// sign-up and ends its old sessions. The caller then sends a fresh email code;
+// the account stays unverified until that code is entered.
+func (s *AuthService) resumeSignUpLocked(user *db.User, in SignUpInput) (*db.User, error) {
+	if in.Password == "" || strings.TrimSpace(in.Name) == "" {
+		return nil, errors.New("email, password, and name are required")
+	}
+	if len(in.Password) < 8 {
+		return nil, errors.New("password must be at least 8 characters long")
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, errors.New("failed to hash password")
+	}
+	role := in.Role
+	if role != db.RoleSeller {
+		role = db.RoleBuyer
+	}
+	now := time.Now()
+	user.PasswordHash = string(hashedPassword)
+	user.Name = strings.TrimSpace(in.Name)
+	user.Phone = strings.TrimSpace(in.Phone)
+	user.Location = strings.TrimSpace(in.Location)
+	user.Role = role
+	user.TermsAcceptedAt = in.TermsAcceptedAt
+	user.TermsVersion = in.TermsVersion
+	user.UpdatedAt = now
+	s.revokeAllSessionsLocked(user.ID)
+	return user, nil
+}
+
+func (s *AuthService) createUserLocked(in SignUpInput, role db.UserRole, emailVerified bool) (*db.User, error) {
 	email := strings.ToLower(strings.TrimSpace(in.Email))
 	if email == "" || in.Password == "" || in.Name == "" {
 		return nil, errors.New("email, password, and name are required")
@@ -82,32 +193,212 @@ func (s *AuthService) SignUp(ctx context.Context, in SignUpInput) (*db.User, err
 		return nil, errors.New("failed to hash password")
 	}
 
-	role := in.Role
 	if role == "" {
 		role = db.RoleBuyer
 	}
 
 	now := time.Now()
+	var emailVerifiedAt *time.Time
+	if emailVerified {
+		emailVerifiedAt = &now
+	}
 	user := &db.User{
-		ID:           uuid.New(),
-		Role:         role,
-		Email:        email,
-		PasswordHash: string(hashedPassword),
-		Name:         strings.TrimSpace(in.Name),
-		Phone:        strings.TrimSpace(in.Phone),
-		Location:     strings.TrimSpace(in.Location),
-		KYCStatus:    db.KYCPending,
-		RatingAvg:    5.00,
-		RatingCount:  0,
-		IsSuspended:  false,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:              uuid.New(),
+		Role:            role,
+		Email:           email,
+		PasswordHash:    string(hashedPassword),
+		Name:            strings.TrimSpace(in.Name),
+		Phone:           strings.TrimSpace(in.Phone),
+		Location:        strings.TrimSpace(in.Location),
+		KYCStatus:       db.KYCPending,
+		RatingAvg:       5.00,
+		RatingCount:     0,
+		IsSuspended:     false,
+		EmailVerifiedAt: emailVerifiedAt,
+		TermsAcceptedAt: in.TermsAcceptedAt,
+		TermsVersion:    in.TermsVersion,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	s.UsersByID[user.ID] = user
 	s.UsersByEmail[email] = user
 
 	return user, nil
+}
+
+func (s *AuthService) CreateMediatorInvitation(ctx context.Context, invitedBy uuid.UUID, email string) (string, time.Time, error) {
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	parsedEmail, err := mail.ParseAddress(cleanEmail)
+	if err != nil || parsedEmail.Address != cleanEmail {
+		return "", time.Time{}, errors.New("a valid email address is required")
+	}
+
+	tokenBytes := make([]byte, 32)
+	if _, err := rand.Read(tokenBytes); err != nil {
+		return "", time.Time{}, fmt.Errorf("generate mediator invitation token: %w", err)
+	}
+	token := hex.EncodeToString(tokenBytes)
+	tokenHash := hashInvitationToken(token)
+	expiresAt := time.Now().Add(24 * time.Hour)
+
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if _, exists := s.UsersByEmail[cleanEmail]; exists {
+		return "", time.Time{}, errors.New("an account with this email already exists")
+	}
+	now := time.Now()
+	for hash, invitation := range s.MediatorInvitations {
+		if invitation.AcceptedAt != nil || !invitation.ExpiresAt.After(now) ||
+			(invitation.Email == cleanEmail && invitation.AcceptedAt == nil) {
+			delete(s.MediatorInvitations, hash)
+		}
+	}
+	s.MediatorInvitations[tokenHash] = &MediatorInvitation{
+		Email:     cleanEmail,
+		InvitedBy: invitedBy,
+		ExpiresAt: expiresAt,
+	}
+	return token, expiresAt, nil
+}
+
+func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name, password string) (*db.User, error) {
+	if strings.TrimSpace(name) == "" {
+		return nil, errors.New("name is required")
+	}
+	if len(password) < 12 {
+		return nil, errors.New("password must be at least 12 characters long")
+	}
+
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	tokenHash := hashInvitationToken(strings.TrimSpace(token))
+	invitation, exists := s.MediatorInvitations[tokenHash]
+	if !exists || invitation.AcceptedAt != nil {
+		return nil, errors.New("invalid or already used mediator invitation")
+	}
+	if time.Now().After(invitation.ExpiresAt) {
+		delete(s.MediatorInvitations, tokenHash)
+		return nil, errors.New("mediator invitation has expired")
+	}
+
+	user, err := s.createUserLocked(SignUpInput{
+		Email:    invitation.Email,
+		Password: password,
+		Name:     name,
+	}, db.RoleMediator, true)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	invitation.AcceptedAt = &now
+	return user, nil
+}
+
+// StaffMember is the admin-facing view of an admin or mediator account.
+type StaffMember struct {
+	ID        uuid.UUID   `json:"id"`
+	Name      string      `json:"name"`
+	Email     string      `json:"email"`
+	Role      db.UserRole `json:"role"`
+	IsActive  bool        `json:"isActive"`
+	CreatedAt time.Time   `json:"createdAt"`
+}
+
+// PendingStaffInvitation is an unaccepted, unexpired mediator invitation.
+type PendingStaffInvitation struct {
+	Email     string    `json:"email"`
+	InvitedBy uuid.UUID `json:"invitedBy"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// ListStaff returns every admin and mediator account plus pending invitations.
+func (s *AuthService) ListStaff(_ context.Context) ([]StaffMember, []PendingStaffInvitation) {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	staff := make([]StaffMember, 0)
+	for _, u := range s.UsersByID {
+		if u.Role != db.RoleAdmin && u.Role != db.RoleMediator {
+			continue
+		}
+		staff = append(staff, StaffMember{
+			ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role,
+			IsActive: !u.IsSuspended, CreatedAt: u.CreatedAt,
+		})
+	}
+	sort.Slice(staff, func(i, j int) bool {
+		if staff[i].Role != staff[j].Role {
+			return staff[i].Role == db.RoleAdmin
+		}
+		return staff[i].CreatedAt.Before(staff[j].CreatedAt)
+	})
+	now := time.Now()
+	pending := make([]PendingStaffInvitation, 0)
+	for _, inv := range s.MediatorInvitations {
+		if inv.AcceptedAt == nil && inv.ExpiresAt.After(now) {
+			pending = append(pending, PendingStaffInvitation{Email: inv.Email, InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt})
+		}
+	}
+	sort.Slice(pending, func(i, j int) bool { return pending[i].ExpiresAt.Before(pending[j].ExpiresAt) })
+	return staff, pending
+}
+
+// SetStaffActive deactivates or reactivates an admin or mediator. Deactivating
+// signs them out everywhere at once. An admin cannot deactivate themselves,
+// and the last active admin can never be deactivated.
+func (s *AuthService) SetStaffActive(_ context.Context, actorID, targetID uuid.UUID, active bool) (*StaffMember, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	target, exists := s.UsersByID[targetID]
+	if !exists || (target.Role != db.RoleAdmin && target.Role != db.RoleMediator) {
+		return nil, errors.New("staff member not found")
+	}
+	if !active {
+		if targetID == actorID {
+			return nil, errors.New("you cannot deactivate your own account")
+		}
+		if target.Role == db.RoleAdmin {
+			activeAdmins := 0
+			for _, u := range s.UsersByID {
+				if u.Role == db.RoleAdmin && !u.IsSuspended {
+					activeAdmins++
+				}
+			}
+			if activeAdmins <= 1 && !target.IsSuspended {
+				return nil, errors.New("cannot deactivate the last active admin")
+			}
+		}
+	}
+	target.IsSuspended = !active
+	target.UpdatedAt = time.Now()
+	if !active {
+		s.revokeAllSessionsLocked(targetID)
+	}
+	return &StaffMember{
+		ID: target.ID, Name: target.Name, Email: target.Email, Role: target.Role,
+		IsActive: !target.IsSuspended, CreatedAt: target.CreatedAt,
+	}, nil
+}
+
+// RevokeMediatorInvitation cancels any pending invitation for the email.
+func (s *AuthService) RevokeMediatorInvitation(_ context.Context, email string) bool {
+	cleanEmail := strings.ToLower(strings.TrimSpace(email))
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	revoked := false
+	for hash, inv := range s.MediatorInvitations {
+		if inv.Email == cleanEmail && inv.AcceptedAt == nil {
+			delete(s.MediatorInvitations, hash)
+			revoked = true
+		}
+	}
+	return revoked
+}
+
+func hashInvitationToken(token string) string {
+	hash := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(hash[:])
 }
 
 func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip string) (*db.User, *Session, error) {
@@ -128,24 +419,120 @@ func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip 
 		return nil, nil, errors.New("invalid email or password")
 	}
 
-	sessionID := uuid.New()
+	return user, s.createSessionLocked(user.ID, userAgent, ip, SessionTTL), nil
+}
+
+// RepairAdminPassword sets the password on an existing admin account that has
+// no stored password hash. Older builds dropped hashes when saving state, which
+// left accounts unable to sign in after a restart. It never overwrites a
+// working password and only touches admin accounts. It reports whether it
+// changed anything.
+func (s *AuthService) RepairAdminPassword(ctx context.Context, email, password string) (bool, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	user, exists := s.UsersByEmail[strings.ToLower(strings.TrimSpace(email))]
+	if !exists || user.Role != db.RoleAdmin || user.PasswordHash != "" {
+		return false, nil
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return false, errors.New("failed to hash password")
+	}
+	user.PasswordHash = string(hashedPassword)
+	user.UpdatedAt = time.Now()
+	return true, nil
+}
+
+// SessionTTL is how long an issued login session (and its token) stays valid.
+const SessionTTL = 7 * 24 * time.Hour
+
+// ErrSessionInvalid means a token's session was revoked, expired, never
+// issued, or belongs to a suspended or missing account.
+var ErrSessionInvalid = errors.New("session is no longer valid")
+
+func (s *AuthService) createSessionLocked(userID uuid.UUID, userAgent, ip string, ttl time.Duration) *Session {
+	now := time.Now()
 	session := &Session{
-		ID:        sessionID,
-		UserID:    user.ID,
+		ID:        uuid.New(),
+		UserID:    userID,
 		UserAgent: userAgent,
 		IPAddress: ip,
-		CreatedAt: time.Now(),
-		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
-		IsRevoked: false,
+		CreatedAt: now,
+		ExpiresAt: now.Add(ttl),
 	}
+	session.LastSeenAt = now
+	s.Sessions[session.ID] = session
+	s.UserSessions[userID] = append(s.UserSessions[userID], session.ID)
+	return session
+}
 
-	s.Sessions[sessionID] = session
-	s.UserSessions[user.ID] = append(s.UserSessions[user.ID], sessionID)
+// CreateSession registers a server-side session for a user who was just
+// authenticated by another flow (e.g. sign-up), so its token can be revoked.
+func (s *AuthService) CreateSession(_ context.Context, userID uuid.UUID, userAgent, ip string) (*Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	user, exists := s.UsersByID[userID]
+	if !exists {
+		return nil, errors.New("user not found")
+	}
+	if user.IsSuspended {
+		return nil, errors.New("account is suspended")
+	}
+	return s.createSessionLocked(userID, userAgent, ip, SessionTTL), nil
+}
 
-	return user, session, nil
+// ValidateSession is called on every authenticated request. It rejects tokens
+// whose session was revoked or expired, or whose account is suspended, and
+// returns the account's current role so role changes take effect immediately.
+func (s *AuthService) ValidateSession(_ context.Context, userID, sessionID uuid.UUID) (db.UserRole, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	now := time.Now()
+	session, exists := s.Sessions[sessionID]
+	if !exists || session.UserID != userID || session.IsRevoked || !now.Before(session.ExpiresAt) {
+		return "", ErrSessionInvalid
+	}
+	user, exists := s.UsersByID[userID]
+	if !exists || user.IsSuspended {
+		return "", ErrSessionInvalid
+	}
+	// Optional inactivity sign-out.
+	if user.SessionIdleLock && !session.LastSeenAt.IsZero() && now.Sub(session.LastSeenAt) > sessionIdleTimeout {
+		session.IsRevoked = true
+		return "", ErrSessionInvalid
+	}
+	if now.Sub(session.LastSeenAt) > time.Minute {
+		session.LastSeenAt = now
+	}
+	return user.Role, nil
+}
+
+// RevokeAllSessions signs a user out everywhere.
+func (s *AuthService) RevokeAllSessions(_ context.Context, userID uuid.UUID) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.revokeAllSessionsLocked(userID)
+}
+
+func (s *AuthService) revokeAllSessionsLocked(userID uuid.UUID) {
+	for _, sid := range s.UserSessions[userID] {
+		if sess, ok := s.Sessions[sid]; ok {
+			sess.IsRevoked = true
+		}
+	}
 }
 
 func (s *AuthService) OAuthLogin(ctx context.Context, provider, email, name, providerUID, userAgent, ip string) (*db.User, *Session, error) {
+	return s.OAuthLoginWithTerms(ctx, provider, email, name, providerUID, userAgent, ip, nil, "")
+}
+
+func (s *AuthService) OAuthLoginWithTerms(
+	ctx context.Context,
+	provider, email, name, providerUID, userAgent, ip string,
+	termsAcceptedAt *time.Time,
+	termsVersion string,
+) (*db.User, *Session, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -158,6 +545,9 @@ func (s *AuthService) OAuthLogin(ctx context.Context, provider, email, name, pro
 	now := time.Now()
 
 	if !exists {
+		if termsAcceptedAt == nil || termsVersion == "" {
+			return nil, nil, errors.New("accepting the terms of service is required to create an account")
+		}
 		randomBytes := make([]byte, 24)
 		_, _ = rand.Read(randomBytes)
 		randomPassword, _ := bcrypt.GenerateFromPassword(randomBytes, bcrypt.DefaultCost)
@@ -173,6 +563,8 @@ func (s *AuthService) OAuthLogin(ctx context.Context, provider, email, name, pro
 			RatingCount:     0,
 			IsSuspended:     false,
 			EmailVerifiedAt: &now,
+			TermsAcceptedAt: termsAcceptedAt,
+			TermsVersion:    termsVersion,
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		}
@@ -198,6 +590,133 @@ func (s *AuthService) OAuthLogin(ctx context.Context, provider, email, name, pro
 	s.UserSessions[user.ID] = append(s.UserSessions[user.ID], sessionID)
 
 	return user, session, nil
+}
+
+// GoogleLogin signs in with a verified Google identity. See socialLoginLocked.
+func (s *AuthService) GoogleLogin(identity *GoogleIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.GoogleAccounts == nil {
+		s.GoogleAccounts = make(map[string]uuid.UUID)
+	}
+	return s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+}
+
+// FacebookLogin signs in with a verified Facebook identity. See socialLoginLocked.
+func (s *AuthService) FacebookLogin(identity *SocialIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.FacebookAccounts == nil {
+		s.FacebookAccounts = make(map[string]uuid.UUID)
+	}
+	return s.socialLoginLocked(s.FacebookAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+}
+
+// socialLoginLocked finds the user by linked provider account first, then by
+// email (linking the account), and otherwise creates a buyer account, which
+// requires accepting the terms.
+func (s *AuthService) socialLoginLocked(accounts map[string]uuid.UUID, identity *SocialIdentity, userAgent, ip string, termsAccepted bool, termsVersion string) (*db.User, *Session, error) {
+	if identity == nil || identity.Subject == "" || identity.Email == "" {
+		return nil, nil, errors.New("invalid sign-in identity")
+	}
+
+	var user *db.User
+	if userID, linked := accounts[identity.Subject]; linked {
+		user = s.UsersByID[userID]
+	}
+	if user == nil {
+		if existing, ok := s.UsersByEmail[identity.Email]; ok {
+			user = existing
+			s.claimUnverifiedAccountLocked(user)
+		} else {
+			if !termsAccepted || termsVersion == "" {
+				return nil, nil, errors.New("accepting the terms of service is required to create an account")
+			}
+			user = s.newOAuthUserLocked(identity.Email, identity.Name, termsVersion)
+		}
+		accounts[identity.Subject] = user.ID
+	}
+	if user.IsSuspended {
+		return nil, nil, errors.New("account is suspended")
+	}
+	return user, s.createSessionLocked(user.ID, userAgent, ip, SessionTTL), nil
+}
+
+// LinkGoogleAccount connects a Google account to a signed-in user so they can
+// sign in with Google later, even if the Google email differs from theirs.
+func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdentity) error {
+	if identity == nil || identity.Subject == "" {
+		return errors.New("invalid Google identity")
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if s.GoogleAccounts == nil {
+		s.GoogleAccounts = make(map[string]uuid.UUID)
+	}
+	if _, ok := s.UsersByID[userID]; !ok {
+		return errors.New("user not found")
+	}
+	if owner, linked := s.GoogleAccounts[identity.Subject]; linked {
+		if owner == userID {
+			return nil
+		}
+		return errors.New("this Google account is already linked to another Scrowpoint account")
+	}
+	for sub, owner := range s.GoogleAccounts {
+		if owner == userID {
+			delete(s.GoogleAccounts, sub)
+		}
+	}
+	s.GoogleAccounts[identity.Subject] = userID
+	return nil
+}
+
+// claimUnverifiedAccountLocked runs when a sign-in provider proves ownership of an email
+// whose account never verified it. Whoever registered it may not own the
+// address, so their password and sessions are invalidated (account
+// pre-hijacking defence); the real owner can set a password via reset.
+func (s *AuthService) claimUnverifiedAccountLocked(user *db.User) {
+	if user.EmailVerifiedAt != nil {
+		return
+	}
+	now := time.Now()
+	user.PasswordHash = randomPasswordHash()
+	user.EmailVerifiedAt = &now
+	user.UpdatedAt = now
+	s.revokeAllSessionsLocked(user.ID)
+}
+
+func (s *AuthService) newOAuthUserLocked(email, name, termsVersion string) *db.User {
+	now := time.Now()
+	if strings.TrimSpace(name) == "" {
+		name = strings.SplitN(email, "@", 2)[0]
+	}
+	user := &db.User{
+		ID:              uuid.New(),
+		Role:            db.RoleBuyer,
+		Email:           email,
+		PasswordHash:    randomPasswordHash(),
+		Name:            strings.TrimSpace(name),
+		KYCStatus:       db.KYCPending,
+		RatingAvg:       5.00,
+		EmailVerifiedAt: &now,
+		TermsAcceptedAt: &now,
+		TermsVersion:    termsVersion,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	s.UsersByID[user.ID] = user
+	s.UsersByEmail[email] = user
+	return user
+}
+
+// randomPasswordHash gives OAuth-only accounts an unguessable password so the
+// password login path can never match them until the user sets one.
+func randomPasswordHash() string {
+	randomBytes := make([]byte, 24)
+	_, _ = rand.Read(randomBytes)
+	hash, _ := bcrypt.GenerateFromPassword(randomBytes, bcrypt.DefaultCost)
+	return string(hash)
 }
 
 func (s *AuthService) Logout(ctx context.Context, sessionID uuid.UUID) error {
@@ -227,22 +746,37 @@ func (s *AuthService) RequestEmailVerification(ctx context.Context, userID uuid.
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	token := generateSecureToken()
+	token, err := generateUniqueEmailOTP(s.TokensByValue)
+	if err != nil {
+		return "", err
+	}
 	s.TokensByValue[token] = &VerificationToken{
 		Token:     token,
 		UserID:    userID,
 		TokenType: "email_verify",
-		ExpiresAt: time.Now().Add(24 * time.Hour),
+		ExpiresAt: time.Now().Add(10 * time.Minute),
 	}
 	return token, nil
 }
 
 func (s *AuthService) VerifyEmail(ctx context.Context, tokenStr string) error {
+	return s.verifyEmail(ctx, uuid.Nil, tokenStr)
+}
+
+func (s *AuthService) VerifyEmailForUser(ctx context.Context, userID uuid.UUID, tokenStr string) error {
+	if userID == uuid.Nil {
+		return errors.New("authenticated user is required")
+	}
+	return s.verifyEmail(ctx, userID, tokenStr)
+}
+
+func (s *AuthService) verifyEmail(_ context.Context, userID uuid.UUID, tokenStr string) error {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	tokenRecord, exists := s.TokensByValue[tokenStr]
-	if !exists || tokenRecord.TokenType != "email_verify" {
+	if !exists || tokenRecord.TokenType != "email_verify" ||
+		(userID != uuid.Nil && tokenRecord.UserID != userID) {
 		return errors.New("invalid or expired verification token")
 	}
 
@@ -262,6 +796,20 @@ func (s *AuthService) VerifyEmail(ctx context.Context, tokenStr string) error {
 
 	delete(s.TokensByValue, tokenStr)
 	return nil
+}
+
+func generateUniqueEmailOTP(existing map[string]*VerificationToken) (string, error) {
+	for attempt := 0; attempt < 10; attempt++ {
+		code, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
+		if err != nil {
+			return "", fmt.Errorf("generate email verification code: %w", err)
+		}
+		token := fmt.Sprintf("%06d", code.Int64())
+		if _, exists := existing[token]; !exists {
+			return token, nil
+		}
+	}
+	return "", errors.New("could not generate a unique email verification code")
 }
 
 func (s *AuthService) RequestPasswordReset(ctx context.Context, email string) (string, error) {
@@ -312,8 +860,15 @@ func (s *AuthService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 		return errors.New("failed to hash new password")
 	}
 
+	now := time.Now()
 	user.PasswordHash = string(hashedPassword)
-	user.UpdatedAt = time.Now()
+	user.UpdatedAt = now
+	// The reset link was opened from this inbox, which proves the address.
+	if user.EmailVerifiedAt == nil {
+		user.EmailVerifiedAt = &now
+	}
+	// Whoever had the old password is signed out on every device.
+	s.revokeAllSessionsLocked(user.ID)
 
 	delete(s.TokensByValue, tokenStr)
 	return nil
@@ -378,4 +933,84 @@ func generateSecureToken() string {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// SessionScopeKYC marks a session created by a desktop-to-phone handoff. It
+// may only use the identity-verification endpoints.
+const SessionScopeKYC = "kyc"
+
+const (
+	// KYCHandoffTTL is how long a handoff code (the QR code) stays valid.
+	KYCHandoffTTL = 10 * time.Minute
+	// KYCHandoffSessionTTL is how long the phone's KYC-only session lasts.
+	KYCHandoffSessionTTL = 30 * time.Minute
+)
+
+// KYCHandoff is a single-use code that lets a user continue identity
+// verification on another device.
+type KYCHandoff struct {
+	UserID    uuid.UUID
+	ExpiresAt time.Time
+}
+
+var ErrKYCHandoffInvalid = errors.New("this verification link is invalid, expired, or already used")
+
+// CreateKYCHandoff issues a single-use handoff code for userID, replacing any
+// earlier one. It can't be created from a handoff session, so a phone can't
+// mint further codes.
+func (s *AuthService) CreateKYCHandoff(userID, fromSessionID uuid.UUID) (string, time.Time, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if session, ok := s.Sessions[fromSessionID]; !ok || session.Scope != "" {
+		return "", time.Time{}, errors.New("continue on phone must be started from your signed-in device")
+	}
+	user, ok := s.UsersByID[userID]
+	if !ok || user.IsSuspended {
+		return "", time.Time{}, errors.New("account is not available")
+	}
+	if s.KYCHandoffs == nil {
+		s.KYCHandoffs = make(map[string]*KYCHandoff)
+	}
+	now := time.Now()
+	for hash, handoff := range s.KYCHandoffs {
+		if now.After(handoff.ExpiresAt) || handoff.UserID == userID {
+			delete(s.KYCHandoffs, hash)
+		}
+	}
+	code := generateSecureToken()
+	expiresAt := now.Add(KYCHandoffTTL)
+	s.KYCHandoffs[hashInvitationToken(code)] = &KYCHandoff{UserID: userID, ExpiresAt: expiresAt}
+	return code, expiresAt, nil
+}
+
+// RedeemKYCHandoff exchanges a handoff code for a KYC-only session. Codes
+// work once.
+func (s *AuthService) RedeemKYCHandoff(code, userAgent, ip string) (*db.User, *Session, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	hash := hashInvitationToken(strings.TrimSpace(code))
+	handoff, ok := s.KYCHandoffs[hash]
+	if ok {
+		delete(s.KYCHandoffs, hash)
+	}
+	if !ok || time.Now().After(handoff.ExpiresAt) {
+		return nil, nil, ErrKYCHandoffInvalid
+	}
+	user, ok := s.UsersByID[handoff.UserID]
+	if !ok || user.IsSuspended {
+		return nil, nil, ErrKYCHandoffInvalid
+	}
+	session := s.createSessionLocked(user.ID, userAgent, ip, KYCHandoffSessionTTL)
+	session.Scope = SessionScopeKYC
+	return user, session, nil
+}
+
+// SessionScope returns a session's scope ("" for full access).
+func (s *AuthService) SessionScope(sessionID uuid.UUID) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	if session, ok := s.Sessions[sessionID]; ok {
+		return session.Scope
+	}
+	return ""
 }

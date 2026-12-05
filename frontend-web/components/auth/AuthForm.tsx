@@ -18,21 +18,26 @@ import {
   ShieldCheck,
   Sparkles,
   User,
-  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   useAuth,
-  type OAuthProviderType,
   type UserRole,
 } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
+import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
+import { markAuthSession } from "@/lib/api";
+import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
+import { MfaRequiredError } from "@/components/providers/AuthContext";
 
 /**
  * AuthForm Component (Phase 2 §1)
  *
  * Complete Authentication Lifecycle synced with Go Backend (`auth_handler.go` & `auth_service.go`):
- * 1. Third-Party OAuth (`POST /api/auth/oauth/google` & `POST /api/auth/oauth/facebook`)
+ * 1. Third-Party Sign-In: real Google Identity Services (`POST /api/auth/oauth/google`
+ *    with a verified ID token); preset demo accounts (`POST /api/auth/oauth/preview/{provider}`)
+ *    when Google isn't configured, and for Facebook.
  * 2. Manual Registration Multi-Stage Flow:
  *    - Stage 1: Account Credentials (`POST /api/auth/register`)
  *    - Stage 2: 6-Digit Email OTP Verification (`POST /api/auth/verify-email` & `POST /api/auth/resend-verification`)
@@ -60,58 +65,23 @@ const TRADING_LOCATIONS = [
   "Ibadan — Bodija / Ring Road",
   "Enugu / Onitsha",
 ];
-
-interface OAuthPresetAccount {
-  name: string;
-  email: string;
-  role: UserRole;
-  badge: string;
-  providerUid: string;
-  avatarUrl: string;
+/**
+ * Shown when a social provider isn't configured on the backend: a disabled
+ * button that says so, instead of a fake sign-in.
+ */
+function UnavailableSocialButton({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      disabled
+      title={`${label} sign-in isn't available yet`}
+      className="h-11 w-full px-4 border border-ink/10 bg-paper/40 text-ink/45 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-not-allowed rounded-ui"
+    >
+      {children}
+      <span>{label} · coming soon</span>
+    </button>
+  );
 }
-
-const OAUTH_PRESET_ACCOUNTS: Record<OAuthProviderType, OAuthPresetAccount[]> = {
-  google: [
-    {
-      name: "Chidi Okafor",
-      email: "chidi.okafor@gmail.com",
-      role: "seller",
-      badge: "Verified Merchant • Ikeja, Lagos",
-      providerUid: "google-oauth2|109482716501928374",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-    },
-    {
-      name: "Fatima Bello",
-      email: "fatima.bello@gmail.com",
-      role: "buyer",
-      badge: "Verified Buyer • Wuse 2, Abuja",
-      providerUid: "google-oauth2|104829103847561920",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1531123897727-8f129e1688ce?w=200&auto=format&fit=crop&q=80",
-    },
-  ],
-  facebook: [
-    {
-      name: "Babatunde Adeleke",
-      email: "b.adeleke@facebook.com",
-      role: "seller",
-      badge: "Facebook Verified • Lekki Phase 1",
-      providerUid: "facebook|10228491029384756",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80",
-    },
-    {
-      name: "Ngozi Madu",
-      email: "ngozi.madu@yahoo.com",
-      role: "buyer",
-      badge: "Facebook Verified • Victoria Island",
-      providerUid: "facebook|10159384726152940",
-      avatarUrl:
-        "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80",
-    },
-  ],
-};
 
 function GoogleLogoSvg({ className }: { className?: string }) {
   return (
@@ -164,11 +134,20 @@ export function AuthForm({
   const router = useRouter();
   const [regStage, setRegStage] = useState<RegistrationStage>("credentials");
   const [email, setEmail] = useState("");
+  // Prefill the email when arriving from a link such as /login?email=… (sent
+  // there after a password reset). Read after mount so server and client match.
+  useEffect(() => {
+    const fromLink = new URLSearchParams(window.location.search).get("email");
+    if (!fromLink) return;
+    const timer = window.setTimeout(() => setEmail((current) => current || fromLink.slice(0, 254)), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [location, setLocation] = useState(TRADING_LOCATIONS[0]);
   const [role, setRole] = useState<UserRole>("buyer");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isPreviewAccount, setIsPreviewAccount] = useState(false);
@@ -179,22 +158,41 @@ export function AuthForm({
   const [otpStatusBanner, setOtpStatusBanner] = useState<string | null>(null);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
-  // OAuth Modal state
-  const [oauthProviderModal, setOauthProviderModal] =
-    useState<OAuthProviderType | null>(null);
-  const [oauthCustomEmail, setOauthCustomEmail] = useState("");
-  const [oauthCustomName, setOauthCustomName] = useState("");
   const [isOauthSubmitting, setIsOauthSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Set when sign-in needs the authenticator code (two-factor accounts).
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
 
   const {
     login,
-    oauthLogin,
+    googleLogin,
+    facebookLogin,
     verifyEmailToken,
     resendVerificationEmail,
     setUser,
     user,
   } = useAuth();
+
+  /**
+   * The account is signed in but its email was never confirmed (for example,
+   * sign-up was left at the code step). Send a fresh code and show the code
+   * step; once confirmed, sign-in continues into the app.
+   */
+  const continueAtEmailCodeStep = async (authenticatedEmail: string) => {
+    try {
+      const previewCode = await resendVerificationEmail();
+      setResendCooldown(60);
+      if (previewCode && /^\d{6}$/.test(previewCode)) {
+        setOtpDigits(previewCode.split(""));
+        setOtpStatusBanner(`Development email preview code: ${previewCode}. Configure SMTP to send email.`);
+      } else {
+        setOtpStatusBanner(`Confirm your email to finish signing in. We sent a 6-digit code to ${authenticatedEmail}.`);
+      }
+    } catch {
+      setOtpStatusBanner(`Confirm your email to finish signing in. Use "Resend code" to get a code at ${authenticatedEmail}.`);
+    }
+    setRegStage("verify_email_otp");
+  };
 
   const continueAfterLogin = (authenticatedEmail: string, authenticatedRole: UserRole) => {
     if (onSubmitSuccess) {
@@ -220,7 +218,10 @@ export function AuthForm({
       safeRequestedPath?.startsWith("/admin/") ||
       safeRequestedPath === "/disputes" ||
       safeRequestedPath?.startsWith("/disputes/");
-    const roleMatchesPath = authenticatedRole === "admin" || !isAdminPath;
+    const roleMatchesPath =
+      authenticatedRole === "admin" ||
+      authenticatedRole === "mediator" ||
+      !isAdminPath;
 
     router.push(roleMatchesPath && safeRequestedPath ? safeRequestedPath : defaultPath);
   };
@@ -277,75 +278,43 @@ export function AuthForm({
   };
 
   /**
-   * Dispatches POST /api/auth/oauth/{provider} with { email, name, providerUid }
+   * Google or Facebook returned a token; the backend verifies it with the
+   * provider and opens a session.
    */
-  const handleExecuteOAuth = async (
-    provider: OAuthProviderType,
-    account: {
-      email: string;
-      name: string;
-      providerUid: string;
-      role?: UserRole;
-      avatarUrl?: string;
-    }
+  const handleVerifiedSocialSignIn = async (
+    providerName: "Google" | "Facebook",
+    signIn: (token: string, termsAccepted: boolean) => Promise<{ email: string; name: string; role: UserRole }>,
+    token: string
   ) => {
     setErrorMessage(null);
+    if (mode === "register" && !termsAccepted) {
+      setErrorMessage("Please accept the Terms of Service before creating an account.");
+      return;
+    }
     setIsOauthSubmitting(true);
-
     try {
-      const authenticatedUser = await oauthLogin(provider, {
-        email: account.email,
-        name: account.name,
-        providerUid: account.providerUid,
-        role: mode === "register" ? role : account.role || "seller",
-        avatarUrl: account.avatarUrl,
-      });
-
-      setOauthProviderModal(null);
+      const authenticatedUser = await signIn(token, mode === "register" && termsAccepted);
       setEmail(authenticatedUser.email);
       setFullName(authenticatedUser.name);
-
       if (mode === "register") {
-        // OAuth auto-verifies email in Go backend (`EmailVerifiedAt: &now`),
-        // so jump straight to Stage 3 (Onboarding & KYC Readiness)!
         setRegStage("onboarding_ready");
       } else {
         continueAfterLogin(authenticatedUser.email, authenticatedUser.role);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof MfaRequiredError) {
+        setMfaToken(err.mfaToken);
+        return;
+      }
+      const message = err instanceof Error ? err.message : "";
       setErrorMessage(
-        `Unable to complete ${
-          provider === "google" ? "Google" : "Facebook"
-        } OAuth handshake. Please try again.`
+        message.includes("terms of service")
+          ? `No Scrowpoint account uses this ${providerName} account yet. Create an account first, then sign in with ${providerName}.`
+          : message || `${providerName} sign-in failed. Please try again.`
       );
     } finally {
       setIsOauthSubmitting(false);
     }
-  };
-
-  const handleCustomOAuthSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!oauthProviderModal) return;
-
-    const cleanEmail = oauthCustomEmail.trim();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setErrorMessage("Please enter a valid email address for OAuth sign-in.");
-      return;
-    }
-
-    const derivedName =
-      oauthCustomName.trim() ||
-      cleanEmail
-        .split("@")[0]
-        .replace(/[._-]/g, " ")
-        .replace(/\b\w/g, (l) => l.toUpperCase());
-
-    void handleExecuteOAuth(oauthProviderModal, {
-      email: cleanEmail,
-      name: derivedName,
-      providerUid: `${oauthProviderModal}-oauth2|${Date.now()}`,
-      role,
-    });
   };
 
   /**
@@ -364,6 +333,11 @@ export function AuthForm({
       setErrorMessage(
         "Please enter your legal full name as shown on your Government ID."
       );
+      return;
+    }
+
+    if (mode === "register" && !termsAccepted) {
+      setErrorMessage("Please accept the Terms of Service before creating an account.");
       return;
     }
 
@@ -395,6 +369,7 @@ export function AuthForm({
             phone: phone.trim() || undefined,
             location,
             role,
+            termsAccepted,
           };
 
     let response: Response | null = null;
@@ -412,13 +387,26 @@ export function AuthForm({
     }
 
     if (
+      process.env.NODE_ENV === "production" &&
+      (!response || response.status === 404)
+    ) {
+      setErrorMessage("Unable to reach the authentication service. Please try again.");
+      setIsLoading(false);
+      return;
+    }
+
+    if (
       response &&
       response.status !== 404 &&
       (response.status < 500 || process.env.NODE_ENV === "production") &&
       !(isDevelopmentDemoLogin && !response.ok)
     ) {
       let payload: {
-        data?: { user?: Record<string, unknown>; token?: string };
+        data?: {
+          user?: Record<string, unknown>;
+          token?: string;
+          verificationCodePreview?: string;
+        };
         error?: string;
         message?: string;
       };
@@ -438,6 +426,14 @@ export function AuthForm({
         return;
       }
 
+      // Two-factor sign-in: no session yet, ask for the authenticator code.
+      const challenge = payload.data as { mfaRequired?: boolean; mfaToken?: string } | undefined;
+      if (challenge?.mfaRequired && challenge.mfaToken) {
+        setMfaToken(challenge.mfaToken);
+        setIsLoading(false);
+        return;
+      }
+
       const backendUser = payload.data?.user;
       if (!backendUser || typeof backendUser.id !== "string") {
         setErrorMessage("The authentication service did not return an account.");
@@ -446,7 +442,9 @@ export function AuthForm({
       }
 
       const backendRole: UserRole =
-        backendUser.role === "admin" || backendUser.role === "seller"
+        backendUser.role === "admin" ||
+        backendUser.role === "mediator" ||
+        backendUser.role === "seller"
           ? backendUser.role
           : "buyer";
       const authenticatedEmail =
@@ -454,8 +452,9 @@ export function AuthForm({
       const authenticatedName =
         typeof backendUser.name === "string" ? backendUser.name : cleanName;
 
-      if (typeof window !== "undefined" && payload.data?.token) {
-        localStorage.setItem("sp_auth_token", payload.data.token);
+      if (payload.data?.token) {
+        // The backend set the httpOnly session cookie; keep only the signed-in flag.
+        markAuthSession();
       }
       setIsPreviewAccount(false);
       setUser({
@@ -479,11 +478,24 @@ export function AuthForm({
       });
       setIsLoading(false);
 
+      // Signing in to an account whose email was never confirmed (for example
+      // someone who left sign-up at the code step) continues with the code step.
+      if (mode === "login" && typeof backendUser.emailVerifiedAt !== "string") {
+        await continueAtEmailCodeStep(authenticatedEmail);
+        return;
+      }
+
       if (mode === "register") {
         setResendCooldown(60);
-        setOtpStatusBanner(
-          `We sent a 6-digit verification code to ${cleanEmail}.`
-        );
+        const previewCode = payload.data?.verificationCodePreview;
+        if (previewCode && /^\d{6}$/.test(previewCode)) {
+          setOtpDigits(previewCode.split(""));
+          setOtpStatusBanner(
+            `Development email preview code: ${previewCode}. Configure SMTP to send the code by email.`
+          );
+        } else {
+          setOtpStatusBanner(`We sent a 6-digit verification code to ${cleanEmail}.`);
+        }
         setRegStage("verify_email_otp");
       } else {
         continueAfterLogin(authenticatedEmail, backendRole);
@@ -544,6 +556,10 @@ export function AuthForm({
       } else {
         await verifyEmailToken(code);
       }
+      if (mode === "login" && user) {
+        continueAfterLogin(user.email, user.role);
+        return;
+      }
       setRegStage("onboarding_ready");
     } catch (error) {
       setErrorMessage(
@@ -558,9 +574,14 @@ export function AuthForm({
     if (resendCooldown > 0) return;
     setErrorMessage(null);
     try {
-      await resendVerificationEmail();
+      const previewCode = await resendVerificationEmail();
       setResendCooldown(60);
-      setOtpStatusBanner(`New verification code dispatched to ${email.trim()}.`);
+      if (previewCode && /^\d{6}$/.test(previewCode)) {
+        setOtpDigits(previewCode.split(""));
+        setOtpStatusBanner(`Development email preview code: ${previewCode}. Configure SMTP to send email.`);
+      } else {
+        setOtpStatusBanner(`New verification code dispatched to ${email.trim()}.`);
+      }
     } catch (error) {
       setErrorMessage(
         error instanceof Error ? error.message : "Unable to resend the verification code."
@@ -568,10 +589,28 @@ export function AuthForm({
     }
   };
 
+  if (mfaToken) {
+    return (
+      <MfaCodeStep
+        mfaToken={mfaToken}
+        className={className}
+        onCancel={() => setMfaToken(null)}
+        onSignedIn={(signedIn) => {
+          setMfaToken(null);
+          if (!signedIn.emailVerifiedAt) {
+            void continueAtEmailCodeStep(signedIn.email);
+            return;
+          }
+          continueAfterLogin(signedIn.email, signedIn.role);
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className={cn(
-        "border border-[#111113]/12 bg-white p-6 sm:p-8 w-full max-w-md mx-auto relative",
+        "border border-ink-faint bg-surface p-6 sm:p-8 w-full max-w-md mx-auto relative rounded-card",
         className
       )}
     >
@@ -580,10 +619,10 @@ export function AuthForm({
           ===================================================================== */}
       {mode === "register" && (
         <div className="mb-6">
-          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-[#111113]/60 mb-2">
+          <div className="flex items-center justify-between text-caption font-mono uppercase tracking-wider text-ink/60 mb-2">
             <span
               className={cn(
-                regStage === "credentials" && "text-[#111113] font-bold"
+                regStage === "credentials" && "text-ink font-bold"
               )}
             >
               01. Account
@@ -591,7 +630,7 @@ export function AuthForm({
             <span>→</span>
             <span
               className={cn(
-                regStage === "verify_email_otp" && "text-[#FF5A25] font-bold"
+                regStage === "verify_email_otp" && "text-accent-orange font-bold"
               )}
             >
               02. Email OTP
@@ -599,29 +638,29 @@ export function AuthForm({
             <span>→</span>
             <span
               className={cn(
-                regStage === "onboarding_ready" && "text-[#15803d] font-bold"
+                regStage === "onboarding_ready" && "text-trust-strong font-bold"
               )}
             >
               03. KYC Setup
             </span>
           </div>
           <div className="grid grid-cols-3 gap-1.5 h-1">
-            <div className="bg-[#111113]" />
+            <div className="bg-ink" />
             <div
               className={cn(
                 "transition-colors",
                 regStage === "verify_email_otp" ||
                   regStage === "onboarding_ready"
-                  ? "bg-[#FF5A25]"
-                  : "bg-[#111113]/12"
+                  ? "bg-accent-orange"
+                  : "bg-ink/12"
               )}
             />
             <div
               className={cn(
                 "transition-colors",
                 regStage === "onboarding_ready"
-                  ? "bg-[#22c55e]"
-                  : "bg-[#111113]/12"
+                  ? "bg-trust"
+                  : "bg-ink/12"
               )}
             />
           </div>
@@ -631,20 +670,20 @@ export function AuthForm({
       {/* =====================================================================
           STAGE 2 (REGISTER): EMAIL OTP VERIFICATION (`POST /api/auth/verify-email`)
           ===================================================================== */}
-      {mode === "register" && regStage === "verify_email_otp" && (
+      {regStage === "verify_email_otp" && (
         <div className="space-y-5">
-          <div className="space-y-2 text-center pb-5 border-b border-[#111113]/12">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center bg-[#111113] text-white">
-              <Mail className="h-5 w-5 text-[#FF5A25]" />
+          <div className="space-y-2 text-center pb-5 border-b border-ink-faint">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center bg-ink text-white">
+              <Mail className="h-5 w-5 text-accent-orange" />
             </div>
 
-            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-[#111113]">
+            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
               Verify Your Email
             </h1>
 
-            <p className="font-secondary text-xs text-[#111113]/70">
+            <p className="font-secondary text-xs text-ink/70">
               Enter the 6-digit security code dispatched to{" "}
-              <span className="font-mono font-semibold text-[#111113]">
+              <span className="font-mono font-semibold text-ink">
                 {email}
               </span>{" "}
               to activate your escrow ledger.
@@ -652,14 +691,14 @@ export function AuthForm({
           </div>
 
           {otpStatusBanner && (
-            <div className="border border-[#15803d]/30 bg-[#22c55e]/10 p-3 flex items-center gap-2 text-xs text-[#15803d]">
+            <div className="border border-trust-strong/30 bg-trust/10 p-3 flex items-center gap-2 text-xs text-trust-strong">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>{otpStatusBanner}</span>
             </div>
           )}
 
           {errorMessage && (
-            <div className="border border-[#f56565]/40 bg-[#f56565]/10 p-3 flex items-start gap-2.5 text-xs text-[#c53030]">
+            <div className="border border-state-error/40 bg-state-error/10 p-3 flex items-start gap-2.5 text-xs text-state-error-strong">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{errorMessage}</span>
             </div>
@@ -676,7 +715,7 @@ export function AuthForm({
                       setOtpDigits(DEMO_EMAIL_OTP.split(""));
                       setErrorMessage(null);
                     }}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-[#FF5A25] hover:underline cursor-pointer"
+                    className="inline-flex items-center gap-1 font-mono text-meta text-accent-orange hover:underline cursor-pointer"
                   >
                     <Sparkles className="h-3 w-3" />
                     <span>Auto-Fill Demo OTP ({DEMO_EMAIL_OTP})</span>
@@ -699,16 +738,16 @@ export function AuthForm({
                     onKeyDown={(e) => handleOtpKeyDown(idx, e)}
                     onPaste={idx === 0 ? handleOtpPaste : undefined}
                     aria-label={`Email OTP digit ${idx + 1}`}
-                    className="h-12 w-full text-center font-mono text-lg font-bold text-[#111113] border border-[#111113]/20 bg-[#F8F7F4]/60 focus:bg-white focus:border-[#111113] focus:ring-1 focus:ring-[#111113] outline-none transition-colors"
+                    className="h-12 w-full text-center font-mono text-lg font-bold text-ink border border-ink/20 bg-paper/60 focus:bg-surface focus:border-ink focus:ring-1 focus:ring-ink outline-none transition-colors rounded-ui"
                   />
                 ))}
               </div>
 
-              <div className="mt-2.5 flex items-center justify-between text-[11px] font-mono text-[#111113]/60">
+              <div className="mt-2.5 flex items-center justify-between text-meta font-mono text-ink/60">
                 <button
                   type="button"
                   onClick={() => setRegStage("credentials")}
-                  className="hover:text-[#111113] underline underline-offset-4 cursor-pointer"
+                  className="hover:text-ink underline underline-offset-4 cursor-pointer"
                 >
                   Edit email address
                 </button>
@@ -721,7 +760,7 @@ export function AuthForm({
                     "inline-flex items-center gap-1",
                     resendCooldown > 0
                       ? "opacity-50 cursor-not-allowed"
-                      : "text-[#111113] hover:text-[#FF5A25] cursor-pointer"
+                      : "text-ink hover:text-accent-orange cursor-pointer"
                   )}
                 >
                   <RefreshCw className="h-3 w-3" />
@@ -734,8 +773,8 @@ export function AuthForm({
               </div>
             </div>
 
-            <div className="p-3 bg-[#F8F7F4] border border-[#111113]/12 text-xs font-secondary text-[#111113]/75 space-y-1">
-              <p className="font-mono text-[10px] uppercase tracking-wider text-[#111113] font-bold">
+            <div className="p-3 bg-paper border border-ink-faint text-xs font-secondary text-ink/75 space-y-1 rounded-card">
+              <p className="font-mono text-caption uppercase tracking-wider text-ink font-bold">
                 Why Email OTP is Mandatory
               </p>
               <p>
@@ -770,46 +809,46 @@ export function AuthForm({
           ===================================================================== */}
       {mode === "register" && regStage === "onboarding_ready" && (
         <div className="space-y-5 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center bg-[#22c55e]/15 border border-[#15803d]/30 text-[#15803d]">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center bg-trust/15 border border-trust-strong/30 text-trust-strong">
             <CheckCircle2 className="h-6 w-6" />
           </div>
 
           <div className="space-y-1.5">
-            <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-[#15803d] font-bold">
+            <span className="font-mono text-meta uppercase tracking-[0.15em] text-trust-strong font-bold">
               EMAIL_VERIFIED // ESCROW_ACCOUNT_READY
             </span>
-            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-[#111113]">
+            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
               Welcome, {fullName || email.split("@")[0]}
             </h1>
-            <p className="font-secondary text-xs text-[#111113]/70">
+            <p className="font-secondary text-xs text-ink/70">
               Your Scrowpoint account is active. Complete your 60-second SmileID
               NIN/BVN biometric check to unlock full escrow limits.
             </p>
           </div>
 
           {/* Account Summary Ledger */}
-          <div className="p-4 bg-[#F8F7F4] border border-[#111113]/12 text-left space-y-2 font-mono text-xs">
+          <div className="p-4 bg-paper border border-ink-faint text-left space-y-2 font-mono text-xs rounded-card">
             <div className="flex items-center justify-between">
-              <span className="text-[#111113]/60">Verified Email:</span>
-              <span className="text-[#111113] font-semibold truncate max-w-[200px]">
+              <span className="text-ink/60">Verified Email:</span>
+              <span className="text-ink font-semibold truncate max-w-[200px]">
                 {email}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-[#111113]/60">Trading Role:</span>
-              <span className="uppercase text-[#111113] font-bold">
+              <span className="text-ink/60">Trading Role:</span>
+              <span className="uppercase text-ink font-bold">
                 {role === "seller" ? "Verified Seller" : "Gadget Buyer"}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-[#111113]/60">Primary Hub:</span>
-              <span className="text-[#111113] truncate max-w-[200px]">
+              <span className="text-ink/60">Primary Hub:</span>
+              <span className="text-ink truncate max-w-[200px]">
                 {location}
               </span>
             </div>
-            <div className="flex items-center justify-between pt-1.5 border-t border-[#111113]/10">
-              <span className="text-[#111113]/60">SmileID KYC Tier:</span>
-              <span className="text-[#FF5A25] font-bold">
+            <div className="flex items-center justify-between pt-1.5 border-t border-ink/10">
+              <span className="text-ink/60">SmileID KYC Tier:</span>
+              <span className="text-accent-orange font-bold">
                 Step 2 — Ready for Biometrics
               </span>
             </div>
@@ -829,7 +868,7 @@ export function AuthForm({
               }}
               className="w-full h-12 rounded-full text-xs font-semibold gap-2"
             >
-              <Fingerprint className="h-4 w-4 text-[#FF5A25]" />
+              <Fingerprint className="h-4 w-4 text-accent-orange" />
               <span>Proceed to SmileID KYC Verification</span>
               <ArrowRight className="h-4 w-4" />
             </Button>
@@ -841,7 +880,7 @@ export function AuthForm({
                   role === "seller" ? "/seller/dashboard" : "/marketplace"
                 );
               }}
-              className="w-full py-2.5 border border-[#111113]/15 bg-white hover:bg-[#F8F7F4] text-xs font-mono uppercase tracking-wider text-[#111113]/75 hover:text-[#111113] transition-colors cursor-pointer"
+              className="w-full py-2.5 border border-ink/15 bg-surface hover:bg-paper text-xs font-mono uppercase tracking-wider text-ink/75 hover:text-ink transition-colors cursor-pointer rounded-card"
             >
               {role === "seller"
                 ? "Skip for Now & Open Seller Hub →"
@@ -854,21 +893,21 @@ export function AuthForm({
       {/* =====================================================================
           STAGE 1: LOGIN OR MANUAL REGISTRATION CREDENTIALS
           ===================================================================== */}
-      {(mode === "login" || regStage === "credentials") && (
+      {regStage === "credentials" && (
         <>
           {/* Form Header */}
-          <div className="space-y-2 text-center pb-6 border-b border-[#111113]/12">
-            <div className="mx-auto flex h-10 w-10 items-center justify-center bg-[#111113] text-white">
+          <div className="space-y-2 text-center pb-6 border-b border-ink-faint">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center bg-ink text-white">
               <Lock className="h-5 w-5" />
             </div>
 
-            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-[#111113]">
+            <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
               {mode === "login"
                 ? "Sign in to Scrowpoint"
                 : "Create Protected Account"}
             </h1>
 
-            <p className="font-secondary text-sm text-[#111113]/65">
+            <p className="font-secondary text-sm text-ink/65">
               {mode === "login"
                 ? "Access your active escrow rooms and transaction ledger."
                 : "Trade secondhand smartphones and laptops with zero fraud risk."}
@@ -877,7 +916,7 @@ export function AuthForm({
 
           {/* Error Callout */}
           {errorMessage && (
-            <div className="mt-4 border border-[#f56565]/40 bg-[#f56565]/10 p-3 flex items-start gap-2.5 text-xs text-[#c53030]">
+            <div className="mt-4 border border-state-error/40 bg-state-error/10 p-3 flex items-start gap-2.5 text-xs text-state-error-strong">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{errorMessage}</span>
             </div>
@@ -887,178 +926,64 @@ export function AuthForm({
           <div className="pt-6 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="label">Instant OAuth Handshake</span>
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#15803d]">
+              <span className="font-mono text-caption uppercase tracking-wider text-trust-strong">
                 Auto-Verifies Email
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                disabled={isLoading || isOauthSubmitting}
-                onClick={() => {
-                  setErrorMessage(null);
-                  setOauthProviderModal("google");
-                }}
-                className="h-11 px-4 border border-[#111113]/15 bg-[#F8F7F4]/70 hover:bg-[#111113] hover:text-white hover:border-[#111113] text-[#111113] transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer"
-              >
-                <GoogleLogoSvg />
-                <span>
-                  {mode === "login" ? "Google Sign In" : "Sign up with Google"}
-                </span>
-              </button>
+              <GoogleSignInButton
+                mode={mode}
+                disabled={
+                  isLoading || isOauthSubmitting || (mode === "register" && !termsAccepted)
+                }
+                onCredential={(credential) =>
+                  void handleVerifiedSocialSignIn("Google", googleLogin, credential)
+                }
+                onError={setErrorMessage}
+                fallback={
+                  <UnavailableSocialButton label="Google">
+                    <GoogleLogoSvg />
+                  </UnavailableSocialButton>
+                }
+              />
 
-              <button
-                type="button"
-                disabled={isLoading || isOauthSubmitting}
-                onClick={() => {
-                  setErrorMessage(null);
-                  setOauthProviderModal("facebook");
-                }}
-                className="h-11 px-4 border border-[#111113]/15 bg-[#F8F7F4]/70 hover:bg-[#111113] hover:text-white hover:border-[#111113] text-[#111113] transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer"
+              <FacebookSignInButton
+                disabled={
+                  isLoading || isOauthSubmitting || (mode === "register" && !termsAccepted)
+                }
+                onAccessToken={(accessToken) =>
+                  void handleVerifiedSocialSignIn("Facebook", facebookLogin, accessToken)
+                }
+                onError={setErrorMessage}
+                className="h-11 w-full px-4 border border-ink/15 bg-paper/70 hover:bg-ink hover:text-white hover:border-ink text-ink transition-colors duration-200 flex items-center justify-center gap-2.5 text-xs font-primary font-semibold tracking-[-0.01em] cursor-pointer rounded-ui disabled:cursor-not-allowed disabled:opacity-50"
+                fallback={
+                  <UnavailableSocialButton label="Facebook">
+                    <FacebookLogoSvg />
+                  </UnavailableSocialButton>
+                }
               >
                 <FacebookLogoSvg />
-                <span>
-                  {mode === "login"
-                    ? "Facebook Sign In"
-                    : "Sign up with Facebook"}
-                </span>
-              </button>
+                <span>{mode === "login" ? "Continue with Facebook" : "Sign up with Facebook"}</span>
+              </FacebookSignInButton>
             </div>
-
-            {/* Inline OAuth Account Picker / Consent Drawer */}
-            {oauthProviderModal && (
-              <div className="mt-3 border border-[#111113] bg-[#F8F7F4] p-4 space-y-3.5 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between border-b border-[#111113]/12 pb-2.5">
-                  <div className="flex items-center gap-2">
-                    {oauthProviderModal === "google" ? (
-                      <GoogleLogoSvg />
-                    ) : (
-                      <FacebookLogoSvg />
-                    )}
-                    <div>
-                      <p className="font-primary text-xs font-bold uppercase tracking-wider text-[#111113]">
-                        {oauthProviderModal === "google"
-                          ? "Google OAuth 2.0"
-                          : "Facebook OAuth 2.0"}
-                      </p>
-                      <p className="font-mono text-[10px] text-[#111113]/60">
-                        POST /api/auth/oauth/{oauthProviderModal}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOauthProviderModal(null)}
-                    aria-label="Close OAuth account chooser"
-                    className="h-7 w-7 flex items-center justify-center text-[#111113]/60 hover:text-[#111113] hover:bg-white border border-transparent hover:border-[#111113]/15 transition-colors"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <p className="font-secondary text-xs text-[#111113]/75">
-                  Select a verified{" "}
-                  {oauthProviderModal === "google" ? "Google" : "Facebook"}{" "}
-                  profile or enter your own account to authenticate:
-                </p>
-
-                <div className="space-y-2">
-                  {OAUTH_PRESET_ACCOUNTS[oauthProviderModal].map((acct) => (
-                    <button
-                      key={acct.providerUid}
-                      type="button"
-                      disabled={isOauthSubmitting}
-                      onClick={() =>
-                        handleExecuteOAuth(oauthProviderModal, {
-                          email: acct.email,
-                          name: acct.name,
-                          providerUid: acct.providerUid,
-                          role: acct.role,
-                          avatarUrl: acct.avatarUrl,
-                        })
-                      }
-                      className="w-full p-2.5 bg-white border border-[#111113]/15 hover:border-[#111113] transition-colors flex items-center justify-between text-left group cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={acct.avatarUrl}
-                          alt={acct.name}
-                          className="h-8 w-8 object-cover border border-[#111113]/15 shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="font-primary text-xs font-bold text-[#111113] truncate group-hover:text-[#FF5A25] transition-colors">
-                            {acct.name}
-                          </p>
-                          <p className="font-mono text-[11px] text-[#111113]/65 truncate">
-                            {acct.email}
-                          </p>
-                          <p className="font-secondary text-[10px] text-[#15803d] truncate">
-                            {acct.badge}
-                          </p>
-                        </div>
-                      </div>
-                      <ArrowRight className="h-3.5 w-3.5 text-[#111113]/40 group-hover:text-[#FF5A25] shrink-0 ml-2 transition-colors" />
-                    </button>
-                  ))}
-                </div>
-
-                <form
-                  onSubmit={handleCustomOAuthSubmit}
-                  className="pt-2 border-t border-[#111113]/12 space-y-2"
-                >
-                  <label className="label block">
-                    Or use another{" "}
-                    {oauthProviderModal === "google" ? "Google" : "Facebook"}{" "}
-                    email
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="email"
-                      value={oauthCustomEmail}
-                      onChange={(e) => setOauthCustomEmail(e.target.value)}
-                      placeholder={
-                        oauthProviderModal === "google"
-                          ? "you@gmail.com"
-                          : "you@facebook.com"
-                      }
-                      className="flex-1 h-9 px-3 border border-[#111113]/15 bg-white text-xs font-secondary text-[#111113] outline-none focus:border-[#111113]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isOauthSubmitting}
-                      className="px-3.5 h-9 bg-[#111113] hover:bg-[#FF5A25] text-white font-primary text-xs font-semibold transition-colors cursor-pointer shrink-0"
-                    >
-                      {isOauthSubmitting ? "Linking..." : "Continue"}
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    value={oauthCustomName}
-                    onChange={(e) => setOauthCustomName(e.target.value)}
-                    placeholder="Display Name (optional — e.g. Tunde Bakare)"
-                    className="w-full h-8 px-3 border border-[#111113]/12 bg-white text-[11px] font-secondary text-[#111113] outline-none focus:border-[#111113]"
-                  />
-                </form>
-              </div>
-            )}
           </div>
 
           {/* Architectural Divider */}
           <div className="relative my-6 flex items-center justify-center">
-            <div className="w-full border-t border-[#111113]/12" />
-            <span className="bg-white px-3 font-mono text-[10px] uppercase tracking-[0.16em] text-[#111113]/50 shrink-0">
+            <div className="w-full border-t border-ink-faint" />
+            <span className="bg-surface px-3 font-mono text-caption uppercase tracking-[0.16em] text-ink/50 shrink-0">
               {mode === "login"
                 ? "Or sign in with email"
                 : "Or register manually"}
             </span>
-            <div className="w-full border-t border-[#111113]/12" />
+            <div className="w-full border-t border-ink-faint" />
           </div>
 
           {/* Quick Demo Credentials Bar in Login Mode (Matches api_tests.http) */}
           {mode === "login" && (
-            <div className="mb-4 p-2.5 bg-[#F8F7F4] border border-[#111113]/12 flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#111113]/60">
+            <div className="mb-4 p-2.5 bg-paper border border-ink-faint flex items-center justify-between gap-2 rounded-card">
+              <span className="font-mono text-caption uppercase tracking-wider text-ink/60">
                 Quick Fill:
               </span>
               <div className="flex items-center gap-1.5">
@@ -1068,7 +993,7 @@ export function AuthForm({
                     setEmail("buyer@example.com");
                     setPassword("Password123!");
                   }}
-                  className="px-2 py-1 bg-white border border-[#111113]/15 hover:border-[#111113] font-mono text-[10px] uppercase text-[#111113] transition-colors cursor-pointer"
+                  className="px-2 py-1 bg-surface border border-ink/15 hover:border-ink font-mono text-caption uppercase text-ink transition-colors cursor-pointer rounded-card"
                 >
                   Buyer
                 </button>
@@ -1078,7 +1003,7 @@ export function AuthForm({
                     setEmail("seller@example.com");
                     setPassword("Password123!");
                   }}
-                  className="px-2 py-1 bg-white border border-[#111113]/15 hover:border-[#111113] font-mono text-[10px] uppercase text-[#111113] transition-colors cursor-pointer"
+                  className="px-2 py-1 bg-surface border border-ink/15 hover:border-ink font-mono text-caption uppercase text-ink transition-colors cursor-pointer rounded-card"
                 >
                   Seller
                 </button>
@@ -1088,7 +1013,7 @@ export function AuthForm({
                     setEmail("admin@scrowpoint.com");
                     setPassword("AdminPassword123!");
                   }}
-                  className="px-2 py-1 bg-white border border-[#111113]/15 hover:border-[#111113] font-mono text-[10px] uppercase text-[#111113] transition-colors cursor-pointer"
+                  className="px-2 py-1 bg-surface border border-ink/15 hover:border-ink font-mono text-caption uppercase text-ink transition-colors cursor-pointer rounded-card"
                 >
                   Admin
                 </button>
@@ -1112,14 +1037,14 @@ export function AuthForm({
                       className={cn(
                         "h-10 px-3 border text-xs font-primary font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                         role === "buyer"
-                          ? "border-[#111113] bg-[#111113] text-white"
-                          : "border-[#111113]/15 bg-[#F8F7F4]/60 text-[#111113]/75 hover:border-[#111113]/40"
+                          ? "border-ink bg-ink text-white"
+                          : "border-ink/15 bg-paper/60 text-ink/75 hover:border-ink/40"
                       )}
                     >
                       <CheckCircle2
                         className={cn(
                           "h-3.5 w-3.5",
-                          role === "buyer" ? "text-[#FF5A25]" : "opacity-30"
+                          role === "buyer" ? "text-accent-orange" : "opacity-30"
                         )}
                       />
                       <span>Gadget Buyer</span>
@@ -1130,14 +1055,14 @@ export function AuthForm({
                       className={cn(
                         "h-10 px-3 border text-xs font-primary font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer",
                         role === "seller"
-                          ? "border-[#111113] bg-[#111113] text-white"
-                          : "border-[#111113]/15 bg-[#F8F7F4]/60 text-[#111113]/75 hover:border-[#111113]/40"
+                          ? "border-ink bg-ink text-white"
+                          : "border-ink/15 bg-paper/60 text-ink/75 hover:border-ink/40"
                       )}
                     >
                       <CheckCircle2
                         className={cn(
                           "h-3.5 w-3.5",
-                          role === "seller" ? "text-[#FF5A25]" : "opacity-30"
+                          role === "seller" ? "text-accent-orange" : "opacity-30"
                         )}
                       />
                       <span>Verified Seller</span>
@@ -1150,17 +1075,17 @@ export function AuthForm({
                     Legal Full Name
                   </label>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#111113]/50" />
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink/50" />
                     <input
                       id="auth-fullname"
                       type="text"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Must match your NIN / BVN name"
-                      className="w-full h-11 pl-9 pr-3 border border-[#111113]/15 bg-white text-xs font-secondary text-[#111113] outline-none focus:border-[#111113] focus:ring-1 focus:ring-[#111113]"
+                      className="w-full h-11 pl-9 pr-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
                     />
                   </div>
-                  <p className="font-secondary text-xs text-[#111113]/60 mt-1">
+                  <p className="font-secondary text-xs text-ink/60 mt-1">
                     Required for SmileID identity verification.
                   </p>
                 </div>
@@ -1171,14 +1096,14 @@ export function AuthForm({
                       Phone Number
                     </label>
                     <div className="relative">
-                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#111113]/50" />
+                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink/50" />
                       <input
                         id="auth-phone"
                         type="tel"
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="+234 803 000 0000"
-                        className="w-full h-11 pl-8 pr-3 border border-[#111113]/15 bg-white text-xs font-mono text-[#111113] outline-none focus:border-[#111113] focus:ring-1 focus:ring-[#111113]"
+                        className="w-full h-11 pl-8 pr-3 border border-ink/15 bg-surface text-xs font-mono text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
                       />
                     </div>
                   </div>
@@ -1191,12 +1116,12 @@ export function AuthForm({
                       Primary Trading Hub
                     </label>
                     <div className="relative">
-                      <MapPin className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#111113]/50 pointer-events-none" />
+                      <MapPin className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-ink/50 pointer-events-none" />
                       <select
                         id="auth-location"
                         value={location}
                         onChange={(e) => setLocation(e.target.value)}
-                        className="w-full h-11 pl-8 pr-2 border border-[#111113]/15 bg-white text-xs font-secondary text-[#111113] outline-none focus:border-[#111113]"
+                        className="w-full h-11 pl-8 pr-2 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink rounded-ui"
                       >
                         {TRADING_LOCATIONS.map((loc) => (
                           <option key={loc} value={loc}>
@@ -1215,17 +1140,17 @@ export function AuthForm({
                 Email Address
               </label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#111113]/50" />
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink/50" />
                 <input
                   id="auth-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="e.g. adeola@gmail.com"
-                  className="w-full h-11 pl-9 pr-3 border border-[#111113]/15 bg-white text-xs font-secondary text-[#111113] outline-none focus:border-[#111113] focus:ring-1 focus:ring-[#111113]"
+                  className="w-full h-11 pl-9 pr-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
                 />
               </div>
-              <p className="font-secondary text-xs text-[#111113]/60 mt-1">
+              <p className="font-secondary text-xs text-ink/60 mt-1">
                 {mode === "register"
                   ? "We will send a 6-digit OTP to verify this email in the next step."
                   : "We send real-time escrow milestone receipts here."}
@@ -1247,7 +1172,7 @@ export function AuthForm({
                         router.push("/forgot-password");
                       }
                     }}
-                    className="font-mono text-xs text-[#111113]/65 hover:text-[#FF5A25] underline underline-offset-4 transition-colors cursor-pointer"
+                    className="font-mono text-xs text-ink/65 hover:text-accent-orange underline underline-offset-4 transition-colors cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -1260,12 +1185,12 @@ export function AuthForm({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full h-11 pl-3 pr-10 border border-[#111113]/15 bg-white text-xs font-mono text-[#111113] outline-none focus:border-[#111113] focus:ring-1 focus:ring-[#111113]"
+                  className="w-full h-11 pl-3 pr-10 border border-ink/15 bg-surface text-xs font-mono text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#111113]/50 hover:text-[#111113]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-ink/50 hover:text-ink"
                 >
                   {showPassword ? (
                     <EyeOff className="h-4 w-4" />
@@ -1276,13 +1201,13 @@ export function AuthForm({
               </div>
 
               {mode === "register" && password.length > 0 ? (
-                <div className="mt-2 grid grid-cols-2 gap-1.5 p-2.5 bg-[#F8F7F4] border border-[#111113]/10 text-[11px] font-mono">
+                <div className="mt-2 grid grid-cols-2 gap-1.5 p-2.5 bg-paper border border-ink/10 text-meta font-mono rounded-card">
                   <div
                     className={cn(
                       "flex items-center gap-1.5",
                       hasMinLength
-                        ? "text-[#15803d] font-semibold"
-                        : "text-[#111113]/50"
+                        ? "text-trust-strong font-semibold"
+                        : "text-ink/50"
                     )}
                   >
                     <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -1292,8 +1217,8 @@ export function AuthForm({
                     className={cn(
                       "flex items-center gap-1.5",
                       hasUpperAndLower
-                        ? "text-[#15803d] font-semibold"
-                        : "text-[#111113]/50"
+                        ? "text-trust-strong font-semibold"
+                        : "text-ink/50"
                     )}
                   >
                     <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -1303,8 +1228,8 @@ export function AuthForm({
                     className={cn(
                       "flex items-center gap-1.5",
                       hasNumber
-                        ? "text-[#15803d] font-semibold"
-                        : "text-[#111113]/50"
+                        ? "text-trust-strong font-semibold"
+                        : "text-ink/50"
                     )}
                   >
                     <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -1314,8 +1239,8 @@ export function AuthForm({
                     className={cn(
                       "flex items-center gap-1.5",
                       hasSymbol
-                        ? "text-[#15803d] font-semibold"
-                        : "text-[#111113]/50"
+                        ? "text-trust-strong font-semibold"
+                        : "text-ink/50"
                     )}
                   >
                     <CheckCircle2 className="h-3 w-3 shrink-0" />
@@ -1323,13 +1248,42 @@ export function AuthForm({
                   </div>
                 </div>
               ) : (
-                <p className="font-secondary text-xs text-[#111113]/60 mt-1">
+                <p className="font-secondary text-xs text-ink/60 mt-1">
                   Minimum 8 characters with numbers and symbols.
                 </p>
               )}
             </div>
 
             {/* Submit Button */}
+            {mode === "register" && (
+              <label className="flex items-start gap-2.5 text-xs leading-relaxed text-ink/75">
+                <input
+                  type="checkbox"
+                  checked={termsAccepted}
+                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-accent-orange"
+                />
+                <span>
+                  I agree to the{" "}
+                  <Link
+                    href="/legal/terms"
+                    target="_blank"
+                    className="font-semibold text-ink underline underline-offset-2 hover:text-accent-orange"
+                  >
+                    Terms of Service
+                  </Link>{" "}
+                  and acknowledge the{" "}
+                  <Link
+                    href="/legal/privacy"
+                    target="_blank"
+                    className="font-semibold text-ink underline underline-offset-2 hover:text-accent-orange"
+                  >
+                    Privacy Policy
+                  </Link>
+                  .
+                </span>
+              </label>
+            )}
             <Button
               type="submit"
               variant="default"
@@ -1357,13 +1311,13 @@ export function AuthForm({
           </form>
 
           {/* Mode Switcher */}
-          <div className="pt-6 mt-6 border-t border-[#111113]/12 text-center font-secondary text-xs text-[#111113]/65">
+          <div className="pt-6 mt-6 border-t border-ink-faint text-center font-secondary text-xs text-ink/65">
             {mode === "login" ? (
               <div>
                 Don&apos;t have an account yet?{" "}
                 <Link
                   href="/register"
-                  className="font-bold text-[#111113] hover:text-[#FF5A25] hover:underline underline-offset-4 transition-colors"
+                  className="font-bold text-ink hover:text-accent-orange hover:underline underline-offset-4 transition-colors"
                 >
                   Register for Free
                 </Link>
@@ -1373,7 +1327,7 @@ export function AuthForm({
                 Already verified on Scrowpoint?{" "}
                 <Link
                   href="/login"
-                  className="font-bold text-[#111113] hover:text-[#FF5A25] hover:underline underline-offset-4 transition-colors"
+                  className="font-bold text-ink hover:text-accent-orange hover:underline underline-offset-4 transition-colors"
                 >
                   Sign In Here
                 </Link>
@@ -1384,8 +1338,8 @@ export function AuthForm({
       )}
 
       {/* Trust Guarantee Note */}
-      <div className="mt-6 pt-4 border-t border-[#111113]/12 flex items-center justify-center gap-1.5 text-[11px] font-mono text-[#15803d]">
-        <ShieldCheck className="h-3.5 w-3.5 text-[#22c55e]" />
+      <div className="mt-6 pt-4 border-t border-ink-faint flex items-center justify-center gap-1.5 text-meta font-mono text-trust-strong">
+        <ShieldCheck className="h-3.5 w-3.5 text-trust" />
         <span>End-to-End Encrypted Authentication</span>
       </div>
     </div>

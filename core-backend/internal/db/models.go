@@ -13,9 +13,10 @@ import (
 type UserRole string
 
 const (
-	RoleBuyer  UserRole = "buyer"
-	RoleSeller UserRole = "seller"
-	RoleAdmin  UserRole = "admin"
+	RoleBuyer    UserRole = "buyer"
+	RoleSeller   UserRole = "seller"
+	RoleMediator UserRole = "mediator"
+	RoleAdmin    UserRole = "admin"
 )
 
 type KYCStatus string
@@ -65,7 +66,7 @@ type EscrowState string
 
 const (
 	EscrowStateCreated          EscrowState = "created"
-	EscrowStatePendingPayment    EscrowState = "pending_payment"
+	EscrowStatePendingPayment   EscrowState = "pending_payment"
 	EscrowStateFundsHeld        EscrowState = "funds_held"
 	EscrowStateInTransit        EscrowState = "in_transit"
 	EscrowStateInspectionPeriod EscrowState = "inspection_period"
@@ -171,19 +172,37 @@ const (
 )
 
 type User struct {
-	ID              uuid.UUID  `json:"id" db:"id"`
-	Role            UserRole   `json:"role" db:"role"`
-	Email           string     `json:"email" db:"email"`
-	PasswordHash    string     `json:"-" db:"password_hash"`
-	Name            string     `json:"name" db:"name"`
-	Phone           string     `json:"phone,omitempty" db:"phone"`
-	Location        string     `json:"location,omitempty" db:"location"`
-	AvatarURL       string     `json:"avatarUrl,omitempty" db:"avatar_url"`
+	ID           uuid.UUID `json:"id" db:"id"`
+	Role         UserRole  `json:"role" db:"role"`
+	Email        string    `json:"email" db:"email"`
+	PasswordHash string    `json:"-" db:"password_hash"`
+	Name         string    `json:"name" db:"name"`
+	Phone        string    `json:"phone,omitempty" db:"phone"`
+	Location     string    `json:"location,omitempty" db:"location"`
+	AvatarURL    string    `json:"avatarUrl,omitempty" db:"avatar_url"`
+	// LegalName is the name on the user's ID record, set from Smile ID when
+	// verification passes. Empty until then.
+	LegalName           string     `json:"legalName,omitempty" db:"legal_name"`
+	LegalNameVerifiedAt *time.Time `json:"legalNameVerifiedAt,omitempty" db:"legal_name_verified_at"`
+	// TwoFactorEnabled: sign-in and payouts need an authenticator code.
+	TwoFactorEnabled bool `json:"twoFactorEnabled" db:"two_factor_enabled"`
+	// SessionIdleLock: sessions end after 30 minutes without activity.
+	SessionIdleLock bool `json:"sessionIdleLock" db:"session_idle_lock"`
+	// PayoutHoldUntil: withdrawals and payout-account changes are frozen until
+	// then (set for 72 hours after a lost-authenticator account recovery).
+	PayoutHoldUntil *time.Time `json:"payoutHoldUntil,omitempty" db:"payout_hold_until"`
+	// RecoveryIdentityCheck: after an account recovery, the next ID check must
+	// verify the same legal name before the account is trusted again.
+	RecoveryIdentityCheck bool `json:"recoveryIdentityCheck,omitempty" db:"recovery_identity_check"`
+	// StoreName is the public merchant name shown on listings.
+	StoreName       string     `json:"storeName,omitempty" db:"store_name"`
 	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
 	RatingAvg       float64    `json:"ratingAvg" db:"rating_avg"`
 	RatingCount     int        `json:"ratingCount" db:"rating_count"`
 	IsSuspended     bool       `json:"isSuspended" db:"is_suspended"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty" db:"email_verified_at"`
+	TermsAcceptedAt *time.Time `json:"termsAcceptedAt,omitempty" db:"terms_accepted_at"`
+	TermsVersion    string     `json:"termsVersion,omitempty" db:"terms_version"`
 	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
 	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
@@ -210,9 +229,16 @@ type SavedPaymentMethod struct {
 	ProviderAuthorizationCode string            `json:"-" db:"provider_authorization_code"`
 	BankName                  string            `json:"bankName,omitempty" db:"bank_name"`
 	AccountNumberLast4        string            `json:"accountNumberLast4,omitempty" db:"account_number_last4"`
-	CreatedAt                 time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt                 time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt                 *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	// Payout bank accounts: what the bank says the account is called, and
+	// whether that matched the owner's verified legal name.
+	BankCode        string     `json:"bankCode,omitempty" db:"bank_code"`
+	AccountName     string     `json:"accountName,omitempty" db:"account_name"`
+	NameMatchStatus string     `json:"nameMatchStatus,omitempty" db:"name_match_status"`
+	NameMatchNote   string     `json:"nameMatchNote,omitempty" db:"name_match_note"`
+	ResolvedBy      string     `json:"resolvedBy,omitempty" db:"resolved_by"`
+	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Listing struct {
@@ -272,18 +298,18 @@ type Order struct {
 }
 
 type Payment struct {
-	ID                  uuid.UUID     `json:"id" db:"id"`
-	OrderID             uuid.UUID     `json:"orderId" db:"order_id"`
-	Amount              float64       `json:"amount" db:"amount"`
-	Currency            string        `json:"currency" db:"currency"`
-	Method              PaymentMethod `json:"method" db:"method"`
-	Status              PaymentStatus `json:"status" db:"status"`
-	GatewayReference    string        `json:"gatewayReference,omitempty" db:"gateway_reference"`
-	PaystackAccessCode  string        `json:"paystackAccessCode,omitempty" db:"paystack_access_code"`
-	PaidAt              *time.Time    `json:"paidAt,omitempty" db:"paid_at"`
-	CreatedAt           time.Time     `json:"createdAt" db:"created_at"`
-	UpdatedAt           time.Time     `json:"updatedAt" db:"updated_at"`
-	DeletedAt           *time.Time    `json:"deletedAt,omitempty" db:"deleted_at"`
+	ID                 uuid.UUID     `json:"id" db:"id"`
+	OrderID            uuid.UUID     `json:"orderId" db:"order_id"`
+	Amount             float64       `json:"amount" db:"amount"`
+	Currency           string        `json:"currency" db:"currency"`
+	Method             PaymentMethod `json:"method" db:"method"`
+	Status             PaymentStatus `json:"status" db:"status"`
+	GatewayReference   string        `json:"gatewayReference,omitempty" db:"gateway_reference"`
+	PaystackAccessCode string        `json:"paystackAccessCode,omitempty" db:"paystack_access_code"`
+	PaidAt             *time.Time    `json:"paidAt,omitempty" db:"paid_at"`
+	CreatedAt          time.Time     `json:"createdAt" db:"created_at"`
+	UpdatedAt          time.Time     `json:"updatedAt" db:"updated_at"`
+	DeletedAt          *time.Time    `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type EscrowTransaction struct {
@@ -308,6 +334,7 @@ type Dispute struct {
 	Status                 DisputeStatus     `json:"status" db:"status"`
 	MediationOutcome       *MediationOutcome `json:"mediationOutcome,omitempty" db:"mediation_outcome"`
 	AssignedAdminID        *uuid.UUID        `json:"assignedAdminId,omitempty" db:"assigned_admin_id"`
+	VerdictIssuedBy        *uuid.UUID        `json:"verdictIssuedBy,omitempty" db:"verdict_issued_by"`
 	EvidenceDeadline       *time.Time        `json:"evidenceDeadline,omitempty" db:"evidence_deadline"`
 	SellerResponseDeadline *time.Time        `json:"sellerResponseDeadline,omitempty" db:"seller_response_deadline"`
 	ReturnDeadline         *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`

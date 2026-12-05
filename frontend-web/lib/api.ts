@@ -1,7 +1,7 @@
 /**
  * Scrowpoint Centralized Typed API Client
  * Connects the Next.js frontend to the Go Core Backend (/api/*)
- * with automatic Bearer token injection and graceful offline/preview fallback.
+ * using the httpOnly session cookie and graceful offline/preview fallback.
  */
 
 export interface ApiEnvelope<T> {
@@ -10,47 +10,45 @@ export interface ApiEnvelope<T> {
   data?: T;
 }
 
-export function getAuthToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return (
-    localStorage.getItem("sp_auth_token") ||
-    localStorage.getItem("sp_access_token") ||
-    localStorage.getItem("bh_access_token") ||
-    null
-  );
+// The session token lives only in an httpOnly cookie ("sp_token") set by the
+// backend, so scripts on the page can never read or leak it. The browser sends
+// it with every same-origin /api request. The non-secret "sp_session" flag
+// below just tells the UI (and the route guard) that someone is signed in.
+
+const SESSION_FLAG = "sp_session";
+// Older builds kept the token and raw sign-in responses in browser storage.
+const LEGACY_STORAGE_KEYS = ["sp_auth_token", "sp_access_token", "sp_user"];
+
+/** Header the backend requires on cookie-authenticated requests that change data. */
+export const CLIENT_HEADERS: Readonly<Record<string, string>> = { "X-Scrowpoint-Client": "web" };
+
+/** True when this browser has a signed-in session (the flag, not the token). */
+export function hasAuthSession(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.cookie.split("; ").some((c) => c.startsWith(`${SESSION_FLAG}=`) && c.length > SESSION_FLAG.length + 1);
 }
 
-export function setAuthSession(token: string, user?: Record<string, unknown>) {
+/** Marks the browser as signed in after the backend has set the session cookie. */
+export function markAuthSession() {
   if (typeof window === "undefined") return;
-  localStorage.setItem("sp_auth_token", token);
-  localStorage.setItem("sp_access_token", token);
-  localStorage.setItem("bh_access_token", token);
-  if (user) {
-    localStorage.setItem("sp_user", JSON.stringify(user));
-    localStorage.setItem("sp_auth_user", JSON.stringify(user));
-  }
-
-  // Synchronize session cookie for Next.js middleware route protection
-  const isSecure = window.location.protocol === "https:";
-  document.cookie = `sp_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax${isSecure ? "; Secure" : ""}`;
-  document.cookie = `sp_session=active; path=/; max-age=604800; SameSite=Lax${isSecure ? "; Secure" : ""}`;
+  for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
+  const secure = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${SESSION_FLAG}=1; Path=/; Max-Age=604800; SameSite=Lax${secure}`;
 }
 
+/** Forgets the local session (the backend clears the httpOnly cookie on logout). */
 export function clearAuthSession() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("sp_auth_token");
-  localStorage.removeItem("sp_access_token");
-  localStorage.removeItem("bh_access_token");
-  localStorage.removeItem("sp_user");
-  localStorage.removeItem("sp_auth_user");
-
-  // Invalidate session cookies
-  document.cookie = "sp_token=; path=/; max-age=0; SameSite=Lax";
-  document.cookie = "sp_session=; path=/; max-age=0; SameSite=Lax";
+  for (const key of LEGACY_STORAGE_KEYS) window.localStorage.removeItem(key);
+  window.localStorage.removeItem("sp_auth_user");
+  document.cookie = `${SESSION_FLAG}=; Path=/; Max-Age=0; SameSite=Lax`;
+  // A script-readable token cookie written by older builds (httpOnly ones are
+  // untouched by this and are cleared by the backend instead).
+  document.cookie = "sp_token=; Path=/; Max-Age=0; SameSite=Lax";
 }
 
 /**
- * Core HTTP wrapper that attaches JWT Authorization header, parses JSON envelopes,
+ * Core HTTP wrapper that sends the session cookie and client header, parses JSON envelopes,
  * and returns `{ ok, data, error, status }` without throwing on network unreachable
  * so preview environments can seamlessly fall back.
  */
@@ -60,21 +58,34 @@ export async function apiFetch<T = unknown>(
 ): Promise<{ ok: boolean; status: number; data: T | null; error?: string }> {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
 
-  const token = getAuthToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    ...CLIENT_HEADERS,
     ...(options.headers as Record<string, string> | undefined),
   };
-
-  if (token && !headers["Authorization"]) {
-    headers["Authorization"] = `Bearer ${token}`;
-  }
+  const signedIn = hasAuthSession();
 
   try {
     const res = await fetch(normalizedPath, {
       ...options,
       headers,
+      credentials: "same-origin",
     });
+
+    // The backend ended this session (signed out elsewhere, revoked, or the
+    // inactivity lock): clear it and send the user to sign in again.
+    if (res.status === 401 && signedIn && typeof window !== "undefined") {
+      const text = await res.clone().text();
+      if (text.includes("Session expired or revoked")) {
+        clearAuthSession();
+        window.dispatchEvent(new Event("scrowpoint-auth-change"));
+        if (!window.location.pathname.startsWith("/login")) {
+          // A full load on purpose: it drops all in-memory state of the ended session.
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+          window.location.assign("/login?expired=1&redirect=" + encodeURIComponent(window.location.pathname));
+        }
+      }
+    }
 
     const contentType = res.headers.get("content-type") || "";
     if (!contentType.includes("application/json")) {
@@ -131,13 +142,29 @@ export interface AuthUserDTO {
   kyc_tier?: string;
   emailVerifiedAt?: string | null;
   email_verified?: boolean;
+  location?: string;
+  twoFactorEnabled?: boolean;
+  sessionIdleLock?: boolean;
+  /** Withdrawals and payout-account changes are frozen until then (after account recovery). */
+  payoutHoldUntil?: string;
+  /** After account recovery: the next ID check must match the legal name. */
+  recoveryIdentityCheck?: boolean;
+  /** Name on the user's ID record, set when Smile ID verification passes. */
+  legalName?: string;
+  legalNameVerifiedAt?: string;
+  /** Public merchant name shown on listings. */
+  storeName?: string;
 }
 
 export interface AuthResponseDTO {
+  /** Set instead of a session when the account has two-factor sign-in on. */
+  mfaRequired?: boolean;
+  mfaToken?: string;
   access_token?: string;
   token?: string;
   user?: AuthUserDTO;
   verification_code_preview?: string;
+  verificationCodePreview?: string;
 }
 
 export const authApi = {
@@ -161,9 +188,36 @@ export const authApi = {
 
   oauth: (
     provider: "google" | "facebook",
-    payload: { email: string; name: string; providerUid: string }
+    payload: {
+      email: string;
+      name: string;
+      providerUid: string;
+      termsAccepted?: boolean;
+    }
   ) =>
-    apiFetch<AuthResponseDTO>(`/api/auth/oauth/${provider}`, {
+    // Unverified preset-account demo sign-in; the backend disables it in production.
+    apiFetch<AuthResponseDTO>(`/api/auth/oauth/preview/${provider}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Google web client ID; responds 503 when Google sign-in isn't configured. */
+  googleConfig: () => apiFetch<{ clientId: string }>("/api/auth/oauth/google/config"),
+
+  /** Exchanges a Google Identity Services ID token for a Scrowpoint session. */
+  googleLogin: (payload: { credential: string; termsAccepted?: boolean }) =>
+    apiFetch<AuthResponseDTO>("/api/auth/oauth/google", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Facebook app ID and Graph API version; responds 503 when not configured. */
+  facebookConfig: () =>
+    apiFetch<{ appId: string; graphVersion: string }>("/api/auth/oauth/facebook/config"),
+
+  /** Exchanges a Facebook Login access token for a Scrowpoint session. */
+  facebookLogin: (payload: { accessToken: string; termsAccepted?: boolean }) =>
+    apiFetch<AuthResponseDTO>("/api/auth/oauth/facebook", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -175,12 +229,22 @@ export const authApi = {
     }),
 
   resendVerification: () =>
-    apiFetch<{ message: string; token: string }>("/api/auth/resend-verification", {
+    apiFetch<{ message: string; verificationCodePreview?: string }>("/api/auth/resend-verification", {
       method: "POST",
     }),
 
+  acceptMediatorInvitation: (payload: {
+    token: string;
+    name: string;
+    password: string;
+  }) =>
+    apiFetch<AuthResponseDTO>("/api/auth/mediator-invitations/accept", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   requestPasswordReset: (payload: { email: string }) =>
-    apiFetch<{ message: string }>("/api/auth/request-password-reset", {
+    apiFetch<{ message: string; resetTokenPreview?: string }>("/api/auth/request-password-reset", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -193,9 +257,18 @@ export const authApi = {
 
   getMe: () => apiFetch<AuthUserDTO>("/api/users/me"),
 
-  updateProfile: (payload: { full_name?: string; phone?: string; avatar_url?: string }) =>
-    apiFetch<AuthUserDTO>("/api/users/me", {
-      method: "PUT",
+  /** Second sign-in step: the code from the authenticator app (or a recovery code). */
+  completeMfaLogin: (mfaToken: string, code: string) =>
+    apiFetch<AuthResponseDTO>("/api/auth/login/2fa", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${mfaToken}` },
+      body: JSON.stringify({ code }),
+    }),
+
+  /** Saves profile fields. The backend refuses name changes once verified. */
+  updateProfile: (payload: { name?: string; storeName?: string; phone?: string; location?: string }) =>
+    apiFetch<AuthUserDTO>("/api/users/me/profile", {
+      method: "POST",
       body: JSON.stringify(payload),
     }),
 };
@@ -210,22 +283,53 @@ export interface KYCStatusDTO {
   id_type?: string;
   masked_id?: string;
   verified_at?: string;
+  message?: string;
+  providerRef?: string;
+  rejectionReason?: string;
+  /** not_started | awaiting_result | in_review | approved | rejected */
+  stage?: string;
 }
 
 export const kycApi = {
   getStatus: () => apiFetch<KYCStatusDTO>("/api/kyc/status"),
 
-  submit: (payload: {
-    id_type: "BVN" | "NIN";
-    id_number: string;
-    first_name: string;
-    last_name: string;
-    dob?: string;
-    selfie_url?: string;
-  }) =>
-    apiFetch<KYCStatusDTO>("/api/kyc/submit", {
+  /** Single-use link (10 min) to continue verification on a phone. */
+  createHandoff: () =>
+    apiFetch<{ url: string; expiresAt: string }>("/api/kyc/handoff", { method: "POST" }),
+
+  /** Phone side: exchange a handoff code for a KYC-only session. */
+  redeemHandoff: (code: string) =>
+    apiFetch<AuthResponseDTO>("/api/auth/kyc-handoff/redeem", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ code }),
+    }),
+
+  /** Tells the backend Smile ID's capture flow finished for this session. */
+  markSmileIDSubmitted: (sessionId: string, smileJobId?: string) =>
+    apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
+      method: "POST",
+      body: JSON.stringify({ sessionId, smileJobId }),
+    }),
+
+  startSmileIDSession: () =>
+    apiFetch<{
+      token: string;
+      environment: "sandbox" | "production";
+      partnerId: string;
+      callbackUrl: string;
+      sessionId: string;
+      userId: string;
+      jobId: string;
+      /** True when the token already carries names/email (sandbox test identity). */
+      userDetailsBound?: boolean;
+      /** Nigerian ID types enabled for Biometric KYC on our Smile ID account. */
+      idTypes?: string[];
+      partnerName: string;
+      logoUrl: string;
+      policyUrl: string;
+      themeColor: string;
+    }>("/api/kyc/smile/session", {
+      method: "POST",
     }),
 };
 
@@ -342,10 +446,8 @@ export interface EscrowLedgerEntryDTO {
 
 export const ordersApi = {
   create: (payload: {
-    listing_id: string;
-    shipping_address: string;
-    logistics_provider?: string;
-    logistics_fee_kobo?: number;
+    listingId: string;
+    fulfillmentMethod: "shipping" | "local_handoff";
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",
@@ -407,20 +509,16 @@ export const ordersApi = {
 // ============================================================================
 // 5. PAYMENTS, PAYSTACK & SELLER WALLET API
 // ============================================================================
+/** Seller earnings, in naira, as returned by /api/seller/earnings-summary. */
 export interface SellerEarningsSummaryDTO {
-  available_balance_kobo: number;
-  locked_in_escrow_kobo: number;
-  total_withdrawn_kobo: number;
-  completed_trades_count: number;
+  availableBalance: number;
+  pendingBalance: number;
+  totalPaidOut: number;
+  currency: string;
 }
 
 export const paymentsApi = {
-  initializePaystack: (payload: {
-    order_id: string;
-    email: string;
-    amount_kobo: number;
-    callback_url?: string;
-  }) =>
+  initializePaystack: (payload: { order_id: string }) =>
     apiFetch<{
       authorization_url: string;
       access_code: string;
@@ -471,6 +569,11 @@ export interface BackendDisputeDTO {
   issueType: string;
   status: string;
   mediatorNotes?: string;
+  /** Staff member (mediator or admin) the case is assigned to. */
+  assignedAdminId?: string;
+  /** Staff member who issued the verdict. */
+  verdictIssuedBy?: string;
+  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
   evidence?: Array<{
     id: string;
     disputeId: string;
@@ -546,51 +649,110 @@ export interface AdminDisputeEvidenceResponseDTO {
   mediatorNotes?: string;
 }
 
+export interface StaffMemberDTO {
+  id: string;
+  name: string;
+  email: string;
+  role: "admin" | "mediator";
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface PendingStaffInvitationDTO {
+  email: string;
+  invitedBy: string;
+  expiresAt: string;
+}
+
+export interface PendingKYCReviewDTO {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  idType: string;
+  status: string;
+  submittedAt: string;
+}
+
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
 
-  listDisputes: () => apiFetch<BackendDisputeDTO[]>("/api/admin/disputes"),
-
-  getDisputeEvidence: (disputeId: string) =>
-    apiFetch<AdminDisputeEvidenceResponseDTO>(
-      `/api/admin/disputes/${encodeURIComponent(disputeId)}/evidence`
+  /** Admins see every case; mediators only the cases assigned to them. */
+  listDisputes: () =>
+    apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
+      "/api/admin/disputes"
     ),
 
-  resolveDispute: (
-    disputeId: string,
-    payload: {
-      verdict: "RELEASE_TO_SELLER" | "REFUND_TO_BUYER" | "SPLIT_SETTLEMENT";
-      seller_split_pct?: number;
-      admin_notes: string;
-    }
-  ) =>
-    apiFetch<{ resolved: boolean; dispute_id: string; verdict: string }>(
-      `/api/admin/disputes/${encodeURIComponent(disputeId)}/resolve`,
+  /** Admin only. Omit assigneeId to take the case yourself. */
+  assignDispute: (disputeId: string, assigneeId?: string) =>
+    apiFetch<BackendDisputeDTO>(
+      `/api/admin/disputes/${encodeURIComponent(disputeId)}/assign`,
+      {
+        method: "POST",
+        body: JSON.stringify(assigneeId ? { assigneeId } : {}),
+      }
+    ),
+
+  /** Admin only: admins, mediators, and pending mediator invitations. */
+  listStaff: () =>
+    apiFetch<{ staff: StaffMemberDTO[]; pendingInvitations: PendingStaffInvitationDTO[] }>(
+      "/api/admin/staff"
+    ),
+
+  /** Admin only. Deactivating signs the person out everywhere and returns their open cases to the queue. */
+  setStaffActive: (staffId: string, active: boolean) =>
+    apiFetch<{ staff: StaffMemberDTO; casesUnassigned: number }>(
+      `/api/admin/staff/${encodeURIComponent(staffId)}/${active ? "reactivate" : "deactivate"}`,
+      { method: "POST" }
+    ),
+
+  /** Admin only: cancel an unaccepted mediator invitation. */
+  revokeMediatorInvitation: (email: string) =>
+    apiFetch<{ revoked: boolean }>("/api/admin/staff/invitations/revoke", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  createMediatorInvitation: (payload: { email: string }) =>
+    apiFetch<{ token: string; email: string; expiresAt: string }>(
+      "/api/admin/mediators/invitations",
       {
         method: "POST",
         body: JSON.stringify(payload),
       }
     ),
 
-  listPendingKYC: () =>
-    apiFetch<
-      Array<{
-        id: string;
-        user_id: string;
-        full_name: string;
-        id_type: string;
-        masked_id: string;
-        status: string;
-        submitted_at: string;
-      }>
-    >("/api/admin/kyc/pending"),
+  getDisputeEvidence: (disputeId: string) =>
+    apiFetch<AdminDisputeEvidenceResponseDTO>(
+      `/api/admin/disputes/${encodeURIComponent(disputeId)}/evidence`
+    ),
 
-  reviewKYC: (kycId: string, payload: { decision: "APPROVE" | "REJECT"; reason?: string }) =>
-    apiFetch<{ kyc_id: string; decision: string }>(
-      `/api/admin/kyc/${encodeURIComponent(kycId)}/review`,
+  /** Admins can rule on any case; mediators only on cases assigned to them. A case can only be ruled on once. */
+  resolveDispute: (
+    disputeId: string,
+    payload: {
+      outcome: "refund_buyer" | "release_to_seller" | "split";
+      notes: string;
+    }
+  ) =>
+    apiFetch<BackendDisputeDTO>(
+      `/api/admin/disputes/${encodeURIComponent(disputeId)}/verdict`,
       {
         method: "POST",
         body: JSON.stringify(payload),
+      }
+    ),
+
+  /** Admin only: identity submissions waiting for a manual decision, oldest first. */
+  listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
+
+  /** Admin only. The backend reads `approve`; a missing flag counts as a rejection. */
+  reviewKYC: (kycId: string, payload: { decision: "APPROVE" | "REJECT"; reason?: string }) =>
+    apiFetch<{ id: string; status: string }>(
+      `/api/admin/kyc/${encodeURIComponent(kycId)}/review`,
+      {
+        method: "POST",
+        body: JSON.stringify({ approve: payload.decision === "APPROVE", reason: payload.reason }),
       }
     ),
 
@@ -639,4 +801,200 @@ export const adminApi = {
         body: JSON.stringify(payload),
       }
     ),
+};
+
+
+// ============================================================================
+// ACCOUNT SECURITY: two-factor sign-in, inactivity lock, email change
+// ============================================================================
+export const securityApi = {
+  beginTwoFactorSetup: () =>
+    apiFetch<{ secret: string; otpauthUrl: string }>("/api/auth/2fa/setup", { method: "POST" }),
+  enableTwoFactor: (code: string) =>
+    apiFetch<{ recoveryCodes: string[] }>("/api/auth/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  disableTwoFactor: (code: string) =>
+    apiFetch<{ message: string }>("/api/auth/2fa/disable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  setSessionIdleLock: (sessionIdleLock: boolean) =>
+    apiFetch<AuthUserDTO>("/api/auth/security", {
+      method: "POST",
+      body: JSON.stringify({ sessionIdleLock }),
+    }),
+  requestEmailChange: (newEmail: string) =>
+    apiFetch<{
+      message: string;
+      twoFactorRequired: boolean;
+      currentCodePreview?: string;
+      newCodePreview?: string;
+    }>("/api/auth/email/change", { method: "POST", body: JSON.stringify({ newEmail }) }),
+  confirmEmailChange: (payload: { currentCode: string; newCode: string; twoFactorCode?: string }) =>
+    apiFetch<AuthUserDTO>("/api/auth/email/change/confirm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
+
+// ============================================================================
+// PAYOUT BANK ACCOUNTS (server-verified against the legal name)
+// ============================================================================
+export interface PayoutAccountDTO {
+  id: string;
+  type: string;
+  maskedDetails: string;
+  bankName?: string;
+  bankCode?: string;
+  accountNumberLast4?: string;
+  accountName?: string;
+  /** matched | review | approved | rejected */
+  nameMatchStatus?: string;
+  nameMatchNote?: string;
+  resolvedBy?: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export const payoutAccountsApi = {
+  list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
+  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
+    apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  requestPayout: (payload: { amount: number; paymentMethodId: string; twoFactorCode?: string }) =>
+    apiFetch<{ id: string; amount: number; status: string; reference: string }>("/api/payouts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
+
+// ============================================================================
+// ADMIN: identity lookup, re-verification, payout account review
+// ============================================================================
+export interface AdminIdentityLookupDTO {
+  user: AuthUserDTO & { legalNameVerifiedAt?: string; createdAt?: string };
+  kycHistory: {
+    id: string;
+    providerRef: string;
+    status: string;
+    rejectionReason?: string;
+    metadata?: string;
+    createdAt: string;
+  }[];
+  payoutAccounts: PayoutAccountDTO[];
+}
+
+export interface PayoutAccountReviewDTO {
+  account: PayoutAccountDTO & { userId: string };
+  userEmail: string;
+  legalName: string;
+}
+
+// ============================================================================
+// ACCOUNT RECOVERY: lost authenticator app and recovery codes. Runs on the
+// short-lived token from the sign-in code step (the password is already proven).
+// ============================================================================
+export interface AccountRecoveryDTO {
+  id: string;
+  status: "awaiting_email" | "in_review" | "approved" | "rejected" | "cancelled";
+  reason: string;
+  emailVerifiedAt?: string;
+  requestIp?: string;
+  userAgent?: string;
+  createdAt: string;
+  reviewNote?: string;
+  reviewedAt?: string;
+}
+
+export interface AccountRecoveryReviewDTO {
+  request: AccountRecoveryDTO;
+  user: AuthUserDTO & { createdAt?: string; legalNameVerifiedAt?: string };
+  previousAttempts: number;
+}
+
+const withMfaToken = (mfaToken: string) => ({ Authorization: `Bearer ${mfaToken}` });
+
+export const recoveryApi = {
+  status: (mfaToken: string) =>
+    apiFetch<{ request: AccountRecoveryDTO | null }>("/api/auth/recovery", { headers: withMfaToken(mfaToken) }),
+  start: (mfaToken: string, reason: string) =>
+    apiFetch<{ request: AccountRecoveryDTO; email: string; codePreview?: string }>("/api/auth/recovery/start", {
+      method: "POST",
+      headers: withMfaToken(mfaToken),
+      body: JSON.stringify({ reason }),
+    }),
+  verify: (mfaToken: string, code: string) =>
+    apiFetch<{ request: AccountRecoveryDTO }>("/api/auth/recovery/verify", {
+      method: "POST",
+      headers: withMfaToken(mfaToken),
+      body: JSON.stringify({ code }),
+    }),
+};
+
+export const adminIdentityApi = {
+  lookup: (email: string) =>
+    apiFetch<AdminIdentityLookupDTO>(`/api/admin/identity/lookup?email=${encodeURIComponent(email)}`),
+  requestReverification: (userId: string, reason: string) =>
+    apiFetch<unknown>(`/api/admin/users/${encodeURIComponent(userId)}/kyc/reverify`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  recoveryRequests: () => apiFetch<AccountRecoveryReviewDTO[]>("/api/admin/recovery-requests"),
+  reviewRecovery: (id: string, approve: boolean, note: string) =>
+    apiFetch<{ request: AccountRecoveryDTO; identityRecheck: boolean; payoutHoldUntil?: string }>(
+      `/api/admin/recovery-requests/${encodeURIComponent(id)}/review`,
+      { method: "POST", body: JSON.stringify({ approve, note }) }
+    ),
+  payoutReviews: () => apiFetch<PayoutAccountReviewDTO[]>("/api/admin/payout-accounts/review"),
+  reviewPayoutAccount: (id: string, approve: boolean, reason: string) =>
+    apiFetch<PayoutAccountDTO>(`/api/admin/payout-accounts/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, reason }),
+    }),
+};
+
+// ============================================================================
+// ACCOUNT ACTIVITY: the signed-in user's escrow trades and unread notifications
+// (navbar badges and the /escrow list). Matches the backend JSON as served:
+// orders come paginated with camelCase fields.
+// ============================================================================
+export interface EscrowTradeDTO {
+  id: string;
+  listingId: string;
+  buyerId: string;
+  escrowState: string;
+  totalAmount: number;
+  currency: string;
+  createdAt: string;
+  updatedAt?: string;
+  listing?: { id: string; brand?: string; model?: string; sellerId?: string };
+}
+
+export interface ActivityNotificationDTO {
+  id: string;
+  title: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+/** Escrow states where a trade is still open (money held or awaited). */
+export const OPEN_ESCROW_STATES = [
+  "pending_payment",
+  "funds_held",
+  "in_transit",
+  "inspection_period",
+  "disputed",
+];
+
+export const activityApi = {
+  trades: (role: "buyer" | "seller") =>
+    apiFetch<{ items: EscrowTradeDTO[] | null; total: number }>(
+      `/api/orders?role=${role}&limit=50`
+    ),
+  notifications: () => apiFetch<ActivityNotificationDTO[] | null>("/api/notifications"),
 };

@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/google/uuid"
@@ -18,6 +21,76 @@ func NewKYCHandler(kycService *services.KYCService) *KYCHandler {
 	return &KYCHandler{
 		kycService: kycService,
 	}
+}
+
+func (h *KYCHandler) StartSmileIDSession(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	session, err := h.kycService.StartSmileIDSession(
+		r.Context(),
+		userID,
+		os.Getenv("SMILE_ID_CALLBACK_URL"),
+		os.Getenv("FRONTEND_BASE_URL"),
+	)
+	if errors.Is(err, services.ErrKYCAlreadyApproved) {
+		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		JSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, session)
+}
+
+// SmileIDCaptureSubmitted is called by the verify page when Smile ID's
+// capture flow reports success for a session.
+func (h *KYCHandler) SmileIDCaptureSubmitted(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		SessionID  string `json:"sessionId"`
+		SmileJobID string `json:"smileJobId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SessionID == "" {
+		JSONError(w, http.StatusBadRequest, "sessionId is required")
+		return
+	}
+	if err := h.kycService.MarkSmileIDCaptureSubmitted(r.Context(), userID, req.SessionID, req.SmileJobID); err != nil {
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"status": "awaiting_result"})
+}
+
+func (h *KYCHandler) SmileIDWebhook(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	payload, err := io.ReadAll(r.Body)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid Smile ID webhook body")
+		return
+	}
+	if err := h.kycService.HandleSmileIDWebhook(
+		r.Header.Get("Response-Timestamp"),
+		r.Header.Get("Response-Signature"),
+		payload,
+	); err != nil {
+		if errors.Is(err, services.ErrSmileIDResultIgnored) {
+			JSONSuccess(w, http.StatusOK, map[string]string{"status": "ignored"})
+			return
+		}
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"status": "processed"})
 }
 
 func (h *KYCHandler) SubmitKYC(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
@@ -61,6 +134,11 @@ func (h *KYCHandler) GetHistory(w http.ResponseWriter, r *http.Request, userID u
 	JSONSuccess(w, http.StatusOK, history)
 }
 
+// ListPending returns identity submissions waiting for an admin decision.
+func (h *KYCHandler) ListPending(w http.ResponseWriter, r *http.Request) {
+	JSONSuccess(w, http.StatusOK, h.kycService.ListPendingReviews(r.Context()))
+}
+
 func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 5 {
@@ -90,4 +168,35 @@ func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSONSuccess(w, http.StatusOK, updatedRecord)
+}
+
+// AdminRequestReverification handles POST /api/admin/users/{id}/kyc/reverify.
+func (h *KYCHandler) AdminRequestReverification(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 6 {
+		JSONError(w, http.StatusNotFound, "Admin endpoint not found")
+		return
+	}
+	userID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid user ID")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	record, err := h.kycService.RequestReverification(r.Context(), adminID, userID, req.Reason)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, record)
 }
