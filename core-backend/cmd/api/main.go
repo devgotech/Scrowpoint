@@ -202,7 +202,7 @@ func main() {
 			log.Printf("[INFO] %s admin bootstrap is disabled; no bootstrap credentials configured.", strings.ToUpper(env))
 		}
 	}
-	if err := persistState(context.Background()); err != nil {
+	if err := services.PersistWithRetry(context.Background(), persistState, 5, 2*time.Second); err != nil {
 		log.Fatalf("[FATAL] Initial PostgreSQL application state save failed: %v", err)
 	}
 
