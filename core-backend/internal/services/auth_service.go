@@ -42,11 +42,15 @@ type VerificationToken struct {
 	ExpiresAt time.Time
 }
 
+// MediatorInvitation is a pending invitation to join as staff. The name is
+// historical: Role says which staff role it grants (empty means mediator, as
+// every invitation saved before support roles existed was for a mediator).
 type MediatorInvitation struct {
-	Email      string     `json:"email"`
-	InvitedBy  uuid.UUID  `json:"invitedBy"`
-	ExpiresAt  time.Time  `json:"expiresAt"`
-	AcceptedAt *time.Time `json:"acceptedAt,omitempty"`
+	Email      string      `json:"email"`
+	Role       db.UserRole `json:"role,omitempty"`
+	InvitedBy  uuid.UUID   `json:"invitedBy"`
+	ExpiresAt  time.Time   `json:"expiresAt"`
+	AcceptedAt *time.Time  `json:"acceptedAt,omitempty"`
 }
 
 type AuthService struct {
@@ -227,7 +231,37 @@ func (s *AuthService) createUserLocked(in SignUpInput, role db.UserRole, emailVe
 	return user, nil
 }
 
+// InvitableStaffRole checks a requested staff role for an invitation. Admins
+// can't be invited (the first admin is bootstrapped); empty means mediator.
+func InvitableStaffRole(role string) (db.UserRole, error) {
+	switch db.UserRole(strings.ToLower(strings.TrimSpace(role))) {
+	case "", db.RoleMediator:
+		return db.RoleMediator, nil
+	case db.RoleSupport:
+		return db.RoleSupport, nil
+	default:
+		return "", errors.New("role must be mediator or support")
+	}
+}
+
+// invitationRole is the role an invitation grants.
+func invitationRole(inv *MediatorInvitation) db.UserRole {
+	if inv.Role == "" {
+		return db.RoleMediator
+	}
+	return inv.Role
+}
+
+// CreateMediatorInvitation invites a mediator. Kept for existing callers.
 func (s *AuthService) CreateMediatorInvitation(ctx context.Context, invitedBy uuid.UUID, email string) (string, time.Time, error) {
+	return s.CreateStaffInvitation(ctx, invitedBy, email, db.RoleMediator)
+}
+
+// CreateStaffInvitation invites someone to join as a mediator or support agent.
+func (s *AuthService) CreateStaffInvitation(ctx context.Context, invitedBy uuid.UUID, email string, role db.UserRole) (string, time.Time, error) {
+	if role != db.RoleMediator && role != db.RoleSupport {
+		return "", time.Time{}, errors.New("role must be mediator or support")
+	}
 	cleanEmail := strings.ToLower(strings.TrimSpace(email))
 	parsedEmail, err := mail.ParseAddress(cleanEmail)
 	if err != nil || parsedEmail.Address != cleanEmail {
@@ -236,7 +270,7 @@ func (s *AuthService) CreateMediatorInvitation(ctx context.Context, invitedBy uu
 
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
-		return "", time.Time{}, fmt.Errorf("generate mediator invitation token: %w", err)
+		return "", time.Time{}, fmt.Errorf("generate staff invitation token: %w", err)
 	}
 	token := hex.EncodeToString(tokenBytes)
 	tokenHash := hashInvitationToken(token)
@@ -256,6 +290,7 @@ func (s *AuthService) CreateMediatorInvitation(ctx context.Context, invitedBy uu
 	}
 	s.MediatorInvitations[tokenHash] = &MediatorInvitation{
 		Email:     cleanEmail,
+		Role:      role,
 		InvitedBy: invitedBy,
 		ExpiresAt: expiresAt,
 	}
@@ -276,18 +311,18 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	tokenHash := hashInvitationToken(strings.TrimSpace(token))
 	invitation, exists := s.MediatorInvitations[tokenHash]
 	if !exists || invitation.AcceptedAt != nil {
-		return nil, errors.New("invalid or already used mediator invitation")
+		return nil, errors.New("this invitation link is invalid or has already been used")
 	}
 	if time.Now().After(invitation.ExpiresAt) {
 		delete(s.MediatorInvitations, tokenHash)
-		return nil, errors.New("mediator invitation has expired")
+		return nil, errors.New("this invitation has expired; ask an admin for a new one")
 	}
 
 	user, err := s.createUserLocked(SignUpInput{
 		Email:    invitation.Email,
 		Password: password,
 		Name:     name,
-	}, db.RoleMediator, true)
+	}, invitationRole(invitation), true)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +331,7 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	return user, nil
 }
 
-// StaffMember is the admin-facing view of an admin or mediator account.
+// StaffMember is the admin-facing view of a staff account (admin, mediator or support).
 type StaffMember struct {
 	ID        uuid.UUID   `json:"id"`
 	Name      string      `json:"name"`
@@ -306,20 +341,21 @@ type StaffMember struct {
 	CreatedAt time.Time   `json:"createdAt"`
 }
 
-// PendingStaffInvitation is an unaccepted, unexpired mediator invitation.
+// PendingStaffInvitation is an unaccepted, unexpired staff invitation.
 type PendingStaffInvitation struct {
-	Email     string    `json:"email"`
-	InvitedBy uuid.UUID `json:"invitedBy"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	Email     string      `json:"email"`
+	Role      db.UserRole `json:"role"`
+	InvitedBy uuid.UUID   `json:"invitedBy"`
+	ExpiresAt time.Time   `json:"expiresAt"`
 }
 
-// ListStaff returns every admin and mediator account plus pending invitations.
+// ListStaff returns every staff account plus pending invitations.
 func (s *AuthService) ListStaff(_ context.Context) ([]StaffMember, []PendingStaffInvitation) {
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 	staff := make([]StaffMember, 0)
 	for _, u := range s.UsersByID {
-		if u.Role != db.RoleAdmin && u.Role != db.RoleMediator {
+		if !db.IsStaffRole(u.Role) {
 			continue
 		}
 		staff = append(staff, StaffMember{
@@ -337,21 +373,21 @@ func (s *AuthService) ListStaff(_ context.Context) ([]StaffMember, []PendingStaf
 	pending := make([]PendingStaffInvitation, 0)
 	for _, inv := range s.MediatorInvitations {
 		if inv.AcceptedAt == nil && inv.ExpiresAt.After(now) {
-			pending = append(pending, PendingStaffInvitation{Email: inv.Email, InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt})
+			pending = append(pending, PendingStaffInvitation{Email: inv.Email, Role: invitationRole(inv), InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt})
 		}
 	}
 	sort.Slice(pending, func(i, j int) bool { return pending[i].ExpiresAt.Before(pending[j].ExpiresAt) })
 	return staff, pending
 }
 
-// SetStaffActive deactivates or reactivates an admin or mediator. Deactivating
+// SetStaffActive deactivates or reactivates a staff account. Deactivating
 // signs them out everywhere at once. An admin cannot deactivate themselves,
 // and the last active admin can never be deactivated.
 func (s *AuthService) SetStaffActive(_ context.Context, actorID, targetID uuid.UUID, active bool) (*StaffMember, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	target, exists := s.UsersByID[targetID]
-	if !exists || (target.Role != db.RoleAdmin && target.Role != db.RoleMediator) {
+	if !exists || !db.IsStaffRole(target.Role) {
 		return nil, errors.New("staff member not found")
 	}
 	if !active {

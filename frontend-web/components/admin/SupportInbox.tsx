@@ -308,6 +308,22 @@ export function SupportInbox() {
                   </button>
                 </div>
               </div>
+
+              {ticket.activity && ticket.activity.length > 0 && (
+                <details className="px-4 pb-4 text-xs">
+                  <summary className="cursor-pointer font-mono text-micro uppercase tracking-wider text-ink/60">
+                    Staff activity ({ticket.activity.length})
+                  </summary>
+                  <ul className="mt-2 space-y-1 text-ink/70">
+                    {[...ticket.activity].reverse().map((event, i) => (
+                      <li key={`${event.at}-${i}`}>
+                        <span className="font-semibold text-ink">{event.staffName}</span> {event.action} ·{" "}
+                        <span className="font-mono text-micro text-ink/55">{fmtDate(event.at)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
             </>
           )}
         </div>

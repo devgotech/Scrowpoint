@@ -10,7 +10,8 @@ import (
 	"core-backend/internal/services"
 )
 
-// StaffHandler lets admins manage admin and mediator accounts. All routes are
+// StaffHandler lets admins manage staff accounts (admins, mediators and support
+// agents). All routes are
 // admin-only (enforced by the router).
 type StaffHandler struct {
 	authService    *services.AuthService

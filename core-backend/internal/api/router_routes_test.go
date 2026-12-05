@@ -41,6 +41,12 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create mediator: %v", err)
 	}
+	supportAgent, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-support@example.com", Password: "password-123", Name: "Router Support", Role: db.RoleSupport,
+	})
+	if err != nil {
+		t.Fatalf("create support agent: %v", err)
+	}
 	tokenMiddleware := middleware.NewAuthMiddleware("router-test-secret")
 	buyerToken, err := tokenMiddleware.GenerateToken(buyer, uuid.New(), time.Hour)
 	if err != nil {
@@ -53,6 +59,10 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	mediatorToken, err := tokenMiddleware.GenerateToken(mediator, uuid.New(), time.Hour)
 	if err != nil {
 		t.Fatalf("generate mediator token: %v", err)
+	}
+	supportToken, err := tokenMiddleware.GenerateToken(supportAgent, uuid.New(), time.Hour)
+	if err != nil {
+		t.Fatalf("generate support token: %v", err)
 	}
 
 	listings := services.NewListingService(auth)
@@ -102,6 +112,18 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"support inbox for admins", http.MethodGet, "/api/admin/support/tickets", "", adminToken, http.StatusOK},
 		{"support inbox closed to buyers", http.MethodGet, "/api/admin/support/tickets", "", buyerToken, http.StatusForbidden},
 		{"support inbox closed to mediators", http.MethodGet, "/api/admin/support/tickets", "", mediatorToken, http.StatusForbidden},
+		{"support inbox for support agents", http.MethodGet, "/api/admin/support/tickets", "", supportToken, http.StatusOK},
+		{"support agents open threads", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", supportToken, http.StatusNotFound},
+		{"support agents reply", http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", `{"text":""}`, supportToken, http.StatusBadRequest},
+		{"support agents set status", http.MethodPost, "/api/admin/support/tickets/SUP-1/status", `{"status":"closed"}`, supportToken, http.StatusNotFound},
+		{"support agent summary forbidden", http.MethodGet, "/api/admin/summary", "", supportToken, http.StatusForbidden},
+		{"support agent disputes forbidden", http.MethodGet, "/api/admin/disputes", "", supportToken, http.StatusForbidden},
+		{"support agent staff list forbidden", http.MethodGet, "/api/admin/staff", "", supportToken, http.StatusForbidden},
+		{"support agent invitations forbidden", http.MethodPost, "/api/admin/staff/invitations", `{"email":"x@example.com","role":"support"}`, supportToken, http.StatusForbidden},
+		{"support agent pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", supportToken, http.StatusForbidden},
+		{"support agent email stats forbidden", http.MethodGet, "/api/admin/email-stats", "", supportToken, http.StatusForbidden},
+		{"admins invite support agents", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-agent@example.com","role":"support"}`, adminToken, http.StatusCreated},
+		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
 		{"support thread not found", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", adminToken, http.StatusNotFound},
 		{"support reply needs text", http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", `{"text":""}`, adminToken, http.StatusBadRequest},
 		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837461"}`, "", http.StatusOK},
@@ -235,5 +257,21 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	}
 	if accepted := auth.UsersByEmail["accepted-mediator@example.com"]; accepted == nil || accepted.Role != db.RoleMediator {
 		t.Fatalf("invitation acceptance did not create a mediator account: %+v", accepted)
+	}
+
+	// A support invitation creates a support account through the same link.
+	supportInvite, _, err := auth.CreateStaffInvitation(context.Background(), admin.ID, "accepted-agent@example.com", db.RoleSupport)
+	if err != nil {
+		t.Fatalf("create support invitation: %v", err)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/api/auth/mediator-invitations/accept",
+		strings.NewReader(`{"token":"`+supportInvite+`","name":"Accepted Agent","password":"support-password-123"}`))
+	recorder = httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusCreated || !strings.Contains(recorder.Body.String(), `"role":"support"`) {
+		t.Fatalf("support invitation acceptance = %d %s", recorder.Code, recorder.Body.String())
+	}
+	if accepted := auth.UsersByEmail["accepted-agent@example.com"]; accepted == nil || accepted.Role != db.RoleSupport {
+		t.Fatalf("support invitation did not create a support account: %+v", accepted)
 	}
 }

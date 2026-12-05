@@ -11,8 +11,14 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 
+const STAFF_ROLE_LABELS: Record<string, string> = {
+  admin: "Admin",
+  mediator: "Mediator",
+  support: "Support agent",
+};
+
 /**
- * Admin-only list of admins and mediators. Deactivating someone signs them out
+ * Admin-only list of staff (admins, mediators, support agents). Deactivating someone signs them out
  * everywhere at once and returns their open cases to the unassigned queue.
  */
 export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }) {
@@ -94,8 +100,8 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
         <div>
           <h2 className="font-primary text-base font-bold tracking-[-0.03em]">Staff access</h2>
           <p className="mt-1 text-xs text-ink/65">
-            Admins and mediators who can work disputes. Deactivating someone signs them out
-            everywhere and returns their open cases to the queue.
+            Admins, mediators and support agents. Deactivating someone signs them out
+            everywhere and returns any open dispute cases to the queue.
           </p>
         </div>
         <ShieldCheck className="h-5 w-5 shrink-0 text-trust" aria-hidden="true" />
@@ -116,7 +122,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
                 <div className="flex items-center gap-2">
                   <span className="font-primary text-sm font-bold text-ink truncate">{member.name}</span>
                   <span className="font-mono text-caption uppercase tracking-wider bg-surface-muted text-ink/70 px-1.5 py-0.5">
-                    {member.role}
+                    {STAFF_ROLE_LABELS[member.role] ?? member.role}
                   </span>
                   {!member.isActive && (
                     <span className="font-mono text-caption uppercase tracking-wider bg-state-error/15 text-state-error-strong px-1.5 py-0.5">
@@ -159,7 +165,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
                 <div className="min-w-0">
                   <p className="font-mono text-xs text-ink truncate">{inv.email}</p>
                   <p className="text-meta text-ink/60">
-                    Expires {new Date(inv.expiresAt).toLocaleString("en-NG")}
+                    {STAFF_ROLE_LABELS[inv.role] ?? "Mediator"} · Expires {new Date(inv.expiresAt).toLocaleString("en-NG")}
                   </p>
                 </div>
                 <Button

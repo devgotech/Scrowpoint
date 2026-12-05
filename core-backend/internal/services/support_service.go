@@ -160,7 +160,7 @@ func (s *SupportService) GetMessages(ctx context.Context, sessionID string) ([]d
 
 	var ticketCopy *db.SupportTicket
 	if ticket != nil {
-		tc := *ticket
+		tc := customerTicketCopy(ticket)
 		ticketCopy = &tc
 	}
 	return out, ticketCopy, nil
@@ -284,7 +284,7 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 		response.AgentReply = &ackCopy
 	}
 
-	tc := *ticket
+	tc := customerTicketCopy(ticket)
 	um := customerCopy(userMsg)
 	response.Ticket = &tc
 	response.UserMessage = &um
@@ -319,6 +319,7 @@ func (s *SupportService) ListTickets(ctx context.Context, status string) []Suppo
 			continue
 		}
 		summary := SupportTicketSummary{SupportTicket: *ticket}
+		summary.Activity = nil // the list stays light; the thread has the history
 		for _, m := range s.messagesBySession[ticket.SessionID] {
 			if m.TicketID != ticket.TicketNumber {
 				continue
@@ -358,7 +359,7 @@ func (s *SupportService) GetTicketThread(ctx context.Context, ticketNumber strin
 			messages = append(messages, *m)
 		}
 	}
-	tc := *ticket
+	tc := staffTicketCopy(ticket)
 	return &tc, messages, nil
 }
 
@@ -398,12 +399,14 @@ func (s *SupportService) ReplyAsStaff(ctx context.Context, ticketNumber string, 
 	ticket.ClosedAt = nil
 	ticket.WaitingSince = nil
 	ticket.UpdatedAt = now
-	tc, rc := *ticket, *reply
+	recordTicketEvent(ticket, now, staffID, staffName, "replied")
+	tc, rc := staffTicketCopy(ticket), *reply
 	return &tc, &rc, nil
 }
 
-// SetTicketClosed closes a ticket, or reopens it for the support team.
-func (s *SupportService) SetTicketClosed(ctx context.Context, ticketNumber string, closed bool) (*db.SupportTicket, error) {
+// SetTicketClosed closes a ticket, or reopens it for the support team, and
+// records which staff member did it.
+func (s *SupportService) SetTicketClosed(ctx context.Context, ticketNumber string, closed bool, staffID uuid.UUID, staffName string) (*db.SupportTicket, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ticket, ok := s.ticketsByNumber[strings.ToUpper(strings.TrimSpace(ticketNumber))]
@@ -421,6 +424,42 @@ func (s *SupportService) SetTicketClosed(ctx context.Context, ticketNumber strin
 		ticket.WaitingSince = &now
 	}
 	ticket.UpdatedAt = now
-	tc := *ticket
+	action := "reopened"
+	if closed {
+		action = "closed"
+	}
+	recordTicketEvent(ticket, now, staffID, staffName, action)
+	tc := staffTicketCopy(ticket)
 	return &tc, nil
+}
+
+// maxTicketEvents bounds a ticket's activity history.
+const maxTicketEvents = 200
+
+func recordTicketEvent(ticket *db.SupportTicket, at time.Time, staffID uuid.UUID, staffName, action string) {
+	name := strings.TrimSpace(staffName)
+	if name == "" {
+		name = SupportTeamName
+	}
+	ticket.Activity = append(ticket.Activity, db.SupportTicketEvent{
+		At: at, StaffID: staffID.String(), StaffName: name, Action: action,
+	})
+	if extra := len(ticket.Activity) - maxTicketEvents; extra > 0 {
+		ticket.Activity = append([]db.SupportTicketEvent(nil), ticket.Activity[extra:]...)
+	}
+}
+
+// staffTicketCopy copies a ticket, including its own copy of the activity.
+func staffTicketCopy(ticket *db.SupportTicket) db.SupportTicket {
+	tc := *ticket
+	tc.Activity = append([]db.SupportTicketEvent(nil), ticket.Activity...)
+	return tc
+}
+
+// customerTicketCopy copies a ticket without the staff activity, which names
+// staff members and is not for customers.
+func customerTicketCopy(ticket *db.SupportTicket) db.SupportTicket {
+	tc := *ticket
+	tc.Activity = nil
+	return tc
 }

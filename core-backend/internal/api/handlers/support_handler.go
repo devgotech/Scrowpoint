@@ -333,7 +333,7 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 		return
 	}
 	if req.Close {
-		if closed, err := h.supportService.SetTicketClosed(r.Context(), ticket.TicketNumber, true); err == nil {
+		if closed, err := h.supportService.SetTicketClosed(r.Context(), ticket.TicketNumber, true, staffID, staffName); err == nil {
 			ticket = closed
 		}
 	}
@@ -359,7 +359,7 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 
 // SetTicketStatus handles POST /api/admin/support/tickets/{number}/status
 // {status: "closed" | "open"}.
-func (h *SupportHandler) SetTicketStatus(w http.ResponseWriter, r *http.Request, ticketNumber string) {
+func (h *SupportHandler) SetTicketStatus(w http.ResponseWriter, r *http.Request, ticketNumber string, staffID uuid.UUID, staffName string) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
@@ -371,7 +371,7 @@ func (h *SupportHandler) SetTicketStatus(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusBadRequest, `status must be "closed" or "open"`)
 		return
 	}
-	ticket, err := h.supportService.SetTicketClosed(r.Context(), ticketNumber, req.Status == services.SupportStatusClosed)
+	ticket, err := h.supportService.SetTicketClosed(r.Context(), ticketNumber, req.Status == services.SupportStatusClosed, staffID, staffName)
 	if err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return

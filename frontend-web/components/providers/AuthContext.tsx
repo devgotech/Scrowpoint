@@ -15,7 +15,14 @@ import { isProtectedPath } from "@/lib/protected-routes";
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
  */
-export type UserRole = "buyer" | "seller" | "mediator" | "admin";
+export type UserRole = "buyer" | "seller" | "mediator" | "support" | "admin";
+
+/** Maps a role from the API to a known role; anything unexpected is a buyer. */
+export function normalizeRole(role: unknown): UserRole {
+  return role === "seller" || role === "mediator" || role === "support" || role === "admin"
+    ? role
+    : "buyer";
+}
 export type OAuthProviderType = "google" | "facebook";
 
 export type KYCStatus =
@@ -78,6 +85,8 @@ export interface AuthContextValue {
   isAdmin: boolean;
   /** Convenience boolean for limited dispute-mediation access */
   isMediator: boolean;
+  /** Support agents can only use the support inbox. */
+  isSupport: boolean;
   /** True if the user has been fully approved for high-trust escrow actions */
   isKYCVerified: boolean;
   /** Manually refresh the authenticated user's profile */
@@ -142,12 +151,7 @@ function completeSignIn(
     id: responseUser.id,
     email: responseUser.email,
     name: responseUser.name ?? responseUser.full_name ?? fallbackName,
-    role:
-      responseUser.role === "seller" ||
-      responseUser.role === "mediator" ||
-      responseUser.role === "admin"
-        ? responseUser.role
-        : "buyer",
+    role: normalizeRole(responseUser.role),
     phone: responseUser.phone,
     avatarUrl: avatarUrl,
     kycStatus: isKYCStatus(responseUser.kycStatus)
@@ -264,10 +268,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
         id: fresh.id,
         email: fresh.email,
         name: fresh.name ?? fresh.full_name ?? saved.name ?? fresh.email,
-        role:
-          fresh.role === "seller" || fresh.role === "mediator" || fresh.role === "admin"
-            ? fresh.role
-            : "buyer",
+        role: normalizeRole(fresh.role),
         phone: fresh.phone ?? saved.phone,
         kycStatus: isKYCStatus(fresh.kycStatus)
           ? fresh.kycStatus
@@ -428,6 +429,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     const isAuthenticated = Boolean(user && user.id);
     const isAdmin = role === "admin";
     const isMediator = role === "mediator";
+    const isSupport = role === "support";
     const isKYCVerified = kycTier === "approved";
 
     return {
@@ -439,6 +441,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       isAuthenticated,
       isAdmin,
       isMediator,
+      isSupport,
       isKYCVerified,
       refreshUser: fetchCurrentUser,
       setUser,

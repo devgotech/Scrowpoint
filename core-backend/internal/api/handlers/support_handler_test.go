@@ -155,7 +155,7 @@ func TestStaffReplyIsEmailedToTheCustomer(t *testing.T) {
 	assertHandlerStatus(t, rec, http.StatusNotFound)
 	rec = httptest.NewRecorder()
 	h.SetTicketStatus(rec, httptest.NewRequest(http.MethodPost, "/api/admin/support/tickets/"+number+"/status",
-		strings.NewReader(`{"status":"open"}`)), number)
+		strings.NewReader(`{"status":"open"}`)), number, uuid.New(), "Ada Obi")
 	assertHandlerStatus(t, rec, http.StatusOK)
 }
 

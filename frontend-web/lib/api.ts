@@ -649,17 +649,23 @@ export interface AdminDisputeEvidenceResponseDTO {
   mediatorNotes?: string;
 }
 
+/** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */
+export type StaffRole = "admin" | "mediator" | "support";
+/** Roles an admin can invite someone to. */
+export type InvitableStaffRole = "mediator" | "support";
+
 export interface StaffMemberDTO {
   id: string;
   name: string;
   email: string;
-  role: "admin" | "mediator";
+  role: StaffRole;
   isActive: boolean;
   createdAt: string;
 }
 
 export interface PendingStaffInvitationDTO {
   email: string;
+  role: InvitableStaffRole;
   invitedBy: string;
   expiresAt: string;
 }
@@ -693,7 +699,7 @@ export const adminApi = {
       }
     ),
 
-  /** Admin only: admins, mediators, and pending mediator invitations. */
+  /** Admin only: staff accounts (admins, mediators, support agents) and pending invitations. */
   listStaff: () =>
     apiFetch<{ staff: StaffMemberDTO[]; pendingInvitations: PendingStaffInvitationDTO[] }>(
       "/api/admin/staff"
@@ -706,16 +712,17 @@ export const adminApi = {
       { method: "POST" }
     ),
 
-  /** Admin only: cancel an unaccepted mediator invitation. */
+  /** Admin only: cancel an unaccepted staff invitation. */
   revokeMediatorInvitation: (email: string) =>
     apiFetch<{ revoked: boolean }>("/api/admin/staff/invitations/revoke", {
       method: "POST",
       body: JSON.stringify({ email }),
     }),
 
-  createMediatorInvitation: (payload: { email: string }) =>
-    apiFetch<{ token: string; email: string; expiresAt: string }>(
-      "/api/admin/mediators/invitations",
+  /** Admin only: invite a mediator (default) or a support agent. */
+  createMediatorInvitation: (payload: { email: string; role?: InvitableStaffRole }) =>
+    apiFetch<{ token: string; email: string; role: InvitableStaffRole; expiresAt: string }>(
+      "/api/admin/staff/invitations",
       {
         method: "POST",
         body: JSON.stringify(payload),
@@ -1021,6 +1028,15 @@ export interface SupportTicketDTO {
   closedAt?: string;
   createdAt: string;
   updatedAt: string;
+  /** Staff only: who replied, closed or reopened, oldest first. */
+  activity?: SupportTicketEventDTO[];
+}
+
+export interface SupportTicketEventDTO {
+  at: string;
+  staffId: string;
+  staffName: string;
+  action: "replied" | "closed" | "reopened";
 }
 
 export interface SupportMessageDTO {
