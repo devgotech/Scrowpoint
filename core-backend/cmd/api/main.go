@@ -137,7 +137,7 @@ func main() {
 	} else if env == "production" {
 		log.Println("[INFO] Production mode active: Automatic admin account seeding is disabled.")
 	}
-	if err := persistState(context.Background()); err != nil {
+	if err := services.PersistWithRetry(context.Background(), persistState, 5, 2*time.Second); err != nil {
 		log.Fatalf("[FATAL] Initial PostgreSQL application state save failed: %v", err)
 	}
 
