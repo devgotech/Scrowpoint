@@ -1,0 +1,83 @@
+name: Bug report
+description: Something in Scrowpoint is broken or behaves wrongly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not include passwords, codes, card or bank details, ID numbers or other personal data.**
+        Security problems go to security@scrowpoint.com instead of a public issue.
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Where did it happen?
+      options:
+        - Production (scrowpoint.com)
+        - Staging (staging.scrowpoint.com)
+        - Local development
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Sign-up, sign-in or account recovery
+        - Two-step sign-in (2FA)
+        - Identity check (Smile ID)
+        - Marketplace or listings
+        - Escrow, orders or trade chat
+        - Payments, payouts or Paystack
+        - Disputes or evidence uploads
+        - Emails
+        - Admin or mediator tools
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to /register
+        2. Fill in the form and stop at the email-code step
+        3. Refresh and sign up again with the same email
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any error message shown on screen.
+    validations:
+      required: true
+
+  - type: input
+    id: when
+    attributes:
+      label: When did it happen?
+      description: Date and time with timezone (helps find it in the logs), e.g. 2026-12-05 14:30 WAT.
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: e.g. iPhone 15, Safari / Windows 11, Chrome 131
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else
+      description: Blur out names, emails, phone numbers and amounts.

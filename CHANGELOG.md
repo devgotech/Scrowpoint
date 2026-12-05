@@ -6,6 +6,13 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **GitHub issue templates**: bug report and feature request forms (environment, area, steps, priority); blank issues are off and security reports point to `security@scrowpoint.com`.
+
+---
+
+## [2.10.0] — 2026-12-05
+### Resumable sign-ups, per-category email, Swagger docs and safer deploys
+
 - **An unfinished sign-up can be started again**: someone who left at the email-code step (for example after a refresh) can sign up again with the same email instead of being told the account exists. The new details and password replace the old ones and any earlier session is ended. This only applies while the email is unverified and the account has no verified identity, legal name, 2FA, Google/Facebook link or admin/mediator role; otherwise the email stays taken.
 - **Signing in to an unverified account goes to the email-code step**: password and 2FA sign-ins send a fresh code and finish at the code screen, then continue into the app.
 - **Password reset no longer shows a fake "verified" account**: the success button used a demo sign-in that made a local, verified-looking user until the next refresh. It now goes to the sign-in page with the email filled in. Completing a reset from the emailed link marks the email as verified and signs out every other session. The frontend also no longer keeps a stale "verified" flag when the server says the email is unverified.
