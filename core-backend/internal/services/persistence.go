@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -495,8 +496,13 @@ type stateWriter interface {
 	SaveServiceStates(context.Context, map[string][]byte) error
 }
 
+// NewStatePersistFunc returns a function that saves the services' state. It
+// remembers what it last saved and writes only the sections that changed, so a
+// request that changes nothing (most reads) makes no database call. The first
+// call writes everything.
 func NewStatePersistFunc(store stateWriter, services PersistentServices) func(context.Context) error {
 	var mu sync.Mutex
+	saved := make(map[string][sha256.Size]byte)
 	return func(ctx context.Context) error {
 		mu.Lock()
 		defer mu.Unlock()
@@ -504,7 +510,25 @@ func NewStatePersistFunc(store stateWriter, services PersistentServices) func(co
 		if err != nil {
 			return err
 		}
-		return store.SaveServiceStates(ctx, states)
+		changed := make(map[string][]byte)
+		sums := make(map[string][sha256.Size]byte, len(states))
+		for name, payload := range states {
+			sum := sha256.Sum256(payload)
+			sums[name] = sum
+			if previous, ok := saved[name]; !ok || previous != sum {
+				changed[name] = payload
+			}
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		if err := store.SaveServiceStates(ctx, changed); err != nil {
+			return err
+		}
+		for name := range changed {
+			saved[name] = sums[name]
+		}
+		return nil
 	}
 }
 
