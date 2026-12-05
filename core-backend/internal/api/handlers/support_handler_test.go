@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -23,7 +24,9 @@ func newTestSupportHandler(t *testing.T) (*SupportHandler, *recordingMailer) {
 	t.Setenv("SUPPORT_INBOX_EMAIL", "help@scrowpoint.test")
 	t.Setenv("FRONTEND_BASE_URL", "https://app.scrowpoint.test")
 	mailer := &recordingMailer{}
-	return NewSupportHandler(services.NewSupportService()).WithMailer(mailer), mailer
+	h := NewSupportHandler(services.NewSupportService()).WithMailer(mailer)
+	h.dispatch = func(send func()) { send() } // run sends inline so tests can inspect them
+	return h, mailer
 }
 
 func postSupport(t *testing.T, h *SupportHandler, path, body string, viewer *SupportViewer) *httptest.ResponseRecorder {
@@ -154,4 +157,49 @@ func TestStaffReplyIsEmailedToTheCustomer(t *testing.T) {
 	h.SetTicketStatus(rec, httptest.NewRequest(http.MethodPost, "/api/admin/support/tickets/"+number+"/status",
 		strings.NewReader(`{"status":"open"}`)), number)
 	assertHandlerStatus(t, rec, http.StatusOK)
+}
+
+// slowMailer blocks every send until release is closed, then reports whether
+// the send's context was still usable.
+type slowMailer struct {
+	release chan struct{}
+	results chan error
+}
+
+func (m *slowMailer) DeliverEmail(r *http.Request, _ services.EmailMessage) (bool, error) {
+	<-m.release
+	m.results <- r.Context().Err()
+	return false, nil
+}
+
+func TestSupportRepliesBeforeTheEmailIsSent(t *testing.T) {
+	t.Setenv("SUPPORT_INBOX_EMAIL", "help@scrowpoint.test")
+	mailer := &slowMailer{release: make(chan struct{}), results: make(chan error, 4)}
+	h := NewSupportHandler(services.NewSupportService()).WithMailer(mailer) // real background dispatch
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		done <- postSupport(t, h, "/api/support/tickets",
+			`{"sessionId":"slow-mail-session-000000000001","message":"Hello","userEmail":"guest@example.com"}`, nil)
+	}()
+	select {
+	case rec := <-done:
+		assertHandlerStatus(t, rec, http.StatusCreated)
+	case <-time.After(2 * time.Second):
+		t.Fatal("the ticket response waited for the email to be sent")
+	}
+
+	// The response is written (so the request's context is gone), yet both
+	// sends (team alert and receipt) still run with a live context.
+	close(mailer.release)
+	for i := 0; i < 2; i++ {
+		select {
+		case err := <-mailer.results:
+			if err != nil {
+				t.Fatalf("send %d ran with a cancelled context: %v", i+1, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("send %d never ran", i+1)
+		}
+	}
 }

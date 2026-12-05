@@ -17,6 +17,10 @@ import { cn } from "@/lib/utils";
  */
 
 type Filter = SupportTicketStatus | "all";
+/** How often the open ticket and the ticket list refresh while visible. */
+const THREAD_POLL_MS = 4000;
+const LIST_POLL_MS = 10000;
+
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "open", label: "Waiting on us" },
   { value: "answered", label: "Answered" },
@@ -83,9 +87,13 @@ export function SupportInbox() {
     return () => window.clearTimeout(t);
   }, []);
 
+  // Refresh often while the page is visible, so new tickets and customer
+  // messages show up within seconds; skip it while the tab is in the background.
   useEffect(() => {
     const first = window.setTimeout(() => void loadList(filter), 0);
-    const timer = window.setInterval(() => void loadList(filter), 30000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadList(filter);
+    }, LIST_POLL_MS);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
@@ -95,7 +103,9 @@ export function SupportInbox() {
   useEffect(() => {
     if (!selected) return;
     const first = window.setTimeout(() => void loadThread(selected), 0);
-    const timer = window.setInterval(() => void loadThread(selected), 15000);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadThread(selected);
+    }, THREAD_POLL_MS);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(timer);
@@ -114,10 +124,8 @@ export function SupportInbox() {
     setReply("");
     setNotice(
       res.data.emailed
-        ? `Reply sent to the chat and emailed to ${ticket.userEmail}.`
-        : ticket.userEmail
-          ? "Reply added to the chat, but the email failed. The customer will see it next time they open the chat."
-          : "Reply added to the chat. This customer left no email, so they'll only see it in the chat."
+        ? `Reply sent to the chat. An email copy is on its way to ${ticket.userEmail}.`
+        : "Reply added to the chat. This customer left no email, so they'll only see it in the chat."
     );
     await Promise.all([loadThread(ticket.ticketNumber), loadList(filter)]);
   };
