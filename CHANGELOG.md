@@ -6,6 +6,11 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+---
+
+## [2.11.0] — 2026-12-05
+### Customer support desk, support agents and faster email
+
 - **Customer support reaches real people**: the support chat used to answer with canned replies ("A Senior Escrow Officer has received your inquiry… under 3 minutes") while no one was told about the ticket. Now:
   - Each new ticket emails the support inbox (`SUPPORT_INBOX_EMAIL`, default `support@scrowpoint.com`), and follow-ups do too, at most every 10 minutes per ticket. The customer gets a "we've received your message" email with the ticket number.
   - Admins read and answer tickets in the new **Support inbox** (`/admin/support`, linked from the admin dashboard and from each alert email). Replies appear in the customer's chat and are emailed to them; tickets can be closed and reopened.
