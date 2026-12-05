@@ -6,6 +6,10 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **An unfinished sign-up can be started again**: someone who left at the email-code step (for example after a refresh) can sign up again with the same email instead of being told the account exists. The new details and password replace the old ones and any earlier session is ended. This only applies while the email is unverified and the account has no verified identity, legal name, 2FA, Google/Facebook link or admin/mediator role; otherwise the email stays taken.
+- **Signing in to an unverified account goes to the email-code step**: password and 2FA sign-ins send a fresh code and finish at the code screen, then continue into the app.
+- **Password reset no longer shows a fake "verified" account**: the success button used a demo sign-in that made a local, verified-looking user until the next refresh. It now goes to the sign-in page with the email filled in. Completing a reset from the emailed link marks the email as verified and signs out every other session. The frontend also no longer keeps a stale "verified" flag when the server says the email is unverified.
+
 - **Deploys no longer fail on a state-save collision**: during a Render deploy the old and new instances can save at the same time; each save wrote the service sections in random order, so Postgres could cancel one as a deadlock and the new instance exited ("Initial PostgreSQL application state save failed"). Sections are now saved in a fixed order, the start-up save retries up to 5 times with increasing pauses, and database errors now include Postgres's own message.
 
 - **Email architecture** ([context_docs/7_email_architecture.md](context_docs/7_email_architecture.md)): the plan for inboxes on `scrowpoint.com` (Workspace/Zoho) and automated senders on `mail.scrowpoint.com` (Resend).

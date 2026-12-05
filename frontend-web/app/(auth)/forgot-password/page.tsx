@@ -51,7 +51,7 @@ function ForgotPasswordForm({
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialToken = searchParams.get("token") ?? "";
-  const { requestPasswordReset, resetPasswordWithToken, login } = useAuth();
+  const { requestPasswordReset, resetPasswordWithToken } = useAuth();
 
   const [step, setStep] = useState<RecoveryStep>(
     initialToken ? "verify_and_reset" : "request"
@@ -584,16 +584,17 @@ function ForgotPasswordForm({
                   variant="default"
                   size="lg"
                   onClick={() => {
-                    login(email, email.split("@")[0], "seller");
+                    // Sign in for real with the new password (the reset signs
+                    // out every device and doesn't start a session itself).
                     if (onResetSuccess) {
                       onResetSuccess(email);
                     } else {
-                      router.push("/marketplace");
+                      router.push(`/login?email=${encodeURIComponent(email)}`);
                     }
                   }}
                   className="w-full h-12 rounded-full text-xs font-semibold gap-2"
                 >
-                  <span>Sign In Now &amp; Open Vault</span>
+                  <span>Sign in with your new password</span>
                   <ArrowRight className="h-4 w-4" />
                 </Button>
 

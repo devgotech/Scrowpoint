@@ -105,7 +105,73 @@ func (s *AuthService) SignUp(ctx context.Context, in SignUpInput) (*db.User, err
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	email := strings.ToLower(strings.TrimSpace(in.Email))
+	if existing, exists := s.UsersByEmail[email]; exists && s.canResumeSignUpLocked(existing) {
+		return s.resumeSignUpLocked(existing, in)
+	}
 	return s.createUserLocked(in, in.Role, false)
+}
+
+// canResumeSignUpLocked reports whether signing up again with this account's
+// email may take the account over. That is only allowed while the account has
+// never proven it owns the inbox and has nothing worth protecting: someone
+// who stopped at the email-code step (or typed an email that isn't theirs)
+// can start again instead of being told the account already exists.
+func (s *AuthService) canResumeSignUpLocked(user *db.User) bool {
+	if user.EmailVerifiedAt != nil || user.IsSuspended {
+		return false
+	}
+	if user.Role != db.RoleBuyer && user.Role != db.RoleSeller {
+		return false
+	}
+	if user.KYCStatus == db.KYCApproved || user.LegalName != "" {
+		return false
+	}
+	if state := s.TwoFactor[user.ID]; state != nil && state.Enabled {
+		return false
+	}
+	for _, linked := range s.GoogleAccounts {
+		if linked == user.ID {
+			return false
+		}
+	}
+	for _, linked := range s.FacebookAccounts {
+		if linked == user.ID {
+			return false
+		}
+	}
+	return true
+}
+
+// resumeSignUpLocked gives an unverified account the details from a new
+// sign-up and ends its old sessions. The caller then sends a fresh email code;
+// the account stays unverified until that code is entered.
+func (s *AuthService) resumeSignUpLocked(user *db.User, in SignUpInput) (*db.User, error) {
+	if in.Password == "" || strings.TrimSpace(in.Name) == "" {
+		return nil, errors.New("email, password, and name are required")
+	}
+	if len(in.Password) < 8 {
+		return nil, errors.New("password must be at least 8 characters long")
+	}
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, errors.New("failed to hash password")
+	}
+	role := in.Role
+	if role != db.RoleSeller {
+		role = db.RoleBuyer
+	}
+	now := time.Now()
+	user.PasswordHash = string(hashedPassword)
+	user.Name = strings.TrimSpace(in.Name)
+	user.Phone = strings.TrimSpace(in.Phone)
+	user.Location = strings.TrimSpace(in.Location)
+	user.Role = role
+	user.TermsAcceptedAt = in.TermsAcceptedAt
+	user.TermsVersion = in.TermsVersion
+	user.UpdatedAt = now
+	s.revokeAllSessionsLocked(user.ID)
+	return user, nil
 }
 
 func (s *AuthService) createUserLocked(in SignUpInput, role db.UserRole, emailVerified bool) (*db.User, error) {
@@ -794,8 +860,15 @@ func (s *AuthService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 		return errors.New("failed to hash new password")
 	}
 
+	now := time.Now()
 	user.PasswordHash = string(hashedPassword)
-	user.UpdatedAt = time.Now()
+	user.UpdatedAt = now
+	// The reset link was opened from this inbox, which proves the address.
+	if user.EmailVerifiedAt == nil {
+		user.EmailVerifiedAt = &now
+	}
+	// Whoever had the old password is signed out on every device.
+	s.revokeAllSessionsLocked(user.ID)
 
 	delete(s.TokensByValue, tokenStr)
 	return nil

@@ -134,6 +134,14 @@ export function AuthForm({
   const router = useRouter();
   const [regStage, setRegStage] = useState<RegistrationStage>("credentials");
   const [email, setEmail] = useState("");
+  // Prefill the email when arriving from a link such as /login?email=… (sent
+  // there after a password reset). Read after mount so server and client match.
+  useEffect(() => {
+    const fromLink = new URLSearchParams(window.location.search).get("email");
+    if (!fromLink) return;
+    const timer = window.setTimeout(() => setEmail((current) => current || fromLink.slice(0, 254)), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -164,6 +172,27 @@ export function AuthForm({
     setUser,
     user,
   } = useAuth();
+
+  /**
+   * The account is signed in but its email was never confirmed (for example,
+   * sign-up was left at the code step). Send a fresh code and show the code
+   * step; once confirmed, sign-in continues into the app.
+   */
+  const continueAtEmailCodeStep = async (authenticatedEmail: string) => {
+    try {
+      const previewCode = await resendVerificationEmail();
+      setResendCooldown(60);
+      if (previewCode && /^\d{6}$/.test(previewCode)) {
+        setOtpDigits(previewCode.split(""));
+        setOtpStatusBanner(`Development email preview code: ${previewCode}. Configure SMTP to send email.`);
+      } else {
+        setOtpStatusBanner(`Confirm your email to finish signing in. We sent a 6-digit code to ${authenticatedEmail}.`);
+      }
+    } catch {
+      setOtpStatusBanner(`Confirm your email to finish signing in. Use "Resend code" to get a code at ${authenticatedEmail}.`);
+    }
+    setRegStage("verify_email_otp");
+  };
 
   const continueAfterLogin = (authenticatedEmail: string, authenticatedRole: UserRole) => {
     if (onSubmitSuccess) {
@@ -449,6 +478,13 @@ export function AuthForm({
       });
       setIsLoading(false);
 
+      // Signing in to an account whose email was never confirmed (for example
+      // someone who left sign-up at the code step) continues with the code step.
+      if (mode === "login" && typeof backendUser.emailVerifiedAt !== "string") {
+        await continueAtEmailCodeStep(authenticatedEmail);
+        return;
+      }
+
       if (mode === "register") {
         setResendCooldown(60);
         const previewCode = payload.data?.verificationCodePreview;
@@ -520,6 +556,10 @@ export function AuthForm({
       } else {
         await verifyEmailToken(code);
       }
+      if (mode === "login" && user) {
+        continueAfterLogin(user.email, user.role);
+        return;
+      }
       setRegStage("onboarding_ready");
     } catch (error) {
       setErrorMessage(
@@ -557,6 +597,10 @@ export function AuthForm({
         onCancel={() => setMfaToken(null)}
         onSignedIn={(signedIn) => {
           setMfaToken(null);
+          if (!signedIn.emailVerifiedAt) {
+            void continueAtEmailCodeStep(signedIn.email);
+            return;
+          }
           continueAfterLogin(signedIn.email, signedIn.role);
         }}
       />
@@ -626,7 +670,7 @@ export function AuthForm({
       {/* =====================================================================
           STAGE 2 (REGISTER): EMAIL OTP VERIFICATION (`POST /api/auth/verify-email`)
           ===================================================================== */}
-      {mode === "register" && regStage === "verify_email_otp" && (
+      {regStage === "verify_email_otp" && (
         <div className="space-y-5">
           <div className="space-y-2 text-center pb-5 border-b border-ink-faint">
             <div className="mx-auto flex h-10 w-10 items-center justify-center bg-ink text-white">
@@ -849,7 +893,7 @@ export function AuthForm({
       {/* =====================================================================
           STAGE 1: LOGIN OR MANUAL REGISTRATION CREDENTIALS
           ===================================================================== */}
-      {(mode === "login" || regStage === "credentials") && (
+      {regStage === "credentials" && (
         <>
           {/* Form Header */}
           <div className="space-y-2 text-center pb-6 border-b border-ink-faint">

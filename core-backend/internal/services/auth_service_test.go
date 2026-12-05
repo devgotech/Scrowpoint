@@ -33,6 +33,10 @@ func TestSignUpNormalizesAccountAndRejectsDuplicateEmail(t *testing.T) {
 		t.Errorf("stored password is not a valid hash: %v", err)
 	}
 
+	// Once the email is verified, the address is taken. (An unverified
+	// sign-up can be resumed; see signup_resume_test.go.)
+	verifiedAt := user.CreatedAt
+	user.EmailVerifiedAt = &verifiedAt
 	if _, err := service.SignUp(ctx, SignUpInput{
 		Email:    "buyer@example.com",
 		Password: "different-123",

@@ -274,7 +274,9 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
           : isKYCStatus(fresh.kyc_tier)
             ? fresh.kyc_tier
             : saved.kycStatus ?? "pending",
-        emailVerifiedAt: fresh.emailVerifiedAt ?? saved.emailVerifiedAt ?? null,
+        // The server is the only source of truth: it leaves the field out when
+        // the email isn't verified, so never fall back to an old local value.
+        emailVerifiedAt: fresh.emailVerifiedAt ?? null,
       });
     } catch (error) {
       console.error("Unable to refresh the authenticated user.", error);
@@ -388,8 +390,12 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     async (token: string, newPassword: string) => {
       const result = await authApi.resetPassword({ token, newPassword });
       if (!result.ok) throw new Error(result.error || "Unable to reset the password.");
+      // The server has signed this account out everywhere; drop any local
+      // signed-in state so the page doesn't show a session that no longer exists.
+      setUser(null);
+      clearAuthSession();
     },
-    []
+    [setUser]
   );
 
   const logout = useCallback(async () => {
