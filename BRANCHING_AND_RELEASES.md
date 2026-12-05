@@ -40,6 +40,44 @@ it is read at build time. This same-origin path is what lets the httpOnly
 3. Test on `staging.scrowpoint.com`, then open a PR from `staging` to `main`.
    **Quality Gates** and CodeQL run on it; review the diff yourself and merge
    once it is green, using **Create a merge commit**.
+4. Create a GitHub release for what just reached production (see
+   [Releases](#releases) below).
+
+## Releases
+
+A release is a git tag (`v2.10.0`) on a commit on `main` plus a page of notes.
+It records exactly what is live, so you can compare versions
+(`git diff v2.9.0 v2.10.0`) or roll back to a known-good tag. It does not deploy
+anything: Render and Vercel already deploy every change to `main`.
+
+Create one **every time a `staging` → `main` PR is merged**, and after a hotfix
+reaches `main`:
+
+1. Pick the version (`MAJOR.MINOR.PATCH`): **patch** for fixes only, **minor**
+   for new features, **major** for breaking changes, such as API changes that
+   break existing clients.
+2. On `dev`, move the `## [Unreleased]` entries in `CHANGELOG.md` under a new
+   heading, `## [X.Y.Z] — YYYY-MM-DD`, with a one-line `###` summary. Leave an
+   empty `## [Unreleased]` above it. Commit and push; it reaches `main` with the
+   next promotion.
+3. Create the release on `main`'s merge commit (use the **full** commit hash;
+   the API rejects short ones):
+
+   ```bash
+   git fetch origin
+   awk '/^## \[X\.Y\.Z\]/{f=1;next} f&&/^## \[/{exit} f' CHANGELOG.md | sed '/^---$/d' > notes.md
+   gh release create vX.Y.Z --target "$(git rev-parse origin/main)" \
+     --title "vX.Y.Z — <summary>" --notes-file notes.md --latest
+   ```
+
+   Or on GitHub: **Releases → Draft a new release**, type the new tag, set the
+   target to `main`, paste the changelog section and publish.
+4. Check that the tag points at the merge commit that is live
+   (`git rev-list -n1 vX.Y.Z` should equal `git rev-parse origin/main`) and
+   that `https://api.scrowpoint.com/health` returns 200.
+
+Never move or delete a published tag; if a release is wrong, publish the next
+patch version.
 
 ### Always merge promotions with a merge commit, never squash
 
