@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -69,7 +70,7 @@ func (p *Postgres) LoadServiceStates(ctx context.Context) (map[string][]byte, er
 		SELECT service_name, payload
 		FROM application_service_state`)
 	if err != nil {
-		return nil, errors.New("load PostgreSQL application state")
+		return nil, fmt.Errorf("load PostgreSQL application state: %w", err)
 	}
 	defer rows.Close()
 
@@ -78,38 +79,53 @@ func (p *Postgres) LoadServiceStates(ctx context.Context) (map[string][]byte, er
 		var name string
 		var payload []byte
 		if err := rows.Scan(&name, &payload); err != nil {
-			return nil, errors.New("read PostgreSQL application state")
+			return nil, fmt.Errorf("read PostgreSQL application state: %w", err)
 		}
 		states[name] = payload
 	}
 	if err := rows.Err(); err != nil {
-		return nil, errors.New("iterate PostgreSQL application state")
+		return nil, fmt.Errorf("iterate PostgreSQL application state: %w", err)
 	}
 	return states, nil
 }
 
+// SaveServiceStates upserts every service's state in one transaction. Rows are
+// written in a fixed (sorted) order: during a deploy the old and the new
+// instance can save at the same time, and writing the same rows in different
+// orders makes Postgres cancel one of them as a deadlock.
 func (p *Postgres) SaveServiceStates(ctx context.Context, states map[string][]byte) error {
 	tx, err := p.Pool.BeginTx(ctx, nil)
 	if err != nil {
-		return errors.New("begin PostgreSQL application-state transaction")
+		return fmt.Errorf("begin PostgreSQL application-state transaction: %w", err)
 	}
 	defer tx.Rollback()
 
-	for name, payload := range states {
+	for _, name := range sortedStateNames(states) {
+		payload := states[name]
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO application_service_state (service_name, payload, updated_at)
 			VALUES ($1, $2::jsonb, NOW())
 			ON CONFLICT (service_name) DO UPDATE
 			SET payload = EXCLUDED.payload, updated_at = NOW()`, name, string(payload)); err != nil {
-			return fmt.Errorf("save PostgreSQL state for %s", name)
+			return fmt.Errorf("save PostgreSQL state for %s: %w", name, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return errors.New("commit PostgreSQL application-state transaction")
+		return fmt.Errorf("commit PostgreSQL application-state transaction: %w", err)
 	}
 	return nil
 }
 
 func (p *Postgres) Close() error {
 	return p.Pool.Close()
+}
+
+// sortedStateNames returns the service names in a stable order.
+func sortedStateNames(states map[string][]byte) []string {
+	names := make([]string, 0, len(states))
+	for name := range states {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
