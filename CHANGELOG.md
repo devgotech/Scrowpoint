@@ -15,6 +15,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - New staff endpoints: `GET /api/admin/support/tickets`, `GET /api/admin/support/tickets/{n}`, `POST …/{n}/reply`, `POST …/{n}/status`.
 - **Help centre at `/support`**: common questions (escrow, the 48-hour inspection, payouts, disputes, identity checks, sign-in problems), "Start a chat", email, and security contact. Linked from every footer and from the chat, whose quick links now open these answers instead of sending them as tickets.
 - **Dependency security updates**: `golang.org/x/crypto` 0.31.0 → 0.59.0 (fixes 16 advisories in its `ssh` packages, 7 critical), `minimatch` 11.0.10, the weekly Go and frontend minor/patch updates, GitHub Actions `checkout`/`setup-*` v7, and higher minimum versions for `uvicorn`, `pillow`, `python-multipart`, `python-dotenv` and `PyJWT` in the media service.
+- **Go 1.27 and Python 3.15**: the API image builds on `golang:1.27-alpine` and the media service on `python:3.15-slim`; CI (Quality Gates and CodeQL) now tests with the same versions, so production never runs a version CI skipped.
 - **API services move to Frankfurt**: `render.yaml` sets `region: frankfurt` (next to the Neon database in London and closer to users in Nigeria); see [context_docs/8_render_region_move.md](context_docs/8_render_region_move.md).
 
 ---
