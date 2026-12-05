@@ -110,6 +110,12 @@ export function MinimalistAuthFooter({ className, onHelpClick }: MinimalistAuthF
           >
             Escrow Rules
           </Link>
+          <Link
+            href="/support"
+            className="hover:text-accent-orange hover:opacity-100 transition-colors duration-150"
+          >
+            Support
+          </Link>
         </div>
 
         {/* Right: Language/Locale Selector & Help Trigger */}

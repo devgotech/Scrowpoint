@@ -10,7 +10,6 @@ import (
 	"core-backend/internal/api/docs"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
-	"core-backend/internal/db"
 	"core-backend/internal/services"
 )
 
@@ -263,13 +262,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Customer Support Live Chat Tickets & Messages
+	// Customer support chat. Guests can use it; a signed-in customer's ticket
+	// takes its name and email from their account.
 	if path == "/api/support/messages" {
-		rt.supportHandler.HandleSupportMessages(w, r)
+		rt.supportHandler.HandleSupportMessages(w, r, rt.supportViewer(r))
 		return
 	}
 	if path == "/api/support/tickets" {
-		rt.supportHandler.CreateSupportTicket(w, r)
+		rt.supportHandler.CreateSupportTicket(w, r, rt.supportViewer(r))
 		return
 	}
 
@@ -505,20 +505,9 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.GetDispute(w, r)
 
 		case strings.HasPrefix(path, "/api/admin/"):
-			allowedRoles := []db.UserRole{db.RoleAdmin}
-			isMediatorRoute := (path == "/api/admin/disputes" && r.Method == http.MethodGet) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
-					parts[4] == "evidence" && r.Method == http.MethodGet) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" &&
-					parts[4] == "verdict" && r.Method == http.MethodPost) ||
-				(len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" &&
-					parts[4] == "decide" && r.Method == http.MethodPost)
-			if isMediatorRoute {
-				allowedRoles = append(allowedRoles, db.RoleMediator)
-			}
-			middleware.RequireRole(allowedRoles...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			middleware.RequirePermission(adminRoutePermission(path, r.Method, parts))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
-				case path == "/api/admin/mediators/invitations":
+				case path == "/api/admin/mediators/invitations" || path == "/api/admin/staff/invitations":
 					rt.authHandler.CreateMediatorInvitation(w, r, userID)
 				case rt.staffHandler != nil && path == "/api/admin/staff":
 					rt.staffHandler.ListStaff(w, r)
@@ -530,6 +519,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, true)
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
+				case path == "/api/admin/support/tickets":
+					rt.supportHandler.ListTickets(w, r)
+				case len(parts) == 5 && parts[2] == "support" && parts[3] == "tickets":
+					rt.supportHandler.GetTicket(w, r, parts[4])
+				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "reply":
+					rt.supportHandler.ReplyToTicket(w, r, parts[4], userID, rt.staffName(r, userID))
+				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "status":
+					rt.supportHandler.SetTicketStatus(w, r, parts[4], userID, rt.staffName(r, userID))
 				case path == "/api/admin/disputes" && r.Method == http.MethodGet:
 					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
@@ -584,6 +581,45 @@ var kycHandoffAllowedPaths = map[string]bool{
 	"/api/kyc/history":         true,
 	"/api/kyc/smile/session":   true,
 	"/api/kyc/smile/submitted": true,
+}
+
+// supportViewer returns the signed-in customer for the support chat, or nil
+// for guests. Sessions that are only half signed in (waiting for a 2FA code)
+// or limited to the phone identity check count as guests.
+func (rt *Router) supportViewer(r *http.Request) *handlers.SupportViewer {
+	claims := rt.jwtMw.OptionalClaims(r)
+	if claims == nil || rt.authHandler.IsMFAPendingSession(claims.SessionID) || rt.authHandler.IsKYCOnlySession(claims.SessionID) {
+		return nil
+	}
+	user, err := rt.authHandler.LookupUser(r.Context(), claims.UserID)
+	if err != nil {
+		return nil
+	}
+	return &handlers.SupportViewer{UserID: user.ID, Email: user.Email, Name: user.Name}
+}
+
+// adminRoutePermission is the permission an /api/admin/... route needs.
+// Anything not listed here is administration (admins only).
+func adminRoutePermission(path, method string, parts []string) middleware.Permission {
+	switch {
+	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
+		return middleware.PermSupport
+	case path == "/api/admin/disputes" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost:
+		return middleware.PermDisputes
+	default:
+		return middleware.PermAdmin
+	}
+}
+
+// staffName is the display name of the staff member replying to a ticket.
+func (rt *Router) staffName(r *http.Request, userID uuid.UUID) string {
+	if user, err := rt.authHandler.LookupUser(r.Context(), userID); err == nil {
+		return user.Name
+	}
+	return ""
 }
 
 // hasSessionCredentials reports whether a request carries sign-in credentials:

@@ -117,8 +117,8 @@ exists on its branch, which it now does on all three branches.
 
 If the dependency audit fails, update the flagged package (`go get <module>@latest`,
 `npm audit fix`, or raise the `requirements.txt` minimum), or wait for
-Dependabot's PR. Keep the Go version in the workflows (`1.26.x`) and in
-`core-backend/Dockerfile` (`golang:1.26-alpine`) in step when you upgrade Go.
+Dependabot's PR. Keep the Go version in the workflows (`1.27.x`) and in
+`core-backend/Dockerfile` (`golang:1.27-alpine`) in step when you upgrade Go.
 
 ## Testing locally against staging
 

@@ -86,6 +86,9 @@ func (s *SMTPEmailSender) SendMessage(ctx context.Context, msg EmailMessage) err
 	if err != nil {
 		return err
 	}
+	if s.usesResendAPI() {
+		return sendViaResendAPI(ctx, s.password, from, toAddress, replyTo, msg.Subject, msg.Body)
+	}
 	port, err := strconv.Atoi(s.port)
 	if err != nil || port < 1 || port > 65535 {
 		return errors.New("SMTP_PORT must be a valid TCP port")

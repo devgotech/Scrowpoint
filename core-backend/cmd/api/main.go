@@ -218,7 +218,7 @@ func main() {
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)
 	waitlistHandler := handlers.NewWaitlistHandler(waitlistService)
-	supportHandler := handlers.NewSupportHandler(supportService)
+	supportHandler := handlers.NewSupportHandler(supportService).WithMailer(authHandler)
 
 	router := api.NewRouter(
 		authHandler,

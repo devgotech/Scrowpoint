@@ -77,6 +77,8 @@ type ChangePasswordRequest struct {
 
 type CreateMediatorInvitationRequest struct {
 	Email string `json:"email"`
+	// Role is mediator (default) or support.
+	Role string `json:"role,omitempty"`
 }
 
 type AcceptMediatorInvitationRequest struct {
@@ -188,7 +190,12 @@ func (h *AuthHandler) CreateMediatorInvitation(w http.ResponseWriter, r *http.Re
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
-	token, expiresAt, err := h.authService.CreateMediatorInvitation(r.Context(), adminID, req.Email)
+	role, err := services.InvitableStaffRole(req.Role)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	token, expiresAt, err := h.authService.CreateStaffInvitation(r.Context(), adminID, req.Email, role)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -196,6 +203,7 @@ func (h *AuthHandler) CreateMediatorInvitation(w http.ResponseWriter, r *http.Re
 	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
 		"token":     token,
 		"email":     strings.ToLower(strings.TrimSpace(req.Email)),
+		"role":      role,
 		"expiresAt": expiresAt,
 	})
 }
@@ -224,7 +232,7 @@ func (h *AuthHandler) AcceptMediatorInvitation(w http.ResponseWriter, r *http.Re
 		r.RemoteAddr,
 	)
 	if err != nil {
-		JSONError(w, http.StatusInternalServerError, "Failed to create mediator session")
+		JSONError(w, http.StatusInternalServerError, "Failed to create staff session")
 		return
 	}
 	ttl := 7 * 24 * time.Hour

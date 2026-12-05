@@ -768,27 +768,31 @@ func TestSupportHandlerMessagesAndTickets(t *testing.T) {
 
 	recorder := httptest.NewRecorder()
 	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodGet,
-		"/api/support/messages?sessionId=handler-session", nil))
+		"/api/support/messages?sessionId=handler-session-00000000001", nil), nil)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
+	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/support/messages?sessionId=short", nil), nil)
+	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+	recorder = httptest.NewRecorder()
 	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodPost, "/api/support/messages",
-		strings.NewReader(`{"sessionId":"handler-session","text":"I need help"}`)))
+		strings.NewReader(`{"sessionId":"handler-session-00000000001","text":"I need help"}`)), nil)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
-	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodDelete, "/api/support/messages", nil))
+	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodDelete, "/api/support/messages", nil), nil)
 	assertHandlerStatus(t, recorder, http.StatusMethodNotAllowed)
 	recorder = httptest.NewRecorder()
-	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodPost, "/api/support/messages", strings.NewReader("{")))
+	handler.HandleSupportMessages(recorder, httptest.NewRequest(http.MethodPost, "/api/support/messages", strings.NewReader("{")), nil)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.CreateSupportTicket(recorder, httptest.NewRequest(http.MethodPost, "/api/support/tickets",
-		strings.NewReader(`{"sessionId":"handler-ticket","category":"order","message":"Order help"}`)))
+		strings.NewReader(`{"sessionId":"handler-ticket-000000000001","category":"order","message":"Order help"}`)), nil)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
-	handler.CreateSupportTicket(recorder, httptest.NewRequest(http.MethodGet, "/api/support/tickets", nil))
+	handler.CreateSupportTicket(recorder, httptest.NewRequest(http.MethodGet, "/api/support/tickets", nil), nil)
 	assertHandlerStatus(t, recorder, http.StatusMethodNotAllowed)
 	recorder = httptest.NewRecorder()
-	handler.CreateSupportTicket(recorder, httptest.NewRequest(http.MethodPost, "/api/support/tickets", strings.NewReader("{")))
+	handler.CreateSupportTicket(recorder, httptest.NewRequest(http.MethodPost, "/api/support/tickets", strings.NewReader("{")), nil)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 }
 
