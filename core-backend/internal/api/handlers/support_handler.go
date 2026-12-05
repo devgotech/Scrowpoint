@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,10 @@ type SupportHandler struct {
 	inbox          string
 	frontendURL    string
 	limits         *supportLimiter
+	// dispatch runs email sends. It starts a goroutine so the customer and
+	// staff get their response at once instead of waiting on the mail
+	// provider; tests replace it to run sends inline.
+	dispatch func(func())
 }
 
 func NewSupportHandler(supportService *services.SupportService) *SupportHandler {
@@ -53,6 +58,7 @@ func NewSupportHandler(supportService *services.SupportService) *SupportHandler 
 		inbox:          inbox,
 		frontendURL:    frontendURL,
 		limits:         newSupportLimiter(),
+		dispatch:       func(send func()) { go send() },
 	}
 }
 
@@ -241,11 +247,28 @@ func (h *SupportHandler) send(r *http.Request, msg services.EmailMessage) {
 	if h.mailer == nil {
 		return
 	}
-	if _, err := h.mailer.DeliverEmail(r, msg); err != nil {
+	h.deliverLater(r, msg, func(err error) {
 		// The address and the error can carry text the customer typed, so line
 		// breaks are removed to keep them from forging extra log lines.
 		log.Printf("[SUPPORT] %s email for %s failed: %s", msg.Template, logLine(services.MaskEmail(msg.To)), logLine(err.Error()))
-	}
+	})
+}
+
+// supportEmailTimeout bounds one background send.
+const supportEmailTimeout = 30 * time.Second
+
+// deliverLater sends msg through dispatch. The request's context is cancelled
+// as soon as the response is written, so the send gets its own context that
+// keeps the request's values but not its cancellation, with a time limit.
+func (h *SupportHandler) deliverLater(r *http.Request, msg services.EmailMessage, onError func(error)) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), supportEmailTimeout)
+	detached := r.WithContext(ctx)
+	h.dispatch(func() {
+		defer cancel()
+		if _, err := h.mailer.DeliverEmail(detached, msg); err != nil && onError != nil {
+			onError(err)
+		}
+	})
 }
 
 // logLine strips line breaks so a value can't start a new log entry.
@@ -314,21 +337,22 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 			ticket = closed
 		}
 	}
+	// emailed means a reply email was handed to the mail provider in the
+	// background; failures are logged and appear in the email log.
 	emailed := false
 	if h.mailer != nil && ticket.UserEmail != "" {
-		_, err := h.mailer.DeliverEmail(r, services.EmailMessage{
+		number := ticket.TicketNumber
+		h.deliverLater(r, services.EmailMessage{
 			Category: services.EmailSupport,
 			Template: "support_reply",
 			To:       ticket.UserEmail,
 			Subject:  fmt.Sprintf("Reply from Scrowpoint Support (%s)", ticket.TicketNumber),
 			Body: fmt.Sprintf("Hi %s,\n\n%s\n\n— %s\n\nYou can reply to this email or continue in the support chat on %s/support.\nTicket: %s\n",
 				greetingName(ticket.UserName), reply.Text, reply.SenderName, h.frontendURL, ticket.TicketNumber),
+		}, func(err error) {
+			log.Printf("[SUPPORT] reply email for %s failed: %s", number, logLine(err.Error()))
 		})
-		if err != nil {
-			log.Printf("[SUPPORT] reply email for %s failed: %v", ticket.TicketNumber, err)
-		} else {
-			emailed = true
-		}
+		emailed = true
 	}
 	JSONSuccess(w, http.StatusCreated, map[string]interface{}{"ticket": ticket, "message": reply, "emailed": emailed})
 }

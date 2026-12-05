@@ -19,7 +19,8 @@ import { useAuth } from "@/components/providers/AuthContext";
 export const SUPPORT_EMAIL = "support@scrowpoint.com";
 const SESSION_KEY = "sp_support_session_id";
 const VALID_SESSION = /^[A-Za-z0-9_-]{24,128}$/;
-const POLL_MS = 15000;
+/** How often an open chat checks for staff replies (only while the tab is visible). */
+const POLL_MS = 4000;
 
 interface ChatMessage {
   id: string;
@@ -98,7 +99,11 @@ export function SupportChatWindow({ isOpen, onClose, className }: SupportChatWin
   useEffect(() => {
     if (!isOpen || !sessionId) return;
     const first = window.setTimeout(() => void load(), 0);
-    const timer = ticketNumber ? window.setInterval(() => void load(), POLL_MS) : undefined;
+    const timer = ticketNumber
+      ? window.setInterval(() => {
+          if (!document.hidden) void load();
+        }, POLL_MS)
+      : undefined;
     return () => {
       window.clearTimeout(first);
       if (timer) window.clearInterval(timer);
@@ -163,7 +168,9 @@ export function SupportChatWindow({ isOpen, onClose, className }: SupportChatWin
   return (
     <div
       className={cn(
-        "w-[340px] sm:w-[380px] h-[540px] border border-ink/15 bg-surface shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 z-50 rounded-ui",
+        // Never taller than the space above the launcher (bottom-20 on phones,
+        // bottom-6 from sm), so the header and close button stay on screen.
+        "w-[340px] sm:w-[380px] h-[540px] max-h-[calc(100dvh-6rem)] sm:max-h-[calc(100dvh-3rem)] border border-ink/15 bg-surface shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200 z-50 rounded-ui",
         className
       )}
       role="dialog"
@@ -192,10 +199,10 @@ export function SupportChatWindow({ isOpen, onClose, className }: SupportChatWin
         </button>
       </div>
 
-      {!ticketNumber && <FAQQuickLinks />}
-
-      {/* Messages */}
-      <div ref={listRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/70" aria-live="polite">
+      {/* Messages (the quick links scroll with them, so on short screens the
+          header and the composer always stay visible) */}
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-paper/70" aria-live="polite">
+        {!ticketNumber && <FAQQuickLinks className="-mx-4 -mt-4" />}
         {messages.map((msg) => {
           const isUser = msg.sender === "user";
           return (
