@@ -45,4 +45,24 @@ func TestPostgresServiceStateRoundTrip(t *testing.T) {
 	if got["recordId"] != want["recordId"] {
 		t.Fatalf("state round trip = %s, want %s", states[key], expected)
 	}
+
+	// Several sections in one save, updating an existing one.
+	second := "test-" + uuid.NewString()
+	defer store.Pool.ExecContext(context.Background(), "DELETE FROM application_service_state WHERE service_name = $1", second)
+	if err := store.SaveServiceStates(ctx, map[string][]byte{
+		key:    []byte(`{"recordId":"updated"}`),
+		second: []byte(`{"recordId":"second"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	states, err = store.LoadServiceStates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, wantID := range map[string]string{key: "updated", second: "second"} {
+		var row map[string]string
+		if err := json.Unmarshal(states[name], &row); err != nil || row["recordId"] != wantID {
+			t.Fatalf("%s = %s (%v), want recordId %q", name, states[name], err, wantID)
+		}
+	}
 }

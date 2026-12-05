@@ -6,6 +6,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **API responses no longer wait seconds on a database save**: after every request (even `/health`) the API rewrote every section of the saved state to Postgres in a ~15-statement transaction, one request at a time. With the database in another region that took 3–6 s per request, so the website's health check (5 s limit) showed the API as unavailable and sign-in timed out. The API now writes only the sections that changed, in a single statement; requests that change nothing make no database call.
 - **GitHub issue templates**: bug report and feature request forms (environment, area, steps, priority); blank issues are off and security reports point to `security@scrowpoint.com`.
 
 ---

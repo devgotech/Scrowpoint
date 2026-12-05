@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -89,29 +90,31 @@ func (p *Postgres) LoadServiceStates(ctx context.Context) (map[string][]byte, er
 	return states, nil
 }
 
-// SaveServiceStates upserts every service's state in one transaction. Rows are
+// saveServiceStatesSQL upserts all given sections in one statement (one round
+// trip to the database; a single statement is atomic on its own). Rows are
 // written in a fixed (sorted) order: during a deploy the old and the new
 // instance can save at the same time, and writing the same rows in different
 // orders makes Postgres cancel one of them as a deadlock.
-func (p *Postgres) SaveServiceStates(ctx context.Context, states map[string][]byte) error {
-	tx, err := p.Pool.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin PostgreSQL application-state transaction: %w", err)
-	}
-	defer tx.Rollback()
+const saveServiceStatesSQL = `
+	INSERT INTO application_service_state (service_name, payload, updated_at)
+	SELECT s.name, s.payload::jsonb, NOW()
+	FROM unnest($1::text[], $2::text[]) AS s(name, payload)
+	ORDER BY s.name
+	ON CONFLICT (service_name) DO UPDATE
+	SET payload = EXCLUDED.payload, updated_at = NOW()`
 
-	for _, name := range sortedStateNames(states) {
-		payload := states[name]
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO application_service_state (service_name, payload, updated_at)
-			VALUES ($1, $2::jsonb, NOW())
-			ON CONFLICT (service_name) DO UPDATE
-			SET payload = EXCLUDED.payload, updated_at = NOW()`, name, string(payload)); err != nil {
-			return fmt.Errorf("save PostgreSQL state for %s: %w", name, err)
-		}
+// SaveServiceStates upserts the given services' state.
+func (p *Postgres) SaveServiceStates(ctx context.Context, states map[string][]byte) error {
+	if len(states) == 0 {
+		return nil
 	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit PostgreSQL application-state transaction: %w", err)
+	names := sortedStateNames(states)
+	payloads := make([]string, len(names))
+	for i, name := range names {
+		payloads[i] = string(states[name])
+	}
+	if _, err := p.Pool.ExecContext(ctx, saveServiceStatesSQL, names, payloads); err != nil {
+		return fmt.Errorf("save PostgreSQL application state (%s): %w", strings.Join(names, ", "), err)
 	}
 	return nil
 }
