@@ -242,8 +242,16 @@ func (h *SupportHandler) send(r *http.Request, msg services.EmailMessage) {
 		return
 	}
 	if _, err := h.mailer.DeliverEmail(r, msg); err != nil {
-		log.Printf("[SUPPORT] %s email for %s failed: %v", msg.Template, services.MaskEmail(msg.To), err)
+		// The address and the error can carry text the customer typed, so line
+		// breaks are removed to keep them from forging extra log lines.
+		log.Printf("[SUPPORT] %s email for %s failed: %s", msg.Template, logLine(services.MaskEmail(msg.To)), logLine(err.Error()))
 	}
+}
+
+// logLine strips line breaks so a value can't start a new log entry.
+func logLine(value string) string {
+	value = strings.ReplaceAll(value, "\n", "")
+	return strings.ReplaceAll(value, "\r", "")
 }
 
 // ListTickets handles GET /api/admin/support/tickets?status=open|answered|closed|all.
