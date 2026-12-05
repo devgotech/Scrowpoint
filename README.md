@@ -16,14 +16,14 @@ Release flow (`dev` → `staging` → `main`), CI and branch rules: see [BRANCHI
 
 ```text
 scrowpoint_workspace/
-├── core-backend/                 # Go 1.26 escrow & state-machine API (:8080)
+├── core-backend/                 # Go 1.27 escrow & state-machine API (:8080)
 │   ├── cmd/api/main.go           # Server entrypoint, background workers, admin bootstrap
 │   ├── internal/api/router.go    # Routes, auth middleware, CORS
 │   ├── internal/api/handlers/    # Auth, 2FA, recovery, KYC, listings, orders, payments, admin…
 │   ├── internal/services/        # Business logic (persisted to Postgres as JSON state)
 │   ├── internal/db/init.sql      # Schema
 │   └── Dockerfile
-├── media-service/                # Python 3.11 FastAPI image service (:8000)
+├── media-service/                # Python 3.15 FastAPI image service (:8000)
 │   └── app/                      # EXIF stripping, WebP compression, S3/R2 storage
 ├── frontend-web/                 # Next.js 16 website (Vercel)
 ├── .github/workflows/            # Quality Gates, CodeQL, dev → staging promotion
