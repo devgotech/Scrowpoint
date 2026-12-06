@@ -5,6 +5,9 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Sellers can mark an order as shipped**: nothing could move a paid order to in transit, so the buyer never got tracking, the shipped email never sent and the buyer couldn't confirm receipt. Now:
+  - `POST /api/orders/{id}/ship` with `{carrier, trackingNumber}` moves an order from `funds_held` to `in_transit` and emails the buyer the `order_shipped` template. Only the listing's seller can call it (403 otherwise, 409 if the order isn't waiting for shipment). The courier is up to 60 characters and the tracking number up to 64 letters, digits, spaces and `- _ / .`.
+  - In the escrow room the seller gets a shipping desk with a courier and tracking form while the order is paid; afterwards both sides see the courier and tracking number. Buyers see "waiting for the seller to ship" instead of the payout buttons until then.
 - **Sellers can publish real listings with real photos**: the sell page used sample stock photos and sent a form the API ignored, so nothing could be published, and the marketplace, gadget page and checkout read fields the API never returned and fell back to sample data. Now:
   - Photos are resized (max 1600 px) and re-saved as JPEG on the seller's phone, which removes GPS and other camera metadata, then uploaded straight to the public R2 bucket. The API reads each photo back and deletes any that isn't a JPEG of 200–4096 px or still carries EXIF/XMP data. A listing takes 1–10 photos, and only photos the seller uploaded this way (no stock or third-party images).
   - The sell page saves details to the seller's draft (resumed on return, photos included) and publishes it. It needs the model, IMEI or serial, a price, the city it ships from and at least one photo, and starts empty instead of pre-filled with a sample iPhone. Failures are shown instead of a made-up listing number.
