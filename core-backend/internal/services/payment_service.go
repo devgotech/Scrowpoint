@@ -120,7 +120,11 @@ type PaymentService struct {
 	escrowService   *EscrowService
 	orderService    *OrderService
 	authService     *AuthService
+	events          *Events
 }
+
+// SetEvents makes the service report payout events (for customer emails).
+func (s *PaymentService) SetEvents(events *Events) { s.events = events }
 
 func NewPaymentService(
 	paystackSecret string,
@@ -565,6 +569,8 @@ func (s *PaymentService) RequestPayout(ctx context.Context, sellerID uuid.UUID, 
 	}
 
 	s.payouts[sellerID] = append(s.payouts[sellerID], payout)
+	paid, account := *payout, *method
+	s.events.emit(Event{Kind: EventPayoutSent, Payout: &paid, Account: &account})
 	return payout, nil
 }
 

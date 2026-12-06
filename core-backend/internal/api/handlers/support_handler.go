@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/mail"
@@ -16,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
+	"core-backend/internal/emails"
 	"core-backend/internal/services"
 )
 
@@ -254,18 +254,9 @@ func (h *SupportHandler) afterCustomerMessage(r *http.Request, res *services.Sup
 		if res.NewTicket {
 			h.limits.allow("team:"+ticket.TicketNumber, 1, 10*time.Minute)
 		}
-		subject := fmt.Sprintf("[%s] New message from a customer", ticket.TicketNumber)
-		template := "support_customer_message"
-		if res.NewTicket {
-			subject = fmt.Sprintf("[%s] New support request", ticket.TicketNumber)
-			template = "support_ticket_new"
-		}
-		h.send(r, services.EmailMessage{
-			Category: services.EmailInternal,
-			Template: template,
-			To:       h.inbox,
-			Subject:  subject,
-			Body:     h.teamAlertBody(ticket, res.UserMessage.Text),
+		h.send(r, h.inbox, emails.SupportTicketAlert{
+			New: res.NewTicket, Ticket: ticket.TicketNumber, From: ticketFrom(ticket),
+			Topic: ticket.Category, OrderID: ticket.OrderID, Text: res.UserMessage.Text,
 		})
 	}
 
@@ -273,20 +264,12 @@ func (h *SupportHandler) afterCustomerMessage(r *http.Request, res *services.Sup
 	// so it never repeats their message (no one can use it to send their own
 	// text from our domain) and each address gets at most 3 a day.
 	if res.NewTicket && ticket.UserEmail != "" && h.limits.allow("receipt:"+ticket.UserEmail, 3, 24*time.Hour) {
-		h.send(r, services.EmailMessage{
-			Category: services.EmailSupport,
-			Template: "support_ticket_received",
-			To:       ticket.UserEmail,
-			Subject:  fmt.Sprintf("We've received your message (%s)", ticket.TicketNumber),
-			Body: fmt.Sprintf("Hi %s,\n\nThanks for contacting Scrowpoint Support. Your ticket number is %s.\n\n"+
-				"A member of our team will reply as soon as possible, by email and in the support chat on %s/support.\n\n"+
-				"If you didn't contact us, you can ignore this email.\n\nScrowpoint Support",
-				greetingName(ticket.UserName), ticket.TicketNumber, h.frontendURL),
-		})
+		h.send(r, ticket.UserEmail, emails.SupportTicketReceived{UserName: ticket.UserName, Ticket: ticket.TicketNumber})
 	}
 }
 
-func (h *SupportHandler) teamAlertBody(ticket *db.SupportTicket, text string) string {
+// ticketFrom describes who wrote a ticket, for the staff alert.
+func ticketFrom(ticket *db.SupportTicket) string {
 	who := "Guest"
 	if ticket.UserName != "" {
 		who = ticket.UserName
@@ -299,26 +282,16 @@ func (h *SupportHandler) teamAlertBody(ticket *db.SupportTicket, text string) st
 	} else {
 		who += " (guest: typed, not verified)"
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "Ticket: %s\nFrom: %s\nCategory: %s\n", ticket.TicketNumber, who, ticket.Category)
-	if ticket.OrderID != "" {
-		fmt.Fprintf(&b, "Order: %s\n", ticket.OrderID)
-	}
-	fmt.Fprintf(&b, "\nMessage:\n%s\n\nReply in the support inbox: %s/admin/support?ticket=%s\n"+
-		"(Replies sent from the inbox reach the customer in the chat and by email.)\n",
-		text, h.frontendURL, ticket.TicketNumber)
-	return b.String()
+	return who
 }
 
-func greetingName(name string) string {
-	if fields := strings.Fields(name); len(fields) > 0 {
-		return fields[0]
-	}
-	return "there"
-}
-
-func (h *SupportHandler) send(r *http.Request, msg services.EmailMessage) {
+func (h *SupportHandler) send(r *http.Request, to string, email emails.Email) {
 	if h.mailer == nil {
+		return
+	}
+	msg, err := renderEmail(h.frontendURL, to, email)
+	if err != nil {
+		log.Printf("[SUPPORT] render %s: %s", email.Name(), logLine(err.Error()))
 		return
 	}
 	h.deliverLater(r, msg, func(err error) {
@@ -412,21 +385,18 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 	emailed := false
 	if h.mailer != nil && ticket.UserEmail != "" {
 		number := ticket.TicketNumber
-		next := fmt.Sprintf("You can reply to this email or continue in the support chat on %s/support.", h.frontendURL)
-		if ticket.Status == services.SupportStatusClosed {
-			next = fmt.Sprintf("We've closed this chat. If you need anything else, reply to this email or start a new chat on %s/support.", h.frontendURL)
-		}
-		h.deliverLater(r, services.EmailMessage{
-			Category: services.EmailSupport,
-			Template: "support_reply",
-			To:       ticket.UserEmail,
-			Subject:  fmt.Sprintf("Reply from Scrowpoint Support (%s)", ticket.TicketNumber),
-			Body: fmt.Sprintf("Hi %s,\n\n%s\n\n— %s\n\n%s\nTicket: %s\n",
-				greetingName(ticket.UserName), reply.Text, reply.SenderName, next, ticket.TicketNumber),
-		}, func(err error) {
-			log.Printf("[SUPPORT] reply email for %s failed: %s", number, logLine(err.Error()))
+		msg, err := renderEmail(h.frontendURL, ticket.UserEmail, emails.SupportReply{
+			UserName: ticket.UserName, Ticket: number, StaffName: reply.SenderName, Text: reply.Text,
+			Closed: ticket.Status == services.SupportStatusClosed,
 		})
-		emailed = true
+		if err != nil {
+			log.Printf("[SUPPORT] render reply email for %s: %s", number, logLine(err.Error()))
+		} else {
+			h.deliverLater(r, msg, func(err error) {
+				log.Printf("[SUPPORT] reply email for %s failed: %s", number, logLine(err.Error()))
+			})
+			emailed = true
+		}
 	}
 	JSONSuccess(w, http.StatusCreated, map[string]interface{}{"ticket": ticket, "message": reply, "emailed": emailed})
 }

@@ -131,6 +131,7 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	s.paymentMethods[userID] = append(s.paymentMethods[userID], method)
 	if status == PayoutNameReview {
 		log.Printf("[PAYOUT] Account %s for user %s held for review: %s", method.ID, userID, note)
+		s.events.emit(accountEvent(EventPayoutAccountHeld, method))
 	}
 	return method, nil
 }
@@ -255,6 +256,13 @@ func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodI
 			logReason = strings.ReplaceAll(logReason, "\r", "")
 			log.Printf("[PAYOUT] Admin %s %s payout account %s: %s", adminID, m.NameMatchStatus, m.ID, logReason)
 			updated := *m
+			if approve {
+				s.events.emit(accountEvent(EventPayoutAccountApproved, m))
+			} else {
+				ev := accountEvent(EventPayoutAccountRejected, m)
+				ev.Reason = reason
+				s.events.emit(ev)
+			}
 			return &updated, nil
 		}
 	}

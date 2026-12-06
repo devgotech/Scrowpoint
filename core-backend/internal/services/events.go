@@ -1,0 +1,85 @@
+package services
+
+import (
+	"sync"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+)
+
+// EventKind names something that happened to an order or a payout that a
+// customer is told about (by email, through internal/notify).
+type EventKind string
+
+const (
+	EventOrderPlaced           EventKind = "order_placed"            // buyer created the order
+	EventOrderFunded           EventKind = "order_funded"            // payment is held in escrow
+	EventOrderShipped          EventKind = "order_shipped"           // seller added tracking
+	EventOrderDelivered        EventKind = "order_delivered"         // the 48-hour inspection started
+	EventOrderInspectionEnding EventKind = "order_inspection_ending" // 12 hours or less of inspection left
+	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
+	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
+	EventPayoutSent            EventKind = "payout_sent"             // a withdrawal was paid out
+	EventPayoutAccountHeld     EventKind = "payout_account_held"     // a new account waits for review
+	EventPayoutAccountApproved EventKind = "payout_account_approved" // an admin approved a held account
+	EventPayoutAccountRejected EventKind = "payout_account_rejected" // an admin rejected a held account
+)
+
+// Event carries copies of the records involved, so a listener can read them
+// without holding the services' locks.
+type Event struct {
+	Kind    EventKind
+	Order   *db.Order              // order events
+	Payout  *db.Payout             // EventPayoutSent
+	Account *db.SavedPaymentMethod // payout and payout-account events
+	Reason  string                 // EventPayoutAccountRejected: the admin's reason
+}
+
+// SellerID is the seller of the event's order, or uuid.Nil.
+func (e Event) SellerID() uuid.UUID {
+	if e.Order != nil && e.Order.Listing != nil {
+		return e.Order.Listing.SellerID
+	}
+	return uuid.Nil
+}
+
+// Events passes events to one listener. Services emit while they may still
+// hold their own locks, so the listener must return quickly and must not call
+// back into the services synchronously. A nil *Events drops everything.
+type Events struct {
+	mu     sync.RWMutex
+	listen func(Event)
+}
+
+// NewEvents returns an event hook with no listener yet.
+func NewEvents() *Events { return &Events{} }
+
+// Listen sets the function every event is passed to.
+func (e *Events) Listen(fn func(Event)) {
+	e.mu.Lock()
+	e.listen = fn
+	e.mu.Unlock()
+}
+
+func (e *Events) emit(ev Event) {
+	if e == nil {
+		return
+	}
+	e.mu.RLock()
+	fn := e.listen
+	e.mu.RUnlock()
+	if fn != nil {
+		fn(ev)
+	}
+}
+
+func orderEvent(kind EventKind, order *db.Order) Event {
+	copied := *order
+	return Event{Kind: kind, Order: &copied}
+}
+
+func accountEvent(kind EventKind, account *db.SavedPaymentMethod) Event {
+	copied := *account
+	return Event{Kind: kind, Account: &copied}
+}

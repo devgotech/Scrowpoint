@@ -1,0 +1,204 @@
+package emails
+
+import (
+	"time"
+
+	"core-backend/internal/services"
+)
+
+// Dispute emails. Sent from disputes@mail.scrowpoint.com with replies going
+// to disputes@. The rules are the help centre's: 24 hours for the buyer's
+// evidence, 24 hours for the seller to respond, 72 hours to send a return, and
+// a mediator decides. (Planned.)
+
+type disputes struct{}
+
+func (disputes) Category() services.EmailCategory { return services.EmailDisputes }
+
+// Role says which side of the order a recipient is on.
+type Role string
+
+const (
+	Buyer  Role = "buyer"
+	Seller Role = "seller"
+)
+
+// DisputeOpened goes to both sides when a dispute starts.
+type DisputeOpened struct {
+	disputes
+	UserName string
+	Role     Role
+	Order    Order
+	Reason   string
+	Due      time.Time // when this recipient's evidence or response is due
+}
+
+func (DisputeOpened) Name() string { return "dispute_opened" }
+
+func (e DisputeOpened) Build(links Links) (string, Content) {
+	rows := append(e.Order.details(), Detail{Label: "Reported issue", Value: e.Reason})
+	c := Content{
+		Greeting: greet(e.UserName),
+		Details:  append(rows, Detail{Label: "Due", Value: When(e.Due)}),
+		Action:   e.Order.room(links),
+		Note:     "The money stays held in escrow until the dispute is resolved.",
+	}
+	if e.Role == Seller {
+		c.Preheader = "The buyer reported a problem. Respond within 24 hours."
+		c.Heading = "The buyer opened a dispute"
+		c.Paragraphs = []string{"The buyer reported a problem with " + e.Order.itemOr("this order") + ". You have 24 hours to respond in the escrow room with your side, photos or anything else that helps."}
+		return "Dispute opened on order " + e.Order.ref(), c
+	}
+	c.Preheader = "Add your evidence within 24 hours."
+	c.Heading = "Your dispute is open"
+	c.Paragraphs = []string{"We've opened your dispute and the seller has been told. Add your evidence in the escrow room within 24 hours: an unboxing video and clear photos of the problem help most."}
+	return "Your dispute on order " + e.Order.ref() + " is open", c
+}
+
+// DisputeEvidenceRequested asks one side for something specific.
+type DisputeEvidenceRequested struct {
+	disputes
+	UserName string
+	Order    Order
+	Request  string // what the mediator needs, e.g. "A photo of the IMEI label"
+	Due      time.Time
+}
+
+func (DisputeEvidenceRequested) Name() string { return "dispute_evidence_requested" }
+
+func (e DisputeEvidenceRequested) Build(links Links) (string, Content) {
+	return "The mediator needs more evidence", Content{
+		Preheader:  "Please add it before " + When(e.Due) + ".",
+		Heading:    "We need more evidence",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"The mediator reviewing your dispute needs something more from you before deciding."},
+		Quote:      &Quote{From: "The mediator asked for", Text: e.Request},
+		Details:    append(e.Order.details(), Detail{Label: "Due", Value: When(e.Due)}),
+		Action:     e.Order.room(links),
+		Note:       "If nothing arrives in time, the mediator decides with the evidence they have.",
+	}
+}
+
+// DisputeMediatorAssigned says who is handling the case.
+type DisputeMediatorAssigned struct {
+	disputes
+	UserName string
+	Order    Order
+	Mediator string
+}
+
+func (DisputeMediatorAssigned) Name() string { return "dispute_mediator_assigned" }
+
+func (e DisputeMediatorAssigned) Build(links Links) (string, Content) {
+	return "A mediator is reviewing your dispute", Content{
+		Preheader:  e.Mediator + " is reviewing the evidence from both sides.",
+		Heading:    "A mediator is on your case",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{e.Mediator + ", a Scrowpoint mediator, is reviewing the evidence from both sides. They may ask either of you for more."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+	}
+}
+
+// DisputeVerdict gives the mediator's decision.
+type DisputeVerdict struct {
+	disputes
+	UserName string
+	Order    Order
+	Outcome  string // e.g. "Full refund to the buyer after the item is returned"
+	Summary  string // the mediator's reasons
+	AppealBy time.Time
+}
+
+func (DisputeVerdict) Name() string { return "dispute_verdict" }
+
+func (e DisputeVerdict) Build(links Links) (string, Content) {
+	c := Content{
+		Preheader:  e.Outcome,
+		Heading:    "The mediator has decided",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"The mediator has reviewed the evidence and made a decision on your dispute."},
+		Details:    append(e.Order.details(), Detail{Label: "Decision", Value: e.Outcome}),
+		Action:     e.Order.room(links),
+	}
+	if e.Summary != "" {
+		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
+	}
+	if !e.AppealBy.IsZero() {
+		c.Note = "If you disagree, you can appeal from the escrow room until " + When(e.AppealBy) + "."
+	}
+	return "Decision on your dispute for order " + e.Order.ref(), c
+}
+
+// DisputeAppealReceived confirms an appeal.
+type DisputeAppealReceived struct {
+	disputes
+	UserName string
+	Order    Order
+}
+
+func (DisputeAppealReceived) Name() string { return "dispute_appeal_received" }
+
+func (e DisputeAppealReceived) Build(links Links) (string, Content) {
+	return "We've received your appeal", Content{
+		Preheader:  "A mediator will review the case again.",
+		Heading:    "We've received your appeal",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"A mediator will review the case again. The money stays held until the appeal is decided."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+	}
+}
+
+// DisputeAppealDecided gives the appeal's final decision.
+type DisputeAppealDecided struct {
+	disputes
+	UserName string
+	Order    Order
+	Outcome  string
+	Summary  string
+}
+
+func (DisputeAppealDecided) Name() string { return "dispute_appeal_decided" }
+
+func (e DisputeAppealDecided) Build(links Links) (string, Content) {
+	c := Content{
+		Preheader:  e.Outcome,
+		Heading:    "Your appeal has been decided",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"The mediator has reviewed your appeal. Here is the outcome."},
+		Details:    append(e.Order.details(), Detail{Label: "Decision", Value: e.Outcome}),
+		Action:     e.Order.room(links),
+	}
+	if e.Summary != "" {
+		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
+	}
+	return "Appeal decision for order " + e.Order.ref(), c
+}
+
+// DisputeReturn tells the buyer how and when to send the item back.
+type DisputeReturn struct {
+	disputes
+	UserName     string
+	Order        Order
+	ReturnBy     time.Time
+	Instructions string // courier, address or label details
+}
+
+func (DisputeReturn) Name() string { return "dispute_return" }
+
+func (e DisputeReturn) Build(links Links) (string, Content) {
+	c := Content{
+		Preheader:  "Send the item back by " + When(e.ReturnBy) + ".",
+		Heading:    "Please return the item",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"A return was agreed for " + e.Order.itemOr("this order") + ". Send it back within 72 hours, with a tracking number, so your refund can go ahead."},
+		Details:    append(e.Order.details(), Detail{Label: "Return by", Value: When(e.ReturnBy)}),
+		Action:     e.Order.room(links),
+		Note:       "Pack it the way it arrived, with every accessory. Add the tracking number in the escrow room.",
+	}
+	if e.Instructions != "" {
+		c.Quote = &Quote{From: "Where to send it", Text: e.Instructions}
+	}
+	return "Return the item for order " + e.Order.ref(), c
+}

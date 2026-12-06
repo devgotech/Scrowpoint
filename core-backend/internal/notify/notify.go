@@ -1,0 +1,274 @@
+// Package notify emails customers about their orders and payouts. The order,
+// escrow and payment services report events (services.Events); a Notifier
+// turns each one into the right templates from internal/emails and sends them
+// in the background, so a slow mail provider never holds up a request.
+package notify
+
+import (
+	"context"
+	"errors"
+	"log"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+	"core-backend/internal/emails"
+	"core-backend/internal/services"
+)
+
+// Mailer sends a rendered email (services.SMTPEmailSender).
+type Mailer interface {
+	Configured() bool
+	SendMessage(context.Context, services.EmailMessage) error
+}
+
+// UserLookup finds a user by ID (services.AuthService.GetUserByID).
+type UserLookup func(context.Context, uuid.UUID) (*db.User, error)
+
+// Notifier sends the emails for services events.
+type Notifier struct {
+	mailer      Mailer
+	log         *services.EmailLog
+	users       UserLookup
+	frontendURL string
+	timeout     time.Duration
+	wg          sync.WaitGroup
+}
+
+// New returns a notifier. frontendURL is the website (FRONTEND_BASE_URL) the
+// emails link to; emailLog may be nil.
+func New(mailer Mailer, emailLog *services.EmailLog, users UserLookup, frontendURL string) *Notifier {
+	return &Notifier{mailer: mailer, log: emailLog, users: users, frontendURL: frontendURL, timeout: time.Minute}
+}
+
+// Handle sends the emails for ev in the background. Pass it to
+// services.Events.Listen.
+func (n *Notifier) Handle(ev services.Event) {
+	n.wg.Add(1)
+	go func() {
+		defer n.wg.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), n.timeout)
+		defer cancel()
+		for _, out := range n.emailsFor(ctx, ev) {
+			n.send(ctx, out)
+		}
+	}()
+}
+
+// Wait blocks until every email handed to Handle so far has been dealt with.
+func (n *Notifier) Wait() { n.wg.Wait() }
+
+type outgoing struct {
+	to    *db.User
+	email emails.Email
+}
+
+// emailsFor decides who is emailed what. A recipient who can't be found is
+// skipped.
+func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing {
+	var out []outgoing
+	add := func(userID uuid.UUID, build func(name string) emails.Email) {
+		if user := n.user(ctx, userID); user != nil {
+			out = append(out, outgoing{to: user, email: build(user.Name)})
+		}
+	}
+
+	if order := ev.Order; order != nil {
+		buyerView := orderView(order, order.TotalAmount)
+		sellerView := orderView(order, order.ItemPrice)
+		buyer, seller := order.BuyerID, ev.SellerID()
+		switch ev.Kind {
+		case services.EventOrderPlaced:
+			add(buyer, func(name string) emails.Email { return emails.OrderPlaced{BuyerName: name, Order: buyerView} })
+		case services.EventOrderFunded:
+			add(buyer, func(name string) emails.Email { return emails.OrderFundsHeld{BuyerName: name, Order: buyerView} })
+			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
+		case services.EventOrderShipped:
+			add(buyer, func(name string) emails.Email {
+				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber}
+			})
+		case services.EventOrderDelivered:
+			if order.InspectionExpiresAt != nil {
+				add(buyer, func(name string) emails.Email {
+					return emails.OrderDelivered{BuyerName: name, Order: buyerView, InspectionEnds: *order.InspectionExpiresAt}
+				})
+			}
+		case services.EventOrderInspectionEnding:
+			if order.InspectionExpiresAt != nil {
+				add(buyer, func(name string) emails.Email {
+					return emails.OrderInspectionEnding{BuyerName: name, Order: buyerView, InspectionEnds: *order.InspectionExpiresAt}
+				})
+			}
+		case services.EventOrderReleased:
+			add(seller, func(name string) emails.Email { return emails.OrderFundsReleased{SellerName: name, Order: sellerView} })
+			// The receipt goes when the sale completed normally, not when a
+			// mediator released the money after a dispute.
+			if order.EscrowState == db.EscrowStateCompleted {
+				add(buyer, func(name string) emails.Email { return receipt(name, order, buyerView) })
+			}
+		case services.EventOrderRefunded:
+			add(buyer, func(name string) emails.Email {
+				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(order.ItemPrice, order.Currency)}
+			})
+		}
+		return out
+	}
+
+	account := ev.Account
+	if account == nil {
+		return nil
+	}
+	switch ev.Kind {
+	case services.EventPayoutSent:
+		if payout := ev.Payout; payout != nil {
+			add(payout.SellerID, func(name string) emails.Email {
+				return emails.PayoutSent{UserName: name, Amount: Money(payout.Amount, payout.Currency), Account: accountName(account), Reference: payout.Reference}
+			})
+		}
+	case services.EventPayoutAccountHeld:
+		add(account.UserID, func(name string) emails.Email {
+			return emails.PayoutAccountHeld{UserName: name, Account: accountName(account)}
+		})
+	case services.EventPayoutAccountApproved:
+		add(account.UserID, func(name string) emails.Email {
+			return emails.PayoutAccountApproved{UserName: name, Account: accountName(account)}
+		})
+	case services.EventPayoutAccountRejected:
+		add(account.UserID, func(name string) emails.Email {
+			return emails.PayoutAccountRejected{UserName: name, Account: accountName(account), Reason: ev.Reason}
+		})
+	}
+	return out
+}
+
+func (n *Notifier) user(ctx context.Context, id uuid.UUID) *db.User {
+	if id == uuid.Nil || n.users == nil {
+		return nil
+	}
+	user, err := n.users(ctx, id)
+	if err != nil || user == nil || strings.TrimSpace(user.Email) == "" {
+		return nil
+	}
+	return user
+}
+
+// send renders and sends one email and records the result in the email log.
+// In development without a mail provider it records a preview instead.
+func (n *Notifier) send(ctx context.Context, out outgoing) {
+	base := n.frontendURL
+	if base == "" {
+		base = os.Getenv("FRONTEND_BASE_URL")
+	}
+	renderer, err := emails.New(strings.TrimSpace(base))
+	if err != nil {
+		log.Printf("[EMAIL] email templates unavailable: %v", err)
+		return
+	}
+	msg, err := renderer.Message(out.to.Email, out.email)
+	if err != nil {
+		log.Printf("[EMAIL] render %s: %v", out.email.Name(), err)
+		return
+	}
+	if n.mailer == nil || !n.mailer.Configured() {
+		if os.Getenv("ENV") == "development" {
+			n.record(msg, services.EmailResultPreview, nil)
+			return
+		}
+		n.record(msg, services.EmailResultFailed, errors.New("email delivery is not configured"))
+		return
+	}
+	if err := n.mailer.SendMessage(ctx, msg); err != nil {
+		n.record(msg, services.EmailResultFailed, err)
+		log.Printf("[EMAIL] %s to %s failed: %v", msg.Template, services.MaskEmail(msg.To), err)
+		return
+	}
+	n.record(msg, services.EmailResultSent, nil)
+}
+
+func (n *Notifier) record(msg services.EmailMessage, result string, err error) {
+	if n.log != nil {
+		n.log.Record(msg, result, err)
+	}
+}
+
+// orderView is how an order appears in an email; amount is the total for the
+// buyer and the item price (what they're paid) for the seller.
+func orderView(order *db.Order, amount float64) emails.Order {
+	return emails.Order{
+		ID:     order.ID.String(),
+		Ref:    OrderRef(order.ID),
+		Item:   itemName(order),
+		Amount: Money(amount, order.Currency),
+	}
+}
+
+func receipt(name string, order *db.Order, view emails.Order) emails.Email {
+	r := emails.OrderReceipt{
+		BuyerName: name,
+		Order:     view,
+		Price:     Money(order.ItemPrice, order.Currency),
+		EscrowFee: Money(order.PlatformFee, order.Currency),
+		Total:     Money(order.TotalAmount, order.Currency),
+	}
+	if order.GatewayFee > 0 {
+		r.PaymentFee = Money(order.GatewayFee, order.Currency)
+	}
+	return r
+}
+
+// OrderRef is the short order reference shown to people: "#" and the first 8
+// characters of the order ID, as the app shows it.
+func OrderRef(id uuid.UUID) string {
+	return "#" + strings.ToUpper(id.String()[:8])
+}
+
+func itemName(order *db.Order) string {
+	if order.Listing == nil {
+		return ""
+	}
+	return strings.TrimSpace(order.Listing.Brand + " " + order.Listing.Model)
+}
+
+func accountName(m *db.SavedPaymentMethod) string {
+	if m.BankName != "" && m.AccountNumberLast4 != "" {
+		return m.BankName + " •••• " + m.AccountNumberLast4
+	}
+	return m.MaskedDetails
+}
+
+// Money formats an amount for an email: "₦685,000" or "₦1,250.50" for naira,
+// "USD 12.00" for other currencies.
+func Money(amount float64, currency string) string {
+	currency = strings.ToUpper(strings.TrimSpace(currency))
+	negative := amount < 0
+	amount = math.Abs(amount)
+	kobo := int64(math.Round(amount * 100))
+	whole, frac := kobo/100, kobo%100
+	digits := strconv.FormatInt(whole, 10)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	number := b.String()
+	if frac != 0 || (currency != "NGN" && currency != "") {
+		number += "." + strconv.FormatInt(frac/10, 10) + strconv.FormatInt(frac%10, 10)
+	}
+	if negative {
+		number = "-" + number
+	}
+	switch currency {
+	case "NGN", "":
+		return "₦" + number
+	default:
+		return currency + " " + number
+	}
+}

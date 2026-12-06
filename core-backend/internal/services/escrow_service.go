@@ -31,7 +31,11 @@ type EscrowService struct {
 	ledger       map[uuid.UUID][]db.EscrowTransaction
 	orderService *OrderService
 	authService  *AuthService
+	events       *Events
 }
+
+// SetEvents makes the service report escrow events (for customer emails).
+func (s *EscrowService) SetEvents(events *Events) { s.events = events }
 
 func NewEscrowService(orderService *OrderService, authService *AuthService) *EscrowService {
 	return &EscrowService{
@@ -180,6 +184,7 @@ func (s *EscrowService) FundEscrow(
 	storedOrder.UpdatedAt = time.Now()
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
+	s.events.emit(orderEvent(EventOrderFunded, &orderCopy))
 
 	return &orderCopy, nil
 }
@@ -216,6 +221,7 @@ func (s *EscrowService) TransitionToInTransit(
 	storedOrder.UpdatedAt = time.Now()
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
+	s.events.emit(orderEvent(EventOrderShipped, &orderCopy))
 
 	return &orderCopy, nil
 }
@@ -240,6 +246,7 @@ func (s *EscrowService) StartInspectionPeriod(ctx context.Context, orderID uuid.
 	order.DeliveredAt = &now
 	order.InspectionExpiresAt = &expiresAt
 	order.UpdatedAt = now
+	s.events.emit(orderEvent(EventOrderDelivered, order))
 
 	return order, nil
 }
@@ -294,7 +301,9 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	order.EscrowState = targetState
 	order.CompletedAt = &now
 	order.UpdatedAt = now
+	released := orderEvent(EventOrderReleased, order)
 	s.orderService.Mu.Unlock()
+	s.events.emit(released)
 
 	return order, nil
 }
@@ -337,7 +346,9 @@ func (s *EscrowService) RefundBuyer(
 	s.orderService.Mu.Lock()
 	order.EscrowState = db.EscrowStateRefunded
 	order.UpdatedAt = now
+	refunded := orderEvent(EventOrderRefunded, order)
 	s.orderService.Mu.Unlock()
+	s.events.emit(refunded)
 
 	return order, nil
 }
