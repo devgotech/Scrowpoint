@@ -258,7 +258,7 @@ func tidyText(text string) string {
 	out := make([]string, 0, len(lines))
 	blank := true
 	for _, line := range lines {
-		line = strings.TrimRight(line, " \t")
+		line = strings.TrimRight(line, " \t\r") // \r: layout.txt may be checked out with CRLF
 		if line == "" {
 			if !blank {
 				out = append(out, "")
