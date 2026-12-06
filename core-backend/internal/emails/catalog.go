@@ -57,6 +57,7 @@ func Samples() []Email {
 
 		SupportTicketReceived{UserName: "Ada Obi", Ticket: "SUP-1042"},
 		SupportReply{UserName: "Ada Obi", Ticket: "SUP-1042", StaffName: "Kemi from Scrowpoint", Text: "Thanks for waiting. Your payout was held because the bank name didn't match your verified name.\n\nAdd an account in your own name and it will go through."},
+		SupportReply{UserName: "Ada Obi", Ticket: "SUP-1042", StaffName: "Kemi from Scrowpoint", Text: "Glad that's sorted. I'm closing this chat now.", Closed: true},
 		SupportTicketAlert{New: true, Ticket: "SUP-1042", From: "Ada Obi <ada@example.com> (signed in: account email)", Topic: "payments", OrderID: "SP-48213", Text: "My payout has been pending for two days. Can you check?"},
 		SupportTicketAlert{Ticket: "SUP-1042", From: "Ada Obi <ada@example.com> (signed in: account email)", Text: "Any update?"},
 

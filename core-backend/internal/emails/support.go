@@ -39,6 +39,7 @@ type SupportReply struct {
 	Ticket    string
 	StaffName string
 	Text      string
+	Closed    bool // staff closed the chat with this reply
 }
 
 func (SupportReply) Name() string { return "support_reply" }
@@ -48,13 +49,17 @@ func (e SupportReply) Build(links Links) (string, Content) {
 	if from == "" {
 		from = "Scrowpoint Support"
 	}
+	next, action := "You can also reply to this email.", "Continue in the chat"
+	if e.Closed {
+		next, action = "We've closed this chat. If you need anything else, reply to this email or start a new chat.", "Start a new chat"
+	}
 	return "Reply from Scrowpoint Support (" + e.Ticket + ")", Content{
 		Preheader: "New reply on ticket " + e.Ticket + ".",
 		Heading:   "You have a reply",
 		Greeting:  greet(e.UserName),
 		Quote:     &Quote{From: from, Text: e.Text},
 		Details:   []Detail{{Label: "Ticket", Value: e.Ticket}},
-		Action:    &Action{Label: "Continue in the chat", URL: links.URL("/support")},
-		After:     []string{"You can also reply to this email."},
+		Action:    &Action{Label: action, URL: links.URL("/support")},
+		After:     []string{next},
 	}
 }

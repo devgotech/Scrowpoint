@@ -45,6 +45,8 @@ export default function AdminDashboardPage({
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
   const [openSupportTickets, setOpenSupportTickets] = useState<number | null>(null);
+  // Bumped after each invitation so the staff list reloads and shows it.
+  const [staffRefresh, setStaffRefresh] = useState(0);
 
   // Sample rows appear only when the backend is unreachable (offline previews).
   // A real response, even an empty one, always wins: mediators only receive
@@ -213,9 +215,9 @@ export default function AdminDashboardPage({
             </Link>
           )}
 
-          {isAdmin && <MediatorInvitationPanel />}
+          {isAdmin && <MediatorInvitationPanel onInvited={() => setStaffRefresh((n) => n + 1)} />}
 
-          {isAdmin && <StaffManagementPanel />}
+          {isAdmin && <StaffManagementPanel refreshKey={staffRefresh} />}
 
           {isAdmin && (
             <KYCManualApprovalQueue

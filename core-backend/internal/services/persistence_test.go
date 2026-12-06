@@ -144,7 +144,7 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if status, err := second.Waitlist.GetStatus(ctx, waitlisted.Email, ""); err != nil || status.Entry == nil || status.Entry.ID != waitlisted.ID {
 		t.Fatalf("restored waitlist state = %v, %v", status, err)
 	}
-	if messages, _, err := second.Support.GetMessages(ctx, ticket.Ticket.SessionID); err != nil || len(messages) < 2 {
+	if messages, _, err := second.Support.GetMessages(ctx, ticket.Ticket.SessionID, ""); err != nil || len(messages) < 2 {
 		t.Fatalf("restored support messages = %v, %v", messages, err)
 	}
 }

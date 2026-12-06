@@ -159,6 +159,16 @@ services:
       # Largest dispute-evidence video upload, in MB (defaults to 100).
       - key: MAX_VIDEO_UPLOAD_MB
         value: "100"
+      # Listing photos go to the public bucket, served from CDN_BASE_URL
+      # (e.g. https://media.scrowpoint.com, no trailing /). Without both,
+      # sellers can't add photos.
+      - key: S3_PUBLIC_BUCKET_NAME
+        sync: false
+      - key: CDN_BASE_URL
+        sync: false
+      # Largest listing photo after the browser resizes it, in MB (defaults to 3).
+      - key: MAX_PHOTO_UPLOAD_MB
+        value: "3"
 
       # --- Development-only switches: keep off ---
       - key: ALLOW_DEV_MOCK_PAYMENTS
@@ -169,6 +179,9 @@ services:
   # --------------------------------------------------------------------------
   # 2. MEDIA & EXIF-STRIPPING MICROSERVICE (Python FastAPI Docker Service)
   # --------------------------------------------------------------------------
+  # Not called by the website or the API yet: listing photos are prepared in
+  # the browser and checked by the core API. Kept for the media features
+  # planned in context_docs/10_media_pipeline.md (video thumbnails, photo checks).
   - type: web
     name: scrowpoint-media-service
     # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users

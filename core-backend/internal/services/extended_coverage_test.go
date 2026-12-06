@@ -148,10 +148,11 @@ func TestExtendedListingServiceFlows(t *testing.T) {
 	}
 
 	draftService := NewListingService(fixture.auth)
-	if _, err := draftService.AddDraftMedia(ctx, fixture.seller.ID, MediaUploadInput{MediaURL: "https://cdn.example.test/1.jpg"}); err != nil {
+	draftService.MediaBaseURL = testMediaBaseURL
+	if _, err := draftService.AddDraftMedia(ctx, fixture.seller.ID, MediaUploadInput{MediaURL: testPhotoURL(fixture.seller.ID)}); err != nil {
 		t.Fatalf("AddDraftMedia first: %v", err)
 	}
-	second, err := draftService.AddDraftMedia(ctx, fixture.seller.ID, MediaUploadInput{MediaURL: "https://cdn.example.test/2.jpg"})
+	second, err := draftService.AddDraftMedia(ctx, fixture.seller.ID, MediaUploadInput{MediaURL: testPhotoURL(fixture.seller.ID)})
 	if err != nil {
 		t.Fatalf("AddDraftMedia second: %v", err)
 	}

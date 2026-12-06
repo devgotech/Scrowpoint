@@ -251,24 +251,77 @@ type SavedPaymentMethod struct {
 }
 
 type Listing struct {
-	ID                uuid.UUID         `json:"id" db:"id"`
-	SellerID          uuid.UUID         `json:"sellerId" db:"seller_id"`
-	Category          string            `json:"category" db:"category"`
-	Brand             string            `json:"brand" db:"brand"`
-	Model             string            `json:"model" db:"model"`
-	SKU               string            `json:"sku" db:"sku"`
-	Condition         DeviceCondition   `json:"condition" db:"condition"`
-	Price             float64           `json:"price" db:"price"`
-	Currency          string            `json:"currency" db:"currency"`
-	EscrowTerms       string            `json:"escrowTerms" db:"escrow_terms"`
-	Description       string            `json:"description,omitempty" db:"description"`
+	ID            uuid.UUID       `json:"id" db:"id"`
+	SellerID      uuid.UUID       `json:"sellerId" db:"seller_id"`
+	Category      string          `json:"category" db:"category"`
+	Brand         string          `json:"brand" db:"brand"`
+	Model         string          `json:"model" db:"model"`
+	SKU           string          `json:"sku" db:"sku"`
+	Condition     DeviceCondition `json:"condition" db:"condition"`
+	Price         float64         `json:"price" db:"price"`
+	Currency      string          `json:"currency" db:"currency"`
+	EscrowTerms   string          `json:"escrowTerms" db:"escrow_terms"`
+	Description   string          `json:"description,omitempty" db:"description"`
+	Storage       string          `json:"storage,omitempty" db:"storage"`
+	Color         string          `json:"color,omitempty" db:"color"`
+	BatteryHealth int             `json:"batteryHealth,omitempty" db:"battery_health"`
+	// IMEI is the full IMEI or serial number. Public listing responses blank
+	// it (see PublicCopy) and show only ImeiLast4; the seller and the buyer of
+	// an order see it in full.
+	IMEI              string            `json:"imei,omitempty" db:"imei"`
+	IMEILast4         string            `json:"imeiLast4,omitempty" db:"imei_last4"`
+	IMEIVerified      bool              `json:"imeiVerified" db:"imei_verified"`
+	LocationCity      string            `json:"locationCity,omitempty" db:"location_city"`
+	LocationState     string            `json:"locationState,omitempty" db:"location_state"`
 	Status            ListingStatus     `json:"status" db:"status"`
 	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
 	Media             []ListingMedia    `json:"media,omitempty" db:"-"`
-	Seller            *User             `json:"seller,omitempty" db:"-"`
+	Seller            *PublicSeller     `json:"seller,omitempty" db:"-"`
 	CreatedAt         time.Time         `json:"createdAt" db:"created_at"`
 	UpdatedAt         time.Time         `json:"updatedAt" db:"updated_at"`
 	DeletedAt         *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// PublicCopy returns the listing as anyone may see it: without the full IMEI.
+func (l Listing) PublicCopy() Listing {
+	l.IMEI = ""
+	return l
+}
+
+// PublicSeller is what buyers see about a seller on a listing. It never holds
+// contact details, legal names or account settings.
+type PublicSeller struct {
+	ID          uuid.UUID `json:"id"`
+	DisplayName string    `json:"displayName"`
+	Verified    bool      `json:"verified"`
+	RatingAvg   float64   `json:"ratingAvg"`
+	RatingCount int       `json:"ratingCount"`
+	MemberSince time.Time `json:"memberSince"`
+}
+
+// NewPublicSeller builds the public view of a seller: their store name, or
+// else their first name.
+func NewPublicSeller(u *User) *PublicSeller {
+	if u == nil {
+		return nil
+	}
+	name := strings.TrimSpace(u.StoreName)
+	if name == "" {
+		if fields := strings.Fields(u.Name); len(fields) > 0 {
+			name = fields[0]
+		}
+	}
+	if name == "" {
+		name = "Scrowpoint seller"
+	}
+	return &PublicSeller{
+		ID:          u.ID,
+		DisplayName: name,
+		Verified:    u.KYCStatus == KYCApproved && !u.IsSuspended,
+		RatingAvg:   u.RatingAvg,
+		RatingCount: u.RatingCount,
+		MemberSince: u.CreatedAt,
+	}
 }
 
 type ListingMedia struct {
@@ -479,8 +532,23 @@ type SupportTicket struct {
 	// WaitingSince is when the customer's oldest unanswered message arrived.
 	WaitingSince *time.Time `json:"waitingSince,omitempty" db:"waiting_since"`
 	ClosedAt     *time.Time `json:"closedAt,omitempty" db:"closed_at"`
-	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt    time.Time  `json:"updatedAt" db:"updated_at"`
+	// ClosedBy is "customer" when the customer ended the chat, "staff" when
+	// the support team closed it.
+	ClosedBy  string    `json:"closedBy,omitempty" db:"closed_by"`
+	CreatedAt time.Time `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time `json:"updatedAt" db:"updated_at"`
+	// AssignedTo is the staff member answering this ticket (their user id).
+	// Only they can reply until someone takes it over. Staff only.
+	AssignedTo   string     `json:"assignedTo,omitempty" db:"assigned_to"`
+	AssignedName string     `json:"assignedName,omitempty" db:"assigned_name"`
+	AssignedAt   *time.Time `json:"assignedAt,omitempty" db:"assigned_at"`
+	// Rating is the customer's 1–5 score after the chat ended; it counts
+	// towards RatedStaffID (the assigned agent, or the last one who replied).
+	Rating         int        `json:"rating,omitempty" db:"rating"`
+	RatingComment  string     `json:"ratingComment,omitempty" db:"rating_comment"`
+	RatedAt        *time.Time `json:"ratedAt,omitempty" db:"rated_at"`
+	RatedStaffID   string     `json:"ratedStaffId,omitempty" db:"rated_staff_id"`
+	RatedStaffName string     `json:"ratedStaffName,omitempty" db:"rated_staff_name"`
 	// Activity records what staff did on the ticket (staff only; never sent
 	// to the customer).
 	Activity []SupportTicketEvent `json:"activity,omitempty" db:"-"`

@@ -17,8 +17,12 @@ const ROLE_OPTIONS: { value: InvitableStaffRole; label: string; description: str
   },
 ];
 
-/** Admin-only: invite a mediator or a support agent with a one-time link. */
-export function MediatorInvitationPanel() {
+/**
+ * Admin-only: invite a mediator or a support agent with a one-time link.
+ * onInvited lets the page refresh the staff list so the pending invitation
+ * shows straight away.
+ */
+export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void } = {}) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<InvitableStaffRole>("mediator");
   const [inviteUrl, setInviteUrl] = useState("");
@@ -47,6 +51,7 @@ export function MediatorInvitationPanel() {
     setEmail("");
     const invitedAs = ROLE_OPTIONS.find((option) => option.value === result.data!.role)?.label ?? "staff member";
     setMessage(`One-time ${invitedAs.toLowerCase()} invitation created for ${result.data.email}. It expires in 24 hours.`);
+    onInvited?.();
   };
 
   const copyInvitation = async () => {

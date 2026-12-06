@@ -13,6 +13,21 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 - **Templates ready for emails the app doesn't send yet**: orders, payments, identity checks, disputes, onboarding, sign-in and password alerts, and the other staff alerts in `context_docs/7_email_architecture.md`.
 - For developers: templates live in `core-backend/internal/emails`; `go run ./cmd/emailpreview -out ../email-previews` writes every one with sample data to open in a browser. Illustrations are rebuilt from `tools/email-art`.
 
+- **Sellers can publish real listings with real photos**: the sell page used sample stock photos and sent a form the API ignored, so nothing could be published, and the marketplace, gadget page and checkout read fields the API never returned and fell back to sample data. Now:
+  - Photos are resized (max 1600 px) and re-saved as JPEG on the seller's phone, which removes GPS and other camera metadata, then uploaded straight to the public R2 bucket. The API reads each photo back and deletes any that isn't a JPEG of 200–4096 px or still carries EXIF/XMP data. A listing takes 1–10 photos, and only photos the seller uploaded this way (no stock or third-party images).
+  - The sell page saves details to the seller's draft (resumed on return, photos included) and publishes it. It needs the model, IMEI or serial, a price, the city it ships from and at least one photo, and starts empty instead of pre-filled with a sample iPhone. Failures are shown instead of a made-up listing number.
+  - Listings store storage, colour, battery health, IMEI (with a check-digit test), city and state. The marketplace, gadget page and checkout show the real title, price, photos, location, battery health and the seller's notes; the gadget page hides the video tab when a listing has no video.
+  - **Privacy fix**: public listing responses included the seller's full account (email, phone, legal name). They now show only a public profile (store name or first name, verified, rating, member since) and the last 4 characters of the IMEI.
+  - New settings on the core API: `S3_PUBLIC_BUCKET_NAME`, `CDN_BASE_URL`, `MAX_PHOTO_UPLOAD_MB` (3). `POST /api/media/presign` and `/complete` take `purpose: "listing_photo"`.
+  - Plan for Cloudflare image resizing (`NEXT_PUBLIC_IMAGE_RESIZING=cloudflare`, already wired, off by default) and for the Python media service as a background worker: [context_docs/10_media_pipeline.md](context_docs/10_media_pipeline.md).
+- **Support chat works like a proper help desk**:
+  - **Each person has their own chat.** The chat used to be tied to the browser, so whoever signed in next saw the previous person's conversation. Now each account (and guests) has its own conversation on a device, and the API only returns a signed-in customer's chat to that account.
+  - **New chat and End chat** in the chat header. An ended chat takes no more messages; the customer can rate it (1–5 stars and a comment) and start a new one. Staff can still reopen it.
+  - **One agent per customer.** A ticket is assigned to the first agent who replies (or who clicks "Assign to me"); others can't reply until they take it over, which is recorded in the ticket's activity. The inbox shows who has each ticket and filters by Mine / Unassigned.
+  - **Agent ratings.** Ratings count for the assigned agent. Admins see every agent's average and recent comments in the support inbox; support agents see their own.
+  - New endpoints: `POST /api/support/conversation/end`, `POST /api/support/rating`, `POST /api/admin/support/tickets/{n}/assign`, `GET /api/admin/support/ratings`.
+- **Staff list shows new invitations straight away**: after inviting a support agent or mediator, the admin dashboard's staff list reloads, so the pending invitation appears without refreshing the page.
+
 ---
 
 ## [2.11.0] — 2026-12-05

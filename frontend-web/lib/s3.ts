@@ -14,10 +14,14 @@
 
 import { CLIENT_HEADERS } from "@/lib/api";
 
+/** What an upload is for. Omitted means private dispute evidence (videos). */
+export type UploadPurpose = "dispute_evidence" | "listing_photo";
+
 export interface PresignRequestPayload {
   fileType: string;
   fileSize: number;
   referenceId: string;
+  purpose?: UploadPurpose;
 }
 
 export interface PresignResponseData {
@@ -60,6 +64,11 @@ export interface UploadOptions {
    * Optional progress callback reporting (0 to 100).
    */
   onProgress?: (percentage: number) => void;
+  /**
+   * What the upload is for. "listing_photo" goes to the public bucket and
+   * must be a JPEG prepared with prepareListingPhoto (lib/listingPhotos.ts).
+   */
+  purpose?: UploadPurpose;
 }
 
 interface CompleteResponseData {
@@ -157,6 +166,7 @@ export async function uploadToPresignedUrl(
         fileType,
         fileSize: file.size,
         referenceId,
+        ...(options?.purpose ? { purpose: options.purpose } : {}),
       } satisfies PresignRequestPayload),
     });
 
@@ -216,15 +226,19 @@ export async function uploadToPresignedUrl(
     body: JSON.stringify({
       key: presignData.key || presignData.s3Key,
       fileType,
+      ...(options?.purpose ? { purpose: options.purpose } : {}),
     }),
   });
   if (!completeRes.ok) {
     const message = await completeRes.text().catch(() => "");
-    throw new Error(
-      `Upload verification failed [${completeRes.status}]: ${
-        message || completeRes.statusText
-      }`
-    );
+    let reason = message || completeRes.statusText;
+    try {
+      const parsed = JSON.parse(message);
+      if (parsed?.error) reason = parsed.error;
+    } catch {
+      // not JSON: keep the raw text
+    }
+    throw new Error(`Upload verification failed [${completeRes.status}]: ${reason}`);
   }
   const completePayload = await completeRes.json();
   const completed = (completePayload.data ?? completePayload) as CompleteResponseData;
