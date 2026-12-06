@@ -458,6 +458,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderTracking(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && (parts[3] == "confirm-receipt" || parts[3] == "deliver" || parts[3] == "release"):
 			rt.orderHandler.ConfirmReceipt(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
+			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "receipt":

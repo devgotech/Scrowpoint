@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
+	"core-backend/internal/emails"
 	"core-backend/internal/services"
 )
 
@@ -156,13 +157,7 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusInternalServerError, "Unable to create email verification code")
 		return
 	}
-	preview, err := h.deliverSecurityEmail(
-		r,
-		"email_verification",
-		user.Email,
-		"Verify your Scrowpoint email",
-		fmt.Sprintf("Your Scrowpoint email verification code is %s. It expires in 10 minutes.", verificationCode),
-	)
+	preview, err := h.deliverTemplate(r, user.Email, emails.EmailVerification{UserName: user.Name, Code: verificationCode})
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
@@ -588,13 +583,7 @@ func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusNotFound, "User not found")
 		return
 	}
-	preview, err := h.deliverSecurityEmail(
-		r,
-		"email_verification_resend",
-		user.Email,
-		"Your Scrowpoint verification code",
-		fmt.Sprintf("Your new Scrowpoint email verification code is %s. It expires in 10 minutes.", token),
-	)
+	preview, err := h.deliverTemplate(r, user.Email, emails.EmailVerification{UserName: user.Name, Code: token, Resend: true})
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
@@ -637,13 +626,7 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 			frontendURL = "http://localhost:3000"
 		}
 		resetURL := frontendURL + "/forgot-password?token=" + url.QueryEscape(token)
-		preview, err := h.deliverSecurityEmail(
-			r,
-			"password_reset",
-			req.Email,
-			"Reset your Scrowpoint password",
-			"Use this secure link to reset your Scrowpoint password. It expires in one hour:\n\n"+resetURL,
-		)
+		preview, err := h.deliverTemplate(r, req.Email, emails.PasswordReset{ResetURL: resetURL})
 		if err != nil {
 			JSONError(w, http.StatusBadGateway, err.Error())
 			return
@@ -676,11 +659,13 @@ func (h *AuthHandler) deliverEmail(r *http.Request, msg services.EmailMessage) (
 	return false, nil
 }
 
-// deliverSecurityEmail sends an account-security email (codes, resets, alerts).
-func (h *AuthHandler) deliverSecurityEmail(r *http.Request, template, to, subject, body string) (bool, error) {
-	return h.deliverEmail(r, services.EmailMessage{
-		Category: services.EmailSecurity, Template: template, To: to, Subject: subject, Body: body,
-	})
+// deliverTemplate renders email (HTML, text and illustration) and sends it.
+func (h *AuthHandler) deliverTemplate(r *http.Request, to string, email emails.Email) (bool, error) {
+	msg, err := renderEmail("", to, email)
+	if err != nil {
+		return false, err
+	}
+	return h.deliverEmail(r, msg)
 }
 
 // WithEmailLog records every email this handler sends.

@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>{{.Subject}}</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Plus+Jakarta+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; padding: 0; background: #F8F7F4; }
+  a { color: #FF5A25; }
+  @media (max-width: 600px) {
+    .sp-card { padding: 32px 20px !important; }
+    .sp-heading { font-size: 26px !important; line-height: 32px !important; }
+    .sp-code { font-size: 28px !important; letter-spacing: 6px !important; }
+  }
+</style>
+</head>
+<body style="margin:0;padding:0;background:#F8F7F4;">
+{{- with .Preheader}}
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px;">{{.}}&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;&#8199;&#847;</div>
+{{- end}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F8F7F4;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
+
+<tr><td class="sp-card" style="background:#FFFFFF;border:1px solid #E8E6DF;border-radius:16px;padding:40px 48px;font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;color:#111113;">
+
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr><td align="center" style="padding-bottom:28px;">
+    <a href="{{.Links.URL "/"}}" style="text-decoration:none;color:#111113;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:22px;font-weight:700;letter-spacing:-1px;">SCROWPOINT<span style="color:#FF5A25;">.</span></a>
+  </td></tr>
+
+  <tr><td align="center" style="padding-bottom:28px;">
+    <img src="{{.ArtSrc}}" width="480" alt="{{.ArtAlt}}" style="display:block;width:100%;max-width:480px;height:auto;border:0;border-radius:12px;background:#FFFFFF;">
+  </td></tr>
+
+  {{- with .Eyebrow}}
+  <tr><td align="center" style="padding-bottom:10px;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:16px;font-weight:500;letter-spacing:1.5px;text-transform:uppercase;color:#FF5A25;">{{.}}</td></tr>
+  {{- end}}
+
+  <tr><td align="center" class="sp-heading" style="padding-bottom:20px;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:32px;line-height:40px;font-weight:700;letter-spacing:-1px;color:#111113;">{{.Heading}}</td></tr>
+
+  {{- with .Greeting}}
+  <tr><td align="center" style="padding-bottom:12px;font-size:16px;line-height:26px;color:#111113;">{{.}}</td></tr>
+  {{- end}}
+
+  {{- range .Paragraphs}}
+  <tr><td align="center" style="padding-bottom:14px;font-size:16px;line-height:26px;color:#4D4D52;">{{.}}</td></tr>
+  {{- end}}
+
+  {{- with .Code}}
+  <tr><td align="center" style="padding:10px 0 6px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td class="sp-code" style="background:#F0EFEA;border:1px solid #E8E6DF;border-radius:12px;padding:16px 28px;font-family:'Space Grotesk',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:34px;line-height:40px;font-weight:700;letter-spacing:10px;color:#111113;">{{.}}</td>
+    </tr></table>
+  </td></tr>
+  {{- end}}
+  {{- with .CodeNote}}
+  <tr><td align="center" style="padding:4px 0 14px;font-size:13px;line-height:20px;color:#7A7A80;">{{.}}</td></tr>
+  {{- end}}
+
+  {{- if .Steps}}
+  <tr><td style="padding:4px 0 18px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+    {{- range $i, $step := .Steps}}
+      <tr>
+        <td width="32" valign="top" style="padding:6px 0;">
+          <div style="width:24px;height:24px;border-radius:12px;background:#111113;color:#FFFFFF;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:24px;font-weight:700;text-align:center;">{{add $i 1}}</div>
+        </td>
+        <td valign="top" style="padding:6px 0 6px 8px;font-size:15px;line-height:24px;color:#4D4D52;">{{$step}}</td>
+      </tr>
+    {{- end}}
+    </table>
+  </td></tr>
+  {{- end}}
+
+  {{- if .Details}}
+  <tr><td style="padding:10px 0 18px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E8E6DF;">
+    {{- range .Details}}
+      <tr>
+        <td style="padding:12px 0;border-bottom:1px solid #E8E6DF;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:12px;line-height:18px;letter-spacing:1px;text-transform:uppercase;color:#7A7A80;">{{.Label}}</td>
+        <td align="right" style="padding:12px 0 12px 16px;border-bottom:1px solid #E8E6DF;font-size:15px;line-height:22px;font-weight:600;color:#111113;">{{.Value}}</td>
+      </tr>
+    {{- end}}
+    </table>
+  </td></tr>
+  {{- end}}
+
+  {{- with .Quote}}
+  <tr><td style="padding:6px 0 20px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td style="background:#F8F7F4;border-left:3px solid #FF5A25;border-radius:4px 12px 12px 4px;padding:16px 20px;font-size:15px;line-height:24px;color:#111113;">
+        {{- with .From}}<div style="padding-bottom:6px;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:#7A7A80;">{{.}}</div>{{end}}
+        {{- range $i, $line := lines .Text}}{{if $i}}<br>{{end}}{{$line}}{{end}}
+      </td>
+    </tr></table>
+  </td></tr>
+  {{- end}}
+
+  {{- with .Action}}
+  <tr><td align="center" style="padding:14px 0 18px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+      <td align="center" bgcolor="#111113" style="border-radius:999px;">
+        <a href="{{.URL}}" style="display:inline-block;padding:15px 32px;border-radius:999px;background:#111113;color:#FFFFFF;font-family:'Space Grotesk',-apple-system,'Segoe UI',Arial,sans-serif;font-size:15px;line-height:18px;font-weight:700;text-decoration:none;">{{.Label}}</a>
+      </td>
+    </tr></table>
+  </td></tr>
+  {{- end}}
+
+  {{- range .After}}
+  <tr><td align="center" style="padding-bottom:14px;font-size:15px;line-height:24px;color:#4D4D52;">{{.}}</td></tr>
+  {{- end}}
+
+  {{- with .Note}}
+  <tr><td align="center" style="padding-top:12px;font-size:13px;line-height:20px;color:#7A7A80;">{{.}}</td></tr>
+  {{- end}}
+  </table>
+
+</td></tr>
+
+<tr><td align="center" style="padding:28px 24px 8px;font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;">
+  {{- if .Footer.Help}}
+  <p style="margin:0 0 20px;font-size:14px;line-height:22px;color:#4D4D52;">Questions? Reply to this email or visit our <a href="{{.Links.URL "/support"}}" style="color:#FF5A25;font-weight:600;text-decoration:none;">help centre</a>. A real person reads every message.</p>
+  {{- end}}
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto 18px;border-top:1px solid #E8E6DF;" width="160"><tr><td style="font-size:0;line-height:0;">&nbsp;</td></tr></table>
+  {{- if not .Internal}}
+  <p style="margin:0 0 18px;font-size:13px;line-height:20px;">
+    <a href="{{.Links.URL "/support"}}" style="color:#111113;text-decoration:none;">Help centre</a>
+    <span style="color:#C8C5BC;">&nbsp;|&nbsp;</span>
+    <a href="{{.Links.URL "/trust-and-safety"}}" style="color:#111113;text-decoration:none;">How escrow works</a>
+    <span style="color:#C8C5BC;">&nbsp;|&nbsp;</span>
+    <a href="{{.Links.URL "/legal/buyer-protection"}}" style="color:#111113;text-decoration:none;">Buyer protection</a>
+    <span style="color:#C8C5BC;">&nbsp;|&nbsp;</span>
+    <a href="{{.Links.URL "/legal/terms"}}" style="color:#111113;text-decoration:none;">Terms</a>
+    <span style="color:#C8C5BC;">&nbsp;|&nbsp;</span>
+    <a href="{{.Links.URL "/legal/privacy"}}" style="color:#111113;text-decoration:none;">Privacy</a>
+  </p>
+  {{- end}}
+  <p style="margin:0 0 6px;font-size:12px;line-height:18px;color:#8C8A84;">{{.Footer.Reason}}</p>
+  <p style="margin:0;font-size:12px;line-height:18px;color:#8C8A84;">&copy; {{.Year}} Scrowpoint. Escrow for secondhand gadgets.</p>
+</td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>

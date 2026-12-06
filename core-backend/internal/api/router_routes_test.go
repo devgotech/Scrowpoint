@@ -178,6 +178,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"order detail", http.MethodGet, "/api/orders/" + id, "", buyerToken, http.StatusNotFound},
 		{"order messages", http.MethodPost, "/api/orders/" + id + "/messages", "{}", buyerToken, http.StatusBadRequest},
 		{"confirm receipt", http.MethodPost, "/api/orders/" + id + "/confirm-receipt", "", buyerToken, http.StatusBadRequest},
+		{"ship order", http.MethodPost, "/api/orders/" + id + "/ship", `{"carrier":"GIG","trackingNumber":"GIG-1"}`, buyerToken, http.StatusNotFound},
 		{"escrow fund", http.MethodPost, "/api/escrow/fund", "{}", buyerToken, http.StatusBadRequest},
 		{"escrow status", http.MethodGet, "/api/escrow/" + id + "/status", "", buyerToken, http.StatusNotFound},
 		{"escrow ledger", http.MethodGet, "/api/escrow/" + id + "/ledger", "", buyerToken, http.StatusNotFound},

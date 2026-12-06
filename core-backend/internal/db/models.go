@@ -352,6 +352,9 @@ type Order struct {
 	TrackingCarrier     string            `json:"trackingCarrier,omitempty" db:"tracking_carrier"`
 	DeliveredAt         *time.Time        `json:"deliveredAt,omitempty" db:"delivered_at"`
 	CompletedAt         *time.Time        `json:"completedAt,omitempty" db:"completed_at"`
+	// InspectionReminderSentAt is when the buyer was emailed that their
+	// inspection ends soon, so the reminder goes once.
+	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
 	Listing             *Listing          `json:"listing,omitempty" db:"-"`
 	Buyer               *User             `json:"buyer,omitempty" db:"-"`
 	CreatedAt           time.Time         `json:"createdAt" db:"created_at"`

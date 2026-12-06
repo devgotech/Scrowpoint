@@ -74,6 +74,7 @@ func (w *EscrowWorker) Start(ctx context.Context) {
 		for {
 			select {
 			case <-ticker.C:
+				w.orderService.SendInspectionReminders(time.Now())
 				w.ProcessInspectionAutoReleases(ctx)
 				w.ProcessDisputeDeadlines(ctx)
 				w.mu.Lock()

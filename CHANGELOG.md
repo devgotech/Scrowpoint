@@ -5,7 +5,9 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
-
+- **Sellers can mark an order as shipped**: nothing could move a paid order to in transit, so the buyer never got tracking, the shipped email never sent and the buyer couldn't confirm receipt. Now:
+  - `POST /api/orders/{id}/ship` with `{carrier, trackingNumber}` moves an order from `funds_held` to `in_transit` and emails the buyer the `order_shipped` template. Only the listing's seller can call it (403 otherwise, 409 if the order isn't waiting for shipment). The courier is up to 60 characters and the tracking number up to 64 letters, digits, spaces and `- _ / .`.
+  - In the escrow room the seller gets a shipping desk with a courier and tracking form while the order is paid; afterwards both sides see the courier and tracking number. Buyers see "waiting for the seller to ship" instead of the payout buttons until then.
 - **Sellers can publish real listings with real photos**: the sell page used sample stock photos and sent a form the API ignored, so nothing could be published, and the marketplace, gadget page and checkout read fields the API never returned and fell back to sample data. Now:
   - Photos are resized (max 1600 px) and re-saved as JPEG on the seller's phone, which removes GPS and other camera metadata, then uploaded straight to the public R2 bucket. The API reads each photo back and deletes any that isn't a JPEG of 200–4096 px or still carries EXIF/XMP data. A listing takes 1–10 photos, and only photos the seller uploaded this way (no stock or third-party images).
   - The sell page saves details to the seller's draft (resumed on return, photos included) and publishes it. It needs the model, IMEI or serial, a price, the city it ships from and at least one photo, and starts empty instead of pre-filled with a sample iPhone. Failures are shown instead of a made-up listing number.
@@ -20,6 +22,15 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - **Agent ratings.** Ratings count for the assigned agent. Admins see every agent's average and recent comments in the support inbox; support agents see their own.
   - New endpoints: `POST /api/support/conversation/end`, `POST /api/support/rating`, `POST /api/admin/support/tickets/{n}/assign`, `GET /api/admin/support/ratings`.
 - **Staff list shows new invitations straight away**: after inviting a support agent or mediator, the admin dashboard's staff list reloads, so the pending invitation appears without refreshing the page.
+
+### Designed email templates
+
+- **Every email now has a designed layout**: emails used to be single paragraphs of plain text written inside the handlers. They now use one layout in Scrowpoint's design system, in the style of Headspace's emails: the wordmark, an illustration, a big heading, short copy, one black pill button, a help line and footer links. Each email also has a plain-text version.
+- **One illustration per kind of email**, drawn as isometric objects: a key in a lock for security emails, a parcel on a conveyor for orders, coin stacks for payments, an ID card under a camera for verification, a balance scale for disputes, a counter bell for support, a mailbox for welcome emails and a warning beacon for staff alerts. They're attached as images inside the email, so they show without "load remote images".
+- **Moved onto the templates**: email verification, password reset, email change codes and alerts, account recovery code, approval and decline, the support receipt, staff replies and the support team alerts. Subjects and template names are unchanged.
+- **Order and payout emails are now sent**: buyers are emailed when they place an order, when their payment is held, when the gadget ships, when their 48-hour inspection starts, 12 hours before it ends, and a receipt when the sale completes (or a refund notice after a dispute). Sellers are emailed when it's time to ship, when funds are released, when a withdrawal is paid out, and when a payout account is held, approved or rejected. Emails show the order as "#3F2A9C1B", as the app does.
+- **Templates ready for emails the app doesn't send yet**: identity checks, disputes, onboarding, sign-in and password alerts, failed or requested payouts, payout freezes, and the other staff alerts in `context_docs/7_email_architecture.md`.
+- For developers: templates live in `core-backend/internal/emails`; `go run ./cmd/emailpreview -out ../email-previews` writes every one with sample data to open in a browser. Illustrations are rebuilt from `tools/email-art`.
 
 ---
 

@@ -1,0 +1,101 @@
+package emails
+
+import "core-backend/internal/services"
+
+// Onboarding emails. Sent from hello@mail.scrowpoint.com with replies going to
+// hello@. (Planned.)
+
+type onboarding struct{}
+
+func (onboarding) Category() services.EmailCategory { return services.EmailOnboarding }
+
+// Welcome greets a new account.
+type Welcome struct {
+	onboarding
+	UserName string
+}
+
+func (Welcome) Name() string { return "welcome" }
+
+func (e Welcome) Build(links Links) (string, Content) {
+	return "Welcome to Scrowpoint", Content{
+		Preheader:  "Buy and sell secondhand gadgets without the risk.",
+		Heading:    "Welcome to Scrowpoint",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"Scrowpoint holds the buyer's money in escrow until they've received and inspected the gadget. Buyers never pay for something that doesn't arrive, and sellers know the money is there before they ship."},
+		Steps: []string{
+			"Browse the marketplace, or list a gadget you want to sell.",
+			"Buyers pay into escrow. The seller ships with tracking.",
+			"The buyer inspects for 48 hours, then the seller is paid.",
+		},
+		Action: &Action{Label: "Explore the marketplace", URL: links.URL("/marketplace")},
+		After:  []string{"Selling? Verify your identity first. It takes a selfie and a government ID."},
+	}
+}
+
+// WaitlistConfirmed thanks someone for joining the waitlist.
+type WaitlistConfirmed struct {
+	onboarding
+	UserName string
+}
+
+func (WaitlistConfirmed) Name() string { return "waitlist_confirmed" }
+
+func (e WaitlistConfirmed) Build(links Links) (string, Content) {
+	return "You're on the Scrowpoint waitlist", Content{
+		Preheader:  "We'll email you as soon as your place is ready.",
+		Heading:    "You're on the list",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"Thanks for joining the Scrowpoint waitlist. We're opening the marketplace in stages, and we'll email you as soon as your place is ready."},
+		Action:     &Action{Label: "How escrow works", URL: links.URL("/trust-and-safety")},
+	}
+}
+
+// FoundingCohort invites someone from the waitlist into the first group.
+type FoundingCohort struct {
+	onboarding
+	UserName string
+	JoinURL  string
+}
+
+func (FoundingCohort) Name() string { return "founding_cohort" }
+
+func (e FoundingCohort) Build(links Links) (string, Content) {
+	url := e.JoinURL
+	if url == "" {
+		url = links.URL("/register")
+	}
+	return "Your place in Scrowpoint's founding group is ready", Content{
+		Preheader:  "You're one of the first to buy and sell with Scrowpoint escrow.",
+		Heading:    "Your place is ready",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"You're in Scrowpoint's founding group: among the first to buy and sell gadgets with escrow. Create your account to claim your place."},
+		Action:     &Action{Label: "Claim my place", URL: url},
+		Note:       "Tell us what works and what doesn't. Reply to any email and a person on the team reads it.",
+	}
+}
+
+// ReferralReward tells someone a referral earned them a reward.
+type ReferralReward struct {
+	onboarding
+	UserName string
+	Friend   string // the referred person's first name
+	Reward   string // e.g. "₦2,000 off your next escrow fee"
+}
+
+func (ReferralReward) Name() string { return "referral_reward" }
+
+func (e ReferralReward) Build(links Links) (string, Content) {
+	friend := e.Friend
+	if friend == "" {
+		friend = "Someone you invited"
+	}
+	return "You earned a referral reward", Content{
+		Preheader:  e.Reward,
+		Heading:    "You earned a reward",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{friend + " joined Scrowpoint with your invite. Thanks for spreading the word."},
+		Details:    []Detail{{Label: "Your reward", Value: e.Reward}},
+		Action:     &Action{Label: "Open Scrowpoint", URL: links.URL("/")},
+	}
+}

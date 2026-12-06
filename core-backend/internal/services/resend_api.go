@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -29,21 +30,44 @@ func (s *SMTPEmailSender) usesResendAPI() bool {
 }
 
 type resendEmailRequest struct {
-	From    string   `json:"from"`
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	Text    string   `json:"text"`
-	ReplyTo string   `json:"reply_to,omitempty"`
+	From        string             `json:"from"`
+	To          []string           `json:"to"`
+	Subject     string             `json:"subject"`
+	Text        string             `json:"text"`
+	HTML        string             `json:"html,omitempty"`
+	ReplyTo     string             `json:"reply_to,omitempty"`
+	Attachments []resendAttachment `json:"attachments,omitempty"`
 }
 
-func sendViaResendAPI(ctx context.Context, apiKey string, from *mail.Address, to, replyTo, subject, body string) error {
-	payload, err := json.Marshal(resendEmailRequest{
+// resendAttachment is an inline image: Resend embeds an attachment that has a
+// content_id, and the HTML shows it with src="cid:<content_id>".
+type resendAttachment struct {
+	Filename    string `json:"filename"`
+	Content     string `json:"content"` // base64
+	ContentType string `json:"content_type,omitempty"`
+	ContentID   string `json:"content_id,omitempty"`
+}
+
+func sendViaResendAPI(ctx context.Context, apiKey string, from *mail.Address, to, replyTo string, msg EmailMessage) error {
+	request := resendEmailRequest{
 		From:    from.String(),
 		To:      []string{to},
-		Subject: subject,
-		Text:    strings.ReplaceAll(body, "\r\n", "\n"),
+		Subject: msg.Subject,
+		Text:    strings.ReplaceAll(msg.Body, "\r\n", "\n"),
 		ReplyTo: replyTo,
-	})
+	}
+	if msg.HTML != "" {
+		request.HTML = msg.HTML
+		for _, file := range msg.Inline {
+			request.Attachments = append(request.Attachments, resendAttachment{
+				Filename:    file.Filename,
+				Content:     base64.StdEncoding.EncodeToString(file.Data),
+				ContentType: file.ContentType,
+				ContentID:   file.ContentID,
+			})
+		}
+	}
+	payload, err := json.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("encode Resend email: %w", err)
 	}

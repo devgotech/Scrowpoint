@@ -1,0 +1,104 @@
+package handlers
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+)
+
+// Limits for the seller's shipping details. They are shown to the buyer and
+// put in the order_shipped email, so keep them short and plain.
+const (
+	maxCarrierLength        = 60
+	maxTrackingNumberLength = 64
+	maxShipRequestBytes     = 4 << 10
+)
+
+// MarkShippedRequest is the body of POST /api/orders/{id}/ship.
+type MarkShippedRequest struct {
+	Carrier        string `json:"carrier"`
+	TrackingNumber string `json:"trackingNumber"`
+}
+
+// MarkShipped lets the listing's seller add courier and tracking to a paid
+// order, moving it from funds_held to in_transit (which emails the buyer).
+func (h *EscrowHandler) MarkShipped(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 4 || parts[1] != "orders" || parts[3] != "ship" {
+		JSONError(w, http.StatusBadRequest, "Invalid path. Expected /api/orders/:id/ship")
+		return
+	}
+	orderID, err := uuid.Parse(parts[2])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order UUID")
+		return
+	}
+
+	var req MarkShippedRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxShipRequestBytes)).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	carrier, msg := cleanShippingField(req.Carrier, "carrier", maxCarrierLength)
+	if msg != "" {
+		JSONError(w, http.StatusBadRequest, msg)
+		return
+	}
+	tracking, msg := cleanShippingField(req.TrackingNumber, "trackingNumber", maxTrackingNumberLength)
+	if msg != "" {
+		JSONError(w, http.StatusBadRequest, msg)
+		return
+	}
+	for _, c := range tracking {
+		if !isTrackingRune(c) {
+			JSONError(w, http.StatusBadRequest, "trackingNumber may only contain letters, digits, spaces and - _ / .")
+			return
+		}
+	}
+
+	order, err := h.escrowService.TransitionToInTransit(r.Context(), orderID, userID, tracking, carrier)
+	if err != nil {
+		switch {
+		case err.Error() == "order not found":
+			JSONError(w, http.StatusNotFound, err.Error())
+		case strings.HasPrefix(err.Error(), "forbidden"):
+			JSONError(w, http.StatusForbidden, "Only the seller can mark this order as shipped")
+		default:
+			JSONError(w, http.StatusConflict, "Only a paid order waiting for shipment can be marked as shipped")
+		}
+		return
+	}
+
+	JSONSuccess(w, http.StatusOK, order)
+}
+
+// cleanShippingField trims a field and checks it is present, short enough and
+// free of control characters. It returns the cleaned value or an error message.
+func cleanShippingField(value, name string, max int) (string, string) {
+	value = strings.Join(strings.Fields(value), " ")
+	if value == "" {
+		return "", name + " is required"
+	}
+	if utf8.RuneCountInString(value) > max {
+		return "", name + " is too long"
+	}
+	for _, c := range value {
+		if !unicode.IsPrint(c) {
+			return "", name + " contains invalid characters"
+		}
+	}
+	return value, ""
+}
+
+func isTrackingRune(c rune) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+		c == ' ' || c == '-' || c == '_' || c == '/' || c == '.'
+}
