@@ -29,7 +29,7 @@ scrowpoint_workspace/
 ├── .github/workflows/            # Quality Gates, CodeQL, dev → staging promotion
 ├── api_tests.http                # REST Client requests for every API area
 ├── docker-compose.yml            # Local Postgres + API + media service
-├── render.yaml                   # Render Blueprint: every env var each service reads
+├── render.yaml                   # Render service settings: every env var each service reads
 ├── context_docs/                 # Product, domain, UI and API specifications
 ├── BRANCHING_AND_RELEASES.md
 ├── LOCAL_SETUP_GUIDE.md
@@ -62,7 +62,7 @@ scrowpoint_workspace/
 
 ## 3. Deployment
 
-- **API and media service → Render**, from [`render.yaml`](render.yaml). Production deploys from `main` (`scrowpoint-core-backend-oxlt`, `scrowpoint-media-service-oxlt`); staging from `staging` (`scrowpoint-core-backend`, `scrowpoint-media-service`). Secrets are `sync: false`, so set them in each Render service's **Environment** page.
+- **API → Render** (Frankfurt). Production is `scrowpoint-api`, deployed from `main`; staging is `scrowpoint-api-staging`, deployed from `staging`. Both were created by hand, not from a Blueprint. [`render.yaml`](render.yaml) lists their settings and every variable they read; set the values on each service's **Environment** page. The media service isn't running yet (see [context_docs/10_media_pipeline.md](context_docs/10_media_pipeline.md)).
 - **Website → Vercel** (`frontend-web`). Its only variable is `CORE_BACKEND_URL`: `https://api.scrowpoint.com` for Production, `https://api-staging.scrowpoint.com` for the `staging` Preview. Redeploy after changing it; it's read at build time.
 - **Database → Neon** (separate staging and production branches). **Files → Cloudflare R2** (separate buckets). **Email → Resend** in production (sending from `mail.scrowpoint.com`), Mailtrap on staging. Each email category has its own sender and Reply-To; inboxes live on `scrowpoint.com`. See [context_docs/7_email_architecture.md](context_docs/7_email_architecture.md).
 - **DNS → Cloudflare.** `api` and `api-staging` are CNAMEs to the Render services and must stay **DNS only** (grey cloud).

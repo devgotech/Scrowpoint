@@ -1,14 +1,25 @@
 # ============================================================================
-# SCROWPOINT WORKSPACE — RENDER CLOUD BLUEPRINT SPECIFICATION (render.yaml)
+# SCROWPOINT — RENDER SERVICE SETTINGS (render.yaml)
 #
-# Use this Blueprint to deploy the Go Core Backend and Python Media Service
-# on Render ("New +" -> "Blueprint" -> Connect your repository).
+# Reference for how each Render service is set up and every variable it reads.
+# It is NOT connected to a Render Blueprint. The live API services were
+# created by hand in Frankfurt (see context_docs/8_render_region_move.md):
 #
-# Every variable below is read by the code. Secrets and per-environment values
-# use `sync: false`: Render asks for them when a service is created and never
-# overwrites what is already set in the dashboard. The same core-backend
-# settings apply to staging and production; only the values differ
-# (ENV=staging vs production, test vs live keys, separate Neon databases).
+#   staging     scrowpoint-api-staging   branch staging   api-staging.scrowpoint.com
+#   production  scrowpoint-api           branch main      api.scrowpoint.com
+#
+# Each deploys itself when its branch changes (Auto-Deploy in its settings).
+# When you add or change a variable here, add it on both services' Environment
+# pages too.
+#
+# Don't create a Blueprint from this file while those services exist: Render
+# would create and deploy a second set of services, and two backends on one
+# database overwrite each other's data. The Oregon services and the Blueprint
+# that used to deploy them are retired.
+#
+# Secrets and per-environment values use `sync: false`. The same settings apply
+# to staging and production; only the values differ (ENV=staging vs
+# production, test vs live keys, separate Neon databases and R2 buckets).
 # ============================================================================
 
 services:
@@ -16,7 +27,8 @@ services:
   # 1. CORE ESCROW & STATE MACHINE BACKEND (Go Docker Service)
   # --------------------------------------------------------------------------
   - type: web
-    name: scrowpoint-core-backend
+    # Production name; staging is scrowpoint-api-staging.
+    name: scrowpoint-api
     # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users
     # in Nigeria. A service's region is fixed when it is created.
     region: frankfurt
@@ -182,6 +194,8 @@ services:
   # Not called by the website or the API yet: listing photos are prepared in
   # the browser and checked by the core API. Kept for the media features
   # planned in context_docs/10_media_pipeline.md (video thumbnails, photo checks).
+  # The old Oregon copies (scrowpoint-media-service, -oxlt) are being retired;
+  # create it again in Frankfurt when the first of those features ships.
   - type: web
     name: scrowpoint-media-service
     # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users
@@ -203,7 +217,7 @@ services:
       - key: JWT_SECRET
         fromService:
           type: web
-          name: scrowpoint-core-backend
+          name: scrowpoint-api
           envVarKey: JWT_SECRET
       # The frontend URL(s), comma-separated.
       - key: CORS_ALLOWED_ORIGIN

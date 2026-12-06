@@ -2,14 +2,14 @@
 
 The release path is `dev` → `staging` → `main`. GitHub Actions checks the Go
 backend, frontend, and media service before promotion. Render deploys the Go API
-and media service (production from `main`, staging from `staging`); Vercel
+(production from `main`, staging from `staging`); Vercel
 deploys the Next.js frontend (Production from `main`, a Preview from `staging`).
 
 | Branch | Frontend (Vercel) | Go API (Render) | Database (Neon) | Files (Cloudflare R2) | Payments / KYC |
 |---|---|---|---|---|---|
 | `dev` | `localhost:3000` | `localhost:8080`, or staging via `npm run dev:staging` | local Postgres (Docker) or a Neon dev branch | local disk or the staging buckets | Paystack test, Smile ID sandbox |
-| `staging` | `staging.scrowpoint.com` | `api-staging.scrowpoint.com` (`scrowpoint-core-backend`) | Neon staging branch | `scrowpoint-staging-*` buckets, `media-staging.scrowpoint.com` | Paystack test, Smile ID sandbox |
-| `main` | `www.scrowpoint.com` | `api.scrowpoint.com` (`scrowpoint-core-backend-oxlt`) | Neon production branch | `scrowpoint-production-*` buckets, `media.scrowpoint.com` | Paystack live, Smile ID production |
+| `staging` | `staging.scrowpoint.com` | `api-staging.scrowpoint.com` (`scrowpoint-api-staging`) | Neon staging branch | `scrowpoint-staging-*` buckets, `media-staging.scrowpoint.com` | Paystack test, Smile ID sandbox |
+| `main` | `www.scrowpoint.com` | `api.scrowpoint.com` (`scrowpoint-api`) | Neon production branch | `scrowpoint-production-*` buckets, `media.scrowpoint.com` | Paystack live, Smile ID production |
 
 Staging must never share the production API, database, `JWT_SECRET`, R2
 buckets or live Paystack keys — otherwise testing on staging changes real

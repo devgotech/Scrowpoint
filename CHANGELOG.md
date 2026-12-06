@@ -22,6 +22,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - **Agent ratings.** Ratings count for the assigned agent. Admins see every agent's average and recent comments in the support inbox; support agents see their own.
   - New endpoints: `POST /api/support/conversation/end`, `POST /api/support/rating`, `POST /api/admin/support/tickets/{n}/assign`, `GET /api/admin/support/ratings`.
 - **Staff list shows new invitations straight away**: after inviting a support agent or mediator, the admin dashboard's staff list reloads, so the pending invitation appears without refreshing the page.
+- **Render docs match the Frankfurt services**: `render.yaml`, the README, the setup and release guides named the old Oregon services (`scrowpoint-core-backend`, `-oxlt`), and the old Blueprint kept deploying them while suspended. They now name `scrowpoint-api-staging` and `scrowpoint-api`; `render.yaml` is a reference for their settings, not a Blueprint. Steps to stop the old Blueprint and delete the Oregon services are in `context_docs/8_render_region_move.md`.
 
 ### Designed email templates
 
