@@ -47,12 +47,12 @@ func (e DisputeOpened) Build(links Links) (string, Content) {
 		c.Preheader = "The buyer reported a problem. Respond within 24 hours."
 		c.Heading = "The buyer opened a dispute"
 		c.Paragraphs = []string{"The buyer reported a problem with " + e.Order.itemOr("this order") + ". You have 24 hours to respond in the escrow room with your side, photos or anything else that helps."}
-		return "Dispute opened on order " + e.Order.ID, c
+		return "Dispute opened on order " + e.Order.ref(), c
 	}
 	c.Preheader = "Add your evidence within 24 hours."
 	c.Heading = "Your dispute is open"
 	c.Paragraphs = []string{"We've opened your dispute and the seller has been told. Add your evidence in the escrow room within 24 hours: an unboxing video and clear photos of the problem help most."}
-	return "Your dispute on order " + e.Order.ID + " is open", c
+	return "Your dispute on order " + e.Order.ref() + " is open", c
 }
 
 // DisputeEvidenceRequested asks one side for something specific.
@@ -127,7 +127,7 @@ func (e DisputeVerdict) Build(links Links) (string, Content) {
 	if !e.AppealBy.IsZero() {
 		c.Note = "If you disagree, you can appeal from the escrow room until " + When(e.AppealBy) + "."
 	}
-	return "Decision on your dispute for order " + e.Order.ID, c
+	return "Decision on your dispute for order " + e.Order.ref(), c
 }
 
 // DisputeAppealReceived confirms an appeal.
@@ -173,7 +173,7 @@ func (e DisputeAppealDecided) Build(links Links) (string, Content) {
 	if e.Summary != "" {
 		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
 	}
-	return "Appeal decision for order " + e.Order.ID, c
+	return "Appeal decision for order " + e.Order.ref(), c
 }
 
 // DisputeReturn tells the buyer how and when to send the item back.
@@ -200,5 +200,5 @@ func (e DisputeReturn) Build(links Links) (string, Content) {
 	if e.Instructions != "" {
 		c.Quote = &Quote{From: "Where to send it", Text: e.Instructions}
 	}
-	return "Return the item for order " + e.Order.ID, c
+	return "Return the item for order " + e.Order.ref(), c
 }

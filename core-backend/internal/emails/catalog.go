@@ -7,7 +7,7 @@ import "time"
 // render all of them, so a new template belongs here too.
 func Samples() []Email {
 	at := time.Date(2026, 12, 5, 18, 30, 0, 0, wat)
-	order := Order{ID: "SP-48213", Item: "iPhone 14 Pro, 256 GB, Deep Purple", Amount: "₦685,000"}
+	order := Order{ID: "3f2a9c1b-7d4e-4a8b-9c0d-1e2f3a4b5c6d", Ref: "#3F2A9C1B", Item: "Apple iPhone 14 Pro", Amount: "₦685,000"}
 	return []Email{
 		EmailVerification{UserName: "Ada Obi", Code: "482913"},
 		EmailVerification{UserName: "Ada Obi", Code: "120577", Resend: true},
@@ -30,14 +30,15 @@ func Samples() []Email {
 		OrderDelivered{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(48 * time.Hour)},
 		OrderInspectionEnding{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(12 * time.Hour)},
 		OrderFundsReleased{SellerName: "Tunde Bakare", Order: order},
-		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", Total: "₦695,275", PaidAt: at},
+		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦697,275", PaidAt: at},
 
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},
 		PayoutSent{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reference: "PSTK-93820144"},
 		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reason: "The bank rejected the account number."},
-		RefundIssued{UserName: "Ada Obi", Order: order, Refund: "₦695,275"},
+		RefundIssued{UserName: "Ada Obi", Order: order, Refund: "₦685,000"},
 		PayoutAccountHeld{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountApproved{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
+		PayoutAccountRejected{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180", Reason: "The account is in a company's name, not yours."},
 		PayoutFreeze{UserName: "Tunde Bakare", Until: at.Add(72 * time.Hour), Because: "you changed your sign-in email"},
 
 		IdentityCheckStarted{UserName: "Tunde Bakare"},

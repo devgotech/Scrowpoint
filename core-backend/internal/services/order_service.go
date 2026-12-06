@@ -72,7 +72,11 @@ type OrderService struct {
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	listingService  *ListingService
 	authService     *AuthService
+	events          *Events
 }
+
+// SetEvents makes the service report order events (for customer emails).
+func (s *OrderService) SetEvents(events *Events) { s.events = events }
 
 func NewOrderService(listingService *ListingService, authService *AuthService) *OrderService {
 	return &OrderService{
@@ -153,6 +157,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	s.OrdersByID[order.ID] = order
 	s.OrdersByBuyer[buyerID] = append(s.OrdersByBuyer[buyerID], order.ID)
 	s.OrdersBySeller[listing.SellerID] = append(s.OrdersBySeller[listing.SellerID], order.ID)
+	s.events.emit(orderEvent(EventOrderPlaced, order))
 
 	return order, nil
 }
@@ -294,6 +299,7 @@ func (s *OrderService) ConfirmReceipt(ctx context.Context, orderID, buyerID uuid
 		order.InspectionExpiresAt = &expires
 		order.UpdatedAt = now
 		orderCopy := *order
+		s.events.emit(orderEvent(EventOrderDelivered, order))
 		return &orderCopy, nil
 	}
 
@@ -312,7 +318,36 @@ func (s *OrderService) ConfirmReceipt(ctx context.Context, orderID, buyerID uuid
 	}
 
 	orderCopy := *order
+	s.events.emit(orderEvent(EventOrderReleased, order))
 	return &orderCopy, nil
+}
+
+// inspectionReminderLead is how long before the inspection window ends the
+// buyer is reminded.
+const inspectionReminderLead = 12 * time.Hour
+
+// SendInspectionReminders reports EventOrderInspectionEnding, once, for each
+// order whose inspection ends within inspectionReminderLead of now. It returns
+// how many it reported.
+func (s *OrderService) SendInspectionReminders(now time.Time) int {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	sent := 0
+	for _, order := range s.OrdersByID {
+		if order.DeletedAt != nil || order.EscrowState != db.EscrowStateInspectionPeriod ||
+			order.InspectionExpiresAt == nil || order.InspectionReminderSentAt != nil {
+			continue
+		}
+		left := order.InspectionExpiresAt.Sub(now)
+		if left <= 0 || left > inspectionReminderLead {
+			continue
+		}
+		at := now
+		order.InspectionReminderSentAt = &at
+		s.events.emit(orderEvent(EventOrderInspectionEnding, order))
+		sent++
+	}
+	return sent
 }
 
 func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid.UUID) (*OrderReceiptDTO, error) {

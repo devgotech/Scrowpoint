@@ -22,16 +22,26 @@ func greet(name string) string {
 	return "Hi there,"
 }
 
-// Order identifies the order an email is about. Amount is already formatted
-// for display (e.g. "₦250,000"), so callers keep control of money formatting.
+// Order identifies the order an email is about. ID goes in links (the order's
+// UUID); Ref is what the reader sees, e.g. "#3F2A9C1B", and defaults to ID.
+// Amount is already formatted for display (e.g. "₦250,000"), so callers keep
+// control of money formatting.
 type Order struct {
 	ID     string
+	Ref    string
 	Item   string // e.g. "iPhone 14 Pro, 256 GB"
 	Amount string
 }
 
+func (o Order) ref() string {
+	if o.Ref != "" {
+		return o.Ref
+	}
+	return o.ID
+}
+
 func (o Order) details() []Detail {
-	rows := []Detail{{Label: "Order", Value: o.ID}}
+	rows := []Detail{{Label: "Order", Value: o.ref()}}
 	if o.Item != "" {
 		rows = append(rows, Detail{Label: "Item", Value: o.Item})
 	}

@@ -65,8 +65,8 @@ Every email the app sends has a **category** (which sender and Reply-To it uses,
 |---|---|---|---|---|
 | `security` | `Scrowpoint Security <security@mail.scrowpoint.com>` | `support@scrowpoint.com` | `email_verification`, `password_reset`, `email_change_current`, `email_change_new`, `email_changed_alert`, `account_recovery_code`, `account_recovery_approved`, `account_recovery_declined` | **Built** |
 | | | | `new_signin_alert`, `two_factor_changed`, `password_changed` | Template ready |
-| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt | Template ready |
-| `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | Template ready |
+| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt | **Built** (`order_placed`, `order_funds_held`, `order_ship_now`, `order_shipped`, `order_delivered`, `order_inspection_ending`, `order_funds_released`, `order_receipt`); `order_shipped` waits for a way for sellers to add tracking |
+| `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | **Built**: `payout_sent`, `refund_issued`, `payout_account_held`, `payout_account_approved`, `payout_account_rejected`. Template ready: `payout_requested`, `payout_failed`, `payout_freeze` |
 | `verification` | `Scrowpoint Verification <verify@mail.scrowpoint.com>` | `support@scrowpoint.com` (→ `verification@` in phase 2) | identity check started / approved / needs review / rejected, re-verification required | Template ready |
 | `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, verdict, appeal received / decided, return label and deadlines | Template ready |
 | `support` | `Scrowpoint Support <support@mail.scrowpoint.com>` | `support@scrowpoint.com` | `support_ticket_received` (receipt, never repeats the customer's text), `support_reply` (staff reply). Team alerts (`support_ticket_new`, `support_customer_message`) go to `SUPPORT_INBOX_EMAIL` under `internal` | **Built** |
@@ -86,6 +86,22 @@ Emails are designed, not typed into handlers. Each one is a small Go type in `co
 **Illustrations.** Each category has its own isometric illustration, so the type of email is clear at a glance: a key in a pin-tumbler lock (security), a parcel on a conveyor under a scanner (orders), coin stacks in a counting tray (payments), an ID card under a document camera (verification), a balance scale (disputes), a counter bell and ticket spike (support), a mailbox with its flag up (onboarding) and a warning beacon (internal). They are drawn as SVG with the anatomy kit in `tools/email-art` and rasterised to 2× PNG, because Gmail and Outlook don't show SVG. The PNG is attached inline (`Content-ID`) and the HTML points at it with `cid:`, so it shows without loading remote images.
 
 **Sending.** `emails.New(FRONTEND_BASE_URL).Message(to, template)` returns a `services.EmailMessage` with `Body` (text), `HTML` and `Inline`. Over SMTP it goes as `multipart/alternative` (text, then `multipart/related` with the HTML and image); over Resend's HTTPS API as `html`, `text` and `attachments` with `content_id`. Messages without HTML still go as plain text.
+
+**Order and payout emails.** The order, escrow and payment services report events (`services.Events`: order placed, funded, shipped, delivered, inspection ending, released, refunded; payout sent; payout account held, approved, rejected). `internal/notify` listens, looks up the buyer and seller, and sends the matching templates in the background, recording each send in the email log. Who gets what:
+
+| Event | Buyer | Seller |
+|---|---|---|
+| Order placed | `order_placed` | |
+| Payment held in escrow | `order_funds_held` | `order_ship_now` |
+| Shipped (tracking added) | `order_shipped` | |
+| Delivery confirmed, inspection starts | `order_delivered` | |
+| 12 hours of inspection left (escrow worker, once per order) | `order_inspection_ending` | |
+| Funds released | `order_receipt` (only when the sale completed normally, not after a dispute) | `order_funds_released` |
+| Refunded after a dispute | `refund_issued` (item price; the escrow fee isn't refunded) | |
+| Withdrawal paid out | | `payout_sent` |
+| Payout account held / approved / rejected | | `payout_account_held` / `_approved` / `_rejected` |
+
+Emails show the order as `#` and the first 8 characters of its ID, as the app does, and link to `/escrow/{order id}`. Buyers see the total they paid; sellers see the item price, which is what they're paid.
 
 **Adding an email.** Add a type with `Name()`, `Category()` (embed the category's marker type) and `Build(links)`, add a sample to `catalog.go`, then send it with `renderEmail` (handlers) or `emails.New(...).Message`. The tests render every sample, check the text version, the button link, the code and the inline image, and check escaping.
 

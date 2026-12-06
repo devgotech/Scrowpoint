@@ -99,13 +99,14 @@ type RefundIssued struct {
 func (RefundIssued) Name() string { return "refund_issued" }
 
 func (e RefundIssued) Build(links Links) (string, Content) {
-	return "Your refund for order " + e.Order.ID, Content{
+	return "Your refund for order " + e.Order.ref(), Content{
 		Preheader:  e.Refund + " is on its way back to you.",
 		Heading:    "Your refund is on its way",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"We've refunded your payment for " + e.Order.itemOr("this order") + " to the way you paid. Card refunds can take a few working days to show."},
+		Paragraphs: []string{"We've refunded the price of " + e.Order.itemOr("this order") + " to the way you paid. Card refunds can take a few working days to show."},
 		Details:    append([]Detail{{Label: "Refund", Value: e.Refund}}, e.Order.details()...),
 		Action:     e.Order.room(links),
+		Note:       "The escrow fee isn't refunded.",
 	}
 }
 
@@ -152,6 +153,33 @@ func (e PayoutAccountApproved) Build(links Links) (string, Content) {
 		Paragraphs: []string{"We've checked your bank account and it can now receive payouts."},
 		Details:    []Detail{{Label: "Account", Value: e.Account}},
 		Action:     wallet(links),
+	}
+}
+
+// PayoutAccountRejected says a held account can't receive payouts.
+type PayoutAccountRejected struct {
+	payments
+	UserName string
+	Account  string
+	Reason   string
+}
+
+func (PayoutAccountRejected) Name() string { return "payout_account_rejected" }
+
+func (e PayoutAccountRejected) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "Account", Value: e.Account}}
+	if e.Reason != "" {
+		rows = append(rows, Detail{Label: "Why", Value: e.Reason})
+	}
+	return "We couldn't approve your payout account", Content{
+		Preheader:  "Add a bank account in your verified legal name to withdraw.",
+		Heading:    "We couldn't approve your payout account",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"Payouts only go to bank accounts in your verified legal name, and we couldn't confirm that this one is yours. It can't receive payouts."},
+		Details:    rows,
+		Action:     wallet(links),
+		After:      []string{"Add an account in your own name from your wallet. Your balance is safe and stays in your Scrowpoint wallet until then."},
+		Note:       "Think this is a mistake? Reply to this email.",
 	}
 }
 

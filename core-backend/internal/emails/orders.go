@@ -24,7 +24,7 @@ type OrderPlaced struct {
 func (OrderPlaced) Name() string { return "order_placed" }
 
 func (e OrderPlaced) Build(links Links) (string, Content) {
-	return "Your Scrowpoint order " + e.Order.ID + " is placed", Content{
+	return "Your Scrowpoint order " + e.Order.ref() + " is placed", Content{
 		Preheader:  "Your money is only paid to the seller after you've inspected the gadget.",
 		Heading:    "Your order is placed",
 		Greeting:   greet(e.BuyerName),
@@ -70,7 +70,7 @@ func (e OrderShipNow) Build(links Links) (string, Content) {
 	if !e.ShipBy.IsZero() {
 		rows = append(rows, Detail{Label: "Ship by", Value: When(e.ShipBy)})
 	}
-	return "Payment is held: ship order " + e.Order.ID, Content{
+	return "Payment is held: ship order " + e.Order.ref(), Content{
 		Preheader:  "The buyer's payment is in escrow. Ship now to get paid.",
 		Heading:    "Payment is held. Time to ship.",
 		Greeting:   greet(e.SellerName),
@@ -99,7 +99,7 @@ func (OrderShipped) Name() string { return "order_shipped" }
 
 func (e OrderShipped) Build(links Links) (string, Content) {
 	rows := append(e.Order.details(), Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
-	return "Your order " + e.Order.ID + " has shipped", Content{
+	return "Your order " + e.Order.ref() + " has shipped", Content{
 		Preheader:  "Tracking: " + e.Tracking + " with " + e.Courier + ".",
 		Heading:    "Your gadget is on its way",
 		Greeting:   greet(e.BuyerName),
@@ -150,7 +150,7 @@ type OrderInspectionEnding struct {
 func (OrderInspectionEnding) Name() string { return "order_inspection_ending" }
 
 func (e OrderInspectionEnding) Build(links Links) (string, Content) {
-	return "12 hours left to inspect order " + e.Order.ID, Content{
+	return "12 hours left to inspect order " + e.Order.ref(), Content{
 		Preheader:  "Your inspection window ends at " + When(e.InspectionEnds) + ".",
 		Heading:    "12 hours left to inspect",
 		Greeting:   greet(e.BuyerName),
@@ -171,11 +171,11 @@ type OrderFundsReleased struct {
 func (OrderFundsReleased) Name() string { return "order_funds_released" }
 
 func (e OrderFundsReleased) Build(links Links) (string, Content) {
-	return "Funds released for order " + e.Order.ID, Content{
+	return "Funds released for order " + e.Order.ref(), Content{
 		Preheader:  e.Order.Amount + " is now in your Scrowpoint balance.",
 		Heading:    "Your funds are released",
 		Greeting:   greet(e.SellerName),
-		Paragraphs: []string{"The inspection is over and the money for " + e.Order.itemOr("this order") + " has been released to your Scrowpoint balance."},
+		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to your Scrowpoint balance. You can withdraw it whenever you like."},
 		Details:    e.Order.details(),
 		Action:     &Action{Label: "Go to my wallet", URL: links.URL("/seller/wallet")},
 		Note:       "Withdrawals go to the bank account in your verified legal name.",
@@ -187,26 +187,29 @@ type OrderReceipt struct {
 	orders
 	BuyerName string
 	Order     Order
-	Price     string
-	EscrowFee string
-	Total     string
-	PaidAt    time.Time
+	Price      string
+	EscrowFee  string
+	PaymentFee string // optional: the card or transfer fee, when charged
+	Total      string
+	PaidAt     time.Time // optional
 }
 
 func (OrderReceipt) Name() string { return "order_receipt" }
 
 func (e OrderReceipt) Build(links Links) (string, Content) {
-	rows := []Detail{{Label: "Order", Value: e.Order.ID}}
+	rows := []Detail{{Label: "Order", Value: e.Order.ref()}}
 	if e.Order.Item != "" {
 		rows = append(rows, Detail{Label: "Item", Value: e.Order.Item})
 	}
-	rows = append(rows,
-		Detail{Label: "Price", Value: e.Price},
-		Detail{Label: "Escrow fee", Value: e.EscrowFee},
-		Detail{Label: "Total paid", Value: e.Total},
-		Detail{Label: "Paid", Value: When(e.PaidAt)},
-	)
-	return "Your Scrowpoint receipt for order " + e.Order.ID, Content{
+	rows = append(rows, Detail{Label: "Price", Value: e.Price}, Detail{Label: "Escrow fee", Value: e.EscrowFee})
+	if e.PaymentFee != "" {
+		rows = append(rows, Detail{Label: "Payment fee", Value: e.PaymentFee})
+	}
+	rows = append(rows, Detail{Label: "Total paid", Value: e.Total})
+	if !e.PaidAt.IsZero() {
+		rows = append(rows, Detail{Label: "Paid", Value: When(e.PaidAt)})
+	}
+	return "Your Scrowpoint receipt for order " + e.Order.ref(), Content{
 		Preheader:  "Order complete. Here's your receipt.",
 		Heading:    "Your receipt",
 		Greeting:   greet(e.BuyerName),
