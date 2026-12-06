@@ -203,3 +203,37 @@ func TestSupportRepliesBeforeTheEmailIsSent(t *testing.T) {
 		}
 	}
 }
+
+func TestSupportChatBelongsToOneAccountAndEnds(t *testing.T) {
+	h, _ := newTestSupportHandler(t)
+	ada := &SupportViewer{UserID: uuid.New(), Email: "ada@example.com", Name: "Ada Obi"}
+	bola := &SupportViewer{UserID: uuid.New(), Email: "bola@example.com", Name: "Bola Ade"}
+	session := "shared-device-session-000001"
+	assertHandlerStatus(t, postSupport(t, h, "/api/support/tickets", `{"sessionId":"`+session+`","message":"Help"}`, ada), http.StatusCreated)
+
+	// Bola, signed in on the same browser, gets a fresh chat and can't write to Ada's.
+	rec := httptest.NewRecorder()
+	h.HandleSupportMessages(rec, httptest.NewRequest(http.MethodGet, "/api/support/messages?sessionId="+session, nil), bola)
+	assertHandlerStatus(t, rec, http.StatusOK)
+	if strings.Contains(rec.Body.String(), "Help") || strings.Contains(rec.Body.String(), `"ticket":{`) {
+		t.Fatalf("another account saw the chat: %s", rec.Body.String())
+	}
+	assertHandlerStatus(t, postSupport(t, h, "/api/support/messages", `{"sessionId":"`+session+`","text":"hi"}`, bola), http.StatusConflict)
+
+	end := func(viewer *SupportViewer) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.EndConversation(rec, httptest.NewRequest(http.MethodPost, "/api/support/conversation/end", strings.NewReader(`{"sessionId":"`+session+`"}`)), viewer)
+		return rec
+	}
+	assertHandlerStatus(t, end(bola), http.StatusConflict)
+	assertHandlerStatus(t, end(ada), http.StatusOK)
+	assertHandlerStatus(t, postSupport(t, h, "/api/support/messages", `{"sessionId":"`+session+`","text":"again"}`, ada), http.StatusConflict)
+
+	rate := httptest.NewRecorder()
+	h.RateConversation(rate, httptest.NewRequest(http.MethodPost, "/api/support/rating",
+		strings.NewReader(`{"sessionId":"`+session+`","rating":5,"comment":"Great"}`)), ada)
+	assertHandlerStatus(t, rate, http.StatusOK)
+	if !strings.Contains(rate.Body.String(), `"rating":5`) {
+		t.Fatalf("rating response = %s", rate.Body.String())
+	}
+}

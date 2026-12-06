@@ -32,6 +32,7 @@ import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
 import { INITIAL_GADGETS } from "../../marketplace/page";
 import { listingsApi } from "@/lib/api";
+import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
 /**
@@ -88,41 +89,7 @@ export default function GadgetDetailPage({
         setListingStatus({ listingId: gadgetId, status: "unavailable" });
         return;
       }
-      const dto = res.data;
-      const rawCond = (dto.condition_grade || "mint").toLowerCase();
-      const condition: "mint" | "good" | "fair" =
-        rawCond === "good" || rawCond === "fair" ? rawCond : "mint";
-      const rawCat = (dto.category || "smartphone").toLowerCase();
-      const category =
-        rawCat === "laptop" ||
-        rawCat === "tablet" ||
-        rawCat === "wearable" ||
-        rawCat === "gaming"
-          ? rawCat
-          : "smartphone";
-
-      setLiveGadget({
-        id: dto.id,
-        title: dto.title,
-        brand: dto.title.split(" ")[0] || fallbackGadget.brand,
-        model: dto.title,
-        category,
-        price: dto.price_kobo,
-        isPriceInKobo: true,
-        condition,
-        batteryHealth: dto.battery_health || fallbackGadget.batteryHealth,
-        storage: dto.storage_capacity || fallbackGadget.storage,
-        location: dto.location_city
-          ? `${dto.location_city}${dto.location_state ? `, ${dto.location_state}` : ""}`
-          : fallbackGadget.location,
-        sellerName: dto.seller_name || fallbackGadget.sellerName,
-        sellerVerified: true,
-        images:
-          dto.image_urls && dto.image_urls.length > 0
-            ? dto.image_urls
-            : fallbackGadget.images,
-        videoUrl: fallbackGadget.videoUrl,
-      });
+      setLiveGadget(toGadgetListing(res.data, { imageWidth: 1200 }));
       setListingStatus({ listingId: gadgetId, status: "available" });
     }).catch(() => {
       if (mounted) {
@@ -132,7 +99,7 @@ export default function GadgetDetailPage({
     return () => {
       mounted = false;
     };
-  }, [gadgetId, fallbackGadget]);
+  }, [gadgetId]);
 
   // Media Gallery State
   const [activeMediaTab, setActiveMediaTab] = useState<"photos" | "video">(
@@ -292,6 +259,7 @@ export default function GadgetDetailPage({
                         <span>Photos ({totalImages})</span>
                       </button>
 
+                      {gadget.videoUrl && (
                       <button
                         type="button"
                         onClick={() => {
@@ -312,6 +280,7 @@ export default function GadgetDetailPage({
                         <span>30s Inspection Sweep</span>
                         <span className="h-1.5 w-1.5 rounded-full bg-trust" />
                       </button>
+                      )}
                     </div>
 
                     <div className="text-meta font-mono uppercase tracking-wider text-ink/60 hidden sm:block">
@@ -416,6 +385,8 @@ export default function GadgetDetailPage({
                             );
                           })}
 
+                          {gadget.videoUrl && (
+                          <>
                           {/* Quick Shortcut to Video */}
                           <button
                             type="button"
@@ -433,21 +404,20 @@ export default function GadgetDetailPage({
                               30s Video
                             </span>
                           </button>
+                          </>
+                          )}
                         </div>
                       </div>
                     </div>
                   )}
 
                   {/* Viewport 2: Dedicated Hardware Inspection Video Segment */}
-                  {activeMediaTab === "video" && (
+                  {activeMediaTab === "video" && gadget.videoUrl && (
                     <div className="space-y-4 animate-in fade-in duration-200">
                       <div className="relative aspect-video w-full overflow-hidden bg-ink border border-ink">
                         <video
                           ref={videoRef}
-                          src={
-                            gadget.videoUrl ||
-                            "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-                          }
+                          src={gadget.videoUrl}
                           playsInline
                           loop
                           muted={isVideoMuted}
@@ -651,11 +621,10 @@ export default function GadgetDetailPage({
                   <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
                     Merchant Condition Notes
                   </h3>
-                  <p className="font-secondary text-sm text-ink/75 leading-relaxed">
-                    Device was bought brand new from an authorized reseller and
-                    kept inside a protective case with a tempered glass screen
-                    protector since day one. Flawless front display, comes with
-                    original fast charging brick and braided USB-C cable.
+                  <p className="font-secondary text-sm text-ink/75 leading-relaxed whitespace-pre-line">
+                    {gadget.description === undefined
+                      ? "Device was bought brand new from an authorized reseller and kept inside a protective case with a tempered glass screen protector since day one. Flawless front display, comes with original fast charging brick and braided USB-C cable."
+                      : gadget.description || "The seller hasn't added notes about this device."}
                   </p>
 
                   <div className="pt-3 border-t border-ink-faint flex items-center gap-2 text-xs font-mono text-ink/65">

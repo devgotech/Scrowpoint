@@ -20,14 +20,22 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 		t.Fatalf("SignUp returned error: %v", err)
 	}
 	service := NewListingService(auth)
+	service.MediaBaseURL = testMediaBaseURL
+	battery := 91
 
 	draft, err := service.UpdateDraft(ctx, seller.ID, DraftListingInput{
-		Category:  " Smartphone ",
-		Brand:     " Apple ",
-		Model:     " iPhone 15 Pro ",
-		Condition: db.ConditionGood,
-		Price:     500000,
-		Currency:  "NGN",
+		Category:      " Smartphone ",
+		Brand:         " Apple ",
+		Model:         " iPhone 15 Pro ",
+		Condition:     db.ConditionGood,
+		Price:         500000,
+		Currency:      "NGN",
+		Storage:       "256GB",
+		Color:         "Natural Titanium",
+		BatteryHealth: &battery,
+		IMEI:          "4901 5420 3237 518",
+		LocationCity:  "Ikeja",
+		LocationState: "Lagos",
 	})
 	if err != nil {
 		t.Fatalf("UpdateDraft returned error: %v", err)
@@ -35,11 +43,15 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	if draft.Category != "smartphone" || draft.Brand != "Apple" || draft.Model != "iPhone 15 Pro" {
 		t.Errorf("draft fields were not normalized: %+v", draft)
 	}
+	if draft.IMEI != "490154203237518" || draft.IMEILast4 != "7518" || !draft.IMEIVerified ||
+		draft.BatteryHealth != 91 || draft.Storage != "256GB" || draft.LocationCity != "Ikeja" {
+		t.Errorf("draft details were not stored: %+v", draft)
+	}
 	if _, err := service.PublishListing(ctx, seller.ID); err == nil {
 		t.Fatal("PublishListing accepted a draft without media")
 	}
 	media, err := service.AddDraftMedia(ctx, seller.ID, MediaUploadInput{
-		MediaURL:  "https://cdn.example.test/iphone.webp",
+		MediaURL:  testPhotoURL(seller.ID),
 		MediaType: "photo",
 	})
 	if err != nil {
@@ -74,6 +86,16 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	if total != 1 || len(results) != 1 || results[0].ID != listing.ID {
 		t.Errorf("search returned total=%d results=%+v", total, results)
 	}
+	if results[0].IMEI != "" || results[0].IMEILast4 != "7518" {
+		t.Errorf("public listing exposes the IMEI: %q (last4 %q)", results[0].IMEI, results[0].IMEILast4)
+	}
+	if results[0].Seller == nil || results[0].Seller.DisplayName != "Seller" || !results[0].Seller.Verified {
+		t.Errorf("public seller = %+v, want display name and verified", results[0].Seller)
+	}
+	public, err := service.GetListingByID(ctx, listing.ID)
+	if err != nil || public.IMEI != "" || public.Seller == nil {
+		t.Errorf("GetListingByID = %+v, %v; want no IMEI and a public seller", public, err)
+	}
 
 	if err := service.SaveListing(ctx, uuid.New(), listing.ID); err != nil {
 		t.Fatalf("SaveListing returned error: %v", err)
@@ -84,13 +106,14 @@ func TestListingMediaOwnershipAndListingState(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	service := NewListingService(auth)
+	service.MediaBaseURL = testMediaBaseURL
 	sellerID := uuid.New()
 	otherSellerID := uuid.New()
 	draft, err := service.GetOrCreateDraft(ctx, sellerID)
 	if err != nil {
 		t.Fatalf("GetOrCreateDraft returned error: %v", err)
 	}
-	media, err := service.AddDraftMedia(ctx, sellerID, MediaUploadInput{MediaURL: "https://cdn.example.test/item.webp"})
+	media, err := service.AddDraftMedia(ctx, sellerID, MediaUploadInput{MediaURL: testPhotoURL(sellerID)})
 	if err != nil {
 		t.Fatalf("AddDraftMedia returned error: %v", err)
 	}

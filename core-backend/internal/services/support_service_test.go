@@ -54,7 +54,7 @@ func TestCreateTicketAndSendMessagePreserveSession(t *testing.T) {
 		t.Errorf("follow-ups must not get an automatic reply: %+v", followup.AgentReply)
 	}
 
-	messages, ticket, err := service.GetMessages(ctx, testSupportSession)
+	messages, ticket, err := service.GetMessages(ctx, testSupportSession, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestSupportRejectsBadInput(t *testing.T) {
 		if _, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: id, Text: "Hi"}); err == nil {
 			t.Fatalf("accepted session id %q", id)
 		}
-		if _, _, err := service.GetMessages(ctx, id); err == nil {
+		if _, _, err := service.GetMessages(ctx, id, ""); err == nil {
 			t.Fatalf("GetMessages accepted session id %q", id)
 		}
 	}
@@ -85,7 +85,7 @@ func TestSupportRejectsBadInput(t *testing.T) {
 
 func TestReadingAConversationStoresNothing(t *testing.T) {
 	service := NewSupportService()
-	messages, ticket, err := service.GetMessages(context.Background(), testSupportSession)
+	messages, ticket, err := service.GetMessages(context.Background(), testSupportSession, "")
 	if err != nil || ticket != nil || len(messages) != 1 || messages[0].Sender != "agent" {
 		t.Fatalf("new conversation = %+v, %+v, %v; want only the welcome message", messages, ticket, err)
 	}
@@ -94,7 +94,7 @@ func TestReadingAConversationStoresNothing(t *testing.T) {
 	}
 }
 
-func TestGuestCannotOverwriteASignedInIdentity(t *testing.T) {
+func TestSignedInConversationIsOnlyForThatAccount(t *testing.T) {
 	service := NewSupportService()
 	ctx := context.Background()
 	if _, err := service.SendMessage(ctx, SendSupportMessageInput{
@@ -103,14 +103,149 @@ func TestGuestCannotOverwriteASignedInIdentity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	res, err := service.SendMessage(ctx, SendSupportMessageInput{
+	// A guest, or another account on the same device, can neither write to
+	// nor read Ada's conversation.
+	if _, err := service.SendMessage(ctx, SendSupportMessageInput{
 		SessionID: testSupportSession, Text: "Send it to me instead", UserEmail: "eve@example.com", UserName: "Eve",
-	})
+	}); err != ErrSupportConversationNotYours {
+		t.Fatalf("guest write = %v", err)
+	}
+	if _, err := service.SendMessage(ctx, SendSupportMessageInput{
+		SessionID: testSupportSession, Text: "Hi", SignedIn: true, UserID: "user-2",
+	}); err != ErrSupportConversationNotYours {
+		t.Fatalf("other account write = %v", err)
+	}
+	for _, viewer := range []string{"", "user-2"} {
+		messages, ticket, err := service.GetMessages(ctx, testSupportSession, viewer)
+		if err != nil || ticket != nil || len(messages) != 1 {
+			t.Fatalf("viewer %q sees %d messages, ticket %+v, %v", viewer, len(messages), ticket, err)
+		}
+	}
+	if _, err := service.EndConversation(ctx, testSupportSession, "user-2"); err != ErrSupportConversationNotYours {
+		t.Fatalf("other account end = %v", err)
+	}
+	messages, ticket, err := service.GetMessages(ctx, testSupportSession, "user-1")
+	if err != nil || ticket == nil || len(messages) != 3 || ticket.UserEmail != "ada@example.com" {
+		t.Fatalf("owner sees %d messages, ticket %+v, %v", len(messages), ticket, err)
+	}
+
+	// A guest conversation is hidden once someone signs in.
+	guest := "guest-session-000000000000001"
+	if _, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: guest, Text: "Hello"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ticket, _ := service.GetMessages(ctx, guest, "user-1"); ticket != nil {
+		t.Fatal("a signed-in user saw a guest conversation")
+	}
+}
+
+func TestCustomerEndsAndRatesAChat(t *testing.T) {
+	service := NewSupportService()
+	ctx := context.Background()
+	created, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: testSupportSession, Text: "Refund?"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Ticket.UserEmail != "ada@example.com" || res.Ticket.UserName != "Ada Obi" || !res.Ticket.SignedIn {
-		t.Fatalf("guest changed a signed-in ticket's identity: %+v", res.Ticket)
+	number := created.Ticket.TicketNumber
+	if _, err := service.RateConversation(ctx, testSupportSession, "", 5, ""); err != ErrSupportRatingNotAllowed {
+		t.Fatalf("rating an open chat = %v", err)
+	}
+	ada := uuid.New()
+	if _, _, err := service.ReplyAsStaff(ctx, number, ada, "Ada Obi", "Sent today."); err != nil {
+		t.Fatal(err)
+	}
+
+	ended, err := service.EndConversation(ctx, testSupportSession, "")
+	if err != nil || ended.Status != SupportStatusClosed || ended.ClosedBy != "customer" {
+		t.Fatalf("end = %+v, %v", ended, err)
+	}
+	if _, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: testSupportSession, Text: "One more thing"}); err != ErrSupportConversationClosed {
+		t.Fatalf("message after the end = %v", err)
+	}
+	for _, bad := range []int{0, 6} {
+		if _, err := service.RateConversation(ctx, testSupportSession, "", bad, ""); err != ErrInvalidSupportRating {
+			t.Fatalf("rating %d = %v", bad, err)
+		}
+	}
+	rated, err := service.RateConversation(ctx, testSupportSession, "", 4, "  Quick and clear  ")
+	if err != nil || rated.Rating != 4 || rated.RatingComment != "Quick and clear" {
+		t.Fatalf("rate = %+v, %v", rated, err)
+	}
+	if rated.RatedStaffID != "" || rated.AssignedTo != "" || rated.AssignedName != "" {
+		t.Fatalf("customer copy shows staff details: %+v", rated)
+	}
+
+	staffTicket, _, _ := service.GetTicketThread(ctx, number)
+	if staffTicket.RatedStaffID != ada.String() || staffTicket.RatedStaffName != "Ada Obi" {
+		t.Fatalf("rating credited to %q %q", staffTicket.RatedStaffID, staffTicket.RatedStaffName)
+	}
+	summary := service.RatingsSummary(ctx, "")
+	if len(summary) != 1 || summary[0].StaffID != ada.String() || summary[0].Count != 1 || summary[0].Average != 4 ||
+		summary[0].Recent[0].Comment != "Quick and clear" {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if mine := service.RatingsSummary(ctx, uuid.New().String()); len(mine) != 0 {
+		t.Fatalf("another agent sees %+v", mine)
+	}
+
+	// A new chat on the same device is a new ticket.
+	fresh, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: "fresh-session-0000000000000001", Text: "Hi again"})
+	if err != nil || fresh.Ticket.TicketNumber == number {
+		t.Fatalf("new chat = %+v, %v", fresh, err)
+	}
+}
+
+func TestOnlyTheAssignedAgentReplies(t *testing.T) {
+	service := NewSupportService()
+	ctx := context.Background()
+	created, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: testSupportSession, Text: "Help"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	number := created.Ticket.TicketNumber
+	ada, bola := uuid.New(), uuid.New()
+
+	// The first reply assigns the ticket.
+	ticket, _, err := service.ReplyAsStaff(ctx, number, ada, "Ada Obi", "Hi, I'm on it.")
+	if err != nil || ticket.AssignedTo != ada.String() || ticket.AssignedName != "Ada Obi" {
+		t.Fatalf("first reply = %+v, %v", ticket, err)
+	}
+	if _, _, err := service.ReplyAsStaff(ctx, number, bola, "Bola Ade", "Me too"); err != ErrSupportAssignedElsewhere {
+		t.Fatalf("second agent reply = %v", err)
+	}
+	if _, err := service.AssignTicket(ctx, number, SupportAssignRelease, bola, "Bola Ade"); err != ErrSupportAssignedElsewhere {
+		t.Fatalf("release someone else's ticket = %v", err)
+	}
+
+	// Bola takes it over; now only Bola can reply.
+	taken, err := service.AssignTicket(ctx, number, SupportAssignClaim, bola, "Bola Ade")
+	if err != nil || taken.AssignedTo != bola.String() {
+		t.Fatalf("take over = %+v, %v", taken, err)
+	}
+	if last := taken.Activity[len(taken.Activity)-1]; last.Action != "took over from Ada Obi" || last.StaffID != bola.String() {
+		t.Fatalf("take-over event = %+v", last)
+	}
+	if _, _, err := service.ReplyAsStaff(ctx, number, ada, "Ada Obi", "Still here"); err != ErrSupportAssignedElsewhere {
+		t.Fatalf("previous agent reply = %v", err)
+	}
+	if _, _, err := service.ReplyAsStaff(ctx, number, bola, "Bola Ade", "I've got this."); err != nil {
+		t.Fatal(err)
+	}
+
+	released, err := service.AssignTicket(ctx, number, SupportAssignRelease, bola, "Bola Ade")
+	if err != nil || released.AssignedTo != "" {
+		t.Fatalf("release = %+v, %v", released, err)
+	}
+	if _, err := service.AssignTicket(ctx, number, "steal", ada, "Ada"); err == nil {
+		t.Fatal("unknown action accepted")
+	}
+
+	// Closed tickets take no replies until reopened.
+	if _, err := service.SetTicketClosed(ctx, number, true, ada, "Ada Obi"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.ReplyAsStaff(ctx, number, ada, "Ada Obi", "Hello?"); err != ErrSupportConversationClosed {
+		t.Fatalf("reply to a closed ticket = %v", err)
 	}
 }
 
@@ -142,7 +277,7 @@ func TestStaffInboxReplyAndClose(t *testing.T) {
 	}
 
 	// The customer sees the reply, without the staff member's id.
-	messages, _, _ := service.GetMessages(ctx, testSupportSession)
+	messages, _, _ := service.GetMessages(ctx, testSupportSession, "")
 	last := messages[len(messages)-1]
 	if last.Text != reply.Text || last.StaffUserID != "" {
 		t.Fatalf("customer view of the reply = %+v", last)
@@ -154,19 +289,15 @@ func TestStaffInboxReplyAndClose(t *testing.T) {
 	if len(service.ListTickets(ctx, SupportStatusClosed)) != 1 {
 		t.Fatal("ticket was not closed")
 	}
-	again, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: testSupportSession, Text: "It hasn't arrived"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if again.Ticket.TicketNumber != number || again.Ticket.Status != SupportStatusOpen {
-		t.Fatalf("a customer message should reopen the ticket: %+v", again.Ticket)
+	if _, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: testSupportSession, Text: "It hasn't arrived"}); err != ErrSupportConversationClosed {
+		t.Fatalf("a closed chat should take no more customer messages: %v", err)
 	}
 
 	if _, _, err := service.ReplyAsStaff(ctx, "SUP-1", staffID, "Ada", "Hi"); err != ErrSupportTicketNotFound {
 		t.Fatalf("reply to a missing ticket = %v", err)
 	}
 	_, thread, err := service.GetTicketThread(ctx, number)
-	if err != nil || len(thread) != 4 {
+	if err != nil || len(thread) != 3 {
 		t.Fatalf("staff thread = %d messages, %v", len(thread), err)
 	}
 }
@@ -197,17 +328,17 @@ func TestSupportTicketActivityIsRecordedForStaffOnly(t *testing.T) {
 	for _, e := range reopened.Activity {
 		got = append(got, e.StaffName+":"+e.Action)
 	}
-	if strings.Join(got, ",") != "Ada Obi:replied,Ada Obi:closed,Bola Ade:reopened" || reopened.Activity[2].StaffID != bola.String() {
+	if strings.Join(got, ",") != "Ada Obi:assigned to themselves by replying,Ada Obi:replied,Ada Obi:closed,Bola Ade:reopened" || reopened.Activity[3].StaffID != bola.String() {
 		t.Fatalf("activity = %v", reopened.Activity)
 	}
 	thread, _, err := service.GetTicketThread(ctx, number)
-	if err != nil || len(thread.Activity) != 3 {
+	if err != nil || len(thread.Activity) != 4 {
 		t.Fatalf("staff thread activity = %v, %v", thread, err)
 	}
 
 	// Customers never see who on the team did what.
-	_, customerTicket, err := service.GetMessages(ctx, session)
-	if err != nil || customerTicket == nil || len(customerTicket.Activity) != 0 {
+	_, customerTicket, err := service.GetMessages(ctx, session, "")
+	if err != nil || customerTicket == nil || len(customerTicket.Activity) != 0 || customerTicket.AssignedTo != "" {
 		t.Fatalf("customer ticket = %+v, %v", customerTicket, err)
 	}
 	followUp, err := service.SendMessage(ctx, SendSupportMessageInput{SessionID: session, Text: "Thanks"})

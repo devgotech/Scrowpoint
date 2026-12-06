@@ -320,14 +320,16 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
 	}
-	handler := NewListingHandler(services.NewListingService(auth))
+	listingService := services.NewListingService(auth)
+	listingService.MediaBaseURL = "https://cdn.example.test"
+	handler := NewListingHandler(listingService)
 
 	recorder := httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/draft", nil), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft",
-		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN"}`)), seller.ID)
+		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft", strings.NewReader("{")), seller.ID)
@@ -338,7 +340,7 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 
 	recorder = httptest.NewRecorder()
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media",
-		strings.NewReader(`{"mediaUrl":"https://cdn.example.test/phone.webp","mediaType":"photo"}`)), seller.ID)
+		strings.NewReader(`{"mediaUrl":"https://cdn.example.test/listing_photos/`+seller.ID.String()+`/`+uuid.NewString()+`.jpg","mediaType":"photo"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media", strings.NewReader("{")), seller.ID)
@@ -378,6 +380,7 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 		t.Fatalf("SignUp: %v", err)
 	}
 	service := services.NewListingService(auth)
+	service.MediaBaseURL = "https://cdn.example.test"
 	listing := &db.Listing{
 		ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive,
 		Brand: "Apple", Model: "iPhone", Price: 100000, Currency: "NGN",
@@ -432,7 +435,7 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 	if _, err := service.GetOrCreateDraft(ctx, seller.ID); err != nil {
 		t.Fatalf("GetOrCreateDraft: %v", err)
 	}
-	media, err := service.AddDraftMedia(ctx, seller.ID, services.MediaUploadInput{MediaURL: "https://cdn.example.test/photo.png"})
+	media, err := service.AddDraftMedia(ctx, seller.ID, services.MediaUploadInput{MediaURL: "https://cdn.example.test/listing_photos/" + seller.ID.String() + "/" + uuid.NewString() + ".jpg"})
 	if err != nil {
 		t.Fatalf("AddDraftMedia: %v", err)
 	}

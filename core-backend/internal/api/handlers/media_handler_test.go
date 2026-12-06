@@ -10,15 +10,15 @@ func TestUploadTargetForVideoEvidenceUsesPrivateBucketAndVideoLimit(t *testing.T
 		videoLimitMB:  100,
 	}
 
-	folder, bucket, maxBytes, err := handler.uploadTarget("video/mp4")
+	target, err := handler.uploadTarget("", "video/mp4")
 	if err != nil {
 		t.Fatalf("uploadTarget returned error: %v", err)
 	}
-	if folder != "dispute_evidence" || bucket != "private-media" {
-		t.Fatalf("unexpected target: folder=%q bucket=%q", folder, bucket)
+	if target.folder != "dispute_evidence" || target.bucket != "private-media" || target.public {
+		t.Fatalf("unexpected target: %+v", target)
 	}
-	if maxBytes != 100*1024*1024 {
-		t.Fatalf("video limit = %d bytes, want %d", maxBytes, 100*1024*1024)
+	if target.maxBytes != 100*1024*1024 {
+		t.Fatalf("video limit = %d bytes, want %d", target.maxBytes, 100*1024*1024)
 	}
 }
 
@@ -35,7 +35,7 @@ func TestUploadTargetRejectsImagesAndUnsupportedVideoTypes(t *testing.T) {
 		{contentType: "image/jpeg"},
 	} {
 		t.Run(testCase.contentType, func(t *testing.T) {
-			if _, _, _, err := handler.uploadTarget(testCase.contentType); err == nil {
+			if _, err := handler.uploadTarget("", testCase.contentType); err == nil {
 				t.Fatal("uploadTarget accepted an unsupported purpose or content type")
 			}
 		})

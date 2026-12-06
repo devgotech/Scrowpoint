@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -35,7 +36,20 @@ type DraftListingInput struct {
 	EscrowTerms       string               `json:"escrowTerms"`
 	Description       string               `json:"description,omitempty"`
 	FulfillmentMethod db.FulfillmentMethod `json:"fulfillmentMethod"`
+	Color             string               `json:"color,omitempty"`
+	// BatteryHealth is a percentage; nil leaves it unchanged.
+	BatteryHealth *int   `json:"batteryHealth,omitempty"`
+	IMEI          string `json:"imei,omitempty"`
+	LocationCity  string `json:"locationCity,omitempty"`
+	LocationState string `json:"locationState,omitempty"`
 }
+
+// MaxListingPhotos caps the photos on one listing.
+const MaxListingPhotos = 10
+
+// ListingPhotoFolder is the storage folder for listing photos in the public
+// bucket: listing_photos/<seller id>/<random id>.jpg.
+const ListingPhotoFolder = "listing_photos"
 
 type MediaUploadInput struct {
 	MediaURL  string `json:"mediaUrl"`
@@ -54,6 +68,9 @@ type ListingService struct {
 	MediaByListing map[uuid.UUID][]*db.ListingMedia
 	SavedListings  map[uuid.UUID]map[uuid.UUID]time.Time
 	AuthService    *AuthService
+	// MediaBaseURL is the public address of the media bucket (CDN_BASE_URL).
+	// Listing photos must be served from it, from the seller's own folder.
+	MediaBaseURL string
 }
 
 // ErrSellerNotVerified blocks publishing until the seller passes SmileID KYC.
@@ -66,7 +83,32 @@ func NewListingService(authService *AuthService) *ListingService {
 		MediaByListing: make(map[uuid.UUID][]*db.ListingMedia),
 		SavedListings:  make(map[uuid.UUID]map[uuid.UUID]time.Time),
 		AuthService:    authService,
+		MediaBaseURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
 	}
+}
+
+// listingPhotoPrefix is where a seller's photos must live.
+func (s *ListingService) listingPhotoPrefix(sellerID uuid.UUID) string {
+	return fmt.Sprintf("%s/%s/%s/", s.MediaBaseURL, ListingPhotoFolder, sellerID)
+}
+
+// normalizeIMEI removes spaces and dashes and upper-cases serial numbers.
+func normalizeIMEI(raw string) string {
+	clean := strings.ToUpper(strings.TrimSpace(raw))
+	clean = strings.ReplaceAll(clean, " ", "")
+	return strings.ReplaceAll(clean, "-", "")
+}
+
+// publicListing is a listing as buyers see it: no full IMEI, and only the
+// seller's public profile.
+func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
+	item := l.PublicCopy()
+	item.Media = s.getMediaListLocked(l.ID)
+	item.Seller = nil
+	if seller, err := s.AuthService.GetUserByID(ctx, l.SellerID); err == nil {
+		item.Seller = db.NewPublicSeller(seller)
+	}
+	return item
 }
 
 func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUID) (*db.Listing, error) {
@@ -141,8 +183,36 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	if in.FulfillmentMethod != "" {
 		draft.FulfillmentMethod = in.FulfillmentMethod
 	}
+	if in.Storage != "" {
+		draft.Storage = strings.TrimSpace(in.Storage)
+	}
+	if in.Color != "" {
+		draft.Color = strings.TrimSpace(in.Color)
+	}
+	if in.BatteryHealth != nil {
+		if *in.BatteryHealth < 0 || *in.BatteryHealth > 100 {
+			return nil, errors.New("battery health must be between 0 and 100")
+		}
+		draft.BatteryHealth = *in.BatteryHealth
+	}
+	if in.IMEI != "" {
+		imei := normalizeIMEI(in.IMEI)
+		if len(imei) < 10 || len(imei) > 17 {
+			return nil, errors.New("enter a 15-digit IMEI (dial *#06#) or the device's serial number")
+		}
+		draft.IMEI = imei
+		draft.IMEILast4 = imei[len(imei)-4:]
+		// A 15-digit IMEI carries a check digit; serial numbers have none.
+		draft.IMEIVerified = len(imei) == 15 && validateLuhn15(imei)
+	}
+	if in.LocationCity != "" {
+		draft.LocationCity = strings.TrimSpace(in.LocationCity)
+	}
+	if in.LocationState != "" {
+		draft.LocationState = strings.TrimSpace(in.LocationState)
+	}
 
-	storage := in.Storage
+	storage := draft.Storage
 	if storage == "" {
 		storage = "STD"
 	}
@@ -162,6 +232,19 @@ func (s *ListingService) AddDraftMedia(ctx context.Context, sellerID uuid.UUID, 
 	if in.MediaURL == "" {
 		return nil, errors.New("mediaUrl is required")
 	}
+	if s.MediaBaseURL == "" {
+		return nil, errors.New("photo storage is not configured")
+	}
+	// Only photos this seller uploaded through /api/media (checked there for
+	// type, size and location data) can be attached.
+	prefix := s.listingPhotoPrefix(sellerID)
+	name := strings.TrimPrefix(in.MediaURL, prefix)
+	if !strings.HasPrefix(in.MediaURL, prefix) || strings.ContainsAny(name, "/\\?#") || !strings.HasSuffix(name, ".jpg") {
+		return nil, errors.New("upload photos through the listing photo uploader")
+	}
+	if _, err := uuid.Parse(strings.TrimSuffix(name, ".jpg")); err != nil {
+		return nil, errors.New("upload photos through the listing photo uploader")
+	}
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -170,8 +253,23 @@ func (s *ListingService) AddDraftMedia(ctx context.Context, sellerID uuid.UUID, 
 	if mediaType == "" {
 		mediaType = "photo"
 	}
+	if mediaType != "photo" {
+		return nil, errors.New("only photos can be added to a listing")
+	}
 
 	currentMedia := s.MediaByListing[draft.ID]
+	active := 0
+	for _, m := range currentMedia {
+		if m.DeletedAt == nil {
+			if m.MediaURL == in.MediaURL {
+				return nil, errors.New("this photo is already on the listing")
+			}
+			active++
+		}
+	}
+	if active >= MaxListingPhotos {
+		return nil, fmt.Errorf("a listing can have at most %d photos", MaxListingPhotos)
+	}
 	sortOrder := in.SortOrder
 	if sortOrder == 0 {
 		sortOrder = len(currentMedia) + 1
@@ -270,6 +368,12 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	if draft.Price <= 0 {
 		return nil, errors.New("price must be greater than zero")
 	}
+	if draft.IMEI == "" {
+		return nil, errors.New("add the device's IMEI or serial number")
+	}
+	if draft.LocationCity == "" {
+		return nil, errors.New("add the city the device ships from")
+	}
 
 	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
 	if err != nil {
@@ -291,7 +395,7 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	now := time.Now()
 	draft.Status = db.ListingLive
 	draft.UpdatedAt = now
-	draft.Seller = seller
+	draft.Seller = db.NewPublicSeller(seller)
 	draft.Media = media
 
 	delete(s.DraftsBySeller, sellerID)
@@ -307,13 +411,7 @@ func (s *ListingService) GetListingByID(ctx context.Context, id uuid.UUID) (*db.
 		return nil, errors.New("listing not found")
 	}
 
-	listingCopy := *listing
-	listingCopy.Media = s.getMediaListLocked(listing.ID)
-
-	if seller, err := s.AuthService.GetUserByID(ctx, listing.SellerID); err == nil {
-		listingCopy.Seller = seller
-	}
-
+	listingCopy := s.publicListing(ctx, listing)
 	return &listingCopy, nil
 }
 
@@ -354,12 +452,7 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 			}
 		}
 
-		itemCopy := *l
-		itemCopy.Media = s.getMediaListLocked(l.ID)
-		if seller, err := s.AuthService.GetUserByID(ctx, l.SellerID); err == nil {
-			itemCopy.Seller = seller
-		}
-		results = append(results, itemCopy)
+		results = append(results, s.publicListing(ctx, l))
 	}
 
 	sort.Slice(results, func(i, j int) bool {
@@ -532,9 +625,7 @@ func (s *ListingService) GetSavedListings(ctx context.Context, userID uuid.UUID)
 
 	for lid := range savedMap {
 		if l, exists := s.ListingsByID[lid]; exists && l.DeletedAt == nil {
-			itemCopy := *l
-			itemCopy.Media = s.getMediaListLocked(l.ID)
-			items = append(items, itemCopy)
+			items = append(items, s.publicListing(ctx, l))
 		}
 	}
 
@@ -661,7 +752,7 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 	s.Mu.RLock()
 	for _, l := range s.ListingsByID {
 		if l.DeletedAt == nil && (l.Status == db.ListingLive || l.Status == db.ListingLocked) {
-			if strings.Contains(strings.ToUpper(l.Description), clean) || strings.Contains(strings.ToUpper(l.SKU), clean) {
+			if l.IMEI == clean || strings.Contains(strings.ToUpper(l.Description), clean) || strings.Contains(strings.ToUpper(l.SKU), clean) {
 				duplicateFound = true
 				duplicateSKU = l.SKU
 				break
