@@ -1,0 +1,218 @@
+package emails
+
+import (
+	"time"
+
+	"core-backend/internal/services"
+)
+
+// Order emails follow one escrow from placement to release. Sent from
+// orders@mail.scrowpoint.com with replies going to support@. (Planned: the
+// order flow doesn't send these yet.)
+
+type orders struct{}
+
+func (orders) Category() services.EmailCategory { return services.EmailOrders }
+
+// OrderPlaced tells the buyer their escrow room is open.
+type OrderPlaced struct {
+	orders
+	BuyerName string
+	Order     Order
+}
+
+func (OrderPlaced) Name() string { return "order_placed" }
+
+func (e OrderPlaced) Build(links Links) (string, Content) {
+	return "Your Scrowpoint order " + e.Order.ID + " is placed", Content{
+		Preheader:  "Your money is only paid to the seller after you've inspected the gadget.",
+		Heading:    "Your order is placed",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"We've opened an escrow room for " + e.Order.itemOr("your order") + ". When you pay, the money is held by Scrowpoint, not the seller, and it's only released after you've received and inspected the gadget."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+	}
+}
+
+// OrderFundsHeld tells the buyer their payment is safely in escrow.
+type OrderFundsHeld struct {
+	orders
+	BuyerName string
+	Order     Order
+}
+
+func (OrderFundsHeld) Name() string { return "order_funds_held" }
+
+func (e OrderFundsHeld) Build(links Links) (string, Content) {
+	return "Payment received: held in escrow", Content{
+		Preheader:  "We're holding your payment until you've inspected the gadget.",
+		Heading:    "Your payment is held in escrow",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"We've received your payment and we're holding it. The seller has been told to ship, and we'll email you the tracking details when they do."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+		Note:       "The seller is only paid after you confirm delivery and the 48-hour inspection ends without a dispute.",
+	}
+}
+
+// OrderShipNow tells the seller the buyer has paid and it's time to ship.
+type OrderShipNow struct {
+	orders
+	SellerName string
+	Order      Order
+	ShipBy     time.Time
+}
+
+func (OrderShipNow) Name() string { return "order_ship_now" }
+
+func (e OrderShipNow) Build(links Links) (string, Content) {
+	rows := e.Order.details()
+	if !e.ShipBy.IsZero() {
+		rows = append(rows, Detail{Label: "Ship by", Value: When(e.ShipBy)})
+	}
+	return "Payment is held: ship order " + e.Order.ID, Content{
+		Preheader:  "The buyer's payment is in escrow. Ship now to get paid.",
+		Heading:    "Payment is held. Time to ship.",
+		Greeting:   greet(e.SellerName),
+		Paragraphs: []string{"The buyer has paid and the money is held in escrow for you. Ship the gadget now."},
+		Details:    rows,
+		Steps: []string{
+			"Pack the gadget with everything in the listing: charger, box, accessories.",
+			"Send it with a courier that gives you a tracking number.",
+			"Add the courier and tracking number in the escrow room.",
+		},
+		Action: e.Order.room(links),
+		Note:   "You're paid after the buyer confirms delivery and the 48-hour inspection ends without a dispute.",
+	}
+}
+
+// OrderShipped gives the buyer the tracking details.
+type OrderShipped struct {
+	orders
+	BuyerName string
+	Order     Order
+	Courier   string
+	Tracking  string
+}
+
+func (OrderShipped) Name() string { return "order_shipped" }
+
+func (e OrderShipped) Build(links Links) (string, Content) {
+	rows := append(e.Order.details(), Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
+	return "Your order " + e.Order.ID + " has shipped", Content{
+		Preheader:  "Tracking: " + e.Tracking + " with " + e.Courier + ".",
+		Heading:    "Your gadget is on its way",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."},
+		Details:    rows,
+		Action:     e.Order.room(links),
+		After:      []string{"When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."},
+	}
+}
+
+// OrderDelivered starts the buyer's 48-hour inspection.
+type OrderDelivered struct {
+	orders
+	BuyerName      string
+	Order          Order
+	InspectionEnds time.Time
+}
+
+func (OrderDelivered) Name() string { return "order_delivered" }
+
+func (e OrderDelivered) Build(links Links) (string, Content) {
+	return "Your 48-hour inspection has started", Content{
+		Preheader:  "Check the gadget against the listing before " + When(e.InspectionEnds) + ".",
+		Heading:    "Your inspection has started",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"You confirmed delivery, so your 48-hour inspection window is open. Check that the gadget matches the listing:"},
+		Steps: []string{
+			"Condition: screen, body, buttons and cameras.",
+			"IMEI or serial number, and that it isn't locked to someone else's account.",
+			"Battery health.",
+			"Every accessory the listing promised.",
+		},
+		Details: append(e.Order.details(), Detail{Label: "Inspection ends", Value: When(e.InspectionEnds)}),
+		Action:  e.Order.room(links),
+		After:   []string{"Happy with it? Release the funds to the seller. Something wrong? Open a dispute from the escrow room before the window ends; the money stays held while we look into it."},
+		Note:    "If the window ends without a dispute, the funds are released to the seller automatically.",
+	}
+}
+
+// OrderInspectionEnding reminds the buyer that the window closes soon.
+type OrderInspectionEnding struct {
+	orders
+	BuyerName      string
+	Order          Order
+	InspectionEnds time.Time
+}
+
+func (OrderInspectionEnding) Name() string { return "order_inspection_ending" }
+
+func (e OrderInspectionEnding) Build(links Links) (string, Content) {
+	return "12 hours left to inspect order " + e.Order.ID, Content{
+		Preheader:  "Your inspection window ends at " + When(e.InspectionEnds) + ".",
+		Heading:    "12 hours left to inspect",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"Your inspection window for " + e.Order.itemOr("your order") + " ends soon. After that, the funds are released to the seller automatically."},
+		Details:    append(e.Order.details(), Detail{Label: "Inspection ends", Value: When(e.InspectionEnds)}),
+		Action:     e.Order.room(links),
+		Note:       "If something is wrong, open a dispute from the escrow room before the window ends.",
+	}
+}
+
+// OrderFundsReleased tells the seller the money is theirs.
+type OrderFundsReleased struct {
+	orders
+	SellerName string
+	Order      Order
+}
+
+func (OrderFundsReleased) Name() string { return "order_funds_released" }
+
+func (e OrderFundsReleased) Build(links Links) (string, Content) {
+	return "Funds released for order " + e.Order.ID, Content{
+		Preheader:  e.Order.Amount + " is now in your Scrowpoint balance.",
+		Heading:    "Your funds are released",
+		Greeting:   greet(e.SellerName),
+		Paragraphs: []string{"The inspection is over and the money for " + e.Order.itemOr("this order") + " has been released to your Scrowpoint balance."},
+		Details:    e.Order.details(),
+		Action:     &Action{Label: "Go to my wallet", URL: links.URL("/seller/wallet")},
+		Note:       "Withdrawals go to the bank account in your verified legal name.",
+	}
+}
+
+// OrderReceipt is the buyer's receipt once an order completes.
+type OrderReceipt struct {
+	orders
+	BuyerName string
+	Order     Order
+	Price     string
+	EscrowFee string
+	Total     string
+	PaidAt    time.Time
+}
+
+func (OrderReceipt) Name() string { return "order_receipt" }
+
+func (e OrderReceipt) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "Order", Value: e.Order.ID}}
+	if e.Order.Item != "" {
+		rows = append(rows, Detail{Label: "Item", Value: e.Order.Item})
+	}
+	rows = append(rows,
+		Detail{Label: "Price", Value: e.Price},
+		Detail{Label: "Escrow fee", Value: e.EscrowFee},
+		Detail{Label: "Total paid", Value: e.Total},
+		Detail{Label: "Paid", Value: When(e.PaidAt)},
+	)
+	return "Your Scrowpoint receipt for order " + e.Order.ID, Content{
+		Preheader:  "Order complete. Here's your receipt.",
+		Heading:    "Your receipt",
+		Greeting:   greet(e.BuyerName),
+		Paragraphs: []string{"Your order is complete. Thanks for buying with escrow."},
+		Details:    rows,
+		Action:     e.Order.room(links),
+		Note:       "Keep this email for your records.",
+	}
+}

@@ -82,12 +82,17 @@ func (s *SMTPEmailSender) SendMessage(ctx context.Context, msg EmailMessage) err
 	if err != nil {
 		return err
 	}
-	message, err := buildEmailMessage(from, toAddress, replyTo, msg.Subject, msg.Body)
+	var message string
+	if msg.HTML != "" {
+		message, err = buildRichEmailMessage(from, toAddress, replyTo, msg)
+	} else {
+		message, err = buildEmailMessage(from, toAddress, replyTo, msg.Subject, msg.Body)
+	}
 	if err != nil {
 		return err
 	}
 	if s.usesResendAPI() {
-		return sendViaResendAPI(ctx, s.password, from, toAddress, replyTo, msg.Subject, msg.Body)
+		return sendViaResendAPI(ctx, s.password, from, toAddress, replyTo, msg)
 	}
 	port, err := strconv.Atoi(s.port)
 	if err != nil || port < 1 || port > 65535 {

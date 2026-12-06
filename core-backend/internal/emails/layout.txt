@@ -1,0 +1,28 @@
+{{.Heading}}
+
+{{with .Greeting}}{{.}}
+{{end}}
+{{range .Paragraphs}}{{.}}
+
+{{end}}
+{{with .Code}}    {{.}}
+{{end}}{{with .CodeNote}}{{.}}
+{{end}}
+{{range $i, $step := .Steps}}{{add $i 1}}. {{$step}}
+{{end}}
+{{range .Details}}{{.Label}}: {{.Value}}
+{{end}}
+{{with .Quote}}{{with .From}}{{.}} wrote:
+{{end}}{{range lines .Text}}> {{.}}
+{{end}}{{end}}
+{{with .Action}}{{.Label}}: {{.URL}}
+{{end}}
+{{range .After}}{{.}}
+
+{{end}}
+{{with .Note}}{{.}}
+{{end}}
+--
+{{if .Footer.Help}}Questions? Reply to this email or visit our help centre: {{.Links.URL "/support"}}
+{{end}}{{.Footer.Reason}}
+(c) {{.Year}} Scrowpoint. Escrow for secondhand gadgets.

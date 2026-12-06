@@ -59,22 +59,39 @@ Technical addresses, all delivered to `admin@`: `postmaster@`, `abuse@` (expecte
 
 ## 3. Automated senders on `mail.scrowpoint.com` (Resend)
 
-Every email the app sends has a **category** (which sender and Reply-To it uses, and how it's counted) and a **template** name.
+Every email the app sends has a **category** (which sender and Reply-To it uses, and how it's counted) and a **template** name. Every email below has a designed template in `core-backend/internal/emails` (section 3a). **Built** means the app sends it today; **Template ready** means the template exists but nothing sends it yet.
 
 | Category | From | Reply-To | Emails | Status |
 |---|---|---|---|---|
 | `security` | `Scrowpoint Security <security@mail.scrowpoint.com>` | `support@scrowpoint.com` | `email_verification`, `password_reset`, `email_change_current`, `email_change_new`, `email_changed_alert`, `account_recovery_code`, `account_recovery_approved`, `account_recovery_declined` | **Built** |
-| | | | `new_signin_alert`, `two_factor_changed`, `password_changed` | Planned |
-| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt | Planned |
-| `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | Planned |
-| `verification` | `Scrowpoint Verification <verify@mail.scrowpoint.com>` | `support@scrowpoint.com` (→ `verification@` in phase 2) | identity check started / approved / needs review / rejected, re-verification required | Planned |
-| `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, verdict, appeal received / decided, return label and deadlines | Planned |
+| | | | `new_signin_alert`, `two_factor_changed`, `password_changed` | Template ready |
+| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt | Template ready |
+| `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | Template ready |
+| `verification` | `Scrowpoint Verification <verify@mail.scrowpoint.com>` | `support@scrowpoint.com` (→ `verification@` in phase 2) | identity check started / approved / needs review / rejected, re-verification required | Template ready |
+| `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, verdict, appeal received / decided, return label and deadlines | Template ready |
 | `support` | `Scrowpoint Support <support@mail.scrowpoint.com>` | `support@scrowpoint.com` | `support_ticket_received` (receipt, never repeats the customer's text), `support_reply` (staff reply). Team alerts (`support_ticket_new`, `support_customer_message`) go to `SUPPORT_INBOX_EMAIL` under `internal` | **Built** |
-| `onboarding` | `Scrowpoint <hello@mail.scrowpoint.com>` | `hello@scrowpoint.com` | welcome, waitlist confirmation, founding-cohort place, referral rewards | Planned |
-| `internal` | `Scrowpoint Team <alerts@mail.scrowpoint.com>` | (none) | **To staff, not customers:** new recovery request, payout account held, identity check needs manual review, dispute escalated / overdue, failed Paystack or Smile ID webhooks | Planned |
+| `onboarding` | `Scrowpoint <hello@mail.scrowpoint.com>` | `hello@scrowpoint.com` | welcome, waitlist confirmation, founding-cohort place, referral rewards | Template ready |
+| `internal` | `Scrowpoint Team <alerts@mail.scrowpoint.com>` | (none) | **To staff, not customers:** new recovery request, payout account held, identity check needs manual review, dispute escalated / overdue, failed Paystack or Smile ID webhooks | Template ready (support alerts built) |
 | `marketing` | `news@news.scrowpoint.com` | `hello@scrowpoint.com` | newsletters, promotions (consent + unsubscribe) | Later |
 
 Why security emails reply to `support@` and not `security@`: a user answering "I didn't request this" needs front-line help, while `security@` stays clean for vulnerability reports.
+
+## 3a. Templates (built)
+
+Emails are designed, not typed into handlers. Each one is a small Go type in `core-backend/internal/emails` (`security.go`, `orders.go`, `payments.go`, `verification.go`, `disputes.go`, `support.go`, `onboarding.go`, `internal.go`) that fills a `Content`: preheader, heading, greeting, paragraphs, a code box, numbered steps, a details table, a quoted message, one pill button, closing lines and a small note. Two shared layouts turn that into the email:
+
+- `layout.html`: table-based HTML that works in Gmail, Outlook and Apple Mail. It follows the Headspace pattern (wordmark, illustration, big centred heading, short copy, one button, help line, footer links, legal line) in Scrowpoint's design system: paper `#F8F7F4` background, white card, ink `#111113` text and buttons, the orange `#FF5A25` full stop and eyebrow, Space Grotesk headings and Plus Jakarta Sans body text (with system-font fallbacks, since many clients ignore web fonts). All values are escaped by `html/template`, so a customer's text can't add markup.
+- `layout.txt`: the plain-text version, sent alongside the HTML.
+
+**Illustrations.** Each category has its own isometric illustration, so the type of email is clear at a glance: a key in a pin-tumbler lock (security), a parcel on a conveyor under a scanner (orders), coin stacks in a counting tray (payments), an ID card under a document camera (verification), a balance scale (disputes), a counter bell and ticket spike (support), a mailbox with its flag up (onboarding) and a warning beacon (internal). They are drawn as SVG with the anatomy kit in `tools/email-art` and rasterised to 2× PNG, because Gmail and Outlook don't show SVG. The PNG is attached inline (`Content-ID`) and the HTML points at it with `cid:`, so it shows without loading remote images.
+
+**Sending.** `emails.New(FRONTEND_BASE_URL).Message(to, template)` returns a `services.EmailMessage` with `Body` (text), `HTML` and `Inline`. Over SMTP it goes as `multipart/alternative` (text, then `multipart/related` with the HTML and image); over Resend's HTTPS API as `html`, `text` and `attachments` with `content_id`. Messages without HTML still go as plain text.
+
+**Adding an email.** Add a type with `Name()`, `Category()` (embed the category's marker type) and `Build(links)`, add a sample to `catalog.go`, then send it with `renderEmail` (handlers) or `emails.New(...).Message`. The tests render every sample, check the text version, the button link, the code and the inline image, and check escaping.
+
+**Previewing.** `go run ./cmd/emailpreview -out ../email-previews` (from `core-backend`) writes every template with sample data, as HTML and text, plus an `index.html` showing them all. Nothing is sent.
+
+**Changing an illustration.** Edit `tools/email-art/build.mjs`, then run `node tools/email-art/build.mjs` and `node tools/email-art/render.mjs` (needs Chrome or Edge) to rewrite the PNGs in `core-backend/internal/emails/art`.
 
 ## 4. Configuration (core backend)
 

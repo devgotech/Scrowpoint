@@ -5,6 +5,13 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+### Designed email templates
+
+- **Every email now has a designed layout**: emails used to be single paragraphs of plain text written inside the handlers. They now use one layout in Scrowpoint's design system, in the style of Headspace's emails: the wordmark, an illustration, a big heading, short copy, one black pill button, a help line and footer links. Each email also has a plain-text version.
+- **One illustration per kind of email**, drawn as isometric objects: a key in a lock for security emails, a parcel on a conveyor for orders, coin stacks for payments, an ID card under a camera for verification, a balance scale for disputes, a counter bell for support, a mailbox for welcome emails and a warning beacon for staff alerts. They're attached as images inside the email, so they show without "load remote images".
+- **Moved onto the templates**: email verification, password reset, email change codes and alerts, account recovery code, approval and decline, the support receipt, staff replies and the support team alerts. Subjects and template names are unchanged.
+- **Templates ready for emails the app doesn't send yet**: orders, payments, identity checks, disputes, onboarding, sign-in and password alerts, and the other staff alerts in `context_docs/7_email_architecture.md`.
+- For developers: templates live in `core-backend/internal/emails`; `go run ./cmd/emailpreview -out ../email-previews` writes every one with sample data to open in a browser. Illustrations are rebuilt from `tools/email-art`.
 
 ---
 

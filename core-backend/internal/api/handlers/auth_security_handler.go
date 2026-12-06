@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
+	"core-backend/internal/emails"
 	"core-backend/internal/services"
 )
 
@@ -174,15 +175,12 @@ func (h *AuthHandler) RequestEmailChange(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	previewCurrent, err := h.deliverSecurityEmail(r, "email_change_current", currentEmail, "Confirm your Scrowpoint email change",
-		"Someone asked to change the sign-in email on your Scrowpoint account. If it was you, enter this code: "+
-			currentCode+". It expires in 10 minutes. If it wasn't you, ignore this email and change your password.")
+	previewCurrent, err := h.deliverTemplate(r, currentEmail, emails.EmailChangeCurrent{Code: currentCode})
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	previewNew, err := h.deliverSecurityEmail(r, "email_change_new", req.NewEmail, "Verify your new Scrowpoint email",
-		"Enter this code to confirm this address for your Scrowpoint account: "+newCode+". It expires in 10 minutes.")
+	previewNew, err := h.deliverTemplate(r, req.NewEmail, emails.EmailChangeNew{Code: newCode})
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
@@ -223,9 +221,7 @@ func (h *AuthHandler) ConfirmEmailChange(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	// Tell the old address, so an unexpected change gets noticed. Best effort.
-	_, _ = h.deliverSecurityEmail(r, "email_changed_alert", oldEmail, "Your Scrowpoint email was changed",
-		"The sign-in email on your Scrowpoint account was changed to "+newEmail+
-			". If you didn't do this, contact Scrowpoint support immediately.")
+	_, _ = h.deliverTemplate(r, oldEmail, emails.EmailChangedAlert{NewEmail: newEmail, At: time.Now()})
 	user, err := h.authService.GetUserByID(r.Context(), userID)
 	if err != nil {
 		JSONError(w, http.StatusNotFound, "User not found")
@@ -274,12 +270,7 @@ func (h *AuthHandler) StartAccountRecovery(w http.ResponseWriter, r *http.Reques
 	}
 	response := map[string]interface{}{"request": view, "email": maskEmail(email)}
 	if code != "" {
-		preview, err := h.deliverSecurityEmail(r, "account_recovery_code", email, "Your Scrowpoint account recovery code",
-			"Someone signed in to your Scrowpoint account with your password and asked to remove two-step sign-in "+
-				"because the authenticator app and recovery codes were lost.\n\n"+
-				"If this was you, enter this code: "+code+" (it expires in 15 minutes). Our team will then review the request.\n\n"+
-				"If this wasn't you, someone knows your password. Sign in with your authenticator app to cancel the request, "+
-				"then change your password straight away.")
+		preview, err := h.deliverTemplate(r, email, emails.AccountRecoveryCode{Code: code})
 		if err != nil {
 			JSONError(w, http.StatusBadGateway, err.Error())
 			return
