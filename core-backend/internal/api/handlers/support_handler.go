@@ -74,7 +74,7 @@ func (h *SupportHandler) WithMailer(mailer EmailDeliverer) *SupportHandler {
 func (h *SupportHandler) HandleSupportMessages(w http.ResponseWriter, r *http.Request, viewer *SupportViewer) {
 	switch r.Method {
 	case http.MethodGet:
-		msgs, ticket, err := h.supportService.GetMessages(r.Context(), r.URL.Query().Get("sessionId"))
+		msgs, ticket, err := h.supportService.GetMessages(r.Context(), r.URL.Query().Get("sessionId"), viewer.userID())
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -97,7 +97,7 @@ func (h *SupportHandler) HandleSupportMessages(w http.ResponseWriter, r *http.Re
 		}
 		res, err := h.supportService.SendMessage(r.Context(), req)
 		if err != nil {
-			JSONError(w, http.StatusBadRequest, err.Error())
+			JSONError(w, supportErrorStatus(err), err.Error())
 			return
 		}
 		h.afterCustomerMessage(r, res)
@@ -129,11 +129,85 @@ func (h *SupportHandler) CreateSupportTicket(w http.ResponseWriter, r *http.Requ
 	}
 	res, err := h.supportService.CreateTicket(r.Context(), req)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		JSONError(w, supportErrorStatus(err), err.Error())
 		return
 	}
 	h.afterCustomerMessage(r, res)
 	JSONSuccess(w, http.StatusCreated, res)
+}
+
+// userID is the viewer's user id, or "" for a guest.
+func (v *SupportViewer) userID() string {
+	if v == nil {
+		return ""
+	}
+	return v.UserID.String()
+}
+
+// supportErrorStatus maps support service errors to HTTP statuses. 409 tells
+// the chat window to start a fresh conversation.
+func supportErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, services.ErrSupportTicketNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, services.ErrSupportConversationClosed),
+		errors.Is(err, services.ErrSupportConversationNotYours),
+		errors.Is(err, services.ErrSupportAssignedElsewhere),
+		errors.Is(err, services.ErrSupportRatingNotAllowed):
+		return http.StatusConflict
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+// EndConversation handles POST /api/support/conversation/end {sessionId}: the
+// customer ends their chat.
+func (h *SupportHandler) EndConversation(w http.ResponseWriter, r *http.Request, viewer *SupportViewer) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		SessionID string `json:"sessionId"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	ticket, err := h.supportService.EndConversation(r.Context(), req.SessionID, viewer.userID())
+	if err != nil {
+		JSONError(w, supportErrorStatus(err), err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"ticket": ticket})
+}
+
+// RateConversation handles POST /api/support/rating {sessionId, rating, comment}:
+// the customer rates an ended chat (1–5).
+func (h *SupportHandler) RateConversation(w http.ResponseWriter, r *http.Request, viewer *SupportViewer) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		SessionID string `json:"sessionId"`
+		Rating    int    `json:"rating"`
+		Comment   string `json:"comment"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	if !h.limits.allow("rate:"+req.SessionID, 10, time.Hour) {
+		JSONError(w, http.StatusTooManyRequests, "Please wait before rating again.")
+		return
+	}
+	ticket, err := h.supportService.RateConversation(r.Context(), req.SessionID, viewer.userID(), req.Rating, req.Comment)
+	if err != nil {
+		JSONError(w, supportErrorStatus(err), err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"ticket": ticket})
 }
 
 // applySupportIdentity replaces whatever identity the request body claims:
@@ -325,11 +399,7 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 	}
 	ticket, reply, err := h.supportService.ReplyAsStaff(r.Context(), ticketNumber, staffID, staffName, req.Text)
 	if err != nil {
-		status := http.StatusBadRequest
-		if errors.Is(err, services.ErrSupportTicketNotFound) {
-			status = http.StatusNotFound
-		}
-		JSONError(w, status, err.Error())
+		JSONError(w, supportErrorStatus(err), err.Error())
 		return
 	}
 	if req.Close {
@@ -342,13 +412,17 @@ func (h *SupportHandler) ReplyToTicket(w http.ResponseWriter, r *http.Request, t
 	emailed := false
 	if h.mailer != nil && ticket.UserEmail != "" {
 		number := ticket.TicketNumber
+		next := fmt.Sprintf("You can reply to this email or continue in the support chat on %s/support.", h.frontendURL)
+		if ticket.Status == services.SupportStatusClosed {
+			next = fmt.Sprintf("We've closed this chat. If you need anything else, reply to this email or start a new chat on %s/support.", h.frontendURL)
+		}
 		h.deliverLater(r, services.EmailMessage{
 			Category: services.EmailSupport,
 			Template: "support_reply",
 			To:       ticket.UserEmail,
 			Subject:  fmt.Sprintf("Reply from Scrowpoint Support (%s)", ticket.TicketNumber),
-			Body: fmt.Sprintf("Hi %s,\n\n%s\n\n— %s\n\nYou can reply to this email or continue in the support chat on %s/support.\nTicket: %s\n",
-				greetingName(ticket.UserName), reply.Text, reply.SenderName, h.frontendURL, ticket.TicketNumber),
+			Body: fmt.Sprintf("Hi %s,\n\n%s\n\n— %s\n\n%s\nTicket: %s\n",
+				greetingName(ticket.UserName), reply.Text, reply.SenderName, next, ticket.TicketNumber),
 		}, func(err error) {
 			log.Printf("[SUPPORT] reply email for %s failed: %s", number, logLine(err.Error()))
 		})
@@ -377,6 +451,43 @@ func (h *SupportHandler) SetTicketStatus(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"ticket": ticket})
+}
+
+// AssignTicket handles POST /api/admin/support/tickets/{number}/assign
+// {action: "claim" | "release"}. Claiming a ticket another agent holds takes
+// it over (recorded in the ticket's activity).
+func (h *SupportHandler) AssignTicket(w http.ResponseWriter, r *http.Request, ticketNumber string, staffID uuid.UUID, staffName string) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Action != services.SupportAssignClaim && req.Action != services.SupportAssignRelease) {
+		JSONError(w, http.StatusBadRequest, `action must be "claim" or "release"`)
+		return
+	}
+	ticket, err := h.supportService.AssignTicket(r.Context(), ticketNumber, req.Action, staffID, staffName)
+	if err != nil {
+		JSONError(w, supportErrorStatus(err), err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"ticket": ticket})
+}
+
+// Ratings handles GET /api/admin/support/ratings: customer ratings per agent.
+// Admins see every agent; support agents see only their own.
+func (h *SupportHandler) Ratings(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, seeAll bool) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	only := ""
+	if !seeAll {
+		only = staffID.String()
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"agents": h.supportService.RatingsSummary(r.Context(), only), "all": seeAll})
 }
 
 // supportLimiter is a small in-memory sliding-window limiter. It resets on

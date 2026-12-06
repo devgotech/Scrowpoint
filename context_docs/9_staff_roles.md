@@ -10,7 +10,7 @@ as someone else.
 |---|---|---|---|
 | `admin` | Founders / operations leads (the first admin is bootstrapped) | Everything: users, identity checks, staff, payouts, reports, disputes, support | `/admin/dashboard` |
 | `mediator` | Dispute mediators | Work the dispute cases assigned to them (evidence, verdicts, appeals) | `/admin/dashboard` (mediation desk) |
-| `support` | Customer support agents | Read and answer support tickets, close and reopen them | `/admin/support` (support desk) |
+| `support` | Customer support agents | Read and answer support tickets, claim and take over tickets, close and reopen them, see their own ratings | `/admin/support` (support desk) |
 
 Admins invite mediators and support agents from **Admin dashboard → Invite
 staff** (single-use link, valid 24 hours). The link opens `/mediator-invite`
@@ -47,10 +47,30 @@ support agents on the support desk), but the API is what enforces it.
 
 ## Accountability
 
-Every staff action on a support ticket (replied, closed, reopened) is recorded
-on the ticket with who did it and when ("Staff activity" in the ticket view).
-Customers never see it. Replies show the agent's first name ("Ada · Scrowpoint
-Support").
+Every action on a support ticket (assigned, took over, released, replied,
+closed, reopened, and the customer ending or rating the chat) is recorded on
+the ticket with who did it and when ("Activity" in the ticket view). Customers
+never see it. Replies show the agent's first name ("Ada · Scrowpoint Support").
+
+## One agent per conversation
+
+A ticket belongs to one agent at a time (`assignedTo`). Replying to an
+unassigned ticket, or clicking **Assign to me**, assigns it to you; nobody else
+can reply until they **Take over** (logged) or you **Release** it. So a
+customer is never answered by two people at once.
+
+## Ending and rating chats
+
+Customers can end a chat or start a new one from the chat header. An ended chat
+takes no more messages (staff can reopen it). The customer can then rate it
+1–5 with a comment; the rating counts for the assigned agent, or the last agent
+who replied. Admins see every agent's average and recent comments in the
+support inbox; support agents see only their own. Ratings are for coaching,
+not shown publicly.
+
+A chat belongs to the account that started it (or to guests): on a shared
+device, signing in as someone else shows a fresh chat, and the API refuses
+access to another account's conversation.
 
 ## Email
 

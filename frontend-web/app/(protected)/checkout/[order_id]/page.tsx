@@ -16,8 +16,8 @@ import {
 } from "@/components/escrow/OrderSummaryCard";
 import { SecureCheckoutButton } from "@/components/escrow/SecureCheckoutButton";
 import { ordersApi, paymentsApi } from "@/lib/api";
-import { INITIAL_GADGETS } from "../../../(public)/marketplace/page";
 import { listingsApi } from "@/lib/api";
+import { toGadgetListing } from "@/lib/listingView";
 import type { GadgetListingData } from "@/components/GadgetListingCard";
 import { useAuth } from "@/components/providers/AuthContext";
 
@@ -68,41 +68,7 @@ export default function CheckoutPage({
         return;
       }
 
-      const listing = result.data;
-      const rawCondition = (listing.condition_grade || "mint").toLowerCase();
-      const condition =
-        rawCondition === "good" || rawCondition === "fair" ? rawCondition : "mint";
-      const rawCategory = (listing.category || "smartphone").toLowerCase();
-      const category =
-        rawCategory === "laptop" ||
-        rawCategory === "tablet" ||
-        rawCategory === "wearable" ||
-        rawCategory === "gaming"
-          ? rawCategory
-          : "smartphone";
-
-      setLiveGadget({
-        id: listing.id,
-        title: listing.title,
-        brand: listing.title.split(" ")[0] || "Verified",
-        model: listing.title,
-        category,
-        price: listing.price_kobo,
-        isPriceInKobo: true,
-        condition,
-        batteryHealth: listing.battery_health || 96,
-        storage: listing.storage_capacity || "256GB",
-        location: listing.location_city
-          ? `${listing.location_city}${listing.location_state ? `, ${listing.location_state}` : ""}`
-          : "Ikeja, Lagos",
-        sellerName: listing.seller_name || "Verified Seller",
-        sellerVerified: true,
-        images:
-          listing.image_urls && listing.image_urls.length > 0
-            ? listing.image_urls
-            : INITIAL_GADGETS[0].images,
-        videoUrl: INITIAL_GADGETS[0].videoUrl,
-      });
+      setLiveGadget(toGadgetListing(result.data, { imageWidth: 640 }));
       setFailedListingId(null);
     }).catch(() => {
       if (active) {

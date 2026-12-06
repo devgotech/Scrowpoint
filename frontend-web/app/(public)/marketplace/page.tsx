@@ -20,7 +20,8 @@ import {
   FilterSidebar,
   type FilterState,
 } from "@/components/marketplace/FilterSidebar";
-import { listingsApi, type BackendListingDTO } from "@/lib/api";
+import { listingsApi } from "@/lib/api";
+import { toGadgetListing } from "@/lib/listingView";
 
 /**
  * Screen 4: Public Marketplace Catalog (Phase 1 §4)
@@ -167,40 +168,6 @@ export const INITIAL_GADGETS: GadgetListingData[] = [
   },
 ];
 
-function mapBackendListingToCard(dto: BackendListingDTO): GadgetListingData {
-  const rawCond = (dto.condition_grade || "mint").toLowerCase();
-  const condition: "mint" | "good" | "fair" =
-    rawCond === "good" || rawCond === "fair" ? rawCond : "mint";
-  const rawCat = (dto.category || "smartphone").toLowerCase();
-  const category =
-    rawCat === "laptop" || rawCat === "tablet" || rawCat === "wearable" || rawCat === "gaming"
-      ? rawCat
-      : "smartphone";
-
-  return {
-    id: dto.id,
-    title: dto.title,
-    brand: dto.title.split(" ")[0] || "Apple",
-    model: dto.title,
-    category,
-    price: dto.price_kobo,
-    isPriceInKobo: true,
-    condition,
-    batteryHealth: dto.battery_health || 96,
-    storage: dto.storage_capacity || "256GB",
-    location: dto.location_city
-      ? `${dto.location_city}${dto.location_state ? `, ${dto.location_state}` : ""}`
-      : "Ikeja, Lagos",
-    sellerName: dto.seller_name || "SmileID Verified Seller",
-    sellerVerified: true,
-    images:
-      dto.image_urls && dto.image_urls.length > 0
-        ? dto.image_urls
-        : INITIAL_GADGETS[0].images,
-    videoUrl: INITIAL_GADGETS[0].videoUrl,
-  };
-}
-
 export interface MarketplacePageProps {
   onSelectGadget?: (gadgetId: string) => void;
   onNavigateHome?: () => void;
@@ -231,7 +198,7 @@ export default function MarketplacePage({
       if (!mounted || !res.ok || !Array.isArray(res.data) || res.data.length === 0) {
         return;
       }
-      const mapped = res.data.map(mapBackendListingToCard);
+      const mapped = res.data.map((listing) => toGadgetListing(listing, { imageWidth: 640 }));
       const existingIds = new Set(mapped.map((m) => m.id));
       const combined = [
         ...mapped,

@@ -43,6 +43,8 @@ export interface GadgetListingData {
   sellerName?: string;
   sellerVerified?: boolean;
   videoUrl?: string;
+  /** The seller's own notes. Empty for a real listing without notes; undefined for sample listings. */
+  description?: string;
   isSaved?: boolean;
 }
 

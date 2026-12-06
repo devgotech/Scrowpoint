@@ -1,22 +1,36 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Inbox, Mail, RefreshCw, UserCheck, UserX } from "lucide-react";
+import { Inbox, Mail, RefreshCw, Star, UserCheck, UserX } from "lucide-react";
 import {
   adminSupportApi,
+  type SupportAgentRatingDTO,
   type SupportMessageDTO,
   type SupportTicketDTO,
   type SupportTicketStatus,
   type SupportTicketSummaryDTO,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/providers/AuthContext";
 
 /**
  * Staff support inbox: tickets from the support chat, newest activity first.
  * Replies appear in the customer's chat and are emailed to them.
+ *
+ * Each ticket has one agent at a time: replying to an unassigned ticket assigns
+ * it to you, and another agent has to take it over before they can reply, so a
+ * customer never gets two people answering at once. Customers can rate a chat
+ * once it ends; ratings count for the assigned agent.
  */
 
 type Filter = SupportTicketStatus | "all";
+type Owner = "mine" | "unassigned" | "everyone";
+
+const OWNERS: { value: Owner; label: string }[] = [
+  { value: "everyone", label: "Everyone's" },
+  { value: "mine", label: "Mine" },
+  { value: "unassigned", label: "Unassigned" },
+];
 /** How often the open ticket and the ticket list refresh while visible. */
 const THREAD_POLL_MS = 4000;
 const LIST_POLL_MS = 10000;
@@ -45,8 +59,22 @@ function fmtDate(value?: string) {
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function Stars({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={cn("inline-flex", className)} aria-label={`${value.toFixed(1)} out of 5`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <Star key={n} className={cn("h-3.5 w-3.5", n <= Math.round(value) ? "fill-accent-orange text-accent-orange" : "text-ink/25")} />
+      ))}
+    </span>
+  );
+}
+
 export function SupportInbox() {
+  const { user } = useAuth();
+  const myId = user?.id ?? "";
   const [filter, setFilter] = useState<Filter>("open");
+  const [owner, setOwner] = useState<Owner>("everyone");
+  const [ratings, setRatings] = useState<{ agents: SupportAgentRatingDTO[]; all: boolean } | null>(null);
   const [tickets, setTickets] = useState<SupportTicketSummaryDTO[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
@@ -65,6 +93,16 @@ export function SupportInbox() {
     setListError(null);
     setTickets(res.data.tickets ?? []);
   }, []);
+
+  const loadRatings = useCallback(async () => {
+    const res = await adminSupportApi.ratings();
+    if (res.ok && res.data) setRatings({ agents: res.data.agents ?? [], all: res.data.all });
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadRatings(), 0);
+    return () => window.clearTimeout(t);
+  }, [loadRatings]);
 
   const loadThread = useCallback(async (number: string) => {
     const res = await adminSupportApi.thread(number);
@@ -130,6 +168,24 @@ export function SupportInbox() {
     await Promise.all([loadThread(ticket.ticketNumber), loadList(filter)]);
   };
 
+  const assign = async (action: "claim" | "release") => {
+    if (!ticket) return;
+    setBusy(true);
+    const res = await adminSupportApi.assign(ticket.ticketNumber, action);
+    setBusy(false);
+    if (!res.ok) {
+      setNotice(res.error || "Could not change who has the ticket.");
+      return;
+    }
+    await Promise.all([loadThread(ticket.ticketNumber), loadList(filter)]);
+  };
+
+  const visibleTickets = tickets.filter((t) =>
+    owner === "mine" ? t.assignedTo === myId : owner === "unassigned" ? !t.assignedTo : true
+  );
+  const heldByOther = Boolean(ticket?.assignedTo && ticket.assignedTo !== myId);
+  const heldByMe = Boolean(ticket?.assignedTo && ticket.assignedTo === myId);
+
   const setStatus = async (status: "open" | "closed") => {
     if (!ticket) return;
     setBusy(true);
@@ -169,6 +225,18 @@ export function SupportInbox() {
             <RefreshCw className="h-3.5 w-3.5" />
           </button>
         </div>
+        <div className="flex flex-wrap items-center gap-2 w-full">
+          {OWNERS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              onClick={() => setOwner(o.value)}
+              className={cn(pill, "h-7 px-3", owner === o.value ? "bg-trust-strong text-white" : "border border-ink/15 text-ink")}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {notice && (
@@ -184,10 +252,10 @@ export function SupportInbox() {
         {/* Ticket list */}
         <ul className="border-b lg:border-b-0 lg:border-r border-ink-faint max-h-[640px] overflow-y-auto">
           {listError && <li className="p-4 text-xs text-state-error">{listError}</li>}
-          {!listError && tickets.length === 0 && (
+          {!listError && visibleTickets.length === 0 && (
             <li className="p-6 text-xs text-ink/60">No tickets here.</li>
           )}
-          {tickets.map((t) => (
+          {visibleTickets.map((t) => (
             <li key={t.ticketNumber}>
               <button
                 type="button"
@@ -209,8 +277,14 @@ export function SupportInbox() {
                   {t.signedIn && <span className="ml-1 text-trust-strong">· signed in</span>}
                 </div>
                 <div className="mt-1 text-xs text-ink/65 line-clamp-2">
-                  {t.lastSender === "agent" ? "You: " : ""}
+                  {t.lastSender === "agent" ? "Team: " : ""}
                   {t.lastMessage}
+                </div>
+                <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-micro">
+                  <span className={t.assignedTo ? (t.assignedTo === myId ? "text-trust-strong" : "text-ink/60") : "text-accent-orange"}>
+                    {t.assignedTo ? (t.assignedTo === myId ? "Assigned to you" : `With ${t.assignedName || "another agent"}`) : "Unassigned"}
+                  </span>
+                  {t.rating ? <Stars value={t.rating} /> : null}
                 </div>
               </button>
             </li>
@@ -227,15 +301,48 @@ export function SupportInbox() {
                   <span className="font-mono font-bold text-sm">
                     {ticket.ticketNumber} · {ticket.status}
                   </span>
-                  {ticket.status === "closed" ? (
-                    <button type="button" disabled={busy} onClick={() => void setStatus("open")} className={cn(pill, "border border-ink/15")}>
-                      Reopen
-                    </button>
-                  ) : (
-                    <button type="button" disabled={busy} onClick={() => void setStatus("closed")} className={cn(pill, "border border-ink/15")}>
-                      Close
-                    </button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {ticket.status !== "closed" && !ticket.assignedTo && (
+                      <button type="button" disabled={busy} onClick={() => void assign("claim")} className={cn(pill, "bg-ink text-white")}>
+                        Assign to me
+                      </button>
+                    )}
+                    {ticket.status !== "closed" && heldByOther && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Take this ticket over from ${ticket.assignedName || "the other agent"}? They won't be able to reply until it's handed back.`)) {
+                            void assign("claim");
+                          }
+                        }}
+                        className={cn(pill, "border border-ink/15")}
+                      >
+                        Take over
+                      </button>
+                    )}
+                    {heldByMe && ticket.status !== "closed" && (
+                      <button type="button" disabled={busy} onClick={() => void assign("release")} className={cn(pill, "border border-ink/15")}>
+                        Release
+                      </button>
+                    )}
+                    {ticket.status === "closed" ? (
+                      <button type="button" disabled={busy} onClick={() => void setStatus("open")} className={cn(pill, "border border-ink/15")}>
+                        Reopen
+                      </button>
+                    ) : (
+                      <button type="button" disabled={busy} onClick={() => void setStatus("closed")} className={cn(pill, "border border-ink/15")}>
+                        Close
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className={cn("font-mono text-micro", heldByMe ? "text-trust-strong" : heldByOther ? "text-accent-orange" : "text-ink/60")}>
+                  {heldByMe
+                    ? "Assigned to you"
+                    : heldByOther
+                      ? `Assigned to ${ticket.assignedName || "another agent"}`
+                      : "Unassigned: replying assigns it to you"}
                 </div>
                 <div className="flex items-center gap-1.5">
                   {ticket.signedIn ? (
@@ -253,7 +360,23 @@ export function SupportInbox() {
                   <span>{ticket.userEmail || "No email: replies only appear in their chat"}</span>
                 </div>
                 {ticket.orderId && <div className="text-ink/70">Order: {ticket.orderId}</div>}
-                <div className="text-ink/50">Opened {fmtDate(ticket.createdAt)}</div>
+                <div className="text-ink/50">
+                  Opened {fmtDate(ticket.createdAt)}
+                  {ticket.status === "closed" && ticket.closedAt
+                    ? ` · ${ticket.closedBy === "customer" ? "ended by the customer" : "closed by the team"} ${fmtDate(ticket.closedAt)}`
+                    : ""}
+                </div>
+                {ticket.rating ? (
+                  <div className="mt-1 p-2 bg-paper border border-ink-faint rounded-ui">
+                    <div className="flex items-center gap-2">
+                      <Stars value={ticket.rating} />
+                      <span className="text-ink/60">
+                        for {ticket.ratedStaffName || "the team"} · {fmtDate(ticket.ratedAt)}
+                      </span>
+                    </div>
+                    {ticket.ratingComment && <p className="mt-1 text-ink/80 whitespace-pre-wrap">“{ticket.ratingComment}”</p>}
+                  </div>
+                ) : null}
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/60 max-h-[420px]">
@@ -277,6 +400,16 @@ export function SupportInbox() {
                 })}
               </div>
 
+              {ticket.status === "closed" ? (
+                <p className="p-4 border-t border-ink-faint text-xs text-ink/60">
+                  This chat has ended. Reopen it to reply; the customer can also start a new chat.
+                </p>
+              ) : heldByOther ? (
+                <p className="p-4 border-t border-ink-faint text-xs text-ink/70">
+                  {ticket.assignedName || "Another agent"} is handling this customer. Take the ticket over to reply, so the
+                  customer only ever hears from one person.
+                </p>
+              ) : (
               <div className="p-4 border-t border-ink-faint space-y-2">
                 <textarea
                   value={reply}
@@ -308,11 +441,12 @@ export function SupportInbox() {
                   </button>
                 </div>
               </div>
+              )}
 
               {ticket.activity && ticket.activity.length > 0 && (
                 <details className="px-4 pb-4 text-xs">
                   <summary className="cursor-pointer font-mono text-micro uppercase tracking-wider text-ink/60">
-                    Staff activity ({ticket.activity.length})
+                    Activity ({ticket.activity.length})
                   </summary>
                   <ul className="mt-2 space-y-1 text-ink/70">
                     {[...ticket.activity].reverse().map((event, i) => (
@@ -328,6 +462,39 @@ export function SupportInbox() {
           )}
         </div>
       </div>
+
+      {ratings && (
+        <div className="border-t border-ink-faint p-4">
+          <h3 className="font-mono text-micro uppercase tracking-wider text-ink/60 mb-2">
+            {ratings.all ? "Customer ratings by agent" : "Your customer ratings"}
+          </h3>
+          {ratings.agents.length === 0 ? (
+            <p className="text-xs text-ink/60">No ratings yet. Customers can rate a chat after it ends.</p>
+          ) : (
+            <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {ratings.agents.map((a) => (
+                <li key={a.staffId} className="border border-ink-faint rounded-ui p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold">{a.staffName || "Agent"}</span>
+                    <span className="font-mono">
+                      {a.average.toFixed(1)} · {a.count} rating{a.count === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <Stars value={a.average} />
+                  {a.recent
+                    .filter((r) => r.comment)
+                    .slice(0, 2)
+                    .map((r) => (
+                      <p key={r.ticketNumber} className="text-ink/70">
+                        “{r.comment}” <span className="font-mono text-micro text-ink/50">{r.ticketNumber}</span>
+                      </p>
+                    ))}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </section>
   );
 }
