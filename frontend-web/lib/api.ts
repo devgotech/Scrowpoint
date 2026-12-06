@@ -504,7 +504,18 @@ export interface BackendOrderDTO {
   shipping_address?: string;
   inspection_expires_at?: string;
   created_at?: string;
+  // Fields as the Go API sends them (camelCase).
+  buyerId?: string;
+  escrowState?: string;
+  trackingNumber?: string;
+  trackingCarrier?: string;
+  listing?: { sellerId?: string };
 }
+
+/** Limits enforced by POST /api/orders/{id}/ship. */
+export const SHIP_CARRIER_MAX_LENGTH = 60;
+export const SHIP_TRACKING_MAX_LENGTH = 64;
+export const SHIP_TRACKING_PATTERN = /^[A-Za-z0-9 _/.-]+$/;
 
 export interface EscrowLedgerEntryDTO {
   id: string;
@@ -532,7 +543,8 @@ export const ordersApi = {
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 
-  ship: (id: string, payload: { courier_name: string; tracking_number: string; waybill_photo_url?: string }) =>
+  /** Seller only: add courier and tracking to a paid order (funds_held → in_transit). */
+  ship: (id: string, payload: { carrier: string; trackingNumber: string }) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",
       body: JSON.stringify(payload),

@@ -201,7 +201,9 @@ func (s *EscrowService) TransitionToInTransit(
 		return nil, err
 	}
 
-	if order.Listing != nil && order.Listing.SellerID != sellerID {
+	// Only the listing's seller may ship: an order whose listing can't be found
+	// has no seller to check against, so it can't be shipped either.
+	if order.Listing == nil || order.Listing.SellerID != sellerID {
 		return nil, errors.New("forbidden: only seller can initiate shipment")
 	}
 

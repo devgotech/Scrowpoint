@@ -106,6 +106,21 @@ components:
       - email
       - password
       - termsAccepted
+    ShipOrderRequest:
+      type: object
+      required:
+      - carrier
+      - trackingNumber
+      properties:
+        carrier:
+          type: string
+          maxLength: 60
+          example: GIG Logistics
+        trackingNumber:
+          type: string
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 _/.-]+$
+          example: GIG-48213377
     LoginRequest:
       type: object
       required:
@@ -1050,6 +1065,43 @@ paths:
       responses:
         '200':
           description: Inspection period started
+  /api/orders/{orderId}/ship:
+    post:
+      tags:
+      - Orders
+      summary: Seller marks a paid order as shipped
+      operationId: shipOrder
+      description: Seller only. Adds the courier and tracking number to an order in `funds_held` and moves it to `in_transit`.
+        The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace
+        collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces
+        and `- _ / .`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShipOrderRequest'
+      responses:
+        '200':
+          description: Order, now `in_transit`, with `trackingCarrier` and `trackingNumber`
+        '400':
+          description: Invalid order ID, payload, carrier or tracking number
+        '403':
+          description: Caller is not the listing's seller
+        '404':
+          description: Order not found
+        '409':
+          description: Order is not waiting for shipment (not `funds_held`)
   /api/orders/{orderId}/dispatch:
     get:
       tags:
