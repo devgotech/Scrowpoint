@@ -1336,6 +1336,34 @@ paths:
       responses:
         '200':
           description: Payment init response
+  /api/payments/paystack/verify:
+    post:
+      tags:
+      - Payments
+      summary: Ask Paystack whether the buyer paid, and fund escrow if they did
+      description: The website calls this when Paystack sends the buyer back to the escrow room, and from its "I've
+        paid, check again" button, so an order doesn't wait on the webhook. Only the order's buyer can call it. Paystack's
+        answer decides; the amount and currency must match the order. Already-funded orders return their status without
+        calling Paystack.
+      operationId: verifyPaystack
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InitializePaymentRequest'
+      responses:
+        '200':
+          description: orderId and status (funds_held once paid)
+        '404':
+          description: No such order for this buyer
+        '409':
+          description: Paystack hasn't confirmed a payment yet
+        '502':
+          description: Paystack couldn't be reached, or its answer didn't match the order
   /api/payments/paystack/webhook:
     post:
       tags:

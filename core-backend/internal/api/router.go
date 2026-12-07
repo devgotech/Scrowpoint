@@ -500,7 +500,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 
 		// There is deliberately no route that marks an order paid: only a
-		// verified Paystack payment (the webhook) funds escrow.
+		// verified Paystack payment (the webhook, or Paystack's own answer
+		// to /api/payments/paystack/verify) funds escrow.
 		case (len(parts) == 4 && parts[1] == "escrow" && parts[3] == "status") || (len(parts) == 4 && parts[1] == "escrow" && parts[2] == "orders"):
 			rt.escrowHandler.GetStatus(w, r, userID)
 		case len(parts) == 4 && parts[1] == "escrow" && parts[3] == "ledger":
@@ -508,6 +509,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case path == "/api/payments/paystack/initialize" || path == "/api/payments/initialize":
 			rt.paymentHandler.InitializePaystack(w, r, userID)
+		case path == "/api/payments/paystack/verify":
+			rt.paymentHandler.VerifyPaystack(w, r, userID)
 		case path == "/api/payments/paystack/resolve-account":
 			rt.paymentHandler.ResolveBankAccount(w, r, userID)
 		case path == "/api/seller/earnings-summary":

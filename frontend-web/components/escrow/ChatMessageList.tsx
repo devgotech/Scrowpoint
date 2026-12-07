@@ -70,83 +70,10 @@ export function ChatMessageList({
 }: ChatMessageListProps) {
   const messageIdPrefix = useId();
   const messageSequence = useRef(0);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "m-1",
-      sender: "admin",
-      senderName: "Scrowpoint Concierge",
-      text: "",
-      timestamp: "10:14 AM",
-      isMilestone: true,
-      milestoneData: {
-        id: "ms-1",
-        type: "FUNDED",
-        title: "₦850,000 Safely Locked in Paystack Escrow",
-        description:
-          "Adeola's payment is secured in the segregated vault. Chidi Gadgets can now package and hand off the iPhone 14 Pro Max with full peace of mind.",
-        nextStepHint:
-          "Seller dispatches the gadget via GIG Logistics and shares the waybill.",
-        timestamp: "10:14 AM",
-      },
-    },
-    {
-      id: "m-2",
-      sender: "seller",
-      senderName: sellerName,
-      text: "Hi Adeola! Thanks for the prompt deposit. I've just wrapped your iPhone 14 Pro Max in bubble wrap along with the original Apple 20W brick and USB-C cable. Heading to the GIG Ikeja hub now!",
-      timestamp: "10:18 AM",
-    },
-    {
-      id: "m-3",
-      sender: "admin",
-      senderName: "Scrowpoint Concierge",
-      text: "",
-      timestamp: "11:45 AM",
-      isMilestone: true,
-      milestoneData: {
-        id: "ms-2",
-        type: "SHIPPED",
-        title: "Gadget Dispatched via GIG Logistics (#GIG-948102-LOS)",
-        description:
-          "The package has been sealed with tamper-evident tape and is on its way from Ikeja GRA.",
-        nextStepHint:
-          "Once delivered, Adeola gets a full 48-hour window to test the device at home.",
-        timestamp: "11:45 AM",
-      },
-    },
-    {
-      id: "m-4",
-      sender: "buyer",
-      senderName: buyerName,
-      text: "Awesome, thank you Chidi! I'll let you know as soon as the rider drops it off so I can test FaceID and battery health.",
-      timestamp: "11:52 AM",
-    },
-    {
-      id: "m-5",
-      sender: "admin",
-      senderName: "Scrowpoint Concierge",
-      text: "",
-      timestamp: "Yesterday • 03:20 PM",
-      isMilestone: true,
-      milestoneData: {
-        id: "ms-3",
-        type: "INSPECTION_ACTIVE",
-        title: "Delivered! Your 48-Hour Home Inspection Window is Open",
-        description:
-          "Take your time to check the screen, TrueTone, cameras, SIM signal, and battery health (97%).",
-        nextStepHint:
-          "Happy with the gadget? Tap 'Approve Payout' on the left to pay Chidi immediately.",
-        timestamp: "Yesterday • 03:20 PM",
-      },
-    },
-    {
-      id: "m-6",
-      sender: "seller",
-      senderName: sellerName,
-      text: "Glad the courier delivered safely! Take your time testing everything, and let me know if you have any questions about the setup.",
-      timestamp: "Yesterday • 03:25 PM",
-    },
-  ]);
+  // Starts empty: a new trade has no messages, and the escrow room shows the
+  // order's real state. (It used to start with a demo conversation that
+  // claimed ₦850,000 was already held, even on unpaid orders.)
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [inputText, setInputText] = useState("");
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
@@ -197,7 +124,7 @@ export function ChatMessageList({
           setMessages(mapped);
         }
       } catch {
-        // Retain local seeded milestone & trade chat stream when backend is unreachable
+        // Keep what is shown if the server can't be reached.
       }
     };
 
@@ -418,6 +345,11 @@ export function ChatMessageList({
         ref={chatScrollRef}
         className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-paper"
       >
+        {messages.length === 0 && (
+          <p className="py-8 text-center font-secondary text-xs text-ink/60">
+            No messages yet. Questions about the gadget or delivery go here, so they stay on record.
+          </p>
+        )}
         {messages.map((msg) => {
           if (msg.isMilestone && msg.milestoneData) {
             return (
