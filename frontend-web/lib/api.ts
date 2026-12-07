@@ -314,6 +314,21 @@ export const kycApi = {
       body: JSON.stringify({ code }),
     }),
 
+  /**
+   * Manual check, for when Smile ID can't be used: photos of an ID and a
+   * selfie uploaded with `uploadToPresignedUrl(..., { purpose: "identity_document" })`.
+   */
+  submitManual: (payload: { idType: string; idNumber: string; documentKey: string; selfieKey: string }) =>
+    apiFetch<{ id: string; status: string }>("/api/kyc/submit", {
+      method: "POST",
+      body: JSON.stringify({
+        idType: payload.idType,
+        idNumber: payload.idNumber,
+        documentUrl: payload.documentKey,
+        selfieUrl: payload.selfieKey,
+      }),
+    }),
+
   /** Tells the backend Smile ID's capture flow finished for this session. */
   markSmileIDSubmitted: (sessionId: string, smileJobId?: string) =>
     apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
@@ -524,14 +539,26 @@ export interface BackendOrderDTO {
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
+  /** Rewards fixed when the order was made: platformFee is after them. */
+  feeBeforeDiscount?: number;
+  feeDiscount?: number;
+  feeDiscountKind?: FeeDiscountKind;
+  feeCreditUsed?: number;
   currency?: string;
   trackingNumber?: string;
   trackingCarrier?: string;
   deliveredAt?: string;
   inspectionExpiresAt?: string;
   completedAt?: string;
+  /** When the seller marked it shipped, with photos of it packed. */
+  shippedAt?: string;
+  packingPhotoKeys?: string[];
+  /** Last 4 of the IMEI or serial the seller read off the device when packing. */
+  shippedImeiLast4?: string;
   listing?: {
     sellerId?: string;
+    /** Last 4 of the IMEI or serial recorded at listing. */
+    imeiLast4?: string;
     brand?: string;
     model?: string;
     storage?: string;
@@ -539,6 +566,50 @@ export interface BackendOrderDTO {
     condition?: string;
     media?: { mediaUrl: string; mediaType?: string }[];
     seller?: { displayName?: string };
+  };
+}
+
+/** A shipping-proof photo with a short-lived link to view it. */
+export interface ProofPhotoDTO {
+  key: string;
+  /** Empty when storage couldn't be reached. */
+  url?: string;
+}
+
+export type ReturnStage = "awaiting_return" | "shipped" | "accepted" | "rejected";
+
+export interface ReturnCheckDTO {
+  checkedAt: string;
+  imeiFoundLast4: string;
+  imeiMatches: boolean;
+  conditionOk: boolean;
+  notes?: string;
+  subCaseId?: string;
+}
+
+/** GET /api/orders/{id}/device-check */
+export interface DeviceCheckDTO {
+  orderId: string;
+  viewerRole: "buyer" | "seller" | "staff";
+  listingImeiLast4?: string;
+  shippedImeiLast4?: string;
+  shippedAt?: string;
+  packingPhotos: ProofPhotoDTO[];
+  returnPhotos: ProofPhotoDTO[];
+  returnCheckPhotos: ProofPhotoDTO[];
+  dispute?: {
+    id: string;
+    status: string;
+    issueType: string;
+    sellerResponseDeadline?: string;
+    sellerResponseNotes?: string;
+    returnStage?: ReturnStage;
+    returnDeadline?: string;
+    returnCarrier?: string;
+    returnTrackingNumber?: string;
+    returnShippedAt?: string;
+    returnCheck?: ReturnCheckDTO;
+    mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
   };
 }
 
@@ -558,7 +629,28 @@ export interface EscrowLedgerEntryDTO {
   created_at: string;
 }
 
+export type FeeDiscountKind = "founding" | "referral";
+
+/** What a buyer pays, in naira (GET /api/orders/{listingId or orderId}/quote). */
+export interface EscrowQuoteDTO {
+  itemPrice: number;
+  feeTierRate: number;
+  /** The escrow fee after any discount and fee credit. */
+  platformFee: number;
+  gatewayFee: number;
+  totalDue: number;
+  currency: string;
+  feeBeforeDiscount: number;
+  discount?: number;
+  discountKind?: FeeDiscountKind;
+  creditUsed?: number;
+}
+
 export const ordersApi = {
+  /** The price for this buyer of a listing (or of an existing order), with rewards. */
+  quote: (listingOrOrderId: string) =>
+    apiFetch<EscrowQuoteDTO>(`/api/orders/${encodeURIComponent(listingOrOrderId)}/quote`, { cache: "no-store" }),
+
   create: (payload: {
     listingId: string;
     fulfillmentMethod: "shipping" | "local_handoff";
@@ -573,8 +665,15 @@ export const ordersApi = {
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 
-  /** Seller only: add courier and tracking to a paid order (funds_held → in_transit). */
-  ship: (id: string, payload: { carrier: string; trackingNumber: string }) =>
+  /**
+   * Seller only: add courier and tracking to a paid order (funds_held →
+   * in_transit), with at least one photo of the device packed (uploaded with
+   * purpose "shipping_proof") and the last 4 of its IMEI or serial.
+   */
+  ship: (
+    id: string,
+    payload: { carrier: string; trackingNumber: string; packingPhotoKeys: string[]; imeiLast4: string }
+  ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -598,14 +697,9 @@ export const ordersApi = {
       body: JSON.stringify({ reason: reason || "Buyer requested cancellation" }),
     }),
 
-  submitReturnShipment: (
-    id: string,
-    payload: { courier_name: string; tracking_number: string; notes?: string }
-  ) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/return-shipment`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
+  deviceCheck: (id: string) =>
+    apiFetch<DeviceCheckDTO>(`/api/orders/${encodeURIComponent(id)}/device-check`),
 
   getEscrowStatus: (orderId: string) =>
     apiFetch<{ order_id: string; status: string; locked_kobo: number; ledger_balanced: boolean }>(
@@ -725,6 +819,37 @@ export const disputesApi = {
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/submit`, {
       method: "POST",
     }),
+
+  /** Seller only: accept a return ("accept_fault") or contest the claim. */
+  respond: (id: string, payload: { decision: "accept_fault" | "contest"; notes: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only: the item is on its way back, with a photo of it packed. */
+  returnShipped: (
+    id: string,
+    payload: { carrier: string; trackingNumber: string; photoKeys: string[] }
+  ) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/return-shipped`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /**
+   * Seller only: what came back. The IMEI or serial is checked against the
+   * listing; a match in good condition refunds the buyer, anything else
+   * needs notes and photos and goes to a mediator.
+   */
+  checkReturn: (
+    id: string,
+    payload: { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+  ) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/check-return`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 // ============================================================================
@@ -757,6 +882,8 @@ export interface AdminDisputeEvidenceResponseDTO {
   evidence: AdminDisputeEvidenceDTO[];
   sellerResponseNotes?: string;
   mediatorNotes?: string;
+  /** IMEI or serial at listing, packing and return, with photos. */
+  deviceCheck?: DeviceCheckDTO;
 }
 
 /** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */
@@ -808,8 +935,29 @@ export interface PendingKYCReviewDTO {
   fullName: string;
   email: string;
   idType: string;
+  /** "manual_review_required", or "pending" while Smile ID's result is awaited. */
   status: string;
   submittedAt: string;
+  phone?: string;
+  location?: string;
+  accountCreatedAt?: string;
+  /** Name already verified on the account. */
+  legalName?: string;
+  /** Recovered account: the ID must match legalName. */
+  recoveryCheck?: boolean;
+  /** "smile_id" or "manual_upload". */
+  source: string;
+  /** Why it needs a person: Smile ID's result, or why it was held. */
+  reason?: string;
+  smileJobId?: string;
+  verifiedName?: string;
+  dateOfBirth?: string;
+  idNumberLast4?: string;
+  /** 5-minute links to the uploaded photos (manual checks). */
+  documentUrl?: string;
+  selfieUrl?: string;
+  previousAttempts: number;
+  previousRejections: number;
 }
 
 export const adminApi = {
@@ -895,13 +1043,16 @@ export const adminApi = {
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
 
-  /** Admin only. The backend reads `approve`; a missing flag counts as a rejection. */
-  reviewKYC: (kycId: string, payload: { decision: "APPROVE" | "REJECT"; reason?: string }) =>
+  /**
+   * Admin only. Rejecting needs a reason (shown to the person); approving can
+   * record the legal name printed on the ID.
+   */
+  reviewKYC: (kycId: string, payload: { approve: boolean; reason?: string; legalName?: string }) =>
     apiFetch<{ id: string; status: string }>(
       `/api/admin/kyc/${encodeURIComponent(kycId)}/review`,
       {
         method: "POST",
-        body: JSON.stringify({ approve: payload.decision === "APPROVE", reason: payload.reason }),
+        body: JSON.stringify(payload),
       }
     ),
 
@@ -1319,8 +1470,31 @@ export interface ReferralStatusDTO {
   referred: boolean;
 }
 
+/** One line of the fee credit ledger. amount is signed, in naira. */
+export interface CreditEntryDTO {
+  id: string;
+  kind: "earn" | "spend" | "return" | "expire" | "cancel";
+  amount: number;
+  expiresAt?: string;
+  orderId?: string;
+  reason: string;
+  createdAt: string;
+}
+
+/** The signed-in account's fee credit (GET /api/credits/me). */
+export interface CreditBalanceDTO {
+  balance: number;
+  nextExpiry?: string;
+  nextExpiryAmount?: number;
+  rewardedFriends: number;
+  rewardCap: number;
+  entries: CreditEntryDTO[];
+}
+
 export const referralApi = {
   status: () => apiFetch<ReferralStatusDTO>("/api/referrals/me", { cache: "no-store" }),
+
+  credit: () => apiFetch<CreditBalanceDTO>("/api/credits/me", { cache: "no-store" }),
 
   /** Sends the codes kept from the link the person arrived with (?invite=, ?ref=). */
   claim: (codes: { invite?: string; ref?: string }) =>

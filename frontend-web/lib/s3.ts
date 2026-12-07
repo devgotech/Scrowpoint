@@ -15,7 +15,11 @@
 import { CLIENT_HEADERS } from "@/lib/api";
 
 /** What an upload is for. Omitted means private dispute evidence (videos). */
-export type UploadPurpose = "dispute_evidence" | "listing_photo";
+export type UploadPurpose =
+  | "dispute_evidence"
+  | "listing_photo"
+  | "identity_document"
+  | "shipping_proof";
 
 export interface PresignRequestPayload {
   fileType: string;

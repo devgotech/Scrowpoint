@@ -609,7 +609,8 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	if _, err := escrowService.FundEscrow(ctx, order.ID, buyer.ID, db.PaymentMethodCard, "ref-receipt-flow"); err != nil {
 		t.Fatalf("FundEscrow: %v", err)
 	}
-	if _, err := escrowService.TransitionToInTransit(ctx, order.ID, seller.ID, "TRK-1", "GIG"); err != nil {
+	if _, err := escrowService.TransitionToInTransit(ctx, order.ID, seller.ID, "TRK-1", "GIG",
+		services.ShipmentProof{PackingPhotoKeys: []string{testProofKey(seller.ID)}}); err != nil {
 		t.Fatalf("TransitionToInTransit: %v", err)
 	}
 	recorder := httptest.NewRecorder()
@@ -671,6 +672,7 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	listing := &db.Listing{
 		ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive,
 		Brand: "Samsung", Model: "Galaxy", Price: 100000, Currency: "NGN",
+		IMEI: "490154203237518", IMEILast4: "7518",
 	}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
@@ -700,13 +702,13 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	disputeID := disputeResponse.Data.ID
 
 	recorder = httptest.NewRecorder()
-	handler.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+disputeID.String(), nil))
+	handler.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+disputeID.String(), nil), buyer.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	handler.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+uuid.NewString(), nil))
+	handler.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+uuid.NewString(), nil), buyer.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusNotFound)
 	recorder = httptest.NewRecorder()
-	handler.GetTimeline(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+disputeID.String()+"/timeline", nil))
+	handler.GetTimeline(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/"+disputeID.String()+"/timeline", nil), seller.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost,
@@ -730,19 +732,16 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet,
-		"/api/disputes/"+disputeID.String()+"/return-label", nil))
+		"/api/disputes/"+disputeID.String()+"/return-label", nil), buyer.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet,
-		"/api/disputes/"+uuid.NewString()+"/return-label", nil))
+		"/api/disputes/"+uuid.NewString()+"/return-label", nil), buyer.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusNotFound)
 	recorder = httptest.NewRecorder()
 	handler.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/disputes/"+disputeID.String()+"/ship", strings.NewReader(`{"trackingNumber":"RETURN-123"}`)), buyer.ID)
-	assertHandlerStatus(t, recorder, http.StatusOK)
-	recorder = httptest.NewRecorder()
-	handler.ConfirmReturn(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/disputes/"+disputeID.String()+"/confirm-return", nil), seller.ID)
+		"/api/disputes/"+disputeID.String()+"/ship",
+		strings.NewReader(`{"carrier":"GIG","trackingNumber":"RETURN-123","photoKeys":["`+testProofKey(buyer.ID)+`"]}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 
 	recorder = httptest.NewRecorder()
@@ -750,6 +749,18 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 		"/api/disputes/"+disputeID.String()+"/sub-case",
 		strings.NewReader(`{"reason":"missing accessory","claimSummary":"Charger"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
+
+	// The buyer can't check their own return.
+	recorder = httptest.NewRecorder()
+	handler.ConfirmReturn(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/disputes/"+disputeID.String()+"/confirm-return",
+		strings.NewReader(`{"imei":"490154203237518","conditionOk":true}`)), buyer.ID)
+	assertHandlerStatus(t, recorder, http.StatusForbidden)
+	recorder = httptest.NewRecorder()
+	handler.ConfirmReturn(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/disputes/"+disputeID.String()+"/confirm-return",
+		strings.NewReader(`{"imei":"49015420-3237518","conditionOk":true}`)), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.SubmitAppeal(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/disputes/"+disputeID.String()+"/appeal", strings.NewReader(`{"reason":"new evidence"}`)), buyer.ID)
@@ -885,7 +896,7 @@ func TestKYCHandlerSubmissionAndReview(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.SubmitKYC(recorder, httptest.NewRequest(http.MethodPost, "/api/kyc",
-		strings.NewReader(`{"idType":"passport","idNumber":"123","documentUrl":"https://cdn.example.test/id.png"}`)), user.ID)
+		strings.NewReader(`{"idType":"passport","idNumber":"A12345678","documentUrl":"identity_documents/`+user.ID.String()+`/`+uuid.NewString()+`.jpg","selfieUrl":"identity_documents/`+user.ID.String()+`/`+uuid.NewString()+`.jpg"}`)), user.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.GetStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/kyc/status", nil), user.ID)
@@ -1017,10 +1028,10 @@ func TestHandlerValidationResponses(t *testing.T) {
 		strings.NewReader("{")), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	disputes.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid", nil))
+	disputes.GetDispute(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid", nil), userID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	disputes.GetTimeline(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid/timeline", nil))
+	disputes.GetTimeline(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid/timeline", nil), userID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	disputes.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/evidence", strings.NewReader("{}")), userID)
@@ -1032,7 +1043,7 @@ func TestHandlerValidationResponses(t *testing.T) {
 	disputes.Respond(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/respond", strings.NewReader("{}")), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	disputes.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid/return-label", nil))
+	disputes.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet, "/api/disputes/not-a-uuid/return-label", nil), userID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	disputes.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/ship", strings.NewReader("{}")), userID)

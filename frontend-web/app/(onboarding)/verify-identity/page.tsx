@@ -20,6 +20,7 @@ import { MinimalistAuthFooter } from "@/components/footers";
 import { kycApi, type SandboxOutcomeDTO } from "@/lib/api";
 import { ContinueOnPhonePanel } from "@/components/kyc/ContinueOnPhonePanel";
 import { IdDetailsForm, type IdDetails } from "@/components/kyc/IdDetailsForm";
+import { ManualIdUploadForm } from "@/components/kyc/ManualIdUploadForm";
 import { useAuth } from "@/components/providers/AuthContext";
 
 // True when this page was opened through the "Use your phone" QR handoff.
@@ -121,6 +122,12 @@ export default function VerifyIdentityPage({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [pendingSession, setPendingSession] = useState<SmileSession | null>(null);
+  // Set when Smile ID couldn't start, so the person can upload their ID for a
+  // manual check instead; showManual opens that form.
+  const [smileUnavailable, setSmileUnavailable] = useState(false);
+  const [showManual, setShowManual] = useState(false);
+  // "in_review" (a person is checking) or "awaiting_result" (Smile ID is).
+  const [stage, setStage] = useState<string | null>(null);
   // Smile ID sandbox only: the test identities, and the one chosen.
   const [sandboxOutcomes, setSandboxOutcomes] = useState<SandboxOutcomeDTO[]>([]);
   const [sandboxOutcome, setSandboxOutcome] = useState("clear");
@@ -147,6 +154,7 @@ export default function VerifyIdentityPage({
     const st = (res.data.status || "").toLowerCase();
     setRejectionReason(res.data.rejectionReason || null);
     setSandboxOutcomes(res.data.sandboxOutcomes ?? []);
+    setStage(res.data.stage ?? null);
     if (lastStatusRef.current !== null && lastStatusRef.current !== st) void refreshUser();
     lastStatusRef.current = st;
     if (st === "approved" || st === "verified") {
@@ -181,6 +189,7 @@ export default function VerifyIdentityPage({
     setErrorMessage(null);
     if (!window.SmileIdentity) {
       setErrorMessage("Smile ID could not be loaded. Check your connection and try again.");
+      setSmileUnavailable(true);
       return;
     }
     setIsSubmitting(true);
@@ -189,9 +198,12 @@ export default function VerifyIdentityPage({
         sandboxOutcomes.length > 0 ? sandboxOutcome : undefined
       );
       if (!response.ok || !response.data) {
+        // 409: already verified. Anything else means Smile ID can't be used now.
+        if (response.status !== 409) setSmileUnavailable(true);
         throw new Error(response.error || "Unable to start Smile ID verification.");
       }
       if (enabledIdTypes(response.data).length === 0) {
+        setSmileUnavailable(true);
         throw new Error(
           "ID verification isn't available right now: none of the ID types we accept (NIN, BVN, NIN slip, virtual NIN) is enabled on our Smile ID account. Please try again later."
         );
@@ -254,6 +266,7 @@ export default function VerifyIdentityPage({
           setErrorMessage(null);
           void kycApi.markSmileIDSubmitted(session.sessionId, result.value?.job_id);
         } else if (result.status === "failure") {
+          if (result.error?.error_code !== "CONSENT_DENIED") setSmileUnavailable(true);
           setErrorMessage(
             result.error?.error_code === "CONSENT_DENIED"
               ? "You declined consent, so verification can't continue."
@@ -278,7 +291,10 @@ export default function VerifyIdentityPage({
         src={SMILE_ID_SCRIPT_URL}
         strategy="afterInteractive"
         onReady={() => setSdkReady(true)}
-        onError={() => setErrorMessage("Smile ID could not be loaded. Check your connection and retry.")}
+        onError={() => {
+          setErrorMessage("Smile ID could not be loaded. Check your connection and retry.");
+          setSmileUnavailable(true);
+        }}
       />
       <Navbar />
 
@@ -335,7 +351,19 @@ export default function VerifyIdentityPage({
                 }
               >
               <div className="border border-ink-faint bg-surface p-6 sm:p-8 text-center space-y-5 rounded-card h-full flex flex-col">
-                {pendingSession ? (
+                {showManual ? (
+                  <ManualIdUploadForm
+                    onCancel={() => setShowManual(false)}
+                    onSubmitted={() => {
+                      retryingRef.current = false;
+                      setShowManual(false);
+                      setErrorMessage(null);
+                      setStage("in_review");
+                      setKycState("pending_review");
+                      void refreshStatus();
+                    }}
+                  />
+                ) : pendingSession ? (
                   <IdDetailsForm
                     idTypes={enabledIdTypes(pendingSession)}
                     askNames={!pendingSession.userDetailsBound}
@@ -405,6 +433,24 @@ export default function VerifyIdentityPage({
                     </>
                   )}
                 </button>
+                {smileUnavailable && (
+                  <div className="border-t border-ink-faint pt-4 space-y-2">
+                    <p className="text-sm text-ink/70">
+                      Smile ID isn&apos;t working for you right now? Upload a photo of your ID and a
+                      selfie, and our team will check them.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMessage(null);
+                        setShowManual(true);
+                      }}
+                      className="h-10 px-5 rounded-full border border-ink/20 text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors"
+                    >
+                      Upload my ID instead
+                    </button>
+                  </div>
+                )}
                 </>
                 )}
               </div>
@@ -426,14 +472,30 @@ export default function VerifyIdentityPage({
                 <span className="inline-flex items-center rounded-full bg-state-warning/20 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-widest text-state-warning-strong">
                   Verification Pending
                 </span>
-                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                  Identity In Review with SmileID
-                  <span className="text-accent-orange">.</span>
-                </h2>
-                <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                  Your selfie and ID number are with Smile ID. Results usually
-                  arrive within a few minutes, and this page updates by itself.
-                </p>
+                {stage === "in_review" ? (
+                  <>
+                    <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
+                      Identity In Review With Our Team
+                      <span className="text-accent-orange">.</span>
+                    </h2>
+                    <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
+                      A member of our team is checking your ID, usually within
+                      24 to 48 hours. We&apos;ll email you the result, and this page
+                      updates by itself.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
+                      Identity In Review with SmileID
+                      <span className="text-accent-orange">.</span>
+                    </h2>
+                    <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
+                      Your selfie and ID number are with Smile ID. Results usually
+                      arrive within a few minutes, and this page updates by itself.
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* Locked State Notice */}

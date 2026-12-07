@@ -26,6 +26,7 @@ import {
 import { ChatMessageList } from "@/components/escrow/ChatMessageList";
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
+import { DeviceCheckPanel } from "@/components/escrow/DeviceCheckPanel";
 import { useAuth } from "@/components/providers/AuthContext";
 import { ordersApi, type BackendOrderDTO } from "@/lib/api";
 
@@ -77,6 +78,9 @@ export default function EscrowRoomPage({
     setCurrentState(escrowStateOf(next.escrowState || next.status || ""));
   };
 
+  // Bumped to reload the order after a step elsewhere on the page.
+  const [orderVersion, setOrderVersion] = useState(0);
+
   useEffect(() => {
     if (!orderId) return;
     let mounted = true;
@@ -92,7 +96,7 @@ export default function EscrowRoomPage({
     return () => {
       mounted = false;
     };
-  }, [orderId]);
+  }, [orderId, orderVersion]);
 
   const listing = order?.listing;
   const amount = order?.itemPrice ?? 0;
@@ -121,6 +125,10 @@ export default function EscrowRoomPage({
     condition: listing?.condition ?? "",
     amount,
     escrowFee: order?.platformFee ?? 0,
+    feeBeforeDiscount: order?.feeBeforeDiscount,
+    feeDiscount: order?.feeDiscount,
+    feeDiscountKind: order?.feeDiscountKind,
+    feeCreditUsed: order?.feeCreditUsed,
     logisticsFee: order?.gatewayFee ?? 0,
     totalDeposit: order?.totalAmount ?? 0,
     buyerName: "Buyer",
@@ -282,7 +290,11 @@ export default function EscrowRoomPage({
                     </div>
                   </div>
                   {currentState === "funds_held" ? (
-                    <ShipOrderForm orderId={orderId} onShipped={handleShipped} />
+                    <ShipOrderForm
+                      orderId={orderId}
+                      listingImeiLast4={listing?.imeiLast4}
+                      onShipped={handleShipped}
+                    />
                   ) : currentState === "pending_payment" ? (
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
                       Wait for the buyer&apos;s payment to be held in escrow before
@@ -297,7 +309,7 @@ export default function EscrowRoomPage({
                           : currentState === "completed"
                           ? `This trade is settled. ${naira(amount)} is in your Scrowpoint balance.`
                           : currentState === "disputed"
-                          ? "The buyer reported a problem. A mediator will ask you both for evidence."
+                          ? "The buyer reported a problem. Respond and follow the return under Device Check below."
                           : `The buyer has the gadget and is checking it. If they don't report a problem by ${inspectionEndsLabel}, you're paid automatically.`}
                       </p>
                     </div>
@@ -503,6 +515,13 @@ export default function EscrowRoomPage({
                 )}
               </div>
               )}
+
+              {/* Device check: IMEI at listing and packing, photos, and returns */}
+              <DeviceCheckPanel
+                orderId={orderId}
+                refreshKey={`${currentState}:${liveWaybill}`}
+                onOrderChanged={() => setOrderVersion((n) => n + 1)}
+              />
             </div>
 
             {/* ===============================================================

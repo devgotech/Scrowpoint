@@ -92,7 +92,7 @@ Keep the principles above, but launch lean: fewer timers, and a mediator handles
    - 48h inspection with auto-release, and reminders
    - ledger fix and endpoint split
    - escrow room wired to the real order
-2. **Next: IMEI/serial and returns.** Record the IMEI or serial at listing, plus a packing photo. Add a return flow where the seller checks the returned item against it. Buyer-side fraud (swaps, false "not as described", false "not received") is the bigger risk.
+2. **IMEI/serial and returns (built).** The IMEI or serial is recorded at listing; shipping needs a packing photo and the last 4 digits, which must match. On a return, the seller enters the IMEI or serial of what came back: a match in the same condition refunds the buyer, anything else goes to a mediator with photos from each step. Buyer-side fraud (swaps, false "not as described", false "not received") is the bigger risk.
 3. **Part 2:** local hand-off code.
 4. **Later: M10 cancel flow and buyer wallet.** On hold until the licensing question below is answered. Until then, a mediator handles seller no-shows, refunding through Paystack to the original payment method.
 

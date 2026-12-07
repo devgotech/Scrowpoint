@@ -68,6 +68,10 @@ const FAQS = [
     a: "We're inviting founding members first, in the order they joined. Every friend who joins with your link moves you up the list. We'll email you when it's your turn.",
   },
   {
+    q: "Do I get anything for inviting friends?",
+    a: "Yes. Friends who buy through your link give you fee credit once their first trade completes: ₦2,000 off your next escrow fee for each friend, for up to 10 friends. Your friend gets 50% off the escrow fee on their first purchase.",
+  },
+  {
     q: "Where does it work?",
     a: "Across Nigeria at launch.",
   },

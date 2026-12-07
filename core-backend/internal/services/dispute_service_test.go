@@ -84,10 +84,11 @@ func TestOpenDisputeRejectsIneligibleAndUnauthorizedOrders(t *testing.T) {
 }
 
 func TestEvidenceMustExistBeforeFinalization(t *testing.T) {
-	service, _, buyerID := newDisputeServiceFixture(db.EscrowStateInTransit)
+	service, order, buyerID := newDisputeServiceFixture(db.EscrowStateInTransit)
 	dispute := &db.Dispute{
-		ID:     uuid.New(),
-		Status: db.DisputeStatusEvidenceCollection,
+		ID:      uuid.New(),
+		OrderID: order.ID,
+		Status:  db.DisputeStatusEvidenceCollection,
 	}
 	service.DisputesByID[dispute.ID] = dispute
 

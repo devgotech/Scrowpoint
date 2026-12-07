@@ -65,7 +65,7 @@ func Samples() []Email {
 		Welcome{UserName: "Ada Obi"},
 		WaitlistConfirmed{UserName: "Ada Obi", ReferralCode: "SP-C1-ADA4F2"},
 		FoundingCohort{UserName: "Ada Obi", InviteCode: "SP-C1-ADA4F2"},
-		ReferralReward{UserName: "Ada Obi", Friend: "Tunde", Reward: "₦2,000 off your next escrow fee"},
+		ReferralReward{UserName: "Ada Obi", Friend: "Tunde", Reward: "₦2,000 off your next escrow fee", Expires: time.Date(2027, 6, 7, 12, 0, 0, 0, time.UTC)},
 
 		RecoveryRequestAlert{UserEmail: "ada@example.com", RequestID: "rec_7f31", At: at},
 		PayoutAccountHeldAlert{UserEmail: "tunde@example.com", LegalName: "Babatunde Olumide Bakare", Account: "Access Bank •••• 1180 (T. Adeyemi)", Reason: "Account name doesn't match the verified name."},

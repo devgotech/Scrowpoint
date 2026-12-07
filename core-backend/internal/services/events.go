@@ -2,6 +2,7 @@ package services
 
 import (
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,6 +25,17 @@ const (
 	EventPayoutAccountHeld     EventKind = "payout_account_held"     // a new account waits for review
 	EventPayoutAccountApproved EventKind = "payout_account_approved" // an admin approved a held account
 	EventPayoutAccountRejected EventKind = "payout_account_rejected" // an admin rejected a held account
+
+	// Identity checks. Each is sent once, when the user's status changes.
+	EventIdentitySubmitted EventKind = "identity_submitted" // selfie and ID sent (Smile ID or manual upload)
+	EventIdentityInReview  EventKind = "identity_in_review" // a person has to decide
+	EventIdentityApproved  EventKind = "identity_approved"  // verified
+	EventIdentityRejected  EventKind = "identity_rejected"  // failed; the user can try again
+	EventIdentityReverify  EventKind = "identity_reverify"  // an admin asked the user to verify again
+
+	// EventReferralRewarded: a referred friend's first purchase completed and
+	// earned UserID fee credit.
+	EventReferralRewarded EventKind = "referral_rewarded"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -33,7 +45,26 @@ type Event struct {
 	Order   *db.Order              // order events
 	Payout  *db.Payout             // EventPayoutSent
 	Account *db.SavedPaymentMethod // payout and payout-account events
-	Reason  string                 // EventPayoutAccountRejected: the admin's reason
+	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify
+	// Identity events: who, the verified legal name (approved), and the
+	// verification record's provider reference (in review).
+	UserID      uuid.UUID
+	LegalName   string
+	IdentityRef string
+	// EventReferralRewarded: the friend's first name, the credit and when it
+	// expires.
+	FriendName string
+	Amount     float64
+	ExpiresAt  *time.Time
+}
+
+// IsIdentity reports whether ev is about an identity check.
+func (e Event) IsIdentity() bool {
+	switch e.Kind {
+	case EventIdentitySubmitted, EventIdentityInReview, EventIdentityApproved, EventIdentityRejected, EventIdentityReverify:
+		return true
+	}
+	return false
 }
 
 // SellerID is the seller of the event's order, or uuid.Nil.

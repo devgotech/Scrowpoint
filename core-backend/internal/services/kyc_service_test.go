@@ -38,17 +38,68 @@ func TestSubmitKYCDoesNotTrustClientProviderReferences(t *testing.T) {
 	}); err == nil {
 		t.Fatal("SubmitKYC accepted a client-supplied Smile ID result")
 	}
-	verification, err := service.SubmitKYC(context.Background(), user.ID, KYCSubmitInput{
-		DocumentURL: "private/document",
-	})
+	verification, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID))
 	if err != nil {
 		t.Fatalf("SubmitKYC manual review returned error: %v", err)
 	}
 	if verification.Status != db.KYCManualReviewRequired || user.KYCStatus != db.KYCManualReviewRequired {
 		t.Fatalf("manual evidence status = %q/%q, want manual review", verification.Status, user.KYCStatus)
 	}
-	if strings.Contains(string(verification.Metadata), "idNumber") {
+	if strings.Contains(string(verification.Metadata), "A12345678") {
 		t.Fatal("manual KYC metadata persisted a raw identity number")
+	}
+	if !strings.Contains(string(verification.Metadata), `"idNumberLast4":"5678"`) {
+		t.Errorf("metadata = %s, want the last 4 digits of the ID number", verification.Metadata)
+	}
+}
+
+// manualKYCInput is a valid manual check: a passport and two photos the user
+// uploaded to their own identity folder.
+func manualKYCInput(userID uuid.UUID) KYCSubmitInput {
+	folder := IdentityDocumentFolder + "/" + userID.String() + "/"
+	return KYCSubmitInput{
+		IDType:      "passport",
+		IDNumber:    "a1234 5678",
+		DocumentURL: folder + uuid.NewString() + ".jpg",
+		SelfieURL:   folder + uuid.NewString() + ".png",
+	}
+}
+
+func TestSubmitKYCValidatesTheManualCheck(t *testing.T) {
+	service, _, user := kycTestFixture(t)
+	other := uuid.New()
+	cases := map[string]func(*KYCSubmitInput){
+		"unknown ID type": func(in *KYCSubmitInput) { in.IDType = "library_card" },
+		"short ID number": func(in *KYCSubmitInput) { in.IDNumber = "123" },
+		"no selfie":       func(in *KYCSubmitInput) { in.SelfieURL = "" },
+		"no document":     func(in *KYCSubmitInput) { in.DocumentURL = "" },
+		"someone's photo": func(in *KYCSubmitInput) {
+			in.SelfieURL = IdentityDocumentFolder + "/" + other.String() + "/" + uuid.NewString() + ".jpg"
+		},
+		"wrong folder": func(in *KYCSubmitInput) {
+			in.DocumentURL = "listing_photos/" + user.ID.String() + "/" + uuid.NewString() + ".jpg"
+		},
+		"path tricks": func(in *KYCSubmitInput) {
+			in.DocumentURL = IdentityDocumentFolder + "/" + user.ID.String() + "/../x.jpg"
+		},
+		"not an image name": func(in *KYCSubmitInput) {
+			in.DocumentURL = IdentityDocumentFolder + "/" + user.ID.String() + "/" + uuid.NewString() + ".pdf"
+		},
+	}
+	for name, mutate := range cases {
+		in := manualKYCInput(user.ID)
+		mutate(&in)
+		if _, err := service.SubmitKYC(context.Background(), user.ID, in); err == nil {
+			t.Errorf("%s: SubmitKYC accepted it", name)
+		}
+	}
+	if len(service.Verifications[user.ID]) != 0 {
+		t.Fatalf("rejected submissions were recorded: %d", len(service.Verifications[user.ID]))
+	}
+
+	user.KYCStatus = db.KYCApproved
+	if _, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID)); err != ErrKYCAlreadyApproved {
+		t.Fatalf("verified user resubmitting: err = %v, want ErrKYCAlreadyApproved", err)
 	}
 }
 
@@ -57,16 +108,14 @@ func TestSubmitKYCRequiresIdentityInputAndUnknownUser(t *testing.T) {
 	if _, err := service.SubmitKYC(context.Background(), uuid.New(), KYCSubmitInput{}); err == nil {
 		t.Fatal("SubmitKYC accepted empty input for an unknown user")
 	}
-	if _, err := service.SubmitKYC(context.Background(), uuid.New(), KYCSubmitInput{DocumentURL: "private/document"}); err == nil {
+	if _, err := service.SubmitKYC(context.Background(), uuid.New(), manualKYCInput(uuid.New())); err == nil {
 		t.Fatal("SubmitKYC accepted documents for an unknown user")
 	}
 }
 
 func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 	service, _, user := kycTestFixture(t)
-	verification, err := service.SubmitKYC(context.Background(), user.ID, KYCSubmitInput{
-		DocumentURL: "private/document",
-	})
+	verification, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID))
 	if err != nil {
 		t.Fatalf("SubmitKYC returned error: %v", err)
 	}
