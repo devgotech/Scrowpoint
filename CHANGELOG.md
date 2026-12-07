@@ -23,6 +23,10 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - New endpoints: `POST /api/support/conversation/end`, `POST /api/support/rating`, `POST /api/admin/support/tickets/{n}/assign`, `GET /api/admin/support/ratings`.
 - **Staff list shows new invitations straight away**: after inviting a support agent or mediator, the admin dashboard's staff list reloads, so the pending invitation appears without refreshing the page.
 - **Render docs match the Frankfurt services**: `render.yaml`, the README, the setup and release guides named the old Oregon services (`scrowpoint-core-backend`, `-oxlt`), and the old Blueprint kept deploying them while suspended. They now name `scrowpoint-api-staging` and `scrowpoint-api`; `render.yaml` is a reference for their settings, not a Blueprint. Steps to stop the old Blueprint and delete the Oregon services are in `context_docs/8_render_region_move.md`.
+- **Smile ID identity checks use the right Nigerian ID types**:
+  - The ID step offered only "National ID (older format)", a 10-digit number. Smile ID's Biometric KYC for Nigeria takes the 11-digit NIN, BVN or NIN slip, or the 16-character virtual NIN, so the 10-digit type is gone. Which of these appear still depends on what Smile ID has enabled on the account.
+  - In Smile ID's sandbox, testers pick a test identity on the verify page (verified, manual check, face mismatch, ID not found, spoof, high risk, errors), and the sandbox returns that identity's result. Before, staging used a fixed setting that was empty, so sandbox checks failed. `POST /api/kyc/smile/session` takes an optional `sandboxOutcome`; `GET /api/kyc/status` lists `sandboxOutcomes` in sandbox only. Production ignores both.
+  - All 14 Smile ID Biometric KYC test identities are supported, with clear messages for `internal_error` and `age_requirement_not_met`.
 
 ### Designed email templates
 

@@ -164,6 +164,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		user.ID,
 		"https://public.example/api/kyc/smile/webhook",
 		"https://app.example",
+		"",
 	)
 	if err != nil {
 		t.Fatalf("StartSmileIDSession: %v", err)
@@ -205,7 +206,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 
 	// An approved user can't start a new session (it would reset them to pending).
 	if _, err := service.StartSmileIDSession(context.Background(), user.ID,
-		"https://public.example/api/kyc/smile/webhook", "https://app.example"); err != ErrKYCAlreadyApproved {
+		"https://public.example/api/kyc/smile/webhook", "https://app.example", ""); err != ErrKYCAlreadyApproved {
 		t.Fatalf("StartSmileIDSession for approved user = %v, want ErrKYCAlreadyApproved", err)
 	}
 	if got, _ := auth.GetUserByID(context.Background(), user.ID); got.KYCStatus != db.KYCApproved {
@@ -439,15 +440,40 @@ func TestReconcilePendingSmileIDJobs(t *testing.T) {
 
 func TestSandboxTestIdentityOnlyInSandbox(t *testing.T) {
 	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "spoof")
-	if identity, ok := sandboxTestIdentity("sandbox"); !ok || identity.lastName != "Masquero" {
+	if identity, ok := sandboxTestIdentity("sandbox", ""); !ok || identity.lastName != "Masquero" {
 		t.Fatalf("sandbox identity = %+v, %v", identity, ok)
 	}
-	if _, ok := sandboxTestIdentity("production"); ok {
+	// The tester's choice wins over the environment default.
+	if identity, ok := sandboxTestIdentity("sandbox", "face_mismatch"); !ok || identity.lastName != "Twinley" {
+		t.Fatalf("chosen identity = %+v, %v", identity, ok)
+	}
+	if _, ok := sandboxTestIdentity("production", "clear"); ok {
 		t.Fatal("test identity bound in production")
 	}
+	// Unknown names fall back to the verified identity: the sandbox rejects
+	// anyone who isn't a test identity.
 	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "approve")
-	if _, ok := sandboxTestIdentity("sandbox"); ok {
-		t.Fatal("unknown outcome name accepted")
+	if identity, ok := sandboxTestIdentity("sandbox", "nonsense"); !ok || identity.lastName != "Clearwater" {
+		t.Fatalf("fallback identity = %+v, %v", identity, ok)
+	}
+	for _, key := range smileIDSandboxIdentityOrder {
+		if _, ok := smileIDSandboxIdentities[key]; !ok {
+			t.Fatalf("ordered identity %q is not defined", key)
+		}
+	}
+	if len(smileIDSandboxIdentityOrder) != len(smileIDSandboxIdentities) {
+		t.Fatal("every sandbox identity should be listed once")
+	}
+}
+
+func TestSandboxOutcomesOnlyListedInSandbox(t *testing.T) {
+	sandbox := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "sandbox"}))
+	if got := sandbox.sandboxOutcomes(); len(got) != len(smileIDSandboxIdentityOrder) || got[0].Key != "clear" {
+		t.Fatalf("sandbox outcomes = %+v", got)
+	}
+	production := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "production"}))
+	if got := production.sandboxOutcomes(); got != nil {
+		t.Fatalf("production outcomes = %+v, want none", got)
 	}
 }
 

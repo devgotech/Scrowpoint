@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
-import { kycApi } from "@/lib/api";
+import { kycApi, type SandboxOutcomeDTO } from "@/lib/api";
 import { ContinueOnPhonePanel } from "@/components/kyc/ContinueOnPhonePanel";
 import { IdDetailsForm, type IdDetails } from "@/components/kyc/IdDetailsForm";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -54,13 +54,14 @@ const SMILE_ID_SCRIPT_URL = "https://cdn.usesmileid.com/inline/v12/js/script.min
 // Nigerian ID types we can offer, in preference order. The form shows only
 // those Smile ID has enabled for Biometric KYC on our account (the backend
 // reads them from Smile ID per session), so enabling NIN_V2 / BVN in Smile ID
-// makes them appear with no code change. NATIONAL_ID is Smile ID's older
-// 10-digit type, offered only as a last resort. Format rules: IdDetailsForm.
-const SMILE_ID_NG_ID_PREFERENCE = ["NIN_V2", "BVN", "NIN_SLIP", "NATIONAL_ID"];
+// makes them appear with no code change. These are the types Smile ID lists
+// for Biometric KYC in Nigeria; BVN_MFA isn't supported in its web flow.
+// Format rules: IdDetailsForm.
+const SMILE_ID_NG_ID_PREFERENCE = ["NIN_V2", "BVN", "NIN_SLIP", "V_NIN"];
 
-// Smile ID's sandbox only accepts its test numbers.
+// In Smile ID's sandbox any number in the right format works; the result is
+// decided by the test identity, not the number.
 const SANDBOX_TEST_NUMBERS: Record<string, string> = {
-  NATIONAL_ID: "0000000000",
   NIN_V2: "00000000000",
   NIN_SLIP: "00000000000",
   BVN: "00000000000",
@@ -120,6 +121,9 @@ export default function VerifyIdentityPage({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string | null>(null);
   const [pendingSession, setPendingSession] = useState<SmileSession | null>(null);
+  // Smile ID sandbox only: the test identities, and the one chosen.
+  const [sandboxOutcomes, setSandboxOutcomes] = useState<SandboxOutcomeDTO[]>([]);
+  const [sandboxOutcome, setSandboxOutcome] = useState("clear");
   const { user, refreshUser } = useAuth();
   // Last KYC status seen, so the account (and the menu badge) refreshes when it changes.
   const lastStatusRef = useRef<string | null>(null);
@@ -142,6 +146,7 @@ export default function VerifyIdentityPage({
     if (!res.ok || !res.data) return;
     const st = (res.data.status || "").toLowerCase();
     setRejectionReason(res.data.rejectionReason || null);
+    setSandboxOutcomes(res.data.sandboxOutcomes ?? []);
     if (lastStatusRef.current !== null && lastStatusRef.current !== st) void refreshUser();
     lastStatusRef.current = st;
     if (st === "approved" || st === "verified") {
@@ -180,13 +185,15 @@ export default function VerifyIdentityPage({
     }
     setIsSubmitting(true);
     try {
-      const response = await kycApi.startSmileIDSession();
+      const response = await kycApi.startSmileIDSession(
+        sandboxOutcomes.length > 0 ? sandboxOutcome : undefined
+      );
       if (!response.ok || !response.data) {
         throw new Error(response.error || "Unable to start Smile ID verification.");
       }
       if (enabledIdTypes(response.data).length === 0) {
         throw new Error(
-          "ID verification isn't available right now: no supported ID type is enabled on our Smile ID account. Please try again later."
+          "ID verification isn't available right now: none of the ID types we accept (NIN, BVN, NIN slip, virtual NIN) is enabled on our Smile ID account. Please try again later."
         );
       }
       setPendingSession(response.data);
@@ -355,6 +362,29 @@ export default function VerifyIdentityPage({
                   with a liveness check, and entering your ID number. Scrowpoint
                   receives the result directly from Smile ID.
                 </p>
+                {sandboxOutcomes.length > 0 && (
+                  <label className="block space-y-1 text-left rounded-card border border-dashed border-state-warning/60 bg-state-warning/10 p-3">
+                    <span className="block font-mono text-caption font-bold uppercase tracking-wider text-state-warning-strong">
+                      Smile ID sandbox: test identity
+                    </span>
+                    <select
+                      className="w-full h-10 px-2 border border-ink/15 bg-surface rounded-ui text-sm text-ink"
+                      value={sandboxOutcome}
+                      onChange={(e) => setSandboxOutcome(e.target.value)}
+                    >
+                      {sandboxOutcomes.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.label} ({o.name})
+                        </option>
+                      ))}
+                    </select>
+                    <span className="block text-xs text-ink/60">
+                      The sandbox always returns this identity&apos;s result:{" "}
+                      {sandboxOutcomes.find((o) => o.key === sandboxOutcome)?.result}. Any ID
+                      number in the right format works. Not shown in production.
+                    </span>
+                  </label>
+                )}
                 {errorMessage && (
                   <p role="alert" className="text-sm text-red-700">
                     {errorMessage}

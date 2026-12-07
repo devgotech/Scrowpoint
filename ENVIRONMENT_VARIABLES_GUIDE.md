@@ -110,6 +110,7 @@ this flow, so do not post invitation links publicly.
 | `SMILE_ID_PARTNER_ID` | Partner identifier for Nigerian NIN / BVN & Liveness verification | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
 | `SMILE_ID_API_KEY` | Secret API key for signing SmileID biometric KYC requests | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
+| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 
 ---
 
