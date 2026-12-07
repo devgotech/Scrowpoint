@@ -10,7 +10,6 @@ import React, {
   useSyncExternalStore,
 } from "react";
 import { authApi, clearAuthSession, CLIENT_HEADERS, hasAuthSession, markAuthSession } from "@/lib/api";
-import { isProtectedPath } from "@/lib/protected-routes";
 
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
@@ -414,9 +413,9 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     } finally {
       setUser(null);
       clearAuthSession();
-      // Leave private pages with a full navigation so no account data stays
-      // on screen or in memory. Public pages stay where they are.
-      if (typeof window !== "undefined" && isProtectedPath(window.location.pathname)) {
+      // Always go to the sign-in page, on every screen size, with a full
+      // navigation so no account data stays on screen or in memory.
+      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
         window.location.replace("/login");
       }
     }
