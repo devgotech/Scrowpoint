@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Signing out always goes to the sign-in page.** It only did on private pages, so signing out from the top menu on a public page (usually on desktop and tablet) left you where you were.
 - **Invite-only before launch, cleaner sign-in, and chat history**:
   - **Invite-only sign-ups.** A new account needs an unused founding invite: the code from the invite link, or an invite sent to the email it signs up with. This applies to email, Google and Facebook sign-ups; existing accounts sign in as normal. The API refuses others with 403 and a pointer to the waitlist. On by default outside development; `SIGNUP_MODE=open` lifts it at launch (`invite_only` forces it on).
   - **Signed-out visitors see the waitlist.** Before launch, the home page, marketplace, gadget pages, pricing and trust pages redirect signed-out visitors to `/waitlist` (keeping `?ref=`). Sign-in, sign-up, password reset, legal, support and the KYC hand-off stay open, and anyone signed in browses as normal. The logos and "Register" link point to the waitlist. `NEXT_PUBLIC_LAUNCH_MODE=open` lifts it (on by default in production builds, off in `next dev`).
