@@ -268,6 +268,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.supportHandler.HandleSupportMessages(w, r, rt.supportViewer(r))
 		return
 	}
+	if path == "/api/support/conversations" {
+		rt.supportHandler.ListConversations(w, r, rt.supportViewer(r))
+		return
+	}
 	if path == "/api/support/tickets" {
 		rt.supportHandler.CreateSupportTicket(w, r, rt.supportViewer(r))
 		return

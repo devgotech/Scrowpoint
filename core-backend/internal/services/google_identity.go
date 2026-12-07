@@ -22,6 +22,10 @@ type SocialIdentity struct {
 	Subject string
 	Email   string
 	Name    string
+	// InviteCode comes from the sign-up link, not from the provider. It's only
+	// read when the sign-in would create a new account while sign-ups are
+	// invite-only.
+	InviteCode string
 }
 
 // GoogleIdentity is a SocialIdentity verified from a Google ID token.

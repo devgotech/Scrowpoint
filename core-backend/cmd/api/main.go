@@ -98,6 +98,12 @@ func main() {
 	moderationService := services.NewModerationService(authService, disputeService, orderService, kycService)
 	notificationService := services.NewNotificationService()
 	waitlistService := services.NewWaitlistService()
+	if services.InviteOnlySignups() {
+		// Before launch, only people holding a founding invite can create an
+		// account. Existing accounts sign in as normal. SIGNUP_MODE=open lifts it.
+		authService.SignupGate = services.InviteGate(waitlistService)
+		log.Println("[INFO] Sign-ups are invite-only (set SIGNUP_MODE=open to allow anyone)")
+	}
 	supportService := services.NewSupportService()
 
 	// Email log: per-category send counts and recent sends (masked), persisted

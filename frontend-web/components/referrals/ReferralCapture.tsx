@@ -32,6 +32,20 @@ function readStored(): Stored | null {
 }
 
 /**
+ * The founding invite code this visitor arrived with (from the current link
+ * or kept from an earlier page), for sign-up while sign-ups are invite-only.
+ */
+export function pendingInviteCode(): string | undefined {
+  try {
+    const fromLink = new URLSearchParams(window.location.search).get("invite")?.trim();
+    if (fromLink && CODE.test(fromLink)) return fromLink;
+    return readStored()?.invite;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Keeps ?invite= (founding invite) and ?ref= (a friend's link) from whatever
  * page someone lands on, then, once they're signed in, sends them to the
  * backend so the account is linked to its founding place and referrer. Also

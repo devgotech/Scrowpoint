@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -29,6 +30,45 @@ const (
 
 // ErrInvalidFoundingInvite means the invite code isn't one an admin sent.
 var ErrInvalidFoundingInvite = errors.New("this invite link isn't valid. Check the link in your invite email")
+
+// ErrFoundingInviteNotYours means an account that already existed before the
+// invite was sent, with a different email, tried to use someone else's invite
+// (for example an admin opening the link to check it).
+var ErrFoundingInviteNotYours = errors.New("this invite is for someone else. Open it signed out, or ask them to create their own account")
+
+// ErrInviteRequired is returned when sign-ups are invite-only and the new
+// account has no unused founding invite.
+var ErrInviteRequired = errors.New("Scrowpoint is invite-only for now. Join the waitlist and we'll email you an invite")
+
+// InviteOnlySignups reports whether new accounts need a founding invite.
+// SIGNUP_MODE=open or invite_only decides it; otherwise it's on everywhere
+// except development and tests, so staging and production are closed by
+// default until launch.
+func InviteOnlySignups() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("SIGNUP_MODE"))) {
+	case "open":
+		return false
+	case "invite_only", "invite-only", "invite":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ENV"))) {
+	case "", "development", "test":
+		return false
+	}
+	return true
+}
+
+// InviteGate is the AuthService.SignupGate for invite-only sign-ups: a new
+// account needs an unused founding invite, either from its invite link or
+// sent to its email address.
+func InviteGate(waitlist *WaitlistService) func(email, inviteCode string) error {
+	return func(email, inviteCode string) error {
+		if waitlist != nil && waitlist.HasUnusedInvite(email, inviteCode) {
+			return nil
+		}
+		return ErrInviteRequired
+	}
+}
 
 // ReferralStatus is what an account sees about its own founding place and
 // invite link.
@@ -92,6 +132,12 @@ func (s *FoundingService) Claim(_ context.Context, userID uuid.UUID, in Referral
 			e, ok := s.waitlist.EntryByCode(in.Invite)
 			if !ok || e.InvitedAt == nil {
 				return nil, ErrInvalidFoundingInvite
+			}
+			// The invite is for the person it was sent to. An account made
+			// before the invite went out, under another email, is someone
+			// else who opened the link (often an admin checking it).
+			if !strings.EqualFold(e.Email, user.Email) && user.CreatedAt.Before(*e.InvitedAt) {
+				return nil, ErrFoundingInviteNotYours
 			}
 			entry = &e
 		} else if e, ok := s.waitlist.EntryByEmail(user.Email); ok && e.InvitedAt != nil {

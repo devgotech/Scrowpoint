@@ -112,9 +112,9 @@ export interface AuthContextValue {
     }
   ) => Promise<UserProfile>;
   /** Signs in with a Google Identity Services ID token (verified by the backend). */
-  googleLogin: (credential: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  googleLogin: (credential: string, termsAccepted?: boolean, inviteCode?: string) => Promise<UserProfile>;
   /** Signs in with a Facebook Login access token (verified by the backend). */
-  facebookLogin: (accessToken: string, termsAccepted?: boolean) => Promise<UserProfile>;
+  facebookLogin: (accessToken: string, termsAccepted?: boolean, inviteCode?: string) => Promise<UserProfile>;
   /** Finishes a sign-in that needs the authenticator (or recovery) code. */
   completeMfaLogin: (mfaToken: string, code: string) => Promise<UserProfile>;
   verifyEmailToken: (token: string) => Promise<void>;
@@ -338,8 +338,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
   );
 
   const googleLogin = useCallback(
-    async (credential: string, termsAccepted = false) => {
-      const result = await authApi.googleLogin({ credential, termsAccepted });
+    async (credential: string, termsAccepted = false, inviteCode?: string) => {
+      const result = await authApi.googleLogin({ credential, termsAccepted, inviteCode });
       const authenticatedUser = completeSignIn(result, "");
       setUser(authenticatedUser);
       return authenticatedUser;
@@ -348,8 +348,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
   );
 
   const facebookLogin = useCallback(
-    async (accessToken: string, termsAccepted = false) => {
-      const result = await authApi.facebookLogin({ accessToken, termsAccepted });
+    async (accessToken: string, termsAccepted = false, inviteCode?: string) => {
+      const result = await authApi.facebookLogin({ accessToken, termsAccepted, inviteCode });
       const authenticatedUser = completeSignIn(result, "");
       setUser(authenticatedUser);
       return authenticatedUser;

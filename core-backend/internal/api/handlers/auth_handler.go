@@ -52,6 +52,9 @@ type SignupRequest struct {
 	Location      string      `json:"location,omitempty"`
 	Role          db.UserRole `json:"role,omitempty"`
 	TermsAccepted bool        `json:"termsAccepted"`
+	// InviteCode is the founding invite from the sign-up link. Needed while
+	// sign-ups are invite-only, unless the invite was sent to this email.
+	InviteCode string `json:"inviteCode,omitempty"`
 }
 
 type LoginRequest struct {
@@ -135,9 +138,10 @@ func (h *AuthHandler) SignUp(w http.ResponseWriter, r *http.Request) {
 		Role:            assignedRole,
 		TermsAcceptedAt: &acceptedAt,
 		TermsVersion:    TermsOfServiceVersion,
+		InviteCode:      req.InviteCode,
 	})
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		JSONError(w, signUpErrorStatus(err), err.Error())
 		return
 	}
 
@@ -278,6 +282,15 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// signUpErrorStatus is 403 when sign-ups are invite-only and there's no
+// invite, so the website can point people to the waitlist; 400 otherwise.
+func signUpErrorStatus(err error) int {
+	if errors.Is(err, services.ErrInviteRequired) {
+		return http.StatusForbidden
+	}
+	return http.StatusBadRequest
+}
+
 func (h *AuthHandler) GoogleConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
@@ -303,6 +316,7 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Credential    string `json:"credential"`
 		TermsAccepted bool   `json:"termsAccepted"`
+		InviteCode    string `json:"inviteCode,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
 		JSONError(w, http.StatusBadRequest, "Google credential is required")
@@ -313,9 +327,10 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	identity.InviteCode = req.InviteCode
 	user, session, err := h.authService.GoogleLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		JSONError(w, signUpErrorStatus(err), err.Error())
 		return
 	}
 	if h.holdForSecondFactor(w, user, session) {
@@ -363,6 +378,7 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		AccessToken   string `json:"accessToken"`
 		TermsAccepted bool   `json:"termsAccepted"`
+		InviteCode    string `json:"inviteCode,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccessToken == "" {
 		JSONError(w, http.StatusBadRequest, "Facebook access token is required")
@@ -374,9 +390,10 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	identity.InviteCode = req.InviteCode
 	user, session, err := h.authService.FacebookLogin(identity, r.UserAgent(), r.RemoteAddr, req.TermsAccepted, TermsOfServiceVersion)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		JSONError(w, signUpErrorStatus(err), err.Error())
 		return
 	}
 	if h.holdForSecondFactor(w, user, session) {

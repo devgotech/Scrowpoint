@@ -69,6 +69,26 @@ func (h *SupportHandler) WithMailer(mailer EmailDeliverer) *SupportHandler {
 	return h
 }
 
+// ListConversations handles GET /api/support/conversations?sessionIds=a,b:
+// the customer's chats, newest first. Signed-in customers get every chat their
+// account started; the session ids add chats this device started as a guest.
+func (h *SupportHandler) ListConversations(w http.ResponseWriter, r *http.Request, viewer *SupportViewer) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var ids []string
+	if raw := strings.TrimSpace(r.URL.Query().Get("sessionIds")); raw != "" {
+		ids = strings.Split(raw, ",")
+	}
+	if len(ids) > services.MaxCustomerConversations {
+		ids = ids[:services.MaxCustomerConversations]
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		"conversations": h.supportService.CustomerConversations(viewer.userID(), ids),
+	})
+}
+
 // HandleSupportMessages handles GET (read a conversation) and POST (send a
 // message) on /api/support/messages.
 func (h *SupportHandler) HandleSupportMessages(w http.ResponseWriter, r *http.Request, viewer *SupportViewer) {

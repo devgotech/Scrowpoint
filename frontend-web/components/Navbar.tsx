@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/providers/AuthContext";
 import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
+import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 
 /**
  * Navbar Component for Scrowpoint — Design Variation 7.
@@ -141,7 +142,7 @@ export function Navbar({
       <div className="mx-auto flex h-20 max-w-[1600px] items-center justify-between px-4 sm:px-8">
         {/* Left: Variation 7 Wordmark */}
         <Link
-          href="/"
+          href={isAuthenticated ? "/" : homeHref()}
           onClick={() => onNavigate?.("/")}
           className="font-primary text-2xl font-extrabold tracking-[-0.05em] text-ink select-none hover:opacity-80 transition-opacity"
         >
@@ -541,10 +542,10 @@ export function Navbar({
             /* GUEST STATE — Variation 7 Pill "Sign In" Button */
             <div className="flex items-center gap-3">
               <Link
-                href="/register"
+                href={isWaitlistMode() ? "/waitlist" : "/register"}
                 className="hidden sm:inline-block nav-link text-ink/70 hover:text-ink transition-colors"
               >
-                Register
+                {isWaitlistMode() ? "Join waitlist" : "Register"}
               </Link>
               <Link href="/login">
                 <button

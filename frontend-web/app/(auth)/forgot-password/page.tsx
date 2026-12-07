@@ -1,5 +1,6 @@
 "use client";
 
+import { homeHref } from "@/lib/launch-mode";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -196,7 +197,7 @@ function ForgotPasswordForm({
           </button>
 
           <Link
-            href="/"
+            href={homeHref()}
             onClick={onNavigateHome}
             className="font-primary text-xl font-extrabold tracking-[-0.05em] text-ink select-none hover:opacity-80 transition-opacity"
           >
