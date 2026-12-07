@@ -128,6 +128,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"support agent staff list forbidden", http.MethodGet, "/api/admin/staff", "", supportToken, http.StatusForbidden},
 		{"support agent invitations forbidden", http.MethodPost, "/api/admin/staff/invitations", `{"email":"x@example.com","role":"support"}`, supportToken, http.StatusForbidden},
 		{"support agent pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", supportToken, http.StatusForbidden},
+		{"support agent waitlist forbidden", http.MethodGet, "/api/admin/waitlist", "", supportToken, http.StatusForbidden},
 		{"support agent email stats forbidden", http.MethodGet, "/api/admin/email-stats", "", supportToken, http.StatusForbidden},
 		{"admins invite support agents", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-agent@example.com","role":"support"}`, adminToken, http.StatusCreated},
 		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
@@ -220,6 +221,10 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"admin kyc review", http.MethodPost, "/api/admin/kyc/" + id + "/review", "{}", adminToken, http.StatusBadRequest},
 		{"admin pending kyc", http.MethodGet, "/api/admin/kyc/pending", "", adminToken, http.StatusOK},
 		{"mediator pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", mediatorToken, http.StatusForbidden},
+		{"admin waitlist", http.MethodGet, "/api/admin/waitlist", "", adminToken, http.StatusOK},
+		{"admin waitlist export", http.MethodGet, "/api/admin/waitlist/export", "", adminToken, http.StatusOK},
+		{"buyer waitlist export forbidden", http.MethodGet, "/api/admin/waitlist/export", "", buyerToken, http.StatusForbidden},
+		{"mediator waitlist forbidden", http.MethodGet, "/api/admin/waitlist", "", mediatorToken, http.StatusForbidden},
 		{"admin unknown route", http.MethodGet, "/api/admin/unknown", "", adminToken, http.StatusNotFound},
 		{"unknown authenticated route", http.MethodGet, "/api/unknown", "", buyerToken, http.StatusNotFound},
 	}

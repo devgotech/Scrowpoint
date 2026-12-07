@@ -1,6 +1,10 @@
 package emails
 
-import "core-backend/internal/services"
+import (
+	"net/url"
+
+	"core-backend/internal/services"
+)
 
 // Onboarding emails. Sent from hello@mail.scrowpoint.com with replies going to
 // hello@. (Planned.)
@@ -37,17 +41,25 @@ func (e Welcome) Build(links Links) (string, Content) {
 type WaitlistConfirmed struct {
 	onboarding
 	UserName string
+	// ReferralCode, when set, adds the person's invite link to the email.
+	ReferralCode string
 }
 
 func (WaitlistConfirmed) Name() string { return "waitlist_confirmed" }
 
 func (e WaitlistConfirmed) Build(links Links) (string, Content) {
+	paragraphs := []string{"Thanks for joining the Scrowpoint waitlist. We're opening the marketplace in stages, and we'll email you as soon as your place is ready."}
+	action := &Action{Label: "How escrow works", URL: links.URL("/trust-and-safety")}
+	if e.ReferralCode != "" {
+		paragraphs = append(paragraphs, "Each friend who joins with your invite link moves you up the list.")
+		action = &Action{Label: "See my place and invite link", URL: links.URL("/waitlist?code=" + url.QueryEscape(e.ReferralCode))}
+	}
 	return "You're on the Scrowpoint waitlist", Content{
 		Preheader:  "We'll email you as soon as your place is ready.",
 		Heading:    "You're on the list",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"Thanks for joining the Scrowpoint waitlist. We're opening the marketplace in stages, and we'll email you as soon as your place is ready."},
-		Action:     &Action{Label: "How escrow works", URL: links.URL("/trust-and-safety")},
+		Paragraphs: paragraphs,
+		Action:     action,
 	}
 }
 

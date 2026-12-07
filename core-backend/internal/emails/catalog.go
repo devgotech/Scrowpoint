@@ -63,7 +63,7 @@ func Samples() []Email {
 		SupportTicketAlert{Ticket: "SUP-1042", From: "Ada Obi <ada@example.com> (signed in: account email)", Text: "Any update?"},
 
 		Welcome{UserName: "Ada Obi"},
-		WaitlistConfirmed{UserName: "Ada Obi"},
+		WaitlistConfirmed{UserName: "Ada Obi", ReferralCode: "SP-C1-ADA4F2"},
 		FoundingCohort{UserName: "Ada Obi"},
 		ReferralReward{UserName: "Ada Obi", Friend: "Tunde", Reward: "₦2,000 off your next escrow fee"},
 

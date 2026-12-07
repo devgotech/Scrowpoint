@@ -767,6 +767,24 @@ export interface PendingStaffInvitationDTO {
   expiresAt: string;
 }
 
+/** One waitlist sign-up, as admins see it (GET /api/admin/waitlist). */
+export interface WaitlistEntryDTO {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: string;
+  city: string;
+  favoriteGadgets: string[] | null;
+  monthlyVolume: string;
+  referralCode: string;
+  referredBy?: string;
+  referralCount: number;
+  queuePosition: number;
+  priorityUnlocked: boolean;
+  createdAt: string;
+}
+
 export interface PendingKYCReviewDTO {
   id: string;
   userId: string;
@@ -846,6 +864,9 @@ export const adminApi = {
         body: JSON.stringify(payload),
       }
     ),
+
+  /** Admin only: every waitlist sign-up, oldest first. */
+  listWaitlist: () => apiFetch<{ entries: WaitlistEntryDTO[]; total: number }>("/api/admin/waitlist"),
 
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),

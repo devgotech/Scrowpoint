@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Waitlist is honest, private and emails people**: the page and API showed made-up numbers and let anyone look up a sign-up's details. Now:
+  - **Real numbers only.** The list starts at 0 of 500 instead of a hard-coded 384 (the page showed 412), and the invented "recent sign-ups" feed and the seeded "Chidi Tech Hub" entry are gone. Saved data is cleaned when the API starts: the seeded entry is dropped and places are renumbered by join order. Until 50 people have joined, the page says "500 founding places" instead of showing a count. Missing answers are left empty instead of filled with a fake phone number, city and gadgets.
+  - **Privacy fix:** `GET /api/waitlist/status?email=` returned that person's name, phone, city and referral code to anyone, and joining again with someone's email did the same. Status now takes only `?code=` and returns first name, place and invite count; a repeat sign-up returns `alreadyJoined` with no details.
+  - **Confirmation email:** joining sends "You're on the Scrowpoint waitlist" with a link to the person's place and invite link (`/waitlist?code=…`). A repeat sign-up re-sends it at most once a day. Sign-ups are limited to 20 per hour per IP address, and fields have length limits.
+  - **The page no longer fakes success:** if the sign-up fails it shows the error instead of a made-up place and referral code. The placeholder WhatsApp number is removed.
+  - **Admin waitlist:** `/admin/waitlist` lists everyone with search and a CSV download (`GET /api/admin/waitlist`, `GET /api/admin/waitlist/export`, admins only). CSV cells that start like a formula are escaped.
 - **Sellers can mark an order as shipped**: nothing could move a paid order to in transit, so the buyer never got tracking, the shipped email never sent and the buyer couldn't confirm receipt. Now:
   - `POST /api/orders/{id}/ship` with `{carrier, trackingNumber}` moves an order from `funds_held` to `in_transit` and emails the buyer the `order_shipped` template. Only the listing's seller can call it (403 otherwise, 409 if the order isn't waiting for shipment). The courier is up to 60 characters and the tracking number up to 64 letters, digits, spaces and `- _ / .`.
   - In the escrow room the seller gets a shipping desk with a courier and tracking form while the order is paid; afterwards both sides see the courier and tracking number. Buyers see "waiting for the seller to ship" instead of the payout buttons until then.

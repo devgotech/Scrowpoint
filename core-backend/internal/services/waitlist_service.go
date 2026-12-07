@@ -6,13 +6,26 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/mail"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
+)
+
+// waitlistFoundingSlots is the size of the founding group.
+const waitlistFoundingSlots = 500
+
+// Entries created by earlier versions as made-up examples. They are removed
+// when saved data is loaded, so they never count as real sign-ups.
+const (
+	legacySeedWaitlistEmail = "chidi@scrowpoint.com"
+	legacySeedWaitlistCode  = "SP-C1-CHIDI"
 )
 
 type WaitlistSignupInput struct {
@@ -26,21 +39,32 @@ type WaitlistSignupInput struct {
 	ReferredBy      string   `json:"referredBy,omitempty"`
 }
 
-type RecentWaitlistFeedItem struct {
-	Name   string `json:"name"`
-	City   string `json:"city"`
-	Role   string `json:"role"`
-	Gadget string `json:"gadget"`
-	Time   string `json:"time"`
+// WaitlistPublicEntry is what a sign-up may see about their own place. It
+// leaves out contact details, so it is safe to return to whoever holds the
+// referral code (which people share publicly in their invite link).
+type WaitlistPublicEntry struct {
+	FirstName        string `json:"firstName"`
+	ReferralCode     string `json:"referralCode"`
+	ReferralCount    int    `json:"referralCount"`
+	QueuePosition    int    `json:"queuePosition"`
+	PriorityUnlocked bool   `json:"priorityUnlocked"`
 }
 
 type WaitlistStatusResponse struct {
-	CohortName     string                   `json:"cohortName"`
-	TotalSlots     int                      `json:"totalSlots"`
-	ClaimedSlots   int                      `json:"claimedSlots"`
-	RemainingSlots int                      `json:"remainingSlots"`
-	RecentSignups  []RecentWaitlistFeedItem `json:"recentSignups"`
-	Entry          *db.WaitlistEntry        `json:"entry,omitempty"`
+	CohortName     string               `json:"cohortName"`
+	TotalSlots     int                  `json:"totalSlots"`
+	ClaimedSlots   int                  `json:"claimedSlots"`
+	RemainingSlots int                  `json:"remainingSlots"`
+	Entry          *WaitlistPublicEntry `json:"entry,omitempty"`
+}
+
+// WaitlistJoinResult is the outcome of a sign-up. Entry is the stored record
+// (for the confirmation email); handlers must only show PublicEntry.
+type WaitlistJoinResult struct {
+	Entry        db.WaitlistEntry
+	Created      bool
+	ClaimedSlots int
+	TotalSlots   int
 }
 
 type WaitlistService struct {
@@ -49,47 +73,15 @@ type WaitlistService struct {
 	entriesByMail map[string]*db.WaitlistEntry
 	entriesByCode map[string]*db.WaitlistEntry
 	totalSlots    int
-	claimedCount  int
-	recentFeed    []RecentWaitlistFeedItem
 }
 
 func NewWaitlistService() *WaitlistService {
-	svc := &WaitlistService{
+	return &WaitlistService{
 		entriesByID:   make(map[uuid.UUID]*db.WaitlistEntry),
 		entriesByMail: make(map[string]*db.WaitlistEntry),
 		entriesByCode: make(map[string]*db.WaitlistEntry),
-		totalSlots:    500,
-		claimedCount:  384,
-		recentFeed: []RecentWaitlistFeedItem{
-			{Name: "Tunde A.", City: "Lekki, Lagos", Role: "Buyer & Seller", Gadget: "MacBook Pro M3 Max", Time: "2m ago"},
-			{Name: "Chiamaka O.", City: "Wuse II, Abuja", Role: "Verified Merchant", Gadget: "iPhone 15 Pro Max", Time: "7m ago"},
-			{Name: "Ibrahim K.", City: "GRA, Port Harcourt", Role: "Gadget Buyer", Gadget: "PS5 Slim + Portal", Time: "14m ago"},
-			{Name: "Seyi M.", City: "Ikeja Computer Village", Role: "Verified Merchant", Gadget: "Samsung S24 Ultra", Time: "21m ago"},
-		},
+		totalSlots:    waitlistFoundingSlots,
 	}
-
-	// Pre-seed Founding Cohort 01 VIP Referral Anchor
-	seedEntry := &db.WaitlistEntry{
-		ID:               uuid.New(),
-		FullName:         "Chidi Tech Hub",
-		Email:            "chidi@scrowpoint.com",
-		Phone:            "+2348030001122",
-		Role:             "seller",
-		City:             "Lagos (Island & Mainland)",
-		FavoriteGadgets:  []string{"iPhones & iPads", "MacBooks & Laptops"},
-		MonthlyVolume:    "Above ₦2,500,000 / mo",
-		ReferralCode:     "SP-C1-CHIDI",
-		ReferralCount:    4,
-		QueuePosition:    12,
-		PriorityUnlocked: true,
-		CreatedAt:        time.Now().Add(-48 * time.Hour),
-		UpdatedAt:        time.Now().Add(-1 * time.Hour),
-	}
-	svc.entriesByID[seedEntry.ID] = seedEntry
-	svc.entriesByMail[strings.ToLower(seedEntry.Email)] = seedEntry
-	svc.entriesByCode[seedEntry.ReferralCode] = seedEntry
-
-	return svc
 }
 
 func generateReferralCode(fullName string) string {
@@ -113,49 +105,83 @@ func generateReferralCode(fullName string) string {
 	return fmt.Sprintf("SP-C1-%s%s", prefix, suffix[:3])
 }
 
-func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInput) (*db.WaitlistEntry, int, error) {
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	fullName := strings.TrimSpace(in.FullName)
+// PublicWaitlistEntry returns the parts of an entry its owner may see.
+func PublicWaitlistEntry(e db.WaitlistEntry) WaitlistPublicEntry {
+	first := e.FullName
+	if parts := strings.Fields(e.FullName); len(parts) > 0 {
+		first = parts[0]
+	}
+	return WaitlistPublicEntry{
+		FirstName:        first,
+		ReferralCode:     e.ReferralCode,
+		ReferralCount:    e.ReferralCount,
+		QueuePosition:    e.QueuePosition,
+		PriorityUnlocked: e.PriorityUnlocked,
+	}
+}
+
+func tooLong(value string, max int) bool { return utf8.RuneCountInString(value) > max }
+
+// normalizeWaitlistEmail returns the lower-cased address, or "" if it isn't a
+// single plain email address.
+func normalizeWaitlistEmail(raw string) string {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if email == "" || tooLong(email, 254) {
+		return ""
+	}
+	addr, err := mail.ParseAddress(email)
+	if err != nil || addr.Address != email || addr.Name != "" {
+		return ""
+	}
+	at := strings.LastIndex(email, "@")
+	if at < 1 || !strings.Contains(email[at+1:], ".") {
+		return ""
+	}
+	return email
+}
+
+func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInput) (*WaitlistJoinResult, error) {
+	fullName := strings.Join(strings.Fields(in.FullName), " ")
 	phone := strings.TrimSpace(in.Phone)
+	city := strings.TrimSpace(in.City)
+	volume := strings.TrimSpace(in.MonthlyVolume)
+	referredBy := strings.ToUpper(strings.TrimSpace(in.ReferredBy))
 
 	if fullName == "" {
-		return nil, 0, errors.New("fullName is required")
+		return nil, errors.New("fullName is required")
 	}
-	if email == "" || !strings.Contains(email, "@") {
-		return nil, 0, errors.New("a valid email address is required")
+	email := normalizeWaitlistEmail(in.Email)
+	if email == "" {
+		return nil, errors.New("a valid email address is required")
 	}
-	if phone == "" {
-		phone = "+2348000000000"
+	if tooLong(fullName, 120) || tooLong(phone, 32) || tooLong(city, 120) || tooLong(volume, 60) || tooLong(referredBy, 32) {
+		return nil, errors.New("one of the fields is too long")
+	}
+	role := strings.ToLower(strings.TrimSpace(in.Role))
+	switch role {
+	case "buyer", "seller", "both":
+	case "":
+		role = "both"
+	default:
+		return nil, errors.New("role must be buyer, seller or both")
+	}
+	var gadgets []string
+	for _, g := range in.FavoriteGadgets {
+		g = strings.TrimSpace(g)
+		if g == "" {
+			continue
+		}
+		if tooLong(g, 60) || len(gadgets) >= 12 {
+			return nil, errors.New("too many or too long gadget choices")
+		}
+		gadgets = append(gadgets, g)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if existing, exists := s.entriesByMail[email]; exists {
-		copyEntry := *existing
-		return &copyEntry, s.claimedCount, nil
-	}
-
-	if s.claimedCount < s.totalSlots {
-		s.claimedCount++
-	}
-	queuePos := s.claimedCount
-
-	role := strings.TrimSpace(in.Role)
-	if role == "" {
-		role = "both"
-	}
-	city := strings.TrimSpace(in.City)
-	if city == "" {
-		city = "Lagos (Island & Mainland)"
-	}
-	gadgets := in.FavoriteGadgets
-	if len(gadgets) == 0 {
-		gadgets = []string{"iPhones & iPads", "MacBooks & Laptops"}
-	}
-	volume := strings.TrimSpace(in.MonthlyVolume)
-	if volume == "" {
-		volume = "₦500k – ₦2,500,000 / mo"
+		return &WaitlistJoinResult{Entry: *existing, ClaimedSlots: len(s.entriesByID), TotalSlots: s.totalSlots}, nil
 	}
 
 	refCode := generateReferralCode(fullName)
@@ -166,10 +192,12 @@ func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInp
 		refCode = generateReferralCode(fullName)
 	}
 
-	referredBy := strings.ToUpper(strings.TrimSpace(in.ReferredBy))
+	queuePos := len(s.entriesByID) + 1
 	priorityUnlocked := false
+	now := time.Now()
 
-	// Credit referrer if referral code is valid
+	// A valid referral code moves the friend who shared it up the queue, and
+	// starts the new member a little ahead.
 	if referredBy != "" {
 		if referrer, ok := s.entriesByCode[referredBy]; ok {
 			referrer.ReferralCount++
@@ -179,16 +207,16 @@ func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInp
 				referrer.QueuePosition = 1
 			}
 			referrer.PriorityUnlocked = true
-			referrer.UpdatedAt = time.Now()
+			referrer.UpdatedAt = now
+			if queuePos > 20 {
+				queuePos -= 10
+			}
+			priorityUnlocked = true
+		} else {
+			referredBy = ""
 		}
-		// Invited members also start 10 spots ahead
-		if queuePos > 20 {
-			queuePos -= 10
-		}
-		priorityUnlocked = true
 	}
 
-	now := time.Now()
 	entry := &db.WaitlistEntry{
 		ID:               uuid.New(),
 		FullName:         fullName,
@@ -200,7 +228,6 @@ func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInp
 		MonthlyVolume:    volume,
 		ReferralCode:     refCode,
 		ReferredBy:       referredBy,
-		ReferralCount:    0,
 		QueuePosition:    queuePos,
 		PriorityUnlocked: priorityUnlocked,
 		CreatedAt:        now,
@@ -211,66 +238,104 @@ func (s *WaitlistService) JoinWaitlist(ctx context.Context, in WaitlistSignupInp
 	s.entriesByMail[email] = entry
 	s.entriesByCode[refCode] = entry
 
-	// Prepend to recent signups feed
-	shortName := fullName
-	parts := strings.Fields(fullName)
-	if len(parts) > 1 && len(parts[1]) > 0 {
-		shortName = fmt.Sprintf("%s %c.", parts[0], parts[1][0])
-	}
-	roleLabel := "Buyer & Seller"
-	if role == "seller" {
-		roleLabel = "Verified Merchant"
-	} else if role == "buyer" {
-		roleLabel = "Gadget Buyer"
-	}
-
-	newFeedItem := RecentWaitlistFeedItem{
-		Name:   shortName,
-		City:   city,
-		Role:   roleLabel,
-		Gadget: gadgets[0],
-		Time:   "Just now",
-	}
-	s.recentFeed = append([]RecentWaitlistFeedItem{newFeedItem}, s.recentFeed...)
-	if len(s.recentFeed) > 6 {
-		s.recentFeed = s.recentFeed[:6]
-	}
-
-	copyEntry := *entry
-	return &copyEntry, s.claimedCount, nil
+	return &WaitlistJoinResult{Entry: *entry, Created: true, ClaimedSlots: len(s.entriesByID), TotalSlots: s.totalSlots}, nil
 }
 
-func (s *WaitlistService) GetStatus(ctx context.Context, emailQuery, codeQuery string) (*WaitlistStatusResponse, error) {
+// GetStatus returns the public counts and, for a known referral code, that
+// sign-up's own place. Looking up by email is deliberately not offered.
+func (s *WaitlistService) GetStatus(ctx context.Context, codeQuery string) (*WaitlistStatusResponse, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	var matchedEntry *db.WaitlistEntry
-	if emailQuery != "" {
-		if e, ok := s.entriesByMail[strings.ToLower(strings.TrimSpace(emailQuery))]; ok {
-			copyE := *e
-			matchedEntry = &copyE
-		}
-	} else if codeQuery != "" {
-		if e, ok := s.entriesByCode[strings.ToUpper(strings.TrimSpace(codeQuery))]; ok {
-			copyE := *e
-			matchedEntry = &copyE
+	var matched *WaitlistPublicEntry
+	if code := strings.ToUpper(strings.TrimSpace(codeQuery)); code != "" {
+		if e, ok := s.entriesByCode[code]; ok {
+			public := PublicWaitlistEntry(*e)
+			matched = &public
 		}
 	}
 
-	remaining := s.totalSlots - s.claimedCount
+	claimed := len(s.entriesByID)
+	remaining := s.totalSlots - claimed
 	if remaining < 0 {
 		remaining = 0
 	}
 
-	feedCopy := make([]RecentWaitlistFeedItem, len(s.recentFeed))
-	copy(feedCopy, s.recentFeed)
-
 	return &WaitlistStatusResponse{
 		CohortName:     "Founding Cohort 01",
 		TotalSlots:     s.totalSlots,
-		ClaimedSlots:   s.claimedCount,
+		ClaimedSlots:   claimed,
 		RemainingSlots: remaining,
-		RecentSignups:  feedCopy,
-		Entry:          matchedEntry,
+		Entry:          matched,
 	}, nil
+}
+
+// ListEntries returns every sign-up, oldest first, for the admin view.
+func (s *WaitlistService) ListEntries(ctx context.Context) []db.WaitlistEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]db.WaitlistEntry, 0, len(s.entriesByID))
+	for _, e := range s.entriesByID {
+		copied := *e
+		copied.FavoriteGadgets = append([]string(nil), e.FavoriteGadgets...)
+		out = append(out, copied)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].Email < out[j].Email
+		}
+		return out[i].CreatedAt.Before(out[j].CreatedAt)
+	})
+	return out
+}
+
+// restoreEntries loads saved entries, dropping the made-up example entry that
+// earlier versions created.
+func (s *WaitlistService) restoreEntries(entries map[uuid.UUID]*db.WaitlistEntry, totalSlots int) {
+	s.entriesByID = make(map[uuid.UUID]*db.WaitlistEntry, len(entries))
+	s.entriesByMail = make(map[string]*db.WaitlistEntry, len(entries))
+	s.entriesByCode = make(map[string]*db.WaitlistEntry, len(entries))
+	legacy := false
+	for id, entry := range entries {
+		if entry == nil {
+			continue
+		}
+		if strings.EqualFold(entry.Email, legacySeedWaitlistEmail) && strings.EqualFold(entry.ReferralCode, legacySeedWaitlistCode) {
+			legacy = true
+			continue
+		}
+		s.entriesByID[id] = entry
+		s.entriesByMail[strings.ToLower(entry.Email)] = entry
+		s.entriesByCode[strings.ToUpper(entry.ReferralCode)] = entry
+	}
+	s.totalSlots = totalSlots
+	if s.totalSlots <= 0 {
+		s.totalSlots = waitlistFoundingSlots
+	}
+	if legacy {
+		s.renumberFromJoinOrder()
+	}
+}
+
+// renumberFromJoinOrder resets queue positions to the real join order (each
+// referral still moves its sharer up 15 places). Earlier versions started
+// counting at 384, so saved positions from then are inflated.
+func (s *WaitlistService) renumberFromJoinOrder() {
+	ordered := make([]*db.WaitlistEntry, 0, len(s.entriesByID))
+	for _, e := range s.entriesByID {
+		ordered = append(ordered, e)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].CreatedAt.Equal(ordered[j].CreatedAt) {
+			return ordered[i].Email < ordered[j].Email
+		}
+		return ordered[i].CreatedAt.Before(ordered[j].CreatedAt)
+	})
+	for i, e := range ordered {
+		pos := i + 1 - 15*e.ReferralCount
+		if pos < 1 {
+			pos = 1
+		}
+		e.QueuePosition = pos
+	}
 }
