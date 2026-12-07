@@ -15,12 +15,20 @@ import (
 
 type KYCHandler struct {
 	kycService *services.KYCService
+	docLinks   func(r *http.Request, ownerID uuid.UUID, key string) (string, error)
 }
 
 func NewKYCHandler(kycService *services.KYCService) *KYCHandler {
 	return &KYCHandler{
 		kycService: kycService,
 	}
+}
+
+// WithDocumentLinks lets the admin review list include short-lived links to
+// the ID and selfie photos of manual checks (MediaHandler.IdentityDocumentURL).
+func (h *KYCHandler) WithDocumentLinks(links func(r *http.Request, ownerID uuid.UUID, key string) (string, error)) *KYCHandler {
+	h.docLinks = links
+	return h
 }
 
 func (h *KYCHandler) StartSmileIDSession(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
@@ -114,6 +122,14 @@ func (h *KYCHandler) SubmitKYC(w http.ResponseWriter, r *http.Request, userID uu
 	}
 
 	verification, err := h.kycService.SubmitKYC(r.Context(), userID, req)
+	if errors.Is(err, services.ErrKYCAlreadyApproved) {
+		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if errors.Is(err, services.ErrManualPhotoNotYours) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -143,8 +159,22 @@ func (h *KYCHandler) GetHistory(w http.ResponseWriter, r *http.Request, userID u
 }
 
 // ListPending returns identity submissions waiting for an admin decision.
+// Photos of manual checks come back as 5-minute links; without storage the
+// rest of the review is still listed.
 func (h *KYCHandler) ListPending(w http.ResponseWriter, r *http.Request) {
-	JSONSuccess(w, http.StatusOK, h.kycService.ListPendingReviews(r.Context()))
+	reviews := h.kycService.ListPendingReviews(r.Context())
+	if h.docLinks != nil {
+		for i := range reviews {
+			review := &reviews[i]
+			if review.DocumentKey != "" {
+				review.DocumentURL, _ = h.docLinks(r, review.UserID, review.DocumentKey)
+			}
+			if review.SelfieKey != "" {
+				review.SelfieURL, _ = h.docLinks(r, review.UserID, review.SelfieKey)
+			}
+		}
+	}
+	JSONSuccess(w, http.StatusOK, reviews)
 }
 
 func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
@@ -161,15 +191,22 @@ func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Approve bool   `json:"approve"`
-		Reason  string `json:"reason,omitempty"`
+		Approve   bool   `json:"approve"`
+		Reason    string `json:"reason,omitempty"`
+		LegalName string `json:"legalName,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
-	updatedRecord, err := h.kycService.AdminReviewDecision(r.Context(), verifID, req.Approve, req.Reason)
+	updatedRecord, err := h.kycService.ReviewIdentityCheck(r.Context(), verifID, services.KYCReviewInput{
+		Approve: req.Approve, Reason: req.Reason, LegalName: req.LegalName,
+	})
+	if errors.Is(err, services.ErrKYCReviewSuperseded) {
+		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return

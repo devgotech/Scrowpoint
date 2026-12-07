@@ -896,7 +896,7 @@ func TestKYCHandlerSubmissionAndReview(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.SubmitKYC(recorder, httptest.NewRequest(http.MethodPost, "/api/kyc",
-		strings.NewReader(`{"idType":"passport","idNumber":"123","documentUrl":"https://cdn.example.test/id.png"}`)), user.ID)
+		strings.NewReader(`{"idType":"passport","idNumber":"A12345678","documentUrl":"identity_documents/`+user.ID.String()+`/`+uuid.NewString()+`.jpg","selfieUrl":"identity_documents/`+user.ID.String()+`/`+uuid.NewString()+`.jpg"}`)), user.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.GetStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/kyc/status", nil), user.ID)

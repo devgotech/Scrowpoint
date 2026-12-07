@@ -317,27 +317,39 @@
       },
       "KYCSubmitRequest": {
         "type": "object",
+        "description": "A manual identity check, for when Smile ID can't be used. The photos are uploaded first with POST /api/media/presign (purpose identity_document); only the last 4 characters of the ID number are stored.",
+        "required": [
+          "idType",
+          "idNumber",
+          "documentUrl",
+          "selfieUrl"
+        ],
         "properties": {
           "providerVerificationRef": {
             "type": "string",
-            "description": "SmileID job ref. Use sim_approved | sim_rejected | sim_timeout_error for local sims.",
-            "example": "sim_approved"
+            "description": "Always refused; Smile ID results only come from its signed webhook."
           },
           "idType": {
             "type": "string",
-            "example": "NIN"
+            "enum": [
+              "NIN_SLIP",
+              "DRIVERS_LICENSE",
+              "PASSPORT",
+              "VOTER_ID"
+            ]
           },
           "idNumber": {
             "type": "string",
-            "example": "12345678901"
+            "description": "6-20 characters, as printed on the ID",
+            "example": "A12345678"
           },
           "documentUrl": {
             "type": "string",
-            "format": "uri"
+            "description": "Storage key of the ID photo, identity_documents/{yourUserId}/{uuid}.jpg"
           },
           "selfieUrl": {
             "type": "string",
-            "format": "uri"
+            "description": "Storage key of the selfie, same folder"
           }
         }
       },
@@ -351,7 +363,12 @@
             "type": "boolean"
           },
           "reason": {
-            "type": "string"
+            "type": "string",
+            "description": "Required (5+ characters) when rejecting; the person sees it in the email and app"
+          },
+          "legalName": {
+            "type": "string",
+            "description": "When approving, the full name as printed on the ID; it becomes the verified legal name payouts must match"
           }
         }
       },
@@ -1188,7 +1205,8 @@
         "tags": [
           "KYC"
         ],
-        "summary": "Submit KYC (alias of /verify)",
+        "summary": "Submit a manual identity check (alias of /verify)",
+        "description": "The fallback when Smile ID can't be used. The check goes to the admin review queue, and the person is emailed and notified in the app.",
         "operationId": "submitKYCAlias",
         "security": [
           {
@@ -1210,6 +1228,15 @@
         "responses": {
           "201": {
             "description": "Verification record created"
+          },
+          "400": {
+            "description": "Missing or invalid ID type, number or photos"
+          },
+          "403": {
+            "description": "A photo isn't in this account's identity folder"
+          },
+          "409": {
+            "description": "The identity is already verified"
           }
         }
       }
@@ -3053,7 +3080,13 @@
         },
         "responses": {
           "200": {
-            "description": "Review applied"
+            "description": "Review applied; the person is emailed and notified in the app"
+          },
+          "400": {
+            "description": "Unknown check, or a rejection without a reason"
+          },
+          "409": {
+            "description": "The person has submitted a newer check"
           }
         }
       }
@@ -4053,7 +4086,8 @@
                     "enum": [
                       "dispute_evidence",
                       "listing_photo",
-                      "shipping_proof"
+                      "shipping_proof",
+                      "identity_document"
                     ],
                     "description": "Omitted means dispute_evidence"
                   }
@@ -4071,7 +4105,7 @@
             "description": "OK"
           }
         },
-        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). Shipping proof photos (purpose shipping_proof) are the same kind of JPEG but go to the private bucket, under shipping_proof/{userId}/."
+        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/."
       }
     },
     "/api/media/complete": {
@@ -4108,7 +4142,8 @@
                     "enum": [
                       "dispute_evidence",
                       "listing_photo",
-                      "shipping_proof"
+                      "shipping_proof",
+                      "identity_document"
                     ]
                   }
                 },
@@ -4974,6 +5009,29 @@
         }
       }
     },
+    "/api/credits/me": {
+      "get": {
+        "tags": [
+          "Waitlist"
+        ],
+        "summary": "The signed-in account's fee credit",
+        "operationId": "myCredit",
+        "description": "Fee credit earned when friends you invited finish their first purchase. It comes off the escrow fee on your next purchases automatically and runs out 6 months after it was earned.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "balance, nextExpiry, nextExpiryAmount, rewardedFriends, rewardCap and the ledger entries (earn, spend, return, expire, cancel)"
+          }
+        }
+      }
+    },
     "/api/referrals/me": {
       "get": {
         "tags": [
@@ -5048,6 +5106,7 @@
           "Admin"
         ],
         "summary": "KYC submissions waiting for review",
+        "description": "Each person's latest check that waits on a person (manual review) or on a Smile ID result, oldest first. Includes the person's phone, location and account date, Smile ID's reason and job ID, the verified name, date of birth and last 4 of the ID number when known, earlier attempts, and for manual uploads 5-minute documentUrl / selfieUrl links.",
         "operationId": "kycPending",
         "security": [
           {
@@ -5428,6 +5487,127 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/credits": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "A user's fee credit balance and ledger",
+        "operationId": "adminUserCredit",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Same shape as GET /api/credits/me"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/credits/cancel": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Cancel a user's unused fee credit",
+        "operationId": "adminCancelCredit",
+        "description": "For fraud. Each unused credit lot gets a cancel entry with the reason and the admin who cancelled it. A reason of at least 5 characters is required (400).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "cancelled (amount) and the new balance"
+          },
+          "400": {
+            "description": "No reason given"
+          }
+        }
+      }
+    },
+    "/api/admin/rewards/summary": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Monthly rewards budget check",
+        "operationId": "adminRewardsSummary",
+        "description": "Founding waivers, friend discounts and fee credit used on orders completed in the month, against the escrow fees collected. overBudget is true when rewards are more than 30% of fees before rewards.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM; default this month (UTC)",
+            "schema": {
+              "type": "string",
+              "example": "2026-12"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
           }
         }
       }

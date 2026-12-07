@@ -15,7 +15,7 @@ import {
   type EscrowOrderData,
 } from "@/components/escrow/OrderSummaryCard";
 import { SecureCheckoutButton } from "@/components/escrow/SecureCheckoutButton";
-import { ordersApi, paymentsApi } from "@/lib/api";
+import { ordersApi, paymentsApi, type EscrowQuoteDTO } from "@/lib/api";
 import { listingsApi } from "@/lib/api";
 import { toGadgetListing } from "@/lib/listingView";
 import type { GadgetListingData } from "@/components/GadgetListingCard";
@@ -53,6 +53,7 @@ export default function CheckoutPage({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<{ listingId: string; data: EscrowQuoteDTO | null } | null>(null);
   const gadget = liveGadget?.id === requestedGadgetId ? liveGadget : null;
   const isListingLoading = !gadget && failedListingId !== requestedGadgetId;
   useEffect(() => {
@@ -79,6 +80,20 @@ export default function CheckoutPage({
     return () => {
       active = false;
       window.clearTimeout(lookupTimeout);
+    };
+  }, [requestedGadgetId]);
+
+  // The fee comes from the server: it knows the fee band and this buyer's
+  // founding or friend discount and fee credit.
+  useEffect(() => {
+    let active = true;
+    ordersApi.quote(requestedGadgetId).then((result) => {
+      if (active) setQuote({ listingId: requestedGadgetId, data: result.ok && result.data ? result.data : null });
+    }).catch(() => {
+      if (active) setQuote({ listingId: requestedGadgetId, data: null });
+    });
+    return () => {
+      active = false;
     };
   }, [requestedGadgetId]);
 
@@ -125,25 +140,27 @@ export default function CheckoutPage({
     );
   }
 
-  const amountKobo = gadget.price;
-  const escrowFeeKobo = Math.round((amountKobo * 250) / 10000);
-  const logisticsFeeKobo = 450000;
-  const totalDepositKobo = amountKobo + escrowFeeKobo + logisticsFeeKobo;
+  const priced = quote?.listingId === requestedGadgetId ? quote.data : null;
+  const isQuoteLoading = quote?.listingId !== requestedGadgetId;
   const orderData: EscrowOrderData = {
     orderId,
     gadgetId: gadget.id,
     gadgetTitle: gadget.title,
     gadgetImage: gadget.images[0],
     condition: gadget.condition,
-    amount: amountKobo / 100,
-    escrowFee: escrowFeeKobo / 100,
-    logisticsFee: logisticsFeeKobo / 100,
-    totalDeposit: totalDepositKobo / 100,
-    buyerName: "Adeola Fashola",
-    sellerName: "Chidi Tech Hub",
+    amount: priced?.itemPrice ?? gadget.price / 100,
+    escrowFee: priced?.platformFee ?? 0,
+    feeBeforeDiscount: priced?.feeBeforeDiscount,
+    feeDiscount: priced?.discount,
+    feeDiscountKind: priced?.discountKind,
+    feeCreditUsed: priced?.creditUsed,
+    logisticsFee: priced?.gatewayFee ?? 0,
+    totalDeposit: priced?.totalDue ?? 0,
+    buyerName: user?.name ?? "",
+    sellerName: gadget.sellerName ?? "",
     status: "PENDING_PAYMENT",
-    courierPartner: "GIG Logistics Express",
   };
+  const savings = (priced?.discount ?? 0) + (priced?.creditUsed ?? 0);
 
   const handlePaymentSuccess = (resolvedOrderId = orderId) => {
     if (onPaymentSuccess) {
@@ -274,7 +291,7 @@ export default function CheckoutPage({
 
               {/* Right Column: Order Summary & Checkout Trigger */}
               <div className="lg:col-span-5 space-y-6">
-                <OrderSummaryCard order={orderData} />
+                <OrderSummaryCard order={orderData} defaultExpanded={savings > 0} />
 
                 {/* Checkout Trigger */}
                 <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
@@ -283,9 +300,26 @@ export default function CheckoutPage({
                       Authorize Escrow Hold
                     </span>
                     <span className="font-mono text-base font-bold text-ink">
-                      ₦{orderData.totalDeposit.toLocaleString("en-NG")}
+                      {priced ? `₦${orderData.totalDeposit.toLocaleString("en-NG")}` : "—"}
                     </span>
                   </div>
+
+                  {savings > 0 && (
+                    <p className="border border-trust/30 bg-trust/10 p-3 text-xs text-trust-strong">
+                      {priced?.discountKind === "founding"
+                        ? "Founding member perk: "
+                        : priced?.discountKind === "referral"
+                          ? "Friend discount: "
+                          : "Fee credit: "}
+                      you save ₦{savings.toLocaleString("en-NG")} on the escrow fee.
+                    </p>
+                  )}
+
+                  {!priced && !isQuoteLoading && (
+                    <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
+                      We couldn&apos;t work out your total. Refresh the page to try again.
+                    </p>
+                  )}
 
                   {paymentError && (
                     <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
@@ -296,6 +330,7 @@ export default function CheckoutPage({
                   <SecureCheckoutButton
                     amount={orderData.totalDeposit}
                     isProcessing={isProcessing}
+                    disabled={!priced}
                     onPay={handlePay}
                   />
 

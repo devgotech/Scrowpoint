@@ -314,6 +314,21 @@ export const kycApi = {
       body: JSON.stringify({ code }),
     }),
 
+  /**
+   * Manual check, for when Smile ID can't be used: photos of an ID and a
+   * selfie uploaded with `uploadToPresignedUrl(..., { purpose: "identity_document" })`.
+   */
+  submitManual: (payload: { idType: string; idNumber: string; documentKey: string; selfieKey: string }) =>
+    apiFetch<{ id: string; status: string }>("/api/kyc/submit", {
+      method: "POST",
+      body: JSON.stringify({
+        idType: payload.idType,
+        idNumber: payload.idNumber,
+        documentUrl: payload.documentKey,
+        selfieUrl: payload.selfieKey,
+      }),
+    }),
+
   /** Tells the backend Smile ID's capture flow finished for this session. */
   markSmileIDSubmitted: (sessionId: string, smileJobId?: string) =>
     apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
@@ -524,6 +539,11 @@ export interface BackendOrderDTO {
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
+  /** Rewards fixed when the order was made: platformFee is after them. */
+  feeBeforeDiscount?: number;
+  feeDiscount?: number;
+  feeDiscountKind?: FeeDiscountKind;
+  feeCreditUsed?: number;
   currency?: string;
   trackingNumber?: string;
   trackingCarrier?: string;
@@ -609,7 +629,28 @@ export interface EscrowLedgerEntryDTO {
   created_at: string;
 }
 
+export type FeeDiscountKind = "founding" | "referral";
+
+/** What a buyer pays, in naira (GET /api/orders/{listingId or orderId}/quote). */
+export interface EscrowQuoteDTO {
+  itemPrice: number;
+  feeTierRate: number;
+  /** The escrow fee after any discount and fee credit. */
+  platformFee: number;
+  gatewayFee: number;
+  totalDue: number;
+  currency: string;
+  feeBeforeDiscount: number;
+  discount?: number;
+  discountKind?: FeeDiscountKind;
+  creditUsed?: number;
+}
+
 export const ordersApi = {
+  /** The price for this buyer of a listing (or of an existing order), with rewards. */
+  quote: (listingOrOrderId: string) =>
+    apiFetch<EscrowQuoteDTO>(`/api/orders/${encodeURIComponent(listingOrOrderId)}/quote`, { cache: "no-store" }),
+
   create: (payload: {
     listingId: string;
     fulfillmentMethod: "shipping" | "local_handoff";
@@ -894,8 +935,29 @@ export interface PendingKYCReviewDTO {
   fullName: string;
   email: string;
   idType: string;
+  /** "manual_review_required", or "pending" while Smile ID's result is awaited. */
   status: string;
   submittedAt: string;
+  phone?: string;
+  location?: string;
+  accountCreatedAt?: string;
+  /** Name already verified on the account. */
+  legalName?: string;
+  /** Recovered account: the ID must match legalName. */
+  recoveryCheck?: boolean;
+  /** "smile_id" or "manual_upload". */
+  source: string;
+  /** Why it needs a person: Smile ID's result, or why it was held. */
+  reason?: string;
+  smileJobId?: string;
+  verifiedName?: string;
+  dateOfBirth?: string;
+  idNumberLast4?: string;
+  /** 5-minute links to the uploaded photos (manual checks). */
+  documentUrl?: string;
+  selfieUrl?: string;
+  previousAttempts: number;
+  previousRejections: number;
 }
 
 export const adminApi = {
@@ -981,13 +1043,16 @@ export const adminApi = {
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
 
-  /** Admin only. The backend reads `approve`; a missing flag counts as a rejection. */
-  reviewKYC: (kycId: string, payload: { decision: "APPROVE" | "REJECT"; reason?: string }) =>
+  /**
+   * Admin only. Rejecting needs a reason (shown to the person); approving can
+   * record the legal name printed on the ID.
+   */
+  reviewKYC: (kycId: string, payload: { approve: boolean; reason?: string; legalName?: string }) =>
     apiFetch<{ id: string; status: string }>(
       `/api/admin/kyc/${encodeURIComponent(kycId)}/review`,
       {
         method: "POST",
-        body: JSON.stringify({ approve: payload.decision === "APPROVE", reason: payload.reason }),
+        body: JSON.stringify(payload),
       }
     ),
 
@@ -1405,8 +1470,31 @@ export interface ReferralStatusDTO {
   referred: boolean;
 }
 
+/** One line of the fee credit ledger. amount is signed, in naira. */
+export interface CreditEntryDTO {
+  id: string;
+  kind: "earn" | "spend" | "return" | "expire" | "cancel";
+  amount: number;
+  expiresAt?: string;
+  orderId?: string;
+  reason: string;
+  createdAt: string;
+}
+
+/** The signed-in account's fee credit (GET /api/credits/me). */
+export interface CreditBalanceDTO {
+  balance: number;
+  nextExpiry?: string;
+  nextExpiryAmount?: number;
+  rewardedFriends: number;
+  rewardCap: number;
+  entries: CreditEntryDTO[];
+}
+
 export const referralApi = {
   status: () => apiFetch<ReferralStatusDTO>("/api/referrals/me", { cache: "no-store" }),
+
+  credit: () => apiFetch<CreditBalanceDTO>("/api/credits/me", { cache: "no-store" }),
 
   /** Sends the codes kept from the link the person arrived with (?invite=, ?ref=). */
   claim: (codes: { invite?: string; ref?: string }) =>

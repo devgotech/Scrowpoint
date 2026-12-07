@@ -29,6 +29,7 @@ type Router struct {
 	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
 	staffHandler        *handlers.StaffHandler
+	rewardsHandler      *handlers.RewardsHandler
 	jwtMw               *middleware.AuthMiddleware
 }
 
@@ -86,6 +87,11 @@ var mfaPendingAllowedPaths = map[string]bool{
 }
 
 // RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
+// RegisterRewards adds the fee credit routes.
+func (rt *Router) RegisterRewards(h *handlers.RewardsHandler) {
+	rt.rewardsHandler = h
+}
+
 func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
 	rt.identityAdmin = h
 }
@@ -409,6 +415,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.waitlistHandler.ReferralStatus(w, r, userID)
 		case path == "/api/referrals/claim" && rt.waitlistHandler != nil:
 			rt.waitlistHandler.ClaimReferral(w, r, userID)
+		case path == "/api/credits/me" && rt.rewardsHandler != nil:
+			rt.rewardsHandler.MyCredit(w, r, userID)
 
 		case path == "/api/users/me/profile":
 			rt.userHandler.UpdateProfile(w, r, userID)
@@ -589,6 +597,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case rt.rewardsHandler != nil && path == "/api/admin/rewards/summary":
+					rt.rewardsHandler.Summary(w, r)
+				case rt.rewardsHandler != nil && len(parts) == 5 && parts[2] == "users" && parts[4] == "credits":
+					rt.rewardsHandler.UserCredit(w, r, parts[3])
+				case rt.rewardsHandler != nil && len(parts) == 6 && parts[2] == "users" && parts[4] == "credits" && parts[5] == "cancel":
+					rt.rewardsHandler.CancelCredit(w, r, parts[3], userID)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist":
 					rt.waitlistHandler.AdminList(w, r)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":
