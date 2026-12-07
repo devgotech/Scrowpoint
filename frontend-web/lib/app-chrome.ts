@@ -1,12 +1,40 @@
 /**
- * Pages that stand on their own, without the app's mobile bottom bar or the
- * floating support chat button. These are landing pages with their own header
- * and footer, where the app's navigation would lead people away from the one
- * thing the page asks them to do.
+ * Where the app's mobile bottom bar and floating support chat button show.
+ *
+ * The bottom bar is for moving between the main areas of the app (market,
+ * escrow, seller hub, profile). It's hidden where a page has one job to finish
+ * and a way out would only lead people away from it, and on admin screens,
+ * which have their own menu.
+ *
+ * The chat button stays on checkout, the escrow room and the identity check,
+ * because that's where people get stuck and need help.
  */
-const STANDALONE_PAGES = ["/waitlist"];
 
-export function isStandalonePage(pathname: string | null | undefined) {
-  if (!pathname) return false;
-  return STANDALONE_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`));
+type Match = (path: string) => boolean;
+
+const under =
+  (...roots: string[]): Match =>
+  (path) =>
+    roots.some((root) => path === root || path.startsWith(`${root}/`));
+
+// One escrow room (/escrow/123), not the list of trades (/escrow).
+const escrowRoom: Match = (path) => /^\/escrow\/[^/]+/.test(path);
+
+const landing = under("/waitlist");
+const signIn = under("/login", "/register", "/forgot-password", "/mediator-invite");
+const payingOrChecking = under("/checkout", "/verify-identity", "/kyc-handoff");
+// Admin screens: /admin/*, plus the (admin) route group's /dashboard and /disputes.
+const admin = under("/admin", "/dashboard", "/disputes");
+
+const NO_BOTTOM_BAR: Match[] = [landing, signIn, payingOrChecking, escrowRoom, admin];
+const NO_CHAT_BUTTON: Match[] = [landing, signIn, admin];
+
+const matches = (rules: Match[], pathname: string | null | undefined) => Boolean(pathname) && rules.some((rule) => rule(pathname!));
+
+export function hidesBottomBar(pathname: string | null | undefined) {
+  return matches(NO_BOTTOM_BAR, pathname);
+}
+
+export function hidesChatButton(pathname: string | null | undefined) {
+  return matches(NO_CHAT_BUTTON, pathname);
 }
