@@ -116,7 +116,11 @@ func main() {
 	orderService.SetEvents(events)
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
-	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).Handle)
+	kycService.SetEvents(events)
+	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
+		WithInApp(notificationService).
+		WithReviewInbox(complianceInbox()).
+		Handle)
 	persistentServices := services.PersistentServices{
 		EmailLog:      emailLog,
 		Auth:          authService,
@@ -223,13 +227,13 @@ func main() {
 
 	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog)
 	userHandler := handlers.NewUserHandler(userService)
-	kycHandler := handlers.NewKYCHandler(kycService)
+	mediaHandler := handlers.NewMediaHandler()
+	kycHandler := handlers.NewKYCHandler(kycService).WithDocumentLinks(mediaHandler.IdentityDocumentURL)
 	listingHandler := handlers.NewListingHandler(listingService)
 	orderHandler := handlers.NewOrderHandler(orderService)
 	escrowHandler := handlers.NewEscrowHandler(escrowService)
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
 	disputeHandler := handlers.NewDisputeHandler(disputeService)
-	mediaHandler := handlers.NewMediaHandler()
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)
 	waitlistHandler := handlers.NewWaitlistHandler(waitlistService).
@@ -348,4 +352,15 @@ func loadLocalEnv() error {
 		}
 	}
 	return nil
+}
+
+// complianceInbox is where "identity check needs review" alerts go:
+// COMPLIANCE_INBOX_EMAIL, else the support inbox.
+func complianceInbox() string {
+	for _, key := range []string{"COMPLIANCE_INBOX_EMAIL", "SUPPORT_INBOX_EMAIL"} {
+		if inbox := strings.TrimSpace(os.Getenv(key)); inbox != "" {
+			return inbox
+		}
+	}
+	return "support@scrowpoint.com"
 }

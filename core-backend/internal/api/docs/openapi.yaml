@@ -159,23 +159,34 @@ components:
           type: string
     KYCSubmitRequest:
       type: object
+      description: A manual identity check, for when Smile ID can't be used. The photos are uploaded first with POST
+        /api/media/presign (purpose identity_document); only the last 4 characters of the ID number are stored.
+      required:
+      - idType
+      - idNumber
+      - documentUrl
+      - selfieUrl
       properties:
         providerVerificationRef:
           type: string
-          description: SmileID job ref. Use sim_approved | sim_rejected | sim_timeout_error for local sims.
-          example: sim_approved
+          description: Always refused; Smile ID results only come from its signed webhook.
         idType:
           type: string
-          example: NIN
+          enum:
+          - NIN_SLIP
+          - DRIVERS_LICENSE
+          - PASSPORT
+          - VOTER_ID
         idNumber:
           type: string
-          example: '12345678901'
+          description: 6-20 characters, as printed on the ID
+          example: A12345678
         documentUrl:
           type: string
-          format: uri
+          description: Storage key of the ID photo, identity_documents/{yourUserId}/{uuid}.jpg
         selfieUrl:
           type: string
-          format: uri
+          description: Storage key of the selfie, same folder
     AdminKYCReviewRequest:
       type: object
       required:
@@ -185,6 +196,11 @@ components:
           type: boolean
         reason:
           type: string
+          description: Required (5+ characters) when rejecting; the person sees it in the email and app
+        legalName:
+          type: string
+          description: When approving, the full name as printed on the ID; it becomes the verified legal name payouts must
+            match
     DraftListingRequest:
       type: object
       properties:
@@ -702,7 +718,9 @@ paths:
     post:
       tags:
       - KYC
-      summary: Submit KYC (alias of /verify)
+      summary: Submit a manual identity check (alias of /verify)
+      description: The fallback when Smile ID can't be used. The check goes to the admin review queue, and the person is
+        emailed and notified in the app.
       operationId: submitKYCAlias
       security:
       - BearerAuth: []
@@ -715,6 +733,12 @@ paths:
       responses:
         '201':
           description: Verification record created
+        '400':
+          description: Missing or invalid ID type, number or photos
+        '403':
+          description: A photo isn't in this account's identity folder
+        '409':
+          description: The identity is already verified
   /api/kyc/status:
     get:
       tags:
@@ -1684,7 +1708,11 @@ paths:
               $ref: '#/components/schemas/AdminKYCReviewRequest'
       responses:
         '200':
-          description: Review applied
+          description: Review applied; the person is emailed and notified in the app
+        '400':
+          description: Unknown check, or a rejection without a reason
+        '409':
+          description: The person has submitted a newer check
   /api/auth/oauth/google/config:
     get:
       tags:
@@ -2295,6 +2323,7 @@ paths:
                   enum:
                   - dispute_evidence
                   - listing_photo
+                  - identity_document
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -2303,7 +2332,8 @@ paths:
         '200':
           description: OK
       description: Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public
-        bucket; they must be JPEGs prepared in the browser (resized, metadata removed).
+        bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual
+        identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket.
   /api/media/complete:
     post:
       tags:
@@ -2330,6 +2360,7 @@ paths:
                   enum:
                   - dispute_evidence
                   - listing_photo
+                  - identity_document
               required:
               - key
               - fileType
@@ -2928,6 +2959,10 @@ paths:
       tags:
       - Admin
       summary: KYC submissions waiting for review
+      description: Each person's latest check that waits on a person (manual review) or on a Smile ID result, oldest first.
+        Includes the person's phone, location and account date, Smile ID's reason and job ID, the verified name, date of
+        birth and last 4 of the ID number when known, earlier attempts, and for manual uploads 5-minute documentUrl / selfieUrl
+        links.
       operationId: kycPending
       security:
       - BearerAuth: []

@@ -1,7 +1,8 @@
-// Package notify emails customers about their orders and payouts. The order,
-// escrow and payment services report events (services.Events); a Notifier
-// turns each one into the right templates from internal/emails and sends them
-// in the background, so a slow mail provider never holds up a request.
+// Package notify emails customers about their orders, payouts and identity
+// checks. The services report events (services.Events); a Notifier turns each
+// one into the right templates from internal/emails and sends them in the
+// background, so a slow mail provider never holds up a request. Identity
+// results also get an in-app notice.
 package notify
 
 import (
@@ -31,6 +32,11 @@ type Mailer interface {
 // UserLookup finds a user by ID (services.AuthService.GetUserByID).
 type UserLookup func(context.Context, uuid.UUID) (*db.User, error)
 
+// InApp records an in-app notice (services.NotificationService).
+type InApp interface {
+	SendNotification(ctx context.Context, userID uuid.UUID, channel db.NotificationChannel, triggerEvent, title, message string, data map[string]interface{}) (*db.Notification, error)
+}
+
 // Notifier sends the emails for services events.
 type Notifier struct {
 	mailer      Mailer
@@ -39,6 +45,21 @@ type Notifier struct {
 	frontendURL string
 	timeout     time.Duration
 	wg          sync.WaitGroup
+	inApp       InApp
+	reviewInbox string
+}
+
+// WithInApp also posts identity results as in-app notices.
+func (n *Notifier) WithInApp(inApp InApp) *Notifier {
+	n.inApp = inApp
+	return n
+}
+
+// WithReviewInbox emails inbox when an identity check needs a person to
+// review it. Empty sends no alert.
+func (n *Notifier) WithReviewInbox(inbox string) *Notifier {
+	n.reviewInbox = strings.TrimSpace(inbox)
+	return n
 }
 
 // New returns a notifier. frontendURL is the website (FRONTEND_BASE_URL) the
@@ -55,6 +76,7 @@ func (n *Notifier) Handle(ev services.Event) {
 		defer n.wg.Done()
 		ctx, cancel := context.WithTimeout(context.Background(), n.timeout)
 		defer cancel()
+		n.postInApp(ctx, ev)
 		for _, out := range n.emailsFor(ctx, ev) {
 			n.send(ctx, out)
 		}
@@ -120,6 +142,10 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		return out
 	}
 
+	if ev.IsIdentity() {
+		return append(out, n.identityEmails(ctx, ev, add)...)
+	}
+
 	account := ev.Account
 	if account == nil {
 		return nil
@@ -145,6 +171,62 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		})
 	}
 	return out
+}
+
+// identityEmails adds the identity-check email for ev and returns the staff
+// alert to send too when a check needs a person.
+func (n *Notifier) identityEmails(ctx context.Context, ev services.Event, add func(uuid.UUID, func(string) emails.Email)) []outgoing {
+	var out []outgoing
+	switch ev.Kind {
+	case services.EventIdentitySubmitted:
+		add(ev.UserID, func(name string) emails.Email { return emails.IdentityCheckStarted{UserName: name} })
+	case services.EventIdentityInReview:
+		add(ev.UserID, func(name string) emails.Email { return emails.IdentityNeedsReview{UserName: name} })
+	case services.EventIdentityApproved:
+		add(ev.UserID, func(name string) emails.Email {
+			return emails.IdentityApproved{UserName: name, LegalName: ev.LegalName}
+		})
+	case services.EventIdentityRejected:
+		add(ev.UserID, func(name string) emails.Email { return emails.IdentityRejected{UserName: name, Reason: ev.Reason} })
+	case services.EventIdentityReverify:
+		add(ev.UserID, func(name string) emails.Email {
+			return emails.ReverificationRequired{UserName: name, Reason: ev.Reason}
+		})
+	}
+	if ev.Kind == services.EventIdentityInReview && n.reviewInbox != "" {
+		if user := n.user(ctx, ev.UserID); user != nil {
+			out = append(out, outgoing{
+				to:    &db.User{Email: n.reviewInbox},
+				email: emails.IdentityReviewAlert{UserEmail: user.Email, JobID: ev.IdentityRef},
+			})
+		}
+	}
+	return out
+}
+
+// identityNotices are the in-app notices for identity results.
+var identityNotices = map[services.EventKind][2]string{
+	services.EventIdentitySubmitted: {"We're checking your identity", "Thanks for sending your selfie and ID. We'll let you know as soon as the check is done."},
+	services.EventIdentityInReview:  {"Your identity check needs a closer look", "A member of our team is reviewing it. You don't need to do anything."},
+	services.EventIdentityApproved:  {"You're verified", "Your identity check passed. You can now list gadgets for sale and get paid."},
+	services.EventIdentityRejected:  {"We couldn't verify your identity", "Your identity check didn't pass. You can try again with a clearer photo or a different ID."},
+	services.EventIdentityReverify:  {"Please verify your identity again", "Withdrawals are paused until you verify again. Your balance is safe."},
+}
+
+// postInApp records the in-app notice for an identity event.
+func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
+	notice, ok := identityNotices[ev.Kind]
+	if !ok || n.inApp == nil || ev.UserID == uuid.Nil {
+		return
+	}
+	message := notice[1]
+	if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
+		message += " Reason: " + ev.Reason
+	}
+	if _, err := n.inApp.SendNotification(ctx, ev.UserID, db.NotificationChannelInApp, string(ev.Kind), notice[0], message,
+		map[string]interface{}{"link": "/verify-identity"}); err != nil {
+		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
+	}
 }
 
 func (n *Notifier) user(ctx context.Context, id uuid.UUID) *db.User {

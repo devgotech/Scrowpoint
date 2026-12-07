@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -78,6 +79,9 @@ func (s *KYCService) MarkSmileIDCaptureSubmitted(_ context.Context, userID uuid.
 		}
 		metadata := map[string]any{}
 		_ = json.Unmarshal(record.Metadata, &metadata)
+		if _, already := metadata["captureSubmittedAt"]; !already {
+			s.events.emit(Event{Kind: EventIdentitySubmitted, UserID: userID})
+		}
 		metadata["captureSubmittedAt"] = time.Now().UTC().Format(time.RFC3339)
 		if smileJobID = strings.TrimSpace(smileJobID); smileJobID != "" {
 			metadata["smileJobId"] = smileJobID
@@ -289,6 +293,7 @@ type KYCService struct {
 	smileIDClient *SmileIDClient
 	Verifications map[uuid.UUID][]*db.UserVerification
 	activeJobMap  map[string]uuid.UUID
+	events        *Events
 }
 
 func NewKYCService(authService *AuthService, smileClient *SmileIDClient) *KYCService {
@@ -300,55 +305,145 @@ func NewKYCService(authService *AuthService, smileClient *SmileIDClient) *KYCSer
 	}
 }
 
+// SetEvents reports identity-check status changes (for emails and in-app
+// notices) to events.
+func (s *KYCService) SetEvents(events *Events) { s.events = events }
+
+// IdentityDocumentFolder is where manual-review ID and selfie photos are
+// uploaded in the private bucket: identity_documents/<userID>/<uuid>.<ext>.
+const IdentityDocumentFolder = "identity_documents"
+
+// ManualIDTypes are the IDs a person can upload for a manual check, with the
+// names staff see.
+var ManualIDTypes = map[string]string{
+	"NIN_SLIP":        "NIN slip or card",
+	"DRIVERS_LICENSE": "Driver's licence",
+	"PASSPORT":        "International passport",
+	"VOTER_ID":        "Voter's card",
+}
+
+// Manual submission errors.
+var (
+	ErrManualIDTypeInvalid  = errors.New("choose the type of ID you're uploading")
+	ErrManualIDNumberFormat = errors.New("enter the number printed on your ID")
+	ErrManualPhotosRequired = errors.New("upload a photo of your ID and a selfie")
+	ErrManualPhotoNotYours  = errors.New("the uploaded photo doesn't belong to this account")
+)
+
+// ValidIdentityDocumentKey reports whether key is a photo uploaded to the
+// identity folder by userID.
+func ValidIdentityDocumentKey(userID uuid.UUID, key string) bool {
+	parts := strings.Split(key, "/")
+	if len(parts) != 3 || parts[0] != IdentityDocumentFolder || parts[1] != userID.String() {
+		return false
+	}
+	ext := strings.ToLower(filepath.Ext(parts[2]))
+	switch ext {
+	case ".jpg", ".png", ".webp", ".heic", ".heif":
+	default:
+		return false
+	}
+	_, err := uuid.Parse(strings.TrimSuffix(parts[2], ext))
+	return err == nil
+}
+
+// SubmitKYC records a manual identity check: photos of an ID and a selfie the
+// user uploaded because Smile ID couldn't be used. It goes straight to the
+// admin review queue. Only the last 4 digits of the ID number are kept.
 func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubmitInput) (*db.UserVerification, error) {
 	if in.ProviderRef != "" {
 		return nil, errors.New("Smile ID results can only be recorded from a verified provider webhook")
 	}
-	if in.DocumentURL == "" && in.SelfieURL == "" {
-		return nil, errors.New("private identity document or selfie upload is required")
-	}
-
 	user, err := s.authService.GetUserByID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
+	if user.KYCStatus == db.KYCApproved {
+		return nil, ErrKYCAlreadyApproved
+	}
+	idType := strings.ToUpper(strings.TrimSpace(in.IDType))
+	if _, ok := ManualIDTypes[idType]; !ok {
+		return nil, ErrManualIDTypeInvalid
+	}
+	idNumber := strings.ToUpper(strings.Join(strings.Fields(in.IDNumber), ""))
+	if len(idNumber) < 6 || len(idNumber) > 20 {
+		return nil, ErrManualIDNumberFormat
+	}
+	if in.DocumentURL == "" || in.SelfieURL == "" {
+		return nil, ErrManualPhotosRequired
+	}
+	if !ValidIdentityDocumentKey(user.ID, in.DocumentURL) || !ValidIdentityDocumentKey(user.ID, in.SelfieURL) {
+		return nil, ErrManualPhotoNotYours
+	}
 
 	now := time.Now()
-	initialStatus := db.KYCManualReviewRequired
 	providerRef := "manual_" + uuid.NewString()
-
-	metadataObj := map[string]interface{}{
-		"provider":    "manual_review",
-		"idType":      in.IDType,
-		"documentUrl": in.DocumentURL,
-		"selfieUrl":   in.SelfieURL,
-		"submittedAt": now.Format(time.RFC3339),
-		"slaWindow":   "24-48 hours",
-	}
-	metadataBytes, _ := json.Marshal(metadataObj)
-
+	metadataBytes, _ := json.Marshal(map[string]interface{}{
+		"provider":      "manual_review",
+		"idType":        idType,
+		"idNumberLast4": idNumber[len(idNumber)-4:],
+		"documentKey":   in.DocumentURL,
+		"selfieKey":     in.SelfieURL,
+		"submittedAt":   now.Format(time.RFC3339),
+		"slaWindow":     "24-48 hours",
+	})
 	verification := &db.UserVerification{
 		ID:          uuid.New(),
 		UserID:      user.ID,
 		ProviderRef: providerRef,
-		Status:      initialStatus,
+		Status:      db.KYCManualReviewRequired,
 		Metadata:    metadataBytes,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
 
+	s.Mu.Lock()
+	s.Verifications[user.ID] = append(s.Verifications[user.ID], verification)
+	s.activeJobMap[providerRef] = user.ID
+	s.Mu.Unlock()
+
 	s.authService.Mu.Lock()
-	user.KYCStatus = initialStatus
+	user.KYCStatus = db.KYCManualReviewRequired
 	user.UpdatedAt = now
 	s.authService.Mu.Unlock()
 
-	s.Verifications[user.ID] = append(s.Verifications[user.ID], verification)
-	s.activeJobMap[providerRef] = user.ID
+	s.events.emit(Event{Kind: EventIdentitySubmitted, UserID: user.ID})
+	s.events.emit(Event{Kind: EventIdentityInReview, UserID: user.ID, IdentityRef: providerRef})
+	copied := *verification
+	return &copied, nil
+}
 
-	return verification, nil
+// emitIdentityOutcome tells the user about their check once its result is
+// final, when their status differs from previous. Repeated results (a
+// webhook after the reconciler already recorded it) send nothing.
+func (s *KYCService) emitIdentityOutcome(userID uuid.UUID, previous db.KYCStatus, ref string) {
+	s.authService.Mu.RLock()
+	user := s.authService.UsersByID[userID]
+	var status db.KYCStatus
+	var legalName string
+	if user != nil {
+		status, legalName = user.KYCStatus, user.LegalName
+	}
+	s.authService.Mu.RUnlock()
+	if user == nil || status == previous {
+		return
+	}
+	reason := ""
+	s.Mu.RLock()
+	for _, record := range s.Verifications[userID] {
+		if record.ProviderRef == ref {
+			reason = record.RejectionReason
+		}
+	}
+	s.Mu.RUnlock()
+	switch status {
+	case db.KYCApproved:
+		s.events.emit(Event{Kind: EventIdentityApproved, UserID: userID, LegalName: legalName})
+	case db.KYCManualReviewRequired:
+		s.events.emit(Event{Kind: EventIdentityInReview, UserID: userID, IdentityRef: ref})
+	case db.KYCRejected:
+		s.events.emit(Event{Kind: EventIdentityRejected, UserID: userID, Reason: reason})
+	}
 }
 
 // StartSmileIDSession mints a Biometric KYC session. sandboxOutcome picks a
@@ -537,15 +632,33 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 		}
 	}
 
-	if err := s.applySmileIDResult(sessionID.String(), expectedUserID, status, reviewReason); err != nil {
+	return s.settleSmileIDResult(sessionID.String(), expectedUserID, status, reviewReason, event.IDType, event.IDFields)
+}
+
+// settleSmileIDResult records a Smile ID decision, stores the verified
+// identity (or holds a recovery re-check), and tells the user the final
+// result if it changed their status.
+func (s *KYCService) settleSmileIDResult(sessionID string, expectedUserID uuid.UUID, status db.KYCStatus, reviewReason, idType string, fields *smileIDFields) error {
+	s.Mu.RLock()
+	userID := s.activeJobMap[sessionID]
+	s.Mu.RUnlock()
+	var previous db.KYCStatus
+	s.authService.Mu.RLock()
+	if user := s.authService.UsersByID[userID]; user != nil {
+		previous = user.KYCStatus
+	}
+	s.authService.Mu.RUnlock()
+
+	if err := s.applySmileIDResult(sessionID, expectedUserID, status, reviewReason); err != nil {
 		return err
 	}
-	if status == db.KYCApproved && event.IDFields != nil {
-		s.recordVerifiedIdentity(sessionID.String(), event.IDType, *event.IDFields)
+	if status == db.KYCApproved && fields != nil {
+		s.recordVerifiedIdentity(sessionID, idType, *fields)
 	} else if status == db.KYCApproved {
 		// No verified name came back, so a recovery re-check can't be settled.
-		s.holdRecoveryRecheck(sessionID.String(), "")
+		s.holdRecoveryRecheck(sessionID, "")
 	}
+	s.emitIdentityOutcome(userID, previous, sessionID)
 	return nil
 }
 
@@ -696,33 +809,124 @@ type PendingKYCReview struct {
 	IDType      string       `json:"idType"`
 	Status      db.KYCStatus `json:"status"`
 	SubmittedAt time.Time    `json:"submittedAt"`
+
+	// The person.
+	Phone            string    `json:"phone,omitempty"`
+	Location         string    `json:"location,omitempty"`
+	AccountCreatedAt time.Time `json:"accountCreatedAt"`
+	// LegalName is the name already verified on the account, if any.
+	LegalName string `json:"legalName,omitempty"`
+	// RecoveryCheck: the account was recovered and must prove it's the same
+	// person, so the name on the ID must match LegalName.
+	RecoveryCheck bool `json:"recoveryCheck,omitempty"`
+
+	// The check. Source is "smile_id" or "manual_upload".
+	Source string `json:"source"`
+	// Reason is why it needs a person: Smile ID's result, or why it was held.
+	Reason        string `json:"reason,omitempty"`
+	SmileJobID    string `json:"smileJobId,omitempty"`
+	VerifiedName  string `json:"verifiedName,omitempty"`
+	DateOfBirth   string `json:"dateOfBirth,omitempty"`
+	IDNumberLast4 string `json:"idNumberLast4,omitempty"`
+	// Private photo keys for manual uploads; the handler turns them into
+	// short-lived DocumentURL / SelfieURL links.
+	DocumentKey string `json:"-"`
+	SelfieKey   string `json:"-"`
+	DocumentURL string `json:"documentUrl,omitempty"`
+	SelfieURL   string `json:"selfieUrl,omitempty"`
+	// Earlier checks by the same person.
+	PreviousAttempts   int `json:"previousAttempts"`
+	PreviousRejections int `json:"previousRejections"`
 }
 
-// ListPendingReviews returns submissions awaiting a manual decision, oldest first.
+// ListPendingReviews returns each person whose latest check waits on a
+// person (manual review) or on a Smile ID result that hasn't arrived,
+// oldest first.
 func (s *KYCService) ListPendingReviews(ctx context.Context) []PendingKYCReview {
+	type pendingCheck struct {
+		record             db.UserVerification
+		previousAttempts   int
+		previousRejections int
+	}
 	s.Mu.RLock()
-	var pending []db.UserVerification
+	var pending []pendingCheck
 	for _, list := range s.Verifications {
-		for _, v := range list {
-			if v.Status == db.KYCPending || v.Status == db.KYCManualReviewRequired {
-				pending = append(pending, *v)
+		if len(list) == 0 {
+			continue
+		}
+		latest := list[len(list)-1]
+		waiting := latest.Status == db.KYCManualReviewRequired ||
+			(latest.Status == db.KYCPending && captureSubmitted(latest))
+		if !waiting {
+			continue
+		}
+		check := pendingCheck{record: *latest}
+		for _, earlier := range list[:len(list)-1] {
+			if strings.HasPrefix(earlier.ProviderRef, "reverify_") {
+				continue
+			}
+			if earlier.Status == db.KYCPending && !captureSubmitted(earlier) {
+				continue // a session the person never finished
+			}
+			check.previousAttempts++
+			if earlier.Status == db.KYCRejected {
+				check.previousRejections++
 			}
 		}
+		pending = append(pending, check)
 	}
 	s.Mu.RUnlock()
 
 	reviews := make([]PendingKYCReview, 0, len(pending))
-	for _, v := range pending {
-		review := PendingKYCReview{ID: v.ID, UserID: v.UserID, Status: v.Status, SubmittedAt: v.CreatedAt}
+	for _, check := range pending {
+		v := check.record
+		review := PendingKYCReview{
+			ID: v.ID, UserID: v.UserID, Status: v.Status, SubmittedAt: v.CreatedAt,
+			Reason:             v.RejectionReason,
+			Source:             "smile_id",
+			PreviousAttempts:   check.previousAttempts,
+			PreviousRejections: check.previousRejections,
+		}
 		var meta struct {
-			IDType string `json:"idType"`
+			Provider      string `json:"provider"`
+			IDType        string `json:"idType"`
+			SmileJobID    string `json:"smileJobId"`
+			VerifiedName  string `json:"verifiedName"`
+			DateOfBirth   string `json:"dateOfBirth"`
+			IDNumberLast4 string `json:"idNumberLast4"`
+			DocumentKey   string `json:"documentKey"`
+			SelfieKey     string `json:"selfieKey"`
 		}
 		if json.Unmarshal(v.Metadata, &meta) == nil {
 			review.IDType = meta.IDType
+			if label, ok := ManualIDTypes[meta.IDType]; ok {
+				review.IDType = label
+			}
+			review.SmileJobID = meta.SmileJobID
+			review.VerifiedName = meta.VerifiedName
+			review.DateOfBirth = meta.DateOfBirth
+			review.IDNumberLast4 = meta.IDNumberLast4
+			if meta.Provider == "manual_review" {
+				review.Source = "manual_upload"
+				review.DocumentKey, review.SelfieKey = meta.DocumentKey, meta.SelfieKey
+				if review.Reason == "" {
+					review.Reason = "Smile ID couldn't be used, so the person uploaded their ID and a selfie."
+				}
+			}
+		}
+		if review.Reason == "" && v.Status == db.KYCPending {
+			review.Reason = "Waiting for Smile ID's result."
 		}
 		if user, err := s.authService.GetUserByID(ctx, v.UserID); err == nil {
+			s.authService.Mu.RLock()
 			review.FullName = user.Name
 			review.Email = user.Email
+			review.Phone = user.Phone
+			review.Location = user.Location
+			review.AccountCreatedAt = user.CreatedAt
+			review.LegalName = user.LegalName
+			review.RecoveryCheck = user.RecoveryIdentityCheck
+			s.authService.Mu.RUnlock()
 		}
 		reviews = append(reviews, review)
 	}
@@ -730,49 +934,108 @@ func (s *KYCService) ListPendingReviews(ctx context.Context) []PendingKYCReview 
 	return reviews
 }
 
-func (s *KYCService) AdminReviewDecision(ctx context.Context, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
+// KYCReviewInput is an admin's decision on an identity check.
+type KYCReviewInput struct {
+	Approve bool
+	// Reason is shown to the user when rejecting (required then).
+	Reason string
+	// LegalName, when approving, is the full name as printed on the ID. It
+	// becomes the name payouts are matched against. Optional.
+	LegalName string
+}
 
+// Review decision errors.
+var (
+	ErrKYCRejectReasonRequired = errors.New("tell the person why: a reason is required to reject")
+	ErrKYCReviewSuperseded     = errors.New("this person has submitted a newer check; review that one instead")
+)
+
+// AdminReviewDecision approves or rejects an identity check.
+func (s *KYCService) AdminReviewDecision(ctx context.Context, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
+	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{Approve: approve, Reason: reason})
+}
+
+// ReviewIdentityCheck records an admin's decision on the person's latest
+// identity check and tells them the result.
+func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uuid.UUID, in KYCReviewInput) (*db.UserVerification, error) {
+	reason := strings.TrimSpace(in.Reason)
+	if !in.Approve && len(reason) < 5 {
+		return nil, ErrKYCRejectReasonRequired
+	}
+	legalName := strings.Join(strings.Fields(in.LegalName), " ")
+
+	s.Mu.Lock()
 	// Exact match only: a decision must never land on a different person's
 	// verification because an ID was mistyped or stale.
 	var target *db.UserVerification
+	var latest bool
 	for _, list := range s.Verifications {
-		for _, v := range list {
+		for i, v := range list {
 			if v.ID == verificationID {
-				target = v
+				target, latest = v, i == len(list)-1
 				break
 			}
 		}
 	}
 	if target == nil {
+		s.Mu.Unlock()
 		return nil, errors.New("verification record not found")
 	}
-
-	now := time.Now()
-	target.UpdatedAt = now
+	if !latest {
+		s.Mu.Unlock()
+		return nil, ErrKYCReviewSuperseded
+	}
 
 	user, err := s.authService.GetUserByID(ctx, target.UserID)
 	if err != nil {
+		s.Mu.Unlock()
 		return nil, err
 	}
 
+	now := time.Now()
 	s.authService.Mu.Lock()
-	defer s.authService.Mu.Unlock()
-	if approve {
+	previous := user.KYCStatus
+	if in.Approve {
 		target.Status = db.KYCApproved
 		target.RejectionReason = ""
 		user.KYCStatus = db.KYCApproved
 		// A person reviewed the identity, which settles a recovery re-check.
 		user.RecoveryIdentityCheck = false
+		if legalName != "" {
+			user.LegalName = legalName
+			user.LegalNameVerifiedAt = &now
+			user.Name = displayName(legalName)
+		}
 	} else {
 		target.Status = db.KYCRejected
 		target.RejectionReason = reason
 		user.KYCStatus = db.KYCRejected
 	}
+	target.UpdatedAt = now
 	user.UpdatedAt = now
+	current, currentLegalName := user.KYCStatus, user.LegalName
+	s.authService.Mu.Unlock()
 
-	return target, nil
+	if in.Approve && legalName != "" {
+		metadata := map[string]any{}
+		_ = json.Unmarshal(target.Metadata, &metadata)
+		metadata["verifiedName"] = legalName
+		metadata["verifiedBy"] = "admin_review"
+		if encoded, err := json.Marshal(metadata); err == nil {
+			target.Metadata = encoded
+		}
+	}
+	copied := *target
+	s.Mu.Unlock()
+
+	if current != previous {
+		if in.Approve {
+			s.events.emit(Event{Kind: EventIdentityApproved, UserID: user.ID, LegalName: currentLegalName})
+		} else {
+			s.events.emit(Event{Kind: EventIdentityRejected, UserID: user.ID, Reason: reason})
+		}
+	}
+	return &copied, nil
 }
 
 // rawJSONString returns a JSON string's value, or the literal text of a JSON
@@ -962,7 +1225,7 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 		if !decided {
 			continue
 		}
-		if err := s.applySmileIDResult(job.sessionID, job.userID, status, reason); err != nil {
+		if err := s.settleSmileIDResult(job.sessionID, job.userID, status, reason, "", nil); err != nil {
 			log.Printf("[KYC] Could not record Smile ID result for session %s: %v", job.sessionID, err)
 			continue
 		}
@@ -1346,6 +1609,7 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	safeReasonForLog := strings.ReplaceAll(reason, "\n", "")
 	safeReasonForLog = strings.ReplaceAll(safeReasonForLog, "\r", "")
 	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, safeReasonForLog)
+	s.events.emit(Event{Kind: EventIdentityReverify, UserID: userID, Reason: reason})
 	return record, nil
 }
 

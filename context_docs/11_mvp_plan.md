@@ -43,9 +43,9 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 | # | Item | Status | Why |
 |---|---|---|---|
 | T1 | Smile ID enables NIN, BVN, NIN slip, virtual NIN | Waiting on Smile ID | You need to ask them; both sandbox and production. |
-| T2 | Manual-review fallback when Smile ID can't start | Partial | `/api/kyc/submit` exists but the page never uses it; users get stuck. |
-| T3 | Admin KYC review shows the person's details and Smile ID result | Partial | Admins approve blind; reasons are fixed text; the row disappears even if approval fails. |
-| T4 | Tell users their identity result (email + in-app) | Partial | All five identity emails exist, none are sent. |
+| T2 | Manual-review fallback when Smile ID can't start | Built | "Upload my ID instead" on `/verify-identity` when Smile ID fails; photos to the private bucket. Needs S3 set up to test uploads end to end. |
+| T3 | Admin KYC review shows the person's details and Smile ID result | Built | Details, Smile ID result, photos and history; reason required to reject; legal name on approve; row stays if saving fails. |
+| T4 | Tell users their identity result (email + in-app) | Built | All five identity emails plus in-app notices, once per status change; staff alert to `COMPLIANCE_INBOX_EMAIL`. |
 | T5 | Admin user management (find, suspend, reinstate) | Missing | Website calls routes that don't exist; suspend exists with no screen. |
 | T6 | Handle user reports | Partial | API exists, no screens. |
 | T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Current results are guesses from number patterns. Needs a provider, or hide it for MVP. |

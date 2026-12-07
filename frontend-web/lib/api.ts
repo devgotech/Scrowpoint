@@ -314,6 +314,21 @@ export const kycApi = {
       body: JSON.stringify({ code }),
     }),
 
+  /**
+   * Manual check, for when Smile ID can't be used: photos of an ID and a
+   * selfie uploaded with `uploadToPresignedUrl(..., { purpose: "identity_document" })`.
+   */
+  submitManual: (payload: { idType: string; idNumber: string; documentKey: string; selfieKey: string }) =>
+    apiFetch<{ id: string; status: string }>("/api/kyc/submit", {
+      method: "POST",
+      body: JSON.stringify({
+        idType: payload.idType,
+        idNumber: payload.idNumber,
+        documentUrl: payload.documentKey,
+        selfieUrl: payload.selfieKey,
+      }),
+    }),
+
   /** Tells the backend Smile ID's capture flow finished for this session. */
   markSmileIDSubmitted: (sessionId: string, smileJobId?: string) =>
     apiFetch<{ status: string }>("/api/kyc/smile/submitted", {
@@ -808,8 +823,29 @@ export interface PendingKYCReviewDTO {
   fullName: string;
   email: string;
   idType: string;
+  /** "manual_review_required", or "pending" while Smile ID's result is awaited. */
   status: string;
   submittedAt: string;
+  phone?: string;
+  location?: string;
+  accountCreatedAt?: string;
+  /** Name already verified on the account. */
+  legalName?: string;
+  /** Recovered account: the ID must match legalName. */
+  recoveryCheck?: boolean;
+  /** "smile_id" or "manual_upload". */
+  source: string;
+  /** Why it needs a person: Smile ID's result, or why it was held. */
+  reason?: string;
+  smileJobId?: string;
+  verifiedName?: string;
+  dateOfBirth?: string;
+  idNumberLast4?: string;
+  /** 5-minute links to the uploaded photos (manual checks). */
+  documentUrl?: string;
+  selfieUrl?: string;
+  previousAttempts: number;
+  previousRejections: number;
 }
 
 export const adminApi = {
@@ -895,13 +931,16 @@ export const adminApi = {
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
 
-  /** Admin only. The backend reads `approve`; a missing flag counts as a rejection. */
-  reviewKYC: (kycId: string, payload: { decision: "APPROVE" | "REJECT"; reason?: string }) =>
+  /**
+   * Admin only. Rejecting needs a reason (shown to the person); approving can
+   * record the legal name printed on the ID.
+   */
+  reviewKYC: (kycId: string, payload: { approve: boolean; reason?: string; legalName?: string }) =>
     apiFetch<{ id: string; status: string }>(
       `/api/admin/kyc/${encodeURIComponent(kycId)}/review`,
       {
         method: "POST",
-        body: JSON.stringify({ approve: payload.decision === "APPROVE", reason: payload.reason }),
+        body: JSON.stringify(payload),
       }
     ),
 
