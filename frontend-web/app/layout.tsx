@@ -45,7 +45,9 @@ export default function RootLayout({
             <Suspense fallback={null}>
               <MobileBottomNav />
             </Suspense>
-            <LiveChatWidget />
+            <Suspense fallback={null}>
+              <LiveChatWidget />
+            </Suspense>
           </TooltipProvider>
         </AuthProvider>
       </body>

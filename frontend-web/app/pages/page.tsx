@@ -544,16 +544,7 @@ function AppInner() {
 
                 {/* 1b. Early Access Waitlist & Founding Cohort Screen */}
                 {activeRoute === "phase1_waitlist" && (
-                  <WaitlistPage
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                    onNavigateMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                  />
+                  <WaitlistPage />
                 )}
 
                 {/* 2. Public Marketplace Catalog */}

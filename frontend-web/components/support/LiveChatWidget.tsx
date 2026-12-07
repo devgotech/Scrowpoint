@@ -2,9 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { SupportChatWindow } from "./SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
+import { isStandalonePage } from "@/lib/app-chrome";
 
 /**
  * LiveChatWidget Component (Phase 5 §3 - Customer Support)
@@ -23,6 +25,7 @@ export interface LiveChatWidgetProps {
 export function LiveChatWidget({ className }: LiveChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { isAuthenticated, user } = useAuth();
+  const pathname = usePathname();
   // Each account (and guests) has its own conversation; remounting on a
   // change of account clears whatever the previous person's chat showed.
   const owner = isAuthenticated && user?.id ? user.id : "guest";
@@ -34,6 +37,9 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
       window.removeEventListener("sp_open_live_chat", handleOpen);
     };
   }, []);
+
+  // Landing pages such as the waitlist answer questions in their own FAQ.
+  if (isStandalonePage(pathname)) return null;
 
   return (
     <div
