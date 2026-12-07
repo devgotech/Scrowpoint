@@ -2,1196 +2,500 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, Award, Check, CheckCircle2, Clock, Copy, CreditCard, Fingerprint, Gift, Lock, Mail, MapPin, MessageCircle, Percent, RefreshCw, Share2, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, Check, Copy, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ProtocolComparisonWidget } from "@/components/marketing/ProtocolComparisonWidget";
-import { GadgetVectorPattern } from "@/components/marketing/GadgetVectorPattern";
+import { SOCIAL_LINKS } from "@/lib/social-links";
+import { EscrowBench } from "@/components/marketing/waitlist/EscrowBench";
+import { BalanceScale } from "@/components/marketing/waitlist/BalanceScale";
+import "@/components/iso/iso.css";
 
 /**
- * Screen: Founding Waitlist & Cohort 01 Priority Allocation Portal
+ * Founding waitlist.
  * Route: app/(marketing)/waitlist/page.tsx
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper canvas (#F8F7F4), Deep Carbon Ink (#111113), Vermilion Orange accent (#FF5A25).
- * - Space Grotesk headings (tracking-[-0.04em]), Plus Jakarta Sans body copy, Space Grotesk Mono (.label / font-mono) for ledger metadata, queue IDs, and NGN figures.
- * - Sharp 0px architectural cards (border-ink-faint bg-surface) paired with 999px pill primary CTAs (.btn-primary).
- * - Unboxed typographic metadata lines (no compound pill slop).
+ * Four sections, little text, lots of room: hero with the sign-up form and
+ * Fig 1 (escrow bench), the problem with Fig 2 (balance), FAQ, and a closing
+ * call to action. Plan: context_docs/12_waitlist_redesign.md.
  */
 
-export type UserRoleChoice = "buyer" | "seller" | "both";
+type Role = "buyer" | "seller" | "both";
 
-export interface WaitlistFormData {
-  fullName: string;
-  email: string;
-  phone: string;
-  role: UserRoleChoice;
-  city: string;
-  favoriteGadgets: string[];
-  monthlyVolume: string;
-}
-
-export interface WaitlistRecord extends WaitlistFormData {
+interface SavedPlace {
+  firstName: string;
   queuePosition: number;
   referralCode: string;
-  joinedAt: string;
   referralCount: number;
 }
 
+const STORAGE_KEY = "sp_waitlist_user";
 const TOTAL_SLOTS = 500;
-// Below this many sign-ups the page says "500 founding places" instead of
-// showing a count, so an early list doesn't look empty.
+// Below this many sign-ups the page says "500 founding places" instead of a
+// live count, so an early list doesn't look empty.
 const SHOW_COUNT_FROM = 50;
 
-const GADGET_OPTIONS = [
-  "iPhones & iPads",
-  "MacBooks & Pro Laptops",
-  "PlayStation 5 & Consoles",
-  "Mirrorless Cameras & Lenses",
-  "Apple Watch & Audio",
-  "Starlink & Creator Gear",
+const ROLES: { value: Role; label: string }[] = [
+  { value: "buyer", label: "Buy" },
+  { value: "seller", label: "Sell" },
+  { value: "both", label: "Both" },
 ];
 
-const LOCATION_PRESETS = [
-  { value: "Lagos (Ikeja / Computer Village)", label: "Lagos — Ikeja / Computer Village" },
-  { value: "Lagos (Lekki / Victoria Island / Ajah)", label: "Lagos — Lekki / VI / Ajah" },
-  { value: "Lagos (Surulere / Yaba / Mainland)", label: "Lagos — Yaba / Surulere / Mainland" },
-  { value: "Abuja (Wuse / Maitama / Garki)", label: "Abuja (FCT) — Wuse / Maitama / Garki" },
-  { value: "Port Harcourt (Rivers State)", label: "Port Harcourt (Rivers State)" },
-  { value: "Ibadan (Oyo State)", label: "Ibadan (Oyo State)" },
-  { value: "Enugu / Onitsha / Southeast", label: "Enugu / Onitsha (Southeast)" },
-  { value: "Kano / Kaduna / North", label: "Kano / Kaduna (North)" },
-  { value: "other", label: "Other City / State (Specify below)" },
+const PROBLEMS = [
+  { title: "Fake bank alerts", body: "The phone is gone before the money ever lands." },
+  { title: "Not what was listed", body: "A different model, a cracked screen, an iCloud lock." },
+  { title: "Nobody to call", body: "Once you're blocked, the money is gone." },
 ];
 
-const WAITLIST_FAQS = [
+const FAQS = [
   {
-    index: "01",
-    question: "How does the Founding Cohort 0% escrow fee waiver work?",
-    answer:
-      "Standard Scrowpoint escrow fees range from 2.5% (trades above ₦500,000) to 5.0% (trades under ₦100,000). The first 500 founding members receive a fee waiver across their first 5 settled transactions—saving up to ₦125,000 in platform fees when buying or selling MacBooks, iPhones, or cameras.",
+    q: "What is Scrowpoint?",
+    a: "A place to buy and sell phones, laptops and other gadgets in Nigeria. The buyer's payment waits in escrow until they've checked the device.",
   },
   {
-    index: "02",
-    question: "How does Scrowpoint protect both the buyer and the gadget seller?",
-    answer:
-      "Buyers never lose money to 'what I ordered vs. what I got' because funds stay locked in our Paystack custodial vault until they physically inspect the device for 48 hours. Sellers never lose inventory to fake bank alerts or payment-on-delivery no-shows because 100% of the buyer's deposit is verified in escrow before the courier picks up the package.",
+    q: "How does escrow protect me?",
+    a: "You pay through Paystack and we hold the money; the seller doesn't get it yet. After delivery you have 48 hours to check the device. If it isn't as described, open a dispute and the money stays held while we review it.",
   },
   {
-    index: "03",
-    question: "What happens during the 48-hour hardware diagnostic window?",
-    answer:
-      "The moment our logistics partner (DHL, GIG, or Fez) logs delivery at your address, a 48-hour countdown begins. You can test FaceID, TrueTone, cellular baseband, battery cycle count, and iCloud status. Tapping 'Confirm & Release' triggers an instant NIBSS NIP payout to the seller. If a hidden defect is found, tapping 'Raise Dispute' freezes the vault for engineering arbitration.",
+    q: "What does it cost?",
+    a: "Joining is free. When you buy, an escrow fee is added to the price: 5% on items up to ₦150,000, 2.5% up to ₦750,000, and 1.5% above that.",
   },
   {
-    index: "04",
-    question: "When will Cohort 01 invitation tokens be dispatched?",
-    answer:
-      "Founding Cohort 01 access tokens are dispatched in rolling waves based on queue position. Once your slot is called, you will receive an email and WhatsApp link to complete your 2-minute SmileID biometric KYC and activate your Founding Merchant or Buyer seal.",
+    q: "I sell gadgets. What do I need?",
+    a: "Verify your ID once, which takes a few minutes. You'll know the buyer has paid before you ship, so there are no fake alerts to worry about.",
+  },
+  {
+    q: "When can I start?",
+    a: "We're inviting founding members first, in the order they joined. Every friend who joins with your link moves you up the list. We'll email you when it's your turn.",
+  },
+  {
+    q: "Where does it work?",
+    a: "Across Nigeria at launch.",
   },
 ];
 
-export interface WaitlistPageProps {
-  onNavigateHome?: () => void;
-  onNavigateMarketplace?: () => void;
+function firstNameOf(name: string) {
+  return name.trim().split(/\s+/)[0] || "";
 }
 
-export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
+export default function WaitlistPage() {
   const formRef = useRef<HTMLDivElement>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
 
-  const [formData, setFormData] = useState<{
-    fullName: string;
-    email: string;
-    phone: string;
-    role: UserRoleChoice;
-    favoriteGadgets: string[];
-    monthlyVolume: string;
-  }>({
-    fullName: "",
-    email: "",
-    phone: "",
-    role: "both",
-    favoriteGadgets: ["iPhones & iPads", "MacBooks & Pro Laptops"],
-    monthlyVolume: "₦200k - ₦1,000,000",
-  });
-
-  const [locationPreset, setLocationPreset] = useState<string>("Lagos (Ikeja / Computer Village)");
-  const [customCity, setCustomCity] = useState<string>("");
-
-  const [submittedData, setSubmittedData] = useState<WaitlistRecord | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [formErrors, setFormErrors] = useState<{
-    fullName?: string;
-    email?: string;
-    customCity?: string;
-  }>({});
-
-  const [liveClaimedCount, setLiveClaimedCount] = useState<number>(0);
-  const [totalSlots, setTotalSlots] = useState<number>(TOTAL_SLOTS);
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Role>("buyer");
+  const [errors, setErrors] = useState<{ fullName?: string; email?: string }>({});
+  const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [alreadyJoined, setAlreadyJoined] = useState(false);
+  const [place, setPlace] = useState<SavedPlace | null>(null);
+  const [claimed, setClaimed] = useState(0);
+  const [totalSlots, setTotalSlots] = useState(TOTAL_SLOTS);
+  const [copied, setCopied] = useState(false);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
-  // Restore saved waitlist reservation from localStorage and sync live queue telemetry from GET /api/waitlist/status
+  // The confirmation email links here with ?code=, so people can see their
+  // place on any device. Otherwise use the place saved on this one.
   useEffect(() => {
-    // The confirmation email links here with ?code=, so a person can see
-    // their place on any device. Otherwise use the place saved on this one.
-    let code = "";
-    let saved: WaitlistRecord | null = null;
-    if (typeof window !== "undefined") {
-      code = new URLSearchParams(window.location.search).get("code")?.trim() || "";
-      try {
-        const raw = localStorage.getItem("sp_waitlist_user");
-        if (raw) saved = JSON.parse(raw) as WaitlistRecord;
-      } catch {}
-      if (saved && (!code || saved.referralCode === code.toUpperCase())) {
-        // Restore client-only reservation data after hydration to avoid an SSR mismatch.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSubmittedData(saved);
+    let code = new URLSearchParams(window.location.search).get("code")?.trim().toUpperCase() || "";
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const saved = raw ? (JSON.parse(raw) as Partial<SavedPlace> & { fullName?: string }) : null;
+      if (saved?.referralCode && (!code || saved.referralCode === code)) {
         code = saved.referralCode;
-      } else {
-        saved = null;
+        // Restored after hydration to avoid an SSR mismatch.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setPlace({
+          firstName: saved.firstName ?? firstNameOf(saved.fullName ?? ""),
+          queuePosition: saved.queuePosition ?? 0,
+          referralCode: saved.referralCode,
+          referralCount: saved.referralCount ?? 0,
+        });
       }
-    }
+    } catch {}
 
-    const fetchWaitlistStatus = async () => {
-      try {
-        const query = code ? `?code=${encodeURIComponent(code)}` : "";
-        const res = await fetch(`/api/waitlist/status${query}`);
-        if (!res.ok) return;
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        if (typeof data?.claimedSlots === "number") setLiveClaimedCount(data.claimedSlots);
-        if (typeof data?.totalSlots === "number" && data.totalSlots > 0) setTotalSlots(data.totalSlots);
-        const entry = data?.entry;
-        if (!entry?.referralCode) return;
-        setSubmittedData((prev) => {
-          const base: WaitlistRecord = prev ?? {
-            fullName: entry.firstName || "",
-            email: "",
-            phone: "",
-            role: "both",
-            city: "",
-            favoriteGadgets: [],
-            monthlyVolume: "",
-            joinedAt: "",
-            queuePosition: entry.queuePosition,
+    const query = code ? `?code=${encodeURIComponent(code)}` : "";
+    fetch(`/api/waitlist/status${query}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        const data = payload?.data;
+        if (!data) return;
+        if (typeof data.claimedSlots === "number") setClaimed(data.claimedSlots);
+        if (typeof data.totalSlots === "number" && data.totalSlots > 0) setTotalSlots(data.totalSlots);
+        const entry = data.entry;
+        if (entry?.referralCode) {
+          setPlace((prev) => ({
+            firstName: prev?.firstName || entry.firstName || "",
+            queuePosition: entry.queuePosition ?? prev?.queuePosition ?? 0,
             referralCode: entry.referralCode,
             referralCount: entry.referralCount ?? 0,
-          };
-          return {
-            ...base,
-            queuePosition: entry.queuePosition ?? base.queuePosition,
-            referralCode: entry.referralCode,
-            referralCount: entry.referralCount ?? base.referralCount,
-          };
-        });
-      } catch {
-        // Keep whatever is shown; the counts are only decoration.
-      }
-    };
-
-    fetchWaitlistStatus();
+          }));
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  const handleGadgetToggle = (gadget: string) => {
-    setFormData((prev) => {
-      const exists = prev.favoriteGadgets.includes(gadget);
-      return {
-        ...prev,
-        favoriteGadgets: exists
-          ? prev.favoriteGadgets.filter((g) => g !== gadget)
-          : [...prev.favoriteGadgets, gadget],
-      };
-    });
+  const toForm = () => {
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    window.setTimeout(() => nameRef.current?.focus({ preventScroll: true }), 450);
   };
 
-  const scrollToForm = () => {
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  };
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const next: typeof errors = {};
+    if (!fullName.trim()) next.fullName = "Enter your name";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) next.email = "Enter a valid email";
+    setErrors(next);
+    if (Object.keys(next).length) return;
 
-  const validate = (): boolean => {
-    const errors: { fullName?: string; email?: string; customCity?: string } = {};
-
-    if (!formData.fullName.trim()) {
-      errors.fullName = "Enter your full legal or registered merchant name";
-    }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!formData.email.trim() || !emailRegex.test(formData.email)) {
-      errors.email = "Enter a valid email address to receive your Cohort 01 token";
-    }
-
-    if (locationPreset === "other" && !customCity.trim()) {
-      errors.customCity = "Specify your primary trading city and state";
-    }
-
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!validate()) return;
-
-    setIsSubmitting(true);
-
-    const resolvedCity =
-      locationPreset === "other"
-        ? customCity.trim() || "Other Location"
-        : locationPreset;
-
-    const urlParams =
-      typeof window !== "undefined"
-        ? new URLSearchParams(window.location.search)
-        : null;
-    const referredBy = urlParams?.get("ref") || undefined;
-
+    setSubmitting(true);
     setSubmitError(null);
     setAlreadyJoined(false);
-    let entry: { queuePosition?: number; referralCode?: string; referralCount?: number } | null = null;
-
     try {
+      const referredBy = new URLSearchParams(window.location.search).get("ref") || undefined;
       const res = await fetch("/api/waitlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName: formData.fullName,
-          email: formData.email,
-          phone: formData.phone,
-          role: formData.role,
-          city: resolvedCity,
-          favoriteGadgets: formData.favoriteGadgets,
-          monthlyVolume: formData.monthlyVolume,
-          referredBy,
-        }),
+        body: JSON.stringify({ fullName: fullName.trim(), email: email.trim(), role, referredBy }),
       });
       const payload = await res.json().catch(() => null);
       const data = payload?.data;
       if (!res.ok) {
-        setSubmitError(payload?.error || "We couldn't add you to the list. Please try again.");
-        setIsSubmitting(false);
+        setSubmitError(payload?.error || "We couldn't add you. Please try again.");
         return;
       }
-      if (typeof data?.claimedSlots === "number") setLiveClaimedCount(data.claimedSlots);
+      if (typeof data?.claimedSlots === "number") setClaimed(data.claimedSlots);
       if (data?.alreadyJoined) {
         setAlreadyJoined(true);
-        setIsSubmitting(false);
         return;
       }
-      entry = data?.entry ?? null;
+      const entry = data?.entry;
+      if (!entry?.referralCode) {
+        setSubmitError("We couldn't add you. Please try again.");
+        return;
+      }
+      const saved: SavedPlace = {
+        firstName: firstNameOf(fullName),
+        queuePosition: entry.queuePosition ?? 0,
+        referralCode: entry.referralCode,
+        referralCount: entry.referralCount ?? 0,
+      };
+      setPlace(saved);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+      } catch {}
     } catch {
       setSubmitError("We couldn't reach Scrowpoint. Check your connection and try again.");
-      setIsSubmitting(false);
-      return;
-    }
-    if (!entry?.referralCode || !entry.queuePosition) {
-      setSubmitError("We couldn't add you to the list. Please try again.");
-      setIsSubmitting(false);
-      return;
-    }
-
-    const record: WaitlistRecord = {
-      fullName: formData.fullName,
-      email: formData.email,
-      phone: formData.phone,
-      role: formData.role,
-      city: resolvedCity,
-      favoriteGadgets: formData.favoriteGadgets,
-      monthlyVolume: formData.monthlyVolume,
-      queuePosition: entry.queuePosition,
-      referralCode: entry.referralCode,
-      joinedAt: new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
-      referralCount: entry.referralCount ?? 0,
-    };
-
-    setSubmittedData(record);
-    setIsSubmitting(false);
-
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("sp_waitlist_user", JSON.stringify(record));
-      } catch {}
-    }
-
-    formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  };
-
-  const handleCopyReferral = () => {
-    if (!submittedData) return;
-    const shareUrl = `https://scrowpoint.com/waitlist?ref=${submittedData.referralCode}`;
-    if (navigator?.clipboard) {
-      navigator.clipboard.writeText(shareUrl);
-      setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleResetForNew = () => {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("sp_waitlist_user");
-    }
-    setSubmittedData(null);
-    setFormData({
-      fullName: "",
-      email: "",
-      phone: "",
-      role: "both",
-      favoriteGadgets: ["iPhones & iPads", "MacBooks & Pro Laptops"],
-      monthlyVolume: "₦200k - ₦1,000,000",
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://scrowpoint.com";
+  const inviteUrl = place ? `${origin}/waitlist?ref=${place.referralCode}` : "";
+  const copyInvite = () => {
+    if (!inviteUrl || !navigator?.clipboard) return;
+    navigator.clipboard.writeText(inviteUrl).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2200);
     });
-    setLocationPreset("Lagos (Ikeja / Computer Village)");
-    setCustomCity("");
-    setFormErrors({});
   };
+  const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(`I just joined the Scrowpoint waitlist: buy and sell gadgets with the money held in escrow until the device checks out. Join with my link: ${inviteUrl}`)}`;
 
-  const currentClaimed = Math.min(liveClaimedCount, totalSlots);
-  const remainingSlots = totalSlots - currentClaimed;
-  const capacityPercentage = Math.min(100, Math.round((currentClaimed / totalSlots) * 100));
-  // Only show live numbers once the list is big enough to mean something.
-  const showCount = liveClaimedCount >= SHOW_COUNT_FROM;
-  const slotsLabel = showCount ? `${remainingSlots} of ${totalSlots} Slots Open` : `${totalSlots} Founding Slots`;
-
-  const referralUrl = submittedData
-    ? `https://scrowpoint.com/waitlist?ref=${submittedData.referralCode}`
-    : "https://scrowpoint.com/waitlist";
-
-  const whatsappShareText = encodeURIComponent(
-    `I just secured my Founding Cohort 01 spot on Scrowpoint — Nigeria's P2P gadget escrow engine with Paystack custody & a 48-hour hardware diagnostic window. First 500 traders get 0% escrow fees on their first 5 trades: ${referralUrl}`
-  );
-
-  const twitterShareText = encodeURIComponent(
-    `No more fake bank alerts or defective gadget deliveries. Just joined @scrowpoint Founding Cohort 01! 48H hardware inspection SLA + segregated Paystack escrow: ${referralUrl}`
-  );
+  const remaining = Math.max(0, totalSlots - claimed);
+  const slotsLine = claimed >= SHOW_COUNT_FROM ? `${remaining} of ${totalSlots} founding places left` : `${totalSlots} founding places`;
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-paper">
-      {/* =====================================================================
-          1. VARIATION 7 EDITORIAL WAITLIST HEADER
-          ===================================================================== */}
-      <header className="sticky top-0 z-40 w-full border-b border-ink-faint bg-paper/95 backdrop-blur-md">
-        <div className="mx-auto flex h-20 max-w-[1600px] items-center justify-between px-4 sm:px-8">
-          {/* Left: Brand Wordmark + Back to Overview */}
-          <div className="flex items-center gap-6">
-            <Link
-              href="/"
-              onClick={onNavigateHome}
-              className="flex items-center gap-2 focus:outline-none"
-            >
-              <span className="font-primary text-2xl font-extrabold tracking-[-0.05em] text-ink leading-none">
-                SCROWPOINT<span className="text-accent-orange">.</span>
-              </span>
-            </Link>
-
-            <div className="hidden md:flex items-center gap-2.5 pl-6 border-l border-ink/15">
-              <span className="h-2 w-2 rounded-full bg-accent-orange animate-pulse" />
-              <span className="label !opacity-80">
-                Founding Cohort 01
-              </span>
-              <span className="text-ink/25">•</span>
-              <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                {slotsLabel}
-              </span>
-            </div>
-          </div>
-
-          {/* Right: Navigation & Primary Pill Action */}
-          <div className="flex items-center gap-4 sm:gap-6">
-            <Link
-              href="/"
-              onClick={onNavigateHome}
-              className="hidden sm:inline-flex items-center gap-1.5 nav-link text-ink/70 hover:text-ink transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Platform Overview</span>
-            </Link>
-
-            {!submittedData ? (
-              <button
-                type="button"
-                onClick={scrollToForm}
-                className="btn-primary !py-2.5 !px-5 text-xs uppercase tracking-wider inline-flex items-center gap-2"
-              >
-                <span>Reserve Founding Slot</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <span className="font-mono text-xs uppercase tracking-wider text-trust-strong font-bold flex items-center gap-1.5">
-                <CheckCircle2 className="h-4 w-4 text-trust" />
-                <span>Queue #{submittedData.queuePosition} Secured</span>
-              </span>
-            )}
-          </div>
+    <div className="min-h-screen bg-paper font-secondary text-ink antialiased selection:bg-accent-orange selection:text-paper">
+      {/* Header */}
+      <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
+          <Link href="/" className="font-primary text-xl font-extrabold leading-none tracking-[-0.05em] text-ink">
+            SCROWPOINT<span className="text-accent-orange">.</span>
+          </Link>
+          {place ? (
+            <span className="inline-flex items-center gap-2 font-mono text-caption text-ink/70">
+              <span className="h-1.5 w-1.5 rounded-full bg-trust" />
+              {place.queuePosition ? `#${place.queuePosition} in line` : "On the list"}
+            </span>
+          ) : (
+            <button type="button" onClick={toForm} className="btn-primary !px-5 !py-2 text-sm">
+              Join the waitlist
+            </button>
+          )}
         </div>
       </header>
 
-      {/* =====================================================================
-          MAIN CONTENT
-          ===================================================================== */}
-      <main className="flex-1 w-full">
-        {/* ===================================================================
-            2. ASYMMETRIC TWO-COLUMN HERO & FOUNDING RESERVATION DESK
-            Left (7 cols): Editorial Pitch, Core Business Model, & Cohort Perks
-            Right (5 cols): Sticky Architectural Reservation Form / Pass
-            =================================================================== */}
-        <section className="relative overflow-hidden border-b border-ink-faint py-12 sm:py-20">
-          {/* Seamless Repeating Gadget Vector Pattern Background */}
-          <GadgetVectorPattern idPrefix="sp-waitlist-hero" variant="split" />
+      <main>
+        {/* 1. Hero */}
+        <section className="px-5 pb-24 pt-16 sm:px-8 sm:pb-32 sm:pt-24">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="font-mono text-caption uppercase tracking-[0.14em] text-ink/55">Founding waitlist · Nigeria</p>
+            <h1 className="mt-6 font-primary text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-7xl">
+              Buy and sell gadgets
+              <span className="block text-ink/35">without the risk.</span>
+            </h1>
+            <p className="mx-auto mt-7 max-w-xl text-base leading-relaxed text-ink-medium sm:text-lg">
+              The money waits in escrow until the buyer has checked the device.
+            </p>
 
-          <div className="relative z-10 mx-auto max-w-[1600px] px-4 sm:px-8">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-start">
-              {/* -------------------------------------------------------------
-                  LEFT COLUMN (7 COLS): EDITORIAL HIERARCHY & BUSINESS MODEL
-                  ------------------------------------------------------------- */}
-              <div className="lg:col-span-7 space-y-8">
-                {/* Unboxed Editorial Kicker & Metadata Line */}
-                <div className="space-y-5">
-                  <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono uppercase tracking-[0.15em] text-ink/70">
-                    <span className="text-ink font-bold">P2P Escrow Engine v.2026</span>
-                    <span aria-hidden="true" className="text-ink/25">•</span>
-                    <span>Wave 1 Priority Access</span>
-                    <span aria-hidden="true" className="text-ink/25">•</span>
-                    <span className="text-accent-orange font-bold">
-                      {showCount ? `${remainingSlots} Founding Slots Remaining` : `${totalSlots} Founding Slots`}
-                    </span>
+            <div ref={formRef} className="mx-auto mt-12 max-w-xl scroll-mt-24">
+              {place ? (
+                <JoinedCard place={place} inviteUrl={inviteUrl} copied={copied} onCopy={copyInvite} whatsappUrl={whatsappUrl} />
+              ) : (
+                <form onSubmit={handleSubmit} noValidate className="text-left">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field
+                      inputRef={nameRef}
+                      label="Your name"
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={setFullName}
+                      error={errors.fullName}
+                    />
+                    <Field
+                      label="Email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={setEmail}
+                      error={errors.email}
+                    />
                   </div>
-
-                  <h1 className="font-primary text-5xl sm:text-6xl xl:text-[5.25rem] font-bold tracking-[-0.04em] text-ink leading-[0.92] uppercase">
-                    END FAKE ALERTS.
-                    <br />
-                    END DEFECTIVE TECH<span className="text-accent-orange">.</span>
-                  </h1>
-
-                  <p className="font-secondary text-base sm:text-lg text-ink/75 max-w-xl leading-relaxed">
-                    Buyer funds lock in segregated Paystack custody while sellers dispatch via tracked courier—releasing payout only after a{" "}
-                    <strong className="font-semibold text-ink">
-                      48-hour hardware inspection
-                    </strong>
-                    .
-                  </p>
-                </div>
-
-                {/* Compact 3-Pillar Protocol Strip */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="label">Core Protocol Architecture</span>
-                    <span className="label !opacity-100 text-trust-strong">Zero Counterparty Risk</span>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 border border-ink-faint bg-surface divide-y sm:divide-y-0 sm:divide-x divide-ink-faint rounded-card">
-                    <div className="p-4 flex items-center gap-3">
-                      <div className="h-9 w-9 shrink-0 border border-ink-faint bg-paper flex items-center justify-center rounded-ui">
-                        <CreditCard className="h-4 w-4 text-ink" />
-                      </div>
-                      <div>
-                        <p className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                          Paystack Custody
-                        </p>
-                        <p className="font-mono text-meta text-ink/60 uppercase tracking-wider">
-                          100% Locked Upfront
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="p-4 flex items-center gap-3">
-                      <div className="h-9 w-9 shrink-0 border border-ink-faint bg-paper flex items-center justify-center rounded-ui">
-                        <Fingerprint className="h-4 w-4 text-accent-orange" />
-                      </div>
-                      <div>
-                        <p className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                          SmileID Biometrics
-                        </p>
-                        <p className="font-mono text-meta text-ink/60 uppercase tracking-wider">
-                          Mandatory NIN / BVN
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="p-4 flex items-center gap-3">
-                      <div className="h-9 w-9 shrink-0 border border-ink-faint bg-paper flex items-center justify-center rounded-ui">
-                        <Clock className="h-4 w-4 text-trust-strong" />
-                      </div>
-                      <div>
-                        <p className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                          48H Diagnostic SLA
-                        </p>
-                        <p className="font-mono text-meta text-ink/60 uppercase tracking-wider">
-                          Verify Before Payout
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Compact Founding Cohort 01 Value Metrics Strip */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="label">Cohort 01 Value Proposition (First 500)</span>
-                    <span className="font-mono text-meta uppercase tracking-wider text-accent-orange font-bold">
-                      Priority Allocation
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 border border-ink-faint bg-surface divide-y sm:divide-y-0 divide-x divide-ink-faint rounded-card">
-                    <div className="p-4 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-caption uppercase tracking-widest text-trust-strong font-bold">
-                          Fee Waiver
-                        </span>
-                        <Percent className="h-3.5 w-3.5 text-trust-strong" />
-                      </div>
-                      <p className="font-mono text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                        0% FEE
-                      </p>
-                      <p className="font-secondary text-meta text-ink/65">
-                        On first 5 trades
-                      </p>
-                    </div>
-
-                    <div className="p-4 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-caption uppercase tracking-widest text-accent-orange font-bold">
-                          Max Savings
-                        </span>
-                        <Award className="h-3.5 w-3.5 text-accent-orange" />
-                      </div>
-                      <p className="font-mono text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                        ₦125K
-                      </p>
-                      <p className="font-secondary text-meta text-ink/65">
-                        Escrow fee cap saved
-                      </p>
-                    </div>
-
-                    <div className="p-4 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-caption uppercase tracking-widest text-ink/60 font-bold">
-                          Settlement
-                        </span>
-                        <Truck className="h-3.5 w-3.5 text-ink" />
-                      </div>
-                      <p className="font-mono text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                        INSTANT
-                      </p>
-                      <p className="font-secondary text-meta text-ink/65">
-                        Direct NIBSS payout
-                      </p>
-                    </div>
-
-                    <div className="p-4 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-caption uppercase tracking-widest text-trust-strong font-bold">
-                          Trust Badge
-                        </span>
-                        <ShieldCheck className="h-3.5 w-3.5 text-trust-strong" />
-                      </div>
-                      <p className="font-mono text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                        TIER 01
-                      </p>
-                      <p className="font-secondary text-meta text-ink/65">
-                        Founding profile seal
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* -------------------------------------------------------------
-                  RIGHT COLUMN (5 COLS): FOUNDING RESERVATION DESK / PASS
-                  ------------------------------------------------------------- */}
-              <div
-                ref={formRef}
-                id="waitlist-form"
-                className="lg:col-span-5 lg:sticky lg:top-28 scroll-mt-24"
-              >
-                {!submittedData ? (
-                  /* ARCHITECTURAL RESERVATION FORM CARD */
-                  <div className="border border-ink/15 bg-surface rounded-card">
-                    {/* Top Ledger Header Bar */}
-                    <div className="rounded-t-card border-b border-ink-faint bg-ink text-white px-6 py-4 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-accent-orange" />
-                        <span className="font-mono text-meta uppercase tracking-[0.15em] font-bold">
-                          Cohort 01 Reservation Desk
-                        </span>
-                      </div>
-                      {showCount && (
-                        <span className="font-mono text-meta text-white/80">
-                          {currentClaimed}/{totalSlots} Claimed
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Capacity Bar */}
-                    {showCount && (
-                    <div className="px-6 pt-5 pb-4 border-b border-ink-faint bg-paper">
-                      <div className="flex items-center justify-between text-xs font-mono mb-2">
-                        <span className="text-ink font-bold uppercase tracking-wider">
-                          0% Fee Allocation Capacity
-                        </span>
-                        <span className="text-accent-orange font-bold">
-                          {capacityPercentage}% Filled ({remainingSlots} left)
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full bg-ink/10 overflow-hidden">
-                        <div
-                          className="h-full bg-ink transition-all duration-500"
-                          style={{ width: `${capacityPercentage}%` }}
-                        />
-                      </div>
-                    </div>
-                    )}
-
-                    {/* Form Body */}
-                    <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
-                      <div>
-                        <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
-                          Reserve Your Founding Position
-                        </h2>
-                        <p className="font-secondary text-xs text-ink/65 mt-1">
-                          Lock in your 0% fee voucher for your first 5 escrow trades. No credit card required.
-                        </p>
-                      </div>
-
-                      {/* Role Selector */}
-                      <div>
-                        <label className="label !opacity-90 block mb-2">
-                          01. Primary Trading Role
-                        </label>
-                        <div className="grid grid-cols-3 border border-ink/15 bg-paper p-1 gap-1 rounded-card">
-                          {[
-                            { value: "buyer" as UserRoleChoice, label: "Buy Tech" },
-                            { value: "seller" as UserRoleChoice, label: "Sell Tech" },
-                            { value: "both" as UserRoleChoice, label: "Both / Merchant" },
-                          ].map((option) => {
-                            const active = formData.role === option.value;
-                            return (
-                              <button
-                                key={option.value}
-                                type="button"
-                                onClick={() => setFormData({ ...formData, role: option.value })}
-                                className={cn(
-                                  "min-h-[40px] px-2 py-2 text-xs font-secondary font-semibold transition-colors cursor-pointer text-center",
-                                  active
-                                    ? "bg-ink text-white"
-                                    : "text-ink/70 hover:text-ink hover:bg-white/60"
-                                )}
-                              >
-                                {option.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Full Name & Email */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="label !opacity-90 block mb-1.5">
-                            02. Full Name / Store Name <span className="text-accent-orange">*</span>
-                          </label>
-                          <input
-                            type="text"
-                            value={formData.fullName}
-                            onChange={(e) => {
-                              setFormData({ ...formData, fullName: e.target.value });
-                              if (formErrors.fullName) {
-                                setFormErrors({ ...formErrors, fullName: undefined });
-                              }
-                            }}
-                            placeholder="e.g. Adeola Tech Hub"
-                            className={cn(
-                              "w-full h-11 px-3.5 border bg-surface text-xs font-secondary text-ink placeholder:text-ink/40 transition-colors outline-none rounded-ui",
-                              formErrors.fullName
-                                ? "border-state-error focus:border-state-error-strong"
-                                : "border-ink/15 focus:border-ink"
-                            )}
-                          />
-                          {formErrors.fullName && (
-                            <p className="font-secondary text-meta text-state-error-strong mt-1">
-                              {formErrors.fullName}
-                            </p>
-                          )}
-                        </div>
-
-                        <div>
-                          <label className="label !opacity-90 block mb-1.5">
-                            03. Email Address <span className="text-accent-orange">*</span>
-                          </label>
-                          <input
-                            type="email"
-                            value={formData.email}
-                            onChange={(e) => {
-                              setFormData({ ...formData, email: e.target.value });
-                              if (formErrors.email) {
-                                setFormErrors({ ...formErrors, email: undefined });
-                              }
-                            }}
-                            placeholder="you@domain.ng"
-                            className={cn(
-                              "w-full h-11 px-3.5 border bg-surface text-xs font-secondary text-ink placeholder:text-ink/40 transition-colors outline-none rounded-ui",
-                              formErrors.email
-                                ? "border-state-error focus:border-state-error-strong"
-                                : "border-ink/15 focus:border-ink"
-                            )}
-                          />
-                          {formErrors.email && (
-                            <p className="font-secondary text-meta text-state-error-strong mt-1">
-                              {formErrors.email}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* WhatsApp Phone & Primary Trading Hub */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                          <label className="label !opacity-90 block mb-1.5">
-                            04. WhatsApp Alert Number
-                          </label>
-                          <input
-                            type="tel"
-                            value={formData.phone}
-                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                            placeholder="+234 803 000 0000"
-                            className="w-full h-11 px-3.5 border border-ink/15 bg-surface text-xs font-mono text-ink placeholder:text-ink/40 focus:border-ink outline-none rounded-ui"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="label !opacity-90 block mb-1.5">
-                            05. Primary Trading Hub
-                          </label>
-                          <select
-                            value={locationPreset}
-                            onChange={(e) => {
-                              setLocationPreset(e.target.value);
-                              if (formErrors.customCity) {
-                                setFormErrors({ ...formErrors, customCity: undefined });
-                              }
-                            }}
-                            className="w-full h-11 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink focus:border-ink outline-none cursor-pointer rounded-ui"
-                          >
-                            {LOCATION_PRESETS.map((preset) => (
-                              <option key={preset.value} value={preset.value}>
-                                {preset.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      {/* Dynamic Custom City Input */}
-                      {locationPreset === "other" && (
-                        <div className="border border-ink/20 bg-paper p-4 space-y-2 rounded-card">
-                          <label className="font-mono text-meta uppercase tracking-wider font-bold text-ink flex items-center gap-1.5">
-                            <MapPin className="h-3.5 w-3.5 text-accent-orange" />
-                            <span>
-                              Specify Trading City &amp; State <span className="text-accent-orange">*</span>
-                            </span>
-                          </label>
-                          <input
-                            type="text"
-                            value={customCity}
-                            onChange={(e) => {
-                              setCustomCity(e.target.value);
-                              if (formErrors.customCity) {
-                                setFormErrors({ ...formErrors, customCity: undefined });
-                              }
-                            }}
-                            placeholder="e.g. Benin City, Edo State / Uyo, Akwa Ibom"
-                            className={cn(
-                              "w-full h-10 px-3 border bg-surface text-xs font-secondary text-ink placeholder:text-ink/40 outline-none rounded-ui",
-                              formErrors.customCity
-                                ? "border-state-error"
-                                : "border-ink/15 focus:border-ink"
-                            )}
-                            autoFocus
-                          />
-                          {formErrors.customCity && (
-                            <p className="font-secondary text-meta text-state-error-strong">
-                              {formErrors.customCity}
-                            </p>
-                          )}
-                          <p className="font-secondary text-meta text-ink/65">
-                            Used to prioritize DHL/GIG dispatch hubs in your state for Wave 1.
-                          </p>
-                        </div>
-                      )}
-
-                      {/* Hardware Categories Checklist */}
-                      <div>
-                        <label className="label !opacity-90 block mb-2">
-                          06. Hardware Categories Traded
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {GADGET_OPTIONS.map((gadget) => {
-                            const checked = formData.favoriteGadgets.includes(gadget);
-                            return (
-                              <button
-                                type="button"
-                                key={gadget}
-                                onClick={() => handleGadgetToggle(gadget)}
-                                className={cn(
-                                  "flex items-center gap-2.5 px-3 py-2.5 border text-left text-xs font-secondary transition-colors cursor-pointer",
-                                  checked
-                                    ? "border-ink bg-paper text-ink font-semibold"
-                                    : "border-ink-faint bg-surface text-ink/65 hover:border-ink/30"
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "flex h-4 w-4 shrink-0 items-center justify-center border transition-colors",
-                                    checked
-                                      ? "border-ink bg-ink text-white"
-                                      : "border-ink/25 bg-surface"
-                                  )}
-                                >
-                                  {checked && <Check className="h-3 w-3 stroke-[3]" />}
-                                </span>
-                                <span className="truncate">{gadget}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Monthly Trade Volume */}
-                      <div>
-                        <label className="label !opacity-90 block mb-2">
-                          07. Estimated Monthly Escrow Volume
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          {["< ₦200,000", "₦200k - ₦1,000,000", "₦1,000,000+"].map((tier) => {
-                            const active = formData.monthlyVolume === tier;
-                            return (
-                              <button
-                                type="button"
-                                key={tier}
-                                onClick={() => setFormData({ ...formData, monthlyVolume: tier })}
-                                className={cn(
-                                  "py-2.5 px-2 text-meta border font-mono transition-colors text-center cursor-pointer",
-                                  active
-                                    ? "border-ink bg-ink text-white font-bold"
-                                    : "border-ink/15 bg-surface text-ink/70 hover:bg-paper"
-                                )}
-                              >
-                                {tier}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Submit Pill CTA */}
-                      <div className="pt-2 space-y-2.5">
-                        {submitError && (
-                          <p role="alert" className="text-xs font-semibold text-state-error-strong">
-                            {submitError}
-                          </p>
-                        )}
-                        {alreadyJoined && (
-                          <p role="status" className="text-xs font-semibold text-trust-strong">
-                            You&apos;re already on the list. We&apos;ve emailed your place and invite link to that address.
-                          </p>
-                        )}
+                  <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+                    <div role="radiogroup" aria-label="I want to" className="grid flex-1 grid-cols-3 rounded-full border border-ink-faint bg-surface p-1">
+                      {ROLES.map((option) => (
                         <button
-                          type="submit"
-                          disabled={isSubmitting}
-                          className="btn-primary w-full inline-flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-                        >
-                          {isSubmitting ? (
-                            <>
-                              <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                              <span>Locking Founding Slot...</span>
-                            </>
-                          ) : (
-                            <>
-                              <span>Claim Founding Cohort Slot</span>
-                              <ArrowRight className="h-4 w-4" />
-                            </>
-                          )}
-                        </button>
-                        <p className="font-mono text-caption uppercase tracking-wider text-center text-ink/60">
-                          0% Fee Voucher • SmileID Priority • NDPR Protected
-                        </p>
-                      </div>
-                    </form>
-                  </div>
-                ) : (
-                  /* ===========================================================
-                     CONFIRMED FOUNDING COHORT ALLOCATION PASS
-                     =========================================================== */
-                  <div className="border border-ink bg-surface rounded-card">
-                    {/* Pass Header */}
-                    <div className="rounded-t-card bg-ink text-white px-6 py-4 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="h-4 w-4 text-trust" />
-                        <span className="font-mono text-xs uppercase tracking-[0.15em] font-bold">
-                          Founding Pass Issued
-                        </span>
-                      </div>
-                      <span className="font-mono text-xs text-accent-orange font-bold">
-                        REF: {submittedData.referralCode}
-                      </span>
-                    </div>
-
-                    <div className="p-6 sm:p-8 space-y-6">
-                      {/* Queue Number Ledger Box */}
-                      <div className="border border-ink/15 bg-paper p-6 text-center space-y-2 rounded-card">
-                        <span className="label block">
-                          Verified Cohort 01 Queue Position
-                        </span>
-                        <div className="font-mono text-5xl sm:text-6xl font-bold text-ink tracking-[-0.04em]">
-                          #{submittedData.queuePosition}
-                        </div>
-                        <div className="pt-1 flex items-center justify-center gap-2 text-xs font-mono text-trust-strong font-bold">
-                          <ShieldCheck className="h-4 w-4 text-trust" />
-                          <span>0% Escrow Fee Waiver Locked (First 5 Trades)</span>
-                        </div>
-                      </div>
-
-                      {/* Holder Metadata Ledger */}
-                      <div className="border border-ink-faint divide-y divide-ink-faint text-xs">
-                        <div className="flex items-center justify-between py-2.5 px-3.5">
-                          <span className="font-mono uppercase text-ink/60">Registered Holder</span>
-                          <span className="font-primary font-bold text-ink">{submittedData.fullName}</span>
-                        </div>
-                        {submittedData.email && (
-                          <div className="flex items-center justify-between py-2.5 px-3.5">
-                            <span className="font-mono uppercase text-ink/60">Token Delivery</span>
-                            <span className="font-mono font-semibold text-ink">{submittedData.email}</span>
-                          </div>
-                        )}
-                        {submittedData.city && (
-                          <div className="flex items-center justify-between py-2.5 px-3.5">
-                            <span className="font-mono uppercase text-ink/60">Primary Hub</span>
-                            <span className="font-secondary font-semibold text-ink">{submittedData.city}</span>
-                          </div>
-                        )}
-                        {submittedData.monthlyVolume && (
-                          <div className="flex items-center justify-between py-2.5 px-3.5">
-                            <span className="font-mono uppercase text-ink/60">Est. Volume</span>
-                            <span className="font-mono font-bold text-trust-strong">{submittedData.monthlyVolume}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Referral Priority Boost */}
-                      <div className="border border-ink/15 bg-paper p-5 space-y-3 rounded-card">
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink flex items-center gap-1.5">
-                              <Gift className="h-3.5 w-3.5 text-accent-orange" />
-                              <span>Priority Queue Jump (+25 Spots)</span>
-                            </span>
-                            <p className="font-secondary text-xs text-ink/70 mt-1">
-                              Invite fellow gadget buyers or Computer Village merchants to advance into Wave 1 immediate access.
-                            </p>
-                          </div>
-                          <span className="font-mono text-meta font-bold bg-surface border border-ink/15 px-2 py-0.5 text-ink shrink-0 rounded-card">
-                            {submittedData.referralCount} Referred
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={referralUrl}
-                            className="flex-1 h-10 px-3 bg-surface border border-ink/15 font-mono text-xs text-ink select-all outline-none rounded-ui"
-                          />
-                          <button
-                            type="button"
-                            onClick={handleCopyReferral}
-                            className="h-10 px-4 bg-ink text-white hover:bg-accent-orange transition-colors font-mono text-xs uppercase tracking-wider font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            {copiedLink ? (
-                              <>
-                                <Check className="h-3.5 w-3.5 text-trust" />
-                                <span>Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" />
-                                <span>Copy</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 pt-1">
-                          <a
-                            href={`https://wa.me/?text=${whatsappShareText}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 bg-trust-strong hover:bg-state-success-strong text-white text-xs font-secondary font-semibold transition-colors"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                            <span>Share via WhatsApp</span>
-                          </a>
-
-                          <a
-                            href={`https://twitter.com/intent/tweet?text=${twitterShareText}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 border border-ink/20 bg-surface hover:border-ink text-ink text-xs font-secondary font-semibold transition-colors rounded-card"
-                          >
-                            <Share2 className="h-3.5 w-3.5" />
-                            <span>Post on X</span>
-                          </a>
-                        </div>
-                      </div>
-
-                      <div className="pt-1 flex items-center justify-between text-xs">
-                        <button
+                          key={option.value}
                           type="button"
-                          onClick={handleResetForNew}
-                          className="font-mono text-meta uppercase tracking-wider text-ink/65 hover:text-ink underline inline-flex items-center gap-1.5 cursor-pointer"
+                          role="radio"
+                          aria-checked={role === option.value}
+                          onClick={() => setRole(option.value)}
+                          className={cn(
+                            "rounded-full py-2.5 text-sm font-medium transition-colors",
+                            role === option.value ? "bg-ink text-paper" : "text-ink/60 hover:text-ink",
+                          )}
                         >
-                          <RefreshCw className="h-3 w-3" />
-                          <span>Register Another Trader</span>
+                          {option.label}
                         </button>
+                      ))}
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="btn-primary inline-flex items-center justify-center gap-2 !px-7 !py-3.5 text-sm disabled:opacity-60"
+                    >
+                      {submitting ? "Joining…" : "Join the waitlist"}
+                      {!submitting && <ArrowRight className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <div aria-live="polite" className="mt-4 min-h-5 text-center text-sm">
+                    {submitError ? (
+                      <span className="text-state-error">{submitError}</span>
+                    ) : alreadyJoined ? (
+                      <span className="text-ink">You&apos;re already on the list. Check your inbox for your place and invite link.</span>
+                    ) : (
+                      <span className="font-mono text-caption text-ink/50">Free to join · {slotsLine}</span>
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
 
-                        <Link
-                          href="/pricing"
-                          className="font-mono text-meta uppercase tracking-wider text-accent-orange font-bold hover:underline inline-flex items-center gap-1"
-                        >
-                          <span>Preview Fee Calculator</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </Link>
-                      </div>
+          <div className="mx-auto mt-20 max-w-6xl sm:mt-28">
+            <EscrowBench />
+          </div>
+        </section>
+
+        {/* 2. Problem */}
+        <section className="border-t border-ink-faint px-5 py-24 sm:px-8 sm:py-32">
+          <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1fr_1.15fr] lg:gap-20">
+            <div>
+              <h2 className="font-primary text-4xl font-semibold leading-[1.05] tracking-[-0.04em] sm:text-5xl lg:text-[2.7rem]">
+                Someone has to go first.
+                <span className="block text-ink/35">That&apos;s where it goes wrong.</span>
+              </h2>
+              <ul className="mt-12 space-y-7">
+                {PROBLEMS.map((item, index) => (
+                  <li key={item.title} className="flex gap-5">
+                    <span className="pt-0.5 font-mono text-caption tabular-nums text-ink/40">0{index + 1}</span>
+                    <div>
+                      <p className="font-primary text-lg font-semibold tracking-[-0.02em]">{item.title}</p>
+                      <p className="mt-1 text-ink-medium">{item.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <BalanceScale />
+          </div>
+        </section>
+
+        {/* 3. FAQ */}
+        <section className="border-t border-ink-faint px-5 py-24 sm:px-8 sm:py-32">
+          <div className="mx-auto max-w-3xl">
+            <h2 className="text-center font-primary text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Questions</h2>
+            <div className="mt-14 border-t border-ink-faint">
+              {FAQS.map((item, index) => {
+                const open = openFaq === index;
+                return (
+                  <div key={item.q} className="border-b border-ink-faint">
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      aria-controls={`faq-${index}`}
+                      onClick={() => setOpenFaq(open ? null : index)}
+                      className="flex w-full items-center justify-between gap-6 py-6 text-left"
+                    >
+                      <span className="font-primary text-lg font-medium tracking-[-0.02em] sm:text-xl">{item.q}</span>
+                      <Plus className={cn("h-5 w-5 shrink-0 text-ink/50 transition-transform duration-300", open && "rotate-45")} />
+                    </button>
+                    <div
+                      id={`faq-${index}`}
+                      className={cn("grid transition-[grid-template-rows] duration-300 ease-out", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+                    >
+                      <p className="overflow-hidden pr-10 leading-relaxed text-ink-medium">
+                        <span className="block pb-6">{item.a}</span>
+                      </p>
                     </div>
                   </div>
-                )}
-              </div>
+                );
+              })}
             </div>
           </div>
         </section>
 
-        {/* ===================================================================
-            3. THE BUSINESS MODEL LEDGER: WHY SCROWPOINT REPLACES DIRECT P2P
-            =================================================================== */}
-        <section className="border-b border-ink-faint py-16 sm:py-24 bg-paper">
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div>
-                <span className="label block mb-3">Market Problem vs. Custodial Protocol</span>
-                <h2 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink leading-none uppercase">
-                  UNPROTECTED P2P VS. SCROWPOINT CUSTODY<span className="text-accent-orange">.</span>
-                </h2>
-              </div>
-              <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-md">
-                Click through the 4 trade stages below to see how Scrowpoint protects each step compared to direct WhatsApp or classified transfers.
-              </p>
-            </div>
-
-            <ProtocolComparisonWidget />
-          </div>
-        </section>
-
-        {/* ===================================================================
-            5. FOUNDING COHORT FAQ LEDGER
-            =================================================================== */}
-        <section className="py-16 sm:py-24 bg-paper">
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
-              <div>
-                <span className="label block mb-3">Protocol Clarifications</span>
-                <h2 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                  FOUNDING WAITLIST &amp; ESCROW FAQ<span className="text-accent-orange">.</span>
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={scrollToForm}
-                className="btn-primary self-start md:self-auto text-xs uppercase tracking-wider inline-flex items-center gap-2"
-              >
-                <span>Claim Your 0% Fee Slot</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+        {/* 4. Call to action */}
+        <section className="border-t border-ink-faint px-5 py-28 text-center sm:px-8 sm:py-40">
+          <h2 className="font-primary text-5xl font-semibold leading-[1.02] tracking-[-0.045em] sm:text-7xl">
+            Be first in line.
+            <span className="block text-ink/35">{place ? "You're in." : slotsLine.charAt(0).toUpperCase() + slotsLine.slice(1) + "."}</span>
+          </h2>
+          <div className="mt-12">
+            {place ? (
+              <button type="button" onClick={copyInvite} className="btn-primary inline-flex items-center gap-2 !px-7 !py-3.5 text-sm">
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copied ? "Link copied" : "Copy your invite link"}
               </button>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {WAITLIST_FAQS.map((faq) => (
-                <div
-                  key={faq.index}
-                  className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-3 rounded-card"
-                >
-                  <span className="label block text-accent-orange !opacity-100">
-                    [FAQ {faq.index}]
-                  </span>
-                  <h4 className="font-primary text-lg sm:text-xl font-bold tracking-[-0.03em] text-ink">
-                    {faq.question}
-                  </h4>
-                  <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                    {faq.answer}
-                  </p>
-                </div>
-              ))}
-            </div>
+            ) : (
+              <button type="button" onClick={toForm} className="btn-primary inline-flex items-center gap-2 !px-7 !py-3.5 text-sm">
+                Join the waitlist
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </section>
       </main>
 
-      {/* =====================================================================
-          6. VARIATION 7 EDITORIAL FOOTER
-          ===================================================================== */}
-      <footer className="border-t border-ink-faint bg-paper py-12">
-        <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
-          {/* Top Compliance Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-8 border-b border-ink-faint">
-            <div className="flex items-center gap-3">
-              <span className="font-primary text-xl font-extrabold tracking-[-0.05em] text-ink">
-                SCROWPOINT<span className="text-accent-orange">.</span>
-              </span>
-              <span className="text-ink/25">•</span>
-              <span className="label">P2P Gadget Escrow Engine</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-6 font-mono text-meta uppercase tracking-wider text-ink/75">
-              <span className="flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-trust" />
-                <span>Paystack Segregated Custody</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Fingerprint className="h-4 w-4 text-accent-orange" />
-                <span>SmileID Biometric KYC</span>
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Lock className="h-4 w-4 text-ink" />
-                <span>48H Hardware Audit SLA</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Bottom Copyright & Desk Links */}
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-            <div className="label">
-              © {new Date().getFullYear()} Scrowpoint Technologies Limited. All rights reserved.
-            </div>
-
-            <div className="flex flex-wrap items-center gap-6 font-mono text-meta uppercase tracking-wider">
-              <Link href="/pricing" className="text-ink/70 hover:text-ink transition-colors">
-                Fee Calculator
-              </Link>
-              <Link href="/trust-and-safety" className="text-ink/70 hover:text-ink transition-colors">
-                Trust &amp; Safety
-              </Link>
-              <a
-                href="mailto:early@scrowpoint.com?subject=Founding%20Cohort%2001%20Inquiry"
-                className="text-ink/70 hover:text-ink transition-colors inline-flex items-center gap-1"
-              >
-                <Mail className="h-3.5 w-3.5" />
-                <span>early@scrowpoint.com</span>
-              </a>
-            </div>
-          </div>
+      <footer className="border-t border-ink-faint px-5 py-10 sm:px-8">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 font-mono text-caption text-ink/50 sm:flex-row">
+          <span className="order-3 sm:order-1">© {new Date().getFullYear()} Scrowpoint</span>
+          <ul aria-label="Scrowpoint on social media" className="order-1 flex items-center gap-1 sm:order-2">
+            {SOCIAL_LINKS.map(({ label, url, icon: Icon }) => (
+              <li key={label}>
+                {url ? (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={label}
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-ink/55 transition-colors hover:bg-ink/5 hover:text-ink"
+                  >
+                    <Icon className="h-[18px] w-[18px]" stroke={1.6} />
+                  </a>
+                ) : (
+                  <span title={`${label}: coming soon`} className="flex h-10 w-10 items-center justify-center text-ink/30">
+                    <Icon className="h-[18px] w-[18px]" stroke={1.6} />
+                    <span className="sr-only">{label} (coming soon)</span>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <nav className="order-2 flex gap-6 sm:order-3">
+            <Link href="/legal/privacy" className="hover:text-ink">Privacy</Link>
+            <Link href="/legal/terms" className="hover:text-ink">Terms</Link>
+            <Link href="/" className="hover:text-ink">Home</Link>
+          </nav>
         </div>
       </footer>
+    </div>
+  );
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  error,
+  type = "text",
+  autoComplete,
+  inputRef,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  type?: string;
+  autoComplete?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
+}) {
+  return (
+    <label className="block">
+      <span className="sr-only">{label}</span>
+      <input
+        ref={inputRef}
+        type={type}
+        autoComplete={autoComplete}
+        placeholder={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={Boolean(error)}
+        className={cn(
+          "w-full rounded-full border bg-surface px-5 py-3.5 text-base text-ink outline-none transition-colors placeholder:text-ink/40 focus:border-ink",
+          error ? "border-state-error" : "border-ink-faint",
+        )}
+      />
+      {error && <span className="mt-1.5 block pl-5 text-sm text-state-error">{error}</span>}
+    </label>
+  );
+}
+
+function JoinedCard({
+  place,
+  inviteUrl,
+  copied,
+  onCopy,
+  whatsappUrl,
+}: {
+  place: SavedPlace;
+  inviteUrl: string;
+  copied: boolean;
+  onCopy: () => void;
+  whatsappUrl: string;
+}) {
+  return (
+    <div className="border border-ink-faint bg-surface px-6 py-8 text-center sm:px-10">
+      <p className="font-mono text-caption uppercase tracking-[0.14em] text-trust-strong">You&apos;re on the list</p>
+      {place.queuePosition > 0 && (
+        <p className="mt-4 font-primary text-6xl font-semibold tracking-[-0.05em]">
+          #{place.queuePosition}
+        </p>
+      )}
+      <p className="mx-auto mt-3 max-w-sm text-ink-medium">
+        {place.firstName ? `${place.firstName}, every` : "Every"} friend who joins with your link moves you up.
+        {place.referralCount > 0 && ` ${place.referralCount} so far.`}
+      </p>
+      <div className="mt-6 flex items-center gap-2 rounded-full border border-ink-faint bg-paper p-1 pl-5">
+        <span className="min-w-0 flex-1 truncate text-left font-mono text-caption text-ink/70">{inviteUrl.replace(/^https?:\/\//, "")}</span>
+        <button type="button" onClick={onCopy} className="btn-primary inline-flex items-center gap-1.5 !px-4 !py-2 text-sm">
+          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-sm font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
+        Share on WhatsApp
+      </a>
     </div>
   );
 }

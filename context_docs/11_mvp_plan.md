@@ -1,9 +1,10 @@
 # Scrowpoint MVP plan
 
-Draft for review (6 Dec 2026). Once agreed, each line becomes an issue on the
-GitHub Project board and this file links to it. Status comes from a code audit
-of the frontend and the Go API; items marked "audit" should be re-checked when
-picked up.
+Agreed 6 Dec 2026. Progress is tracked on the private GitHub Project board
+(https://github.com/users/devgotech/projects/3), one card per line below, grouped
+by the "MVP stage" field. The cards are private drafts rather than repo issues
+because this repository is public. The board is the live status; this file is
+the starting audit of the frontend and the Go API.
 
 Status: **Done** = built and wired end to end · **Partial** = built, but a piece
 is missing or fake · **Missing** = not built.
@@ -18,7 +19,7 @@ Goal: a page we can share publicly, with honest numbers and a confirmation email
 | W2 | Stop the public lookup of anyone's waitlist entry | Done | `GET /api/waitlist/status?email=` returns that person's name, phone, city and referral code to anyone. |
 | W3 | Send the "You're on the waitlist" email | Done | The template exists; nothing sends it. |
 | W4 | Admin view and CSV export of the waitlist | Done | No way to see who signed up. |
-| W5 | Redesign the waitlist page: less text, anatomy illustrations | Partial | Current page is ~1,200 lines, text-heavy. Needs design references first. |
+| W5 | Redesign the waitlist page: less text, anatomy illustrations | Done | Hero, problem, FAQ and call to action with two animated figures. Plan: `12_waitlist_redesign.md`. |
 | W6 | Referral and founding-cohort emails | Missing | Templates only. Can wait until we invite the first group. |
 
 ## Milestone 1: The money flow works for real
