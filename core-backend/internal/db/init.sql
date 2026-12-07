@@ -123,6 +123,7 @@ CREATE TABLE orders (
     total_amount NUMERIC(12, 2) NOT NULL,
     currency VARCHAR(10) NOT NULL DEFAULT 'NGN',
     inspection_expires_at TIMESTAMPTZ,
+    inspection_reminder_sent_at TIMESTAMPTZ,
     shipping_label_url TEXT,
     tracking_number VARCHAR(100),
     tracking_carrier VARCHAR(100),

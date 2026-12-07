@@ -17,6 +17,7 @@ import (
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
 	"core-backend/internal/db"
+	"core-backend/internal/notify"
 	"core-backend/internal/services"
 	"core-backend/internal/workers"
 )
@@ -102,6 +103,14 @@ func main() {
 	// Email log: per-category send counts and recent sends (masked), persisted
 	// with the other state and readable at GET /api/admin/email-stats.
 	emailLog := services.NewEmailLog()
+
+	// Order and payout emails: the services report events and the notifier
+	// emails the buyer or seller in the background.
+	events := services.NewEvents()
+	orderService.SetEvents(events)
+	escrowService.SetEvents(events)
+	paymentService.SetEvents(events)
+	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).Handle)
 	persistentServices := services.PersistentServices{
 		EmailLog:      emailLog,
 		Auth:          authService,
@@ -217,7 +226,7 @@ func main() {
 	mediaHandler := handlers.NewMediaHandler()
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)
-	waitlistHandler := handlers.NewWaitlistHandler(waitlistService)
+	waitlistHandler := handlers.NewWaitlistHandler(waitlistService).WithMailer(authHandler)
 	supportHandler := handlers.NewSupportHandler(supportService).WithMailer(authHandler)
 
 	router := api.NewRouter(

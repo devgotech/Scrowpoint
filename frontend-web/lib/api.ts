@@ -288,6 +288,16 @@ export interface KYCStatusDTO {
   rejectionReason?: string;
   /** not_started | awaiting_result | in_review | approved | rejected */
   stage?: string;
+  /** Smile ID sandbox only: test identities the tester can choose from. */
+  sandboxOutcomes?: SandboxOutcomeDTO[];
+}
+
+/** A Smile ID sandbox test identity and the result it always produces. */
+export interface SandboxOutcomeDTO {
+  key: string;
+  label: string;
+  result: string;
+  name: string;
 }
 
 export const kycApi = {
@@ -311,7 +321,8 @@ export const kycApi = {
       body: JSON.stringify({ sessionId, smileJobId }),
     }),
 
-  startSmileIDSession: () =>
+  /** sandboxOutcome picks a Smile ID test identity; ignored in production. */
+  startSmileIDSession: (sandboxOutcome?: string) =>
     apiFetch<{
       token: string;
       environment: "sandbox" | "production";
@@ -330,68 +341,142 @@ export const kycApi = {
       themeColor: string;
     }>("/api/kyc/smile/session", {
       method: "POST",
+      body: JSON.stringify(sandboxOutcome ? { sandboxOutcome } : {}),
     }),
 };
 
 // ============================================================================
 // 3. MARKETPLACE LISTINGS & IMEI DIAGNOSTICS API
 // ============================================================================
+/** A listing photo or other media item, as the Go backend returns it. */
+export interface ListingMediaDTO {
+  id: string;
+  listingId: string;
+  mediaUrl: string;
+  mediaType: string;
+  sortOrder: number;
+}
+
+/** What buyers see about a seller (never contact details). */
+export interface PublicSellerDTO {
+  id: string;
+  displayName: string;
+  verified: boolean;
+  ratingAvg: number;
+  ratingCount: number;
+  memberSince: string;
+}
+
+/**
+ * A listing as the Go backend returns it (`db.Listing`). Prices are in naira.
+ * Public responses leave out `imei` and show only `imeiLast4`.
+ */
 export interface BackendListingDTO {
   id: string;
-  seller_id: string;
-  seller_name?: string;
-  title: string;
+  sellerId: string;
   category: string;
-  condition_grade: string;
-  price_kobo: number;
-  imei_or_serial?: string;
-  imei_verified?: boolean;
-  battery_health?: number;
-  storage_capacity?: string;
-  color?: string;
-  location_city?: string;
-  location_state?: string;
+  brand: string;
+  model: string;
+  sku: string;
+  condition: "mint" | "good" | "fair" | "salvage";
+  price: number;
+  currency: string;
+  escrowTerms?: string;
   description?: string;
-  image_urls?: string[];
-  status?: string;
-  created_at?: string;
+  storage?: string;
+  color?: string;
+  batteryHealth?: number;
+  imei?: string;
+  imeiLast4?: string;
+  imeiVerified?: boolean;
+  locationCity?: string;
+  locationState?: string;
+  status: "draft" | "live" | "locked" | "sold" | "delisted" | string;
+  fulfillmentMethod?: string;
+  media?: ListingMediaDTO[];
+  seller?: PublicSellerDTO;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/** Fields a seller sets on their draft (`POST /api/listings/draft`). */
+export interface ListingDraftInput {
+  category?: string;
+  brand?: string;
+  model?: string;
+  storage?: string;
+  color?: string;
+  condition?: "mint" | "good" | "fair";
+  /** Asking price in naira. */
+  price?: number;
+  currency?: string;
+  description?: string;
+  batteryHealth?: number;
+  imei?: string;
+  locationCity?: string;
+  locationState?: string;
+}
+
+interface PaginatedDTO<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
 }
 
 export const listingsApi = {
-  list: (params?: {
+  /** Live listings, newest first. */
+  list: async (params?: {
     category?: string;
     condition?: string;
     search?: string;
-    role?: "seller" | "buyer";
+    page?: number;
+    limit?: number;
   }) => {
     const qs = new URLSearchParams();
     if (params?.category && params.category !== "all") qs.set("category", params.category);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
     if (params?.search) qs.set("search", params.search);
-    if (params?.role) qs.set("role", params.role);
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
-    return apiFetch<BackendListingDTO[]>(`/api/listings${query ? `?${query}` : ""}`);
+    const result = await apiFetch<PaginatedDTO<BackendListingDTO>>(
+      `/api/listings${query ? `?${query}` : ""}`
+    );
+    return { ...result, data: result.data?.items ?? null };
   },
+
+  /** The signed-in seller's own listings. */
+  mine: () => apiFetch<BackendListingDTO[]>("/api/listings/my-listings"),
 
   getById: (id: string) => apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}`),
 
-  create: (payload: {
-    title: string;
-    category: string;
-    condition_grade: string;
-    price_kobo: number;
-    imei_or_serial: string;
-    battery_health?: number;
-    storage_capacity?: string;
-    color?: string;
-    location_city: string;
-    location_state: string;
-    description: string;
-    image_urls: string[];
-  }) =>
+  /** The seller's draft, created on first use; it keeps its photos between visits. */
+  getDraft: () => apiFetch<BackendListingDTO>("/api/listings/draft"),
+
+  updateDraft: (input: ListingDraftInput) =>
+    apiFetch<BackendListingDTO>("/api/listings/draft", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  /** Attach a photo uploaded with `uploadToPresignedUrl(..., { purpose: "listing_photo" })`. */
+  addDraftPhoto: (mediaUrl: string) =>
+    apiFetch<ListingMediaDTO>("/api/listings/draft/media", {
+      method: "POST",
+      body: JSON.stringify({ mediaUrl, mediaType: "photo" }),
+    }),
+
+  removeDraftMedia: (mediaId: string) =>
+    apiFetch<{ message: string }>(`/api/listings/draft/media/${encodeURIComponent(mediaId)}`, {
+      method: "DELETE",
+    }),
+
+  /** Publish the draft. Needs photos, brand, model, price, IMEI, city and an approved identity check. */
+  publish: () =>
     apiFetch<BackendListingDTO>("/api/listings", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: "{}",
     }),
 
   verifyImei: (payload: { imei_or_serial: string; category?: string; brand?: string }) =>
@@ -431,7 +516,18 @@ export interface BackendOrderDTO {
   shipping_address?: string;
   inspection_expires_at?: string;
   created_at?: string;
+  // Fields as the Go API sends them (camelCase).
+  buyerId?: string;
+  escrowState?: string;
+  trackingNumber?: string;
+  trackingCarrier?: string;
+  listing?: { sellerId?: string };
 }
+
+/** Limits enforced by POST /api/orders/{id}/ship. */
+export const SHIP_CARRIER_MAX_LENGTH = 60;
+export const SHIP_TRACKING_MAX_LENGTH = 64;
+export const SHIP_TRACKING_PATTERN = /^[A-Za-z0-9 _/.-]+$/;
 
 export interface EscrowLedgerEntryDTO {
   id: string;
@@ -459,7 +555,8 @@ export const ordersApi = {
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 
-  ship: (id: string, payload: { courier_name: string; tracking_number: string; waybill_photo_url?: string }) =>
+  /** Seller only: add courier and tracking to a paid order (funds_held → in_transit). */
+  ship: (id: string, payload: { carrier: string; trackingNumber: string }) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -670,6 +767,24 @@ export interface PendingStaffInvitationDTO {
   expiresAt: string;
 }
 
+/** One waitlist sign-up, as admins see it (GET /api/admin/waitlist). */
+export interface WaitlistEntryDTO {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  role: string;
+  city: string;
+  favoriteGadgets: string[] | null;
+  monthlyVolume: string;
+  referralCode: string;
+  referredBy?: string;
+  referralCount: number;
+  queuePosition: number;
+  priorityUnlocked: boolean;
+  createdAt: string;
+}
+
 export interface PendingKYCReviewDTO {
   id: string;
   userId: string;
@@ -749,6 +864,9 @@ export const adminApi = {
         body: JSON.stringify(payload),
       }
     ),
+
+  /** Admin only: every waitlist sign-up, oldest first. */
+  listWaitlist: () => apiFetch<{ entries: WaitlistEntryDTO[]; total: number }>("/api/admin/waitlist"),
 
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
@@ -1026,17 +1144,39 @@ export interface SupportTicketDTO {
   signedIn: boolean;
   waitingSince?: string;
   closedAt?: string;
+  /** Who ended the chat. */
+  closedBy?: "customer" | "staff";
   createdAt: string;
   updatedAt: string;
-  /** Staff only: who replied, closed or reopened, oldest first. */
+  /** Staff only: the agent answering this ticket (only they can reply). */
+  assignedTo?: string;
+  assignedName?: string;
+  assignedAt?: string;
+  /** The customer's 1–5 rating once the chat ended. */
+  rating?: number;
+  ratingComment?: string;
+  ratedAt?: string;
+  /** Staff only: the agent the rating counts for. */
+  ratedStaffId?: string;
+  ratedStaffName?: string;
+  /** Staff only: what staff and the customer did on the ticket, oldest first. */
   activity?: SupportTicketEventDTO[];
 }
 
 export interface SupportTicketEventDTO {
   at: string;
+  /** Empty for things the customer did (ended or rated the chat). */
+  staffId?: string;
+  staffName: string;
+  action: string;
+}
+
+export interface SupportAgentRatingDTO {
   staffId: string;
   staffName: string;
-  action: "replied" | "closed" | "reopened";
+  count: number;
+  average: number;
+  recent: { ticketNumber: string; rating: number; comment?: string; ratedAt: string }[];
 }
 
 export interface SupportMessageDTO {
@@ -1078,6 +1218,17 @@ export const supportApi = {
 
   sendMessage: (input: { sessionId: string; text: string; userEmail?: string; userName?: string }) =>
     apiFetch<SupportExchangeDTO>("/api/support/messages", { method: "POST", body: JSON.stringify(input) }),
+
+  /** The customer ends their chat. */
+  endConversation: (sessionId: string) =>
+    apiFetch<{ ticket: SupportTicketDTO }>("/api/support/conversation/end", { method: "POST", body: JSON.stringify({ sessionId }) }),
+
+  /** Rates an ended chat, 1–5. Rating again replaces it. */
+  rate: (sessionId: string, rating: number, comment?: string) =>
+    apiFetch<{ ticket: SupportTicketDTO }>("/api/support/rating", {
+      method: "POST",
+      body: JSON.stringify({ sessionId, rating, comment }),
+    }),
 };
 
 export const adminSupportApi = {
@@ -1101,4 +1252,15 @@ export const adminSupportApi = {
       `/api/admin/support/tickets/${encodeURIComponent(ticketNumber)}/status`,
       { method: "POST", body: JSON.stringify({ status }) }
     ),
+
+  /** "claim" assigns the ticket to you (taking it over from another agent); "release" unassigns it. */
+  assign: (ticketNumber: string, action: "claim" | "release") =>
+    apiFetch<{ ticket: SupportTicketDTO }>(
+      `/api/admin/support/tickets/${encodeURIComponent(ticketNumber)}/assign`,
+      { method: "POST", body: JSON.stringify({ action }) }
+    ),
+
+  /** Customer ratings per agent. Admins get everyone; support agents get their own. */
+  ratings: () =>
+    apiFetch<{ agents: SupportAgentRatingDTO[]; all: boolean }>("/api/admin/support/ratings", { cache: "no-store" }),
 };

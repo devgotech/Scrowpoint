@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, LifeBuoy, Scale } from "lucide-react";
+import { ArrowLeft, CheckCircle2, LifeBuoy, ListChecks, Scale } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -45,6 +45,8 @@ export default function AdminDashboardPage({
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
   const [openSupportTickets, setOpenSupportTickets] = useState<number | null>(null);
+  // Bumped after each invitation so the staff list reloads and shows it.
+  const [staffRefresh, setStaffRefresh] = useState(0);
 
   // Sample rows appear only when the backend is unreachable (offline previews).
   // A real response, even an empty one, always wins: mediators only receive
@@ -213,9 +215,22 @@ export default function AdminDashboardPage({
             </Link>
           )}
 
-          {isAdmin && <MediatorInvitationPanel />}
+          {isAdmin && (
+            <Link
+              href="/admin/waitlist"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <ListChecks className="h-4 w-4 text-trust-strong" />
+                Waitlist
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
 
-          {isAdmin && <StaffManagementPanel />}
+          {isAdmin && <MediatorInvitationPanel onInvited={() => setStaffRefresh((n) => n + 1)} />}
+
+          {isAdmin && <StaffManagementPanel refreshKey={staffRefresh} />}
 
           {isAdmin && (
             <KYCManualApprovalQueue

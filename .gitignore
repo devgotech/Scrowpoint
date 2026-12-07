@@ -24,3 +24,6 @@ desktop.ini
 *.log
 .neon
 node_modules/
+
+# Email illustration build output (tools/email-art/README.md)
+tools/email-art/out/

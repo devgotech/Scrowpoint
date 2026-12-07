@@ -18,12 +18,10 @@ export interface IdTypeRule {
   needsDob: boolean;
 }
 
-// Smile ID ID types for Nigeria. Only those enabled on our account are shown
-// (see SMILE_ID_ID_SELECTION on the verify page).
+// Smile ID's Biometric KYC ID types for Nigeria (docs.usesmileid.com,
+// ID coverage → Nigeria). Only those enabled on our account are shown.
 export const NG_ID_TYPE_RULES: Record<string, IdTypeRule> = {
   NIN_V2: { label: "National Identification Number (NIN)", pattern: /^\d{11}$/, hint: "11 digits", maxLength: 11, numeric: true, needsDob: false },
-  // Smile ID's older type: 10 digits plus date of birth. Not a NIN.
-  NATIONAL_ID: { label: "National ID (older format)", pattern: /^\d{10}$/, hint: "10 digits", maxLength: 10, numeric: true, needsDob: true },
   NIN_SLIP: { label: "NIN slip", pattern: /^\d{11}$/, hint: "11 digits", maxLength: 11, numeric: true, needsDob: false },
   V_NIN: { label: "Virtual NIN", pattern: /^[A-Za-z0-9]{16}$/, hint: "16 letters and numbers", maxLength: 16, numeric: false, needsDob: false },
   BVN: { label: "Bank Verification Number (BVN)", pattern: /^\d{11}$/, hint: "11 digits", maxLength: 11, numeric: true, needsDob: false },

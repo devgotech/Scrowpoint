@@ -264,18 +264,82 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 
 func TestWaitlistHandlerJoinAndStatus(t *testing.T) {
 	service := services.NewWaitlistService()
-	handler := NewWaitlistHandler(service)
+	mailer := &recordingMailer{}
+	handler := NewWaitlistHandler(service).WithMailer(mailer)
+	handler.dispatch = func(send func()) { send() }
 
-	assertHandlerStatus(t, performHandlerRequest(handler.HandleWaitlist, http.MethodGet, "/api/waitlist?email=chidi@scrowpoint.com", ""), http.StatusOK)
+	assertHandlerStatus(t, performHandlerRequest(handler.HandleWaitlist, http.MethodGet, "/api/waitlist", ""), http.StatusOK)
 	assertHandlerStatus(t, performHandlerRequest(handler.HandleWaitlist, http.MethodPut, "/api/waitlist", ""), http.StatusMethodNotAllowed)
 	assertHandlerStatus(t, performHandlerRequest(handler.HandleWaitlist, http.MethodPost, "/api/waitlist", "{"), http.StatusBadRequest)
 
 	joined := performHandlerRequest(handler.HandleWaitlist, http.MethodPost, "/api/waitlist",
-		`{"fullName":"New User","email":"new-user@example.com"}`)
+		`{"fullName":"New User","email":"new-user@example.com","phone":"+2348011112222"}`)
 	assertHandlerStatus(t, joined, http.StatusCreated)
-	assertHandlerStatus(t, performHandlerRequest(handler.GetWaitlistStatus, http.MethodGet,
-		"/api/waitlist/status?email=new-user@example.com", ""), http.StatusOK)
+	if body := joined.Body.String(); strings.Contains(body, "new-user@example.com") || strings.Contains(body, "2348011112222") {
+		t.Fatalf("join response leaks contact details: %s", body)
+	}
+	if len(mailer.sent) != 1 || mailer.sent[0].To != "new-user@example.com" || mailer.sent[0].Template != "waitlist_confirmed" {
+		t.Fatalf("confirmation email = %+v", mailer.sent)
+	}
+	code := service.ListEntries(context.Background())[0].ReferralCode
+	if !strings.Contains(mailer.sent[0].HTML+mailer.sent[0].Body, code) {
+		t.Fatal("confirmation email has no invite link")
+	}
+
+	// Joining again with the same address reveals nothing and re-sends the
+	// email at most once a day.
+	for i := 0; i < 2; i++ {
+		again := performHandlerRequest(handler.HandleWaitlist, http.MethodPost, "/api/waitlist",
+			`{"fullName":"Someone Else","email":"NEW-USER@example.com"}`)
+		assertHandlerStatus(t, again, http.StatusOK)
+		if body := again.Body.String(); !strings.Contains(body, `"alreadyJoined":true`) || strings.Contains(body, code) || strings.Contains(body, "New") {
+			t.Fatalf("repeat join response = %s", body)
+		}
+	}
+	if len(mailer.sent) != 2 {
+		t.Fatalf("repeat joins sent %d emails, want 2 in total", len(mailer.sent))
+	}
+
+	// Looking up by email no longer returns anyone's entry.
+	byEmail := performHandlerRequest(handler.GetWaitlistStatus, http.MethodGet, "/api/waitlist/status?email=new-user@example.com", "")
+	assertHandlerStatus(t, byEmail, http.StatusOK)
+	if strings.Contains(byEmail.Body.String(), `"entry"`) {
+		t.Fatalf("status by email returned an entry: %s", byEmail.Body.String())
+	}
+	byCode := performHandlerRequest(handler.GetWaitlistStatus, http.MethodGet, "/api/waitlist/status?code="+code, "")
+	assertHandlerStatus(t, byCode, http.StatusOK)
+	if body := byCode.Body.String(); !strings.Contains(body, `"firstName":"New"`) || strings.Contains(body, "example.com") || !strings.Contains(body, `"claimedSlots":1`) {
+		t.Fatalf("status by code = %s", body)
+	}
 	assertHandlerStatus(t, performHandlerRequest(handler.GetWaitlistStatus, http.MethodPost, "/api/waitlist/status", ""), http.StatusMethodNotAllowed)
+}
+
+func TestWaitlistAdminListAndCSV(t *testing.T) {
+	service := services.NewWaitlistService()
+	handler := NewWaitlistHandler(service)
+	for _, body := range []string{
+		`{"fullName":"Ada Obi","email":"ada@example.com","city":"Lagos","favoriteGadgets":["Phones","Laptops"]}`,
+		`{"fullName":"=HYPERLINK(\"http://x\")","email":"tricky@example.com"}`,
+	} {
+		assertHandlerStatus(t, performHandlerRequest(handler.HandleWaitlist, http.MethodPost, "/api/waitlist", body), http.StatusCreated)
+	}
+
+	list := performHandlerRequest(handler.AdminList, http.MethodGet, "/api/admin/waitlist", "")
+	assertHandlerStatus(t, list, http.StatusOK)
+	if body := list.Body.String(); !strings.Contains(body, "ada@example.com") || !strings.Contains(body, `"total":2`) {
+		t.Fatalf("admin list = %s", body)
+	}
+
+	export := performHandlerRequest(handler.AdminExportCSV, http.MethodGet, "/api/admin/waitlist/export", "")
+	assertHandlerStatus(t, export, http.StatusOK)
+	csvText := export.Body.String()
+	if !strings.Contains(export.Header().Get("Content-Type"), "text/csv") || !strings.Contains(csvText, "ada@example.com") || !strings.Contains(csvText, "Phones; Laptops") {
+		t.Fatalf("csv export = %q", csvText)
+	}
+	if !strings.Contains(csvText, `'=HYPERLINK`) {
+		t.Fatalf("csv export did not neutralise a formula: %q", csvText)
+	}
+	assertHandlerStatus(t, performHandlerRequest(handler.AdminList, http.MethodPost, "/api/admin/waitlist", ""), http.StatusMethodNotAllowed)
 }
 
 func TestNotificationHandlerRoutes(t *testing.T) {
@@ -320,14 +384,16 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
 	}
-	handler := NewListingHandler(services.NewListingService(auth))
+	listingService := services.NewListingService(auth)
+	listingService.MediaBaseURL = "https://cdn.example.test"
+	handler := NewListingHandler(listingService)
 
 	recorder := httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/draft", nil), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft",
-		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN"}`)), seller.ID)
+		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft", strings.NewReader("{")), seller.ID)
@@ -338,7 +404,7 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 
 	recorder = httptest.NewRecorder()
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media",
-		strings.NewReader(`{"mediaUrl":"https://cdn.example.test/phone.webp","mediaType":"photo"}`)), seller.ID)
+		strings.NewReader(`{"mediaUrl":"https://cdn.example.test/listing_photos/`+seller.ID.String()+`/`+uuid.NewString()+`.jpg","mediaType":"photo"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media", strings.NewReader("{")), seller.ID)
@@ -378,6 +444,7 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 		t.Fatalf("SignUp: %v", err)
 	}
 	service := services.NewListingService(auth)
+	service.MediaBaseURL = "https://cdn.example.test"
 	listing := &db.Listing{
 		ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive,
 		Brand: "Apple", Model: "iPhone", Price: 100000, Currency: "NGN",
@@ -432,7 +499,7 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 	if _, err := service.GetOrCreateDraft(ctx, seller.ID); err != nil {
 		t.Fatalf("GetOrCreateDraft: %v", err)
 	}
-	media, err := service.AddDraftMedia(ctx, seller.ID, services.MediaUploadInput{MediaURL: "https://cdn.example.test/photo.png"})
+	media, err := service.AddDraftMedia(ctx, seller.ID, services.MediaUploadInput{MediaURL: "https://cdn.example.test/listing_photos/" + seller.ID.String() + "/" + uuid.NewString() + ".jpg"})
 	if err != nil {
 		t.Fatalf("AddDraftMedia: %v", err)
 	}

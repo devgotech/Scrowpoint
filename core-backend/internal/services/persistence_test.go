@@ -43,10 +43,11 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitlisted, _, err := waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Wait List", Email: "waitlist@example.com"})
+	joined, err := waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Wait List", Email: "waitlist@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitlisted := joined.Entry
 	ticket, err := support.CreateTicket(ctx, CreateSupportTicketInput{SessionID: "persist-session-0000000000001", InitialMessage: "Help"})
 	if err != nil {
 		t.Fatal(err)
@@ -141,10 +142,10 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if len(kyc2.Verifications[user.ID]) != 1 || second.Moderation.reportsByID[reportID] == nil {
 		t.Fatal("KYC or moderation state did not survive restore")
 	}
-	if status, err := second.Waitlist.GetStatus(ctx, waitlisted.Email, ""); err != nil || status.Entry == nil || status.Entry.ID != waitlisted.ID {
+	if status, err := second.Waitlist.GetStatus(ctx, waitlisted.ReferralCode); err != nil || status.Entry == nil || status.Entry.ReferralCode != waitlisted.ReferralCode || status.ClaimedSlots != 1 {
 		t.Fatalf("restored waitlist state = %v, %v", status, err)
 	}
-	if messages, _, err := second.Support.GetMessages(ctx, ticket.Ticket.SessionID); err != nil || len(messages) < 2 {
+	if messages, _, err := second.Support.GetMessages(ctx, ticket.Ticket.SessionID, ""); err != nil || len(messages) < 2 {
 		t.Fatalf("restored support messages = %v, %v", messages, err)
 	}
 }

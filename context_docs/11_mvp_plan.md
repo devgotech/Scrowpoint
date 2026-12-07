@@ -1,0 +1,97 @@
+# Scrowpoint MVP plan
+
+Agreed 6 Dec 2026. Progress is tracked on the private GitHub Project board
+(https://github.com/users/devgotech/projects/3), one card per line below, grouped
+by the "MVP stage" field. The cards are private drafts rather than repo issues
+because this repository is public. The board is the live status; this file is
+the starting audit of the frontend and the Go API.
+
+Status: **Done** = built and wired end to end · **Partial** = built, but a piece
+is missing or fake · **Missing** = not built.
+
+## Milestone 0: Waitlist launch (now)
+
+Goal: a page we can share publicly, with honest numbers and a confirmation email.
+
+| # | Item | Status | Why |
+|---|---|---|---|
+| W1 | Remove made-up waitlist numbers | Done | Production shows 384 of 500 places taken and four invented "recent sign-ups" (Tunde A., Chiamaka O., ...). They're hard-coded in `waitlist_service.go`, plus a seeded "Chidi Tech Hub" entry. |
+| W2 | Stop the public lookup of anyone's waitlist entry | Done | `GET /api/waitlist/status?email=` returns that person's name, phone, city and referral code to anyone. |
+| W3 | Send the "You're on the waitlist" email | Done | The template exists; nothing sends it. |
+| W4 | Admin view and CSV export of the waitlist | Done | No way to see who signed up. |
+| W5 | Redesign the waitlist page: less text, anatomy illustrations | Done | Hero, problem, FAQ and call to action with two animated figures. Plan: `12_waitlist_redesign.md`. |
+| W6 | Referral and founding-cohort emails | Missing | Templates only. Can wait until we invite the first group. |
+
+## Milestone 1: The money flow works for real
+
+Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
+
+| # | Item | Status | Why |
+|---|---|---|---|
+| M1 | Buyer confirms receipt | Broken | Website calls `/api/orders/{id}/confirm`, which doesn't exist; it then shows "completed" anyway with a fixed code. Inspection window and auto-release never start. |
+| M2 | Mark delivered so the inspection window starts | Broken | `deliver` exists in the API, never called by the website. |
+| M3 | Real payouts to sellers (Paystack transfers) | Stub | Payouts are marked "Completed" with a made-up reference; no money moves. |
+| M4 | Real refunds to buyers (Paystack refunds) | Partial | Dispute refunds and 50/50 splits only update the ledger. |
+| M5 | Escrow room shows the real order | Partial | Title, photo, price, names and the countdown are hard-coded. |
+| M6 | Seller dashboard shows real orders | Broken | Response-shape mismatch, so it always shows sample orders. |
+| M7 | Marketplace and listing page show only real listings | Partial | Mock gadgets are mixed in; unknown listing ids show a fake iPhone. |
+| M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
+| M9 | Check production data storage | Check | Data is kept in memory and saved as a snapshot to Neon; confirm it's safe under real load and restarts. |
+
+## Milestone 2: Trust, identity and admin
+
+| # | Item | Status | Why |
+|---|---|---|---|
+| T1 | Smile ID enables NIN, BVN, NIN slip, virtual NIN | Waiting on Smile ID | You need to ask them; both sandbox and production. |
+| T2 | Manual-review fallback when Smile ID can't start | Partial | `/api/kyc/submit` exists but the page never uses it; users get stuck. |
+| T3 | Admin KYC review shows the person's details and Smile ID result | Partial | Admins approve blind; reasons are fixed text; the row disappears even if approval fails. |
+| T4 | Tell users their identity result (email + in-app) | Partial | All five identity emails exist, none are sent. |
+| T5 | Admin user management (find, suspend, reinstate) | Missing | Website calls routes that don't exist; suspend exists with no screen. |
+| T6 | Handle user reports | Partial | API exists, no screens. |
+| T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Current results are guesses from number patterns. Needs a provider, or hide it for MVP. |
+| T8 | Payout queue for admins | Missing | Website calls `/api/admin/payouts`, which doesn't exist. |
+| T9 | Seller can respond to a dispute | Partial | API exists, no screen. |
+
+## Milestone 3: Account basics and polish
+
+| # | Item | Status | Why |
+|---|---|---|---|
+| P1 | Notifications page uses real data, read state updates | Partial | Page shows sample notifications; unread count never drops. |
+| P2 | Avatar change saves | Partial | Only changes the picture in the browser. |
+| P3 | Change password screen + "password changed" / "new sign-in" emails | Partial | API exists, no screen; emails unsent. |
+| P4 | Seller "My listings": edit, unpublish, delete | Partial | API exists, no screens. |
+| P5 | Saved items | Partial | Save button doesn't call the API. |
+| P6 | Cancel an unpaid order | Missing | |
+| P7 | Welcome email | Partial | Template only. |
+| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Partial | About 14 lines each now. |
+| P9 | Production email check (Resend) | Check | You're testing this on staging. |
+
+## Launch checklist
+
+| # | Item | Status |
+|---|---|---|
+| L1 | Paystack live keys and webhook on production | Check |
+| L2 | Smile ID production keys, callback URL, `SMILE_ID_ENVIRONMENT=production` | Check |
+| L3 | Photo variables on `scrowpoint-api` (production) | Check |
+| L4 | One real end-to-end trade on production (pay → ship → confirm → payout) | Missing |
+
+## After launch (not MVP)
+
+- Listing inspection video
+- Seller ratings and reviews
+- Return shipments in the website
+- Dispute appeals and sub-cases in the website
+- Active sessions list, link Google to an existing account, delete account
+- Admin dashboard summary, email stats, audit log
+- Emailed staff invitations
+- Media service (video thumbnails, photo checks)
+
+## Already done (for the record)
+
+Email sign-up and sign-in, email verification, password reset, Google and
+Facebook sign-in, two-step sign-in, account recovery, continue-on-phone for
+identity checks, profile details, email change, sell flow with photo upload to
+R2, Paystack checkout and payment webhook, escrow ledger and state machine,
+auto-release worker, seller marks shipped, buyer–seller chat, disputes with
+video evidence, admin dispute verdicts, payout bank accounts, staff roles and
+invites, support chat and help desk, email templates.

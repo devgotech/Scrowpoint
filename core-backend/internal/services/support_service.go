@@ -35,7 +35,19 @@ var (
 	ErrInvalidSupportSession  = errors.New("support session id must be 24-128 letters, numbers, '-' or '_'")
 	ErrSupportMessageRequired = errors.New("support message text is required")
 	ErrSupportMessageTooLong  = fmt.Errorf("support messages can be at most %d characters", maxSupportMessageLen)
+	// ErrSupportConversationClosed: the chat has ended; the customer starts a
+	// new one (staff can reopen it from the inbox).
+	ErrSupportConversationClosed = errors.New("this chat has ended; start a new chat to keep talking to us")
+	// ErrSupportConversationNotYours: the chat on this device belongs to a
+	// different account (or to a guest while someone is signed in).
+	ErrSupportConversationNotYours = errors.New("this chat belongs to another account; start a new chat")
+	// ErrSupportAssignedElsewhere: another agent is answering this ticket.
+	ErrSupportAssignedElsewhere = errors.New("another support agent is handling this ticket; take it over first")
+	ErrSupportRatingNotAllowed  = errors.New("you can rate a chat once it has ended")
+	ErrInvalidSupportRating     = fmt.Errorf("rating must be 1 to 5 and the comment at most %d characters", maxSupportRatingComment)
 )
+
+const maxSupportRatingComment = 1000
 
 type CreateSupportTicketInput struct {
 	SessionID      string `json:"sessionId"`
@@ -138,7 +150,12 @@ func customerCopy(m *db.SupportMessage) db.SupportMessage {
 // GetMessages returns a conversation for the customer who holds sessionID. A
 // conversation that hasn't started yet shows the welcome message, which is not
 // stored, so unknown session ids create nothing.
-func (s *SupportService) GetMessages(ctx context.Context, sessionID string) ([]db.SupportMessage, *db.SupportTicket, error) {
+//
+// viewerUserID is the signed-in user ("" for a guest). A conversation started
+// while signed in is shown only to that account, and a guest conversation only
+// while nobody is signed in, so a shared device never shows one person's chat
+// to another. Someone else's conversation looks like a fresh chat.
+func (s *SupportService) GetMessages(ctx context.Context, sessionID, viewerUserID string) ([]db.SupportMessage, *db.SupportTicket, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if !ValidSupportSessionID(sessionID) {
 		return nil, nil, ErrInvalidSupportSession
@@ -148,6 +165,9 @@ func (s *SupportService) GetMessages(ctx context.Context, sessionID string) ([]d
 
 	out := []db.SupportMessage{supportWelcome(sessionID)}
 	ticket := s.ticketsBySession[sessionID]
+	if ticket != nil && !supportViewerOwns(ticket, viewerUserID) {
+		return out, nil, nil
+	}
 	for _, m := range s.messagesBySession[sessionID] {
 		if ticket != nil && m.TicketID != "" && m.TicketID != ticket.TicketNumber {
 			continue
@@ -188,7 +208,7 @@ func (s *SupportService) CreateTicket(ctx context.Context, in CreateSupportTicke
 }
 
 // SendMessage adds a customer message, opening a ticket for the session if it
-// has none and reopening it if it was answered or closed.
+// has none. A closed chat is final for the customer: they start a new one.
 func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageInput) (*SupportExchangeResponse, error) {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
@@ -207,6 +227,16 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 
 	now := time.Now()
 	ticket, exists := s.ticketsBySession[sessionID]
+	viewer := ""
+	if in.SignedIn {
+		viewer = strings.TrimSpace(in.UserID)
+	}
+	if exists && !supportViewerOwns(ticket, viewer) {
+		return nil, ErrSupportConversationNotYours
+	}
+	if exists && ticket.Status == SupportStatusClosed {
+		return nil, ErrSupportConversationClosed
+	}
 	newTicket := !exists
 	if newTicket {
 		category := strings.TrimSpace(in.Category)
@@ -226,7 +256,7 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 		s.ticketsBySession[sessionID] = ticket
 	}
 
-	// A signed-in identity always wins; a guest can only fill in what is blank.
+	// The account's details stay current; a guest can only fill in what is blank.
 	if in.SignedIn {
 		ticket.SignedIn = true
 		ticket.UserID = strings.TrimSpace(in.UserID)
@@ -244,7 +274,6 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 		ticket.OrderID = strings.TrimSpace(in.OrderID)
 	}
 	ticket.Status = SupportStatusOpen
-	ticket.ClosedAt = nil
 	ticket.UpdatedAt = now
 	if ticket.WaitingSince == nil {
 		waiting := now
@@ -363,7 +392,9 @@ func (s *SupportService) GetTicketThread(ctx context.Context, ticketNumber strin
 	return &tc, messages, nil
 }
 
-// ReplyAsStaff adds a support team reply to a ticket.
+// ReplyAsStaff adds a support team reply to a ticket. Only the assigned agent
+// can reply; an unassigned ticket is assigned to whoever replies first, so two
+// agents never answer the same customer at once.
 func (s *SupportService) ReplyAsStaff(ctx context.Context, ticketNumber string, staffID uuid.UUID, staffName, text string) (*db.SupportTicket, *db.SupportMessage, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -378,11 +409,21 @@ func (s *SupportService) ReplyAsStaff(ctx context.Context, ticketNumber string, 
 	if !ok {
 		return nil, nil, ErrSupportTicketNotFound
 	}
+	if ticket.Status == SupportStatusClosed {
+		return nil, nil, ErrSupportConversationClosed
+	}
+	if ticket.AssignedTo != "" && ticket.AssignedTo != staffID.String() {
+		return nil, nil, ErrSupportAssignedElsewhere
+	}
+	now := time.Now()
+	if ticket.AssignedTo == "" {
+		assignTicket(ticket, now, staffID, staffName)
+		recordTicketEvent(ticket, now, staffID, staffName, "assigned to themselves by replying")
+	}
 	name := SupportTeamName
 	if first := strings.Fields(strings.TrimSpace(staffName)); len(first) > 0 {
 		name = first[0] + " · " + SupportTeamName
 	}
-	now := time.Now()
 	reply := &db.SupportMessage{
 		ID:          uuid.New(),
 		TicketID:    ticket.TicketNumber,
@@ -417,10 +458,12 @@ func (s *SupportService) SetTicketClosed(ctx context.Context, ticketNumber strin
 	if closed {
 		ticket.Status = SupportStatusClosed
 		ticket.ClosedAt = &now
+		ticket.ClosedBy = "staff"
 		ticket.WaitingSince = nil
 	} else {
 		ticket.Status = SupportStatusOpen
 		ticket.ClosedAt = nil
+		ticket.ClosedBy = ""
 		ticket.WaitingSince = &now
 	}
 	ticket.UpdatedAt = now
@@ -461,5 +504,219 @@ func staffTicketCopy(ticket *db.SupportTicket) db.SupportTicket {
 func customerTicketCopy(ticket *db.SupportTicket) db.SupportTicket {
 	tc := *ticket
 	tc.Activity = nil
+	tc.AssignedTo, tc.AssignedName, tc.AssignedAt = "", "", nil
+	tc.RatedStaffID, tc.RatedStaffName = "", ""
 	return tc
+}
+
+// supportViewerOwns reports whether the viewer (a user id, or "" for a guest)
+// may see and write to the conversation.
+func supportViewerOwns(ticket *db.SupportTicket, viewerUserID string) bool {
+	viewerUserID = strings.TrimSpace(viewerUserID)
+	if ticket.SignedIn && ticket.UserID != "" {
+		return viewerUserID == ticket.UserID
+	}
+	return viewerUserID == ""
+}
+
+func assignTicket(ticket *db.SupportTicket, at time.Time, staffID uuid.UUID, staffName string) {
+	name := strings.TrimSpace(staffName)
+	if name == "" {
+		name = SupportTeamName
+	}
+	ticket.AssignedTo = staffID.String()
+	ticket.AssignedName = name
+	assigned := at
+	ticket.AssignedAt = &assigned
+}
+
+// recordCustomerEvent adds something the customer did to the staff activity.
+func recordCustomerEvent(ticket *db.SupportTicket, at time.Time, action string) {
+	ticket.Activity = append(ticket.Activity, db.SupportTicketEvent{At: at, StaffName: "Customer", Action: action})
+	if extra := len(ticket.Activity) - maxTicketEvents; extra > 0 {
+		ticket.Activity = append([]db.SupportTicketEvent(nil), ticket.Activity[extra:]...)
+	}
+}
+
+func (s *SupportService) customerTicket(sessionID, viewerUserID string) (*db.SupportTicket, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if !ValidSupportSessionID(sessionID) {
+		return nil, ErrInvalidSupportSession
+	}
+	ticket, ok := s.ticketsBySession[sessionID]
+	if !ok {
+		return nil, ErrSupportTicketNotFound
+	}
+	if !supportViewerOwns(ticket, viewerUserID) {
+		return nil, ErrSupportConversationNotYours
+	}
+	return ticket, nil
+}
+
+// EndConversation lets the customer close their chat. Ending a chat that has
+// already ended changes nothing.
+func (s *SupportService) EndConversation(ctx context.Context, sessionID, viewerUserID string) (*db.SupportTicket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ticket, err := s.customerTicket(sessionID, viewerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if ticket.Status != SupportStatusClosed {
+		now := time.Now()
+		ticket.Status = SupportStatusClosed
+		ticket.ClosedAt = &now
+		ticket.ClosedBy = "customer"
+		ticket.WaitingSince = nil
+		ticket.UpdatedAt = now
+		recordCustomerEvent(ticket, now, "ended the chat")
+	}
+	tc := customerTicketCopy(ticket)
+	return &tc, nil
+}
+
+// RateConversation stores the customer's 1–5 rating of an ended chat. It counts
+// for the agent the ticket was assigned to, or else the last agent who
+// replied. Rating again replaces the earlier rating.
+func (s *SupportService) RateConversation(ctx context.Context, sessionID, viewerUserID string, rating int, comment string) (*db.SupportTicket, error) {
+	comment = strings.TrimSpace(comment)
+	if rating < 1 || rating > 5 || utf8.RuneCountInString(comment) > maxSupportRatingComment {
+		return nil, ErrInvalidSupportRating
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ticket, err := s.customerTicket(sessionID, viewerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if ticket.Status != SupportStatusClosed {
+		return nil, ErrSupportRatingNotAllowed
+	}
+	staffID, staffName := ticket.AssignedTo, ticket.AssignedName
+	if staffID == "" {
+		msgs := s.messagesBySession[ticket.SessionID]
+		for i := len(msgs) - 1; i >= 0; i-- {
+			if m := msgs[i]; m.TicketID == ticket.TicketNumber && m.StaffUserID != "" {
+				staffID = m.StaffUserID
+				staffName = strings.TrimSuffix(m.SenderName, " · "+SupportTeamName)
+				break
+			}
+		}
+	}
+	now := time.Now()
+	ticket.Rating = rating
+	ticket.RatingComment = comment
+	ticket.RatedAt = &now
+	ticket.RatedStaffID = staffID
+	ticket.RatedStaffName = staffName
+	recordCustomerEvent(ticket, now, fmt.Sprintf("rated the chat %d/5", rating))
+	tc := customerTicketCopy(ticket)
+	return &tc, nil
+}
+
+// Ticket assignment actions.
+const (
+	SupportAssignClaim   = "claim"
+	SupportAssignRelease = "release"
+)
+
+// AssignTicket lets an agent claim a ticket (taking it over if another agent
+// had it) or release one they hold. Every change is in the ticket's activity.
+func (s *SupportService) AssignTicket(ctx context.Context, ticketNumber, action string, staffID uuid.UUID, staffName string) (*db.SupportTicket, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ticket, ok := s.ticketsByNumber[strings.ToUpper(strings.TrimSpace(ticketNumber))]
+	if !ok {
+		return nil, ErrSupportTicketNotFound
+	}
+	now := time.Now()
+	me := staffID.String()
+	switch action {
+	case SupportAssignClaim:
+		switch ticket.AssignedTo {
+		case me:
+			// already theirs
+		case "":
+			assignTicket(ticket, now, staffID, staffName)
+			recordTicketEvent(ticket, now, staffID, staffName, "assigned to themselves")
+		default:
+			previous := ticket.AssignedName
+			assignTicket(ticket, now, staffID, staffName)
+			recordTicketEvent(ticket, now, staffID, staffName, "took over from "+previous)
+		}
+	case SupportAssignRelease:
+		if ticket.AssignedTo != "" && ticket.AssignedTo != me {
+			return nil, ErrSupportAssignedElsewhere
+		}
+		if ticket.AssignedTo == me {
+			ticket.AssignedTo, ticket.AssignedName, ticket.AssignedAt = "", "", nil
+			recordTicketEvent(ticket, now, staffID, staffName, "released the ticket")
+		}
+	default:
+		return nil, fmt.Errorf("action must be %q or %q", SupportAssignClaim, SupportAssignRelease)
+	}
+	ticket.UpdatedAt = now
+	tc := staffTicketCopy(ticket)
+	return &tc, nil
+}
+
+// SupportAgentRating is one agent's customer ratings.
+type SupportAgentRating struct {
+	StaffID   string                 `json:"staffId"`
+	StaffName string                 `json:"staffName"`
+	Count     int                    `json:"count"`
+	Average   float64                `json:"average"`
+	Recent    []SupportRatingComment `json:"recent"`
+}
+
+type SupportRatingComment struct {
+	TicketNumber string    `json:"ticketNumber"`
+	Rating       int       `json:"rating"`
+	Comment      string    `json:"comment,omitempty"`
+	RatedAt      time.Time `json:"ratedAt"`
+}
+
+const supportRecentRatings = 5
+
+// RatingsSummary returns each agent's ratings, best average first. With
+// onlyStaffID set, it returns just that agent's.
+func (s *SupportService) RatingsSummary(ctx context.Context, onlyStaffID string) []SupportAgentRating {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	byStaff := map[string]*SupportAgentRating{}
+	totals := map[string]int{}
+	for _, t := range s.ticketsByNumber {
+		if t.Rating == 0 || t.RatedStaffID == "" || t.RatedAt == nil {
+			continue
+		}
+		if onlyStaffID != "" && t.RatedStaffID != onlyStaffID {
+			continue
+		}
+		agent := byStaff[t.RatedStaffID]
+		if agent == nil {
+			agent = &SupportAgentRating{StaffID: t.RatedStaffID, StaffName: t.RatedStaffName}
+			byStaff[t.RatedStaffID] = agent
+		}
+		agent.Count++
+		totals[t.RatedStaffID] += t.Rating
+		agent.Recent = append(agent.Recent, SupportRatingComment{
+			TicketNumber: t.TicketNumber, Rating: t.Rating, Comment: t.RatingComment, RatedAt: *t.RatedAt,
+		})
+	}
+	out := make([]SupportAgentRating, 0, len(byStaff))
+	for id, agent := range byStaff {
+		agent.Average = float64(totals[id]) / float64(agent.Count)
+		sort.Slice(agent.Recent, func(i, j int) bool { return agent.Recent[i].RatedAt.After(agent.Recent[j].RatedAt) })
+		if len(agent.Recent) > supportRecentRatings {
+			agent.Recent = agent.Recent[:supportRecentRatings]
+		}
+		out = append(out, *agent)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Average != out[j].Average {
+			return out[i].Average > out[j].Average
+		}
+		return out[i].Count > out[j].Count
+	})
+	return out
 }

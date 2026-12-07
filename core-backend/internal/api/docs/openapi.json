@@ -170,6 +170,26 @@
           "termsAccepted"
         ]
       },
+      "ShipOrderRequest": {
+        "type": "object",
+        "required": [
+          "carrier",
+          "trackingNumber"
+        ],
+        "properties": {
+          "carrier": {
+            "type": "string",
+            "maxLength": 60,
+            "example": "GIG Logistics"
+          },
+          "trackingNumber": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9 _/.-]+$",
+            "example": "GIG-48213377"
+          }
+        }
+      },
       "LoginRequest": {
         "type": "object",
         "required": [
@@ -270,7 +290,7 @@
           },
           "model": {
             "type": "string",
-            "example": "iPhone 15 Pro Max 256GB Titanium"
+            "example": "iPhone 15 Pro Max"
           },
           "storage": {
             "type": "string",
@@ -287,7 +307,8 @@
           },
           "price": {
             "type": "number",
-            "example": 1450000
+            "example": 1450000,
+            "description": "Asking price in naira"
           },
           "currency": {
             "type": "string",
@@ -302,6 +323,28 @@
           "fulfillmentMethod": {
             "type": "string",
             "example": "courier"
+          },
+          "color": {
+            "type": "string",
+            "example": "Natural Titanium"
+          },
+          "batteryHealth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "example": 91
+          },
+          "imei": {
+            "type": "string",
+            "description": "15-digit IMEI or 10-17 character serial. Public listings show only the last 4 characters."
+          },
+          "locationCity": {
+            "type": "string",
+            "example": "Ikeja"
+          },
+          "locationState": {
+            "type": "string",
+            "example": "Lagos State"
           }
         }
       },
@@ -313,11 +356,15 @@
         "properties": {
           "mediaUrl": {
             "type": "string",
-            "format": "uri"
+            "format": "uri",
+            "description": "fileUrl from POST /api/media/complete (purpose listing_photo)"
           },
           "mediaType": {
             "type": "string",
-            "example": "image/webp"
+            "enum": [
+              "photo"
+            ],
+            "example": "photo"
           },
           "sortOrder": {
             "type": "integer",
@@ -1130,7 +1177,8 @@
           "200": {
             "description": "KYC status payload"
           }
-        }
+        },
+        "description": "In Smile ID's sandbox the response also lists `sandboxOutcomes`: the test identities (key, label, result, name) a tester can choose."
       }
     },
     "/api/kyc/history": {
@@ -1213,7 +1261,8 @@
           "201": {
             "description": "Listing published"
           }
-        }
+        },
+        "description": "Publishes the seller's draft. Requires at least one photo, brand, model, a price, the IMEI or serial, the city it ships from, and an approved identity check (403 otherwise)."
       }
     },
     "/api/listings/draft": {
@@ -1252,7 +1301,7 @@
         "tags": [
           "Listings"
         ],
-        "summary": "Attach media URL to draft",
+        "summary": "Attach an uploaded photo to the draft",
         "operationId": "attachDraftMedia",
         "security": [
           {
@@ -1272,10 +1321,14 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Media attached"
+          "201": {
+            "description": "Photo attached"
+          },
+          "400": {
+            "description": "Not an uploaded listing photo, a duplicate, or over the limit"
           }
-        }
+        },
+        "description": "mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo of this seller. At most 10 photos per listing."
       }
     },
     "/api/listings/draft/media/reorder": {
@@ -1688,6 +1741,62 @@
         "responses": {
           "200": {
             "description": "Inspection period started"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/ship": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Seller marks a paid order as shipped",
+        "operationId": "shipOrder",
+        "description": "Seller only. Adds the courier and tracking number to an order in `funds_held` and moves it to `in_transit`. The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces and `- _ / .`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShipOrderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order, now `in_transit`, with `trackingCarrier` and `trackingNumber`"
+          },
+          "400": {
+            "description": "Invalid order ID, payload, carrier or tracking number"
+          },
+          "403": {
+            "description": "Caller is not the listing's seller"
+          },
+          "404": {
+            "description": "Order not found"
+          },
+          "409": {
+            "description": "Order is not waiting for shipment (not `funds_held`)"
           }
         }
       }
@@ -3290,6 +3399,23 @@
           "200": {
             "description": "OK"
           }
+        },
+        "description": "Mints a Smile ID Biometric KYC token. In Smile ID's sandbox the session uses a test identity, which decides the result: `sandboxOutcome` picks one (keys from `sandboxOutcomes` on GET /api/kyc/status), else SMILE_ID_SANDBOX_OUTCOME, else `clear`. Ignored in production.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sandboxOutcome": {
+                    "type": "string",
+                    "example": "clear"
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -3596,7 +3722,7 @@
         "tags": [
           "Media"
         ],
-        "summary": "Get a signed upload URL for a dispute evidence video",
+        "summary": "Get a signed upload URL for a dispute video or a listing photo",
         "operationId": "presignUpload",
         "security": [
           {
@@ -3615,14 +3741,22 @@
                 "properties": {
                   "fileType": {
                     "type": "string",
-                    "description": "video/mp4, video/quicktime or video/webm"
+                    "description": "Videos: video/mp4, video/quicktime or video/webm. Listing photos: image/jpeg"
                   },
                   "fileSize": {
                     "type": "integer",
-                    "description": "Bytes; at most MAX_VIDEO_UPLOAD_MB (100 MB by default)"
+                    "description": "Bytes; at most MAX_VIDEO_UPLOAD_MB (100 MB) for videos or MAX_PHOTO_UPLOAD_MB (3 MB) for photos"
                   },
                   "referenceId": {
                     "type": "string"
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "dispute_evidence",
+                      "listing_photo"
+                    ],
+                    "description": "Omitted means dispute_evidence"
                   }
                 },
                 "required": [
@@ -3637,7 +3771,8 @@
           "200": {
             "description": "OK"
           }
-        }
+        },
+        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed)."
       }
     },
     "/api/media/complete": {
@@ -3645,7 +3780,7 @@
         "tags": [
           "Media"
         ],
-        "summary": "Confirm an uploaded evidence video",
+        "summary": "Confirm an uploaded evidence video or listing photo",
         "operationId": "completeUpload",
         "security": [
           {
@@ -3668,6 +3803,13 @@
                   },
                   "fileType": {
                     "type": "string"
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "enum": [
+                      "dispute_evidence",
+                      "listing_photo"
+                    ]
                   }
                 },
                 "required": [
@@ -3682,7 +3824,8 @@
           "200": {
             "description": "OK"
           }
-        }
+        },
+        "description": "Checks the stored object's size and type. Listing photos are also read back: they must be JPEGs of 200-4096 px per side with no EXIF or XMP metadata, or they are deleted and 422 is returned. Photos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media."
       }
     },
     "/api/listings/verify-imei": {
@@ -3825,6 +3968,7 @@
           "Waitlist"
         ],
         "summary": "Join the founding-cohort waitlist",
+        "description": "Adds the person and emails them their place and invite link. Returns 201 with only their first name, place and referral code. If the email is already on the list it returns 200 with alreadyJoined=true and no details, and re-sends the confirmation email at most once a day. Limited to 20 sign-ups per hour per IP address.",
         "operationId": "joinWaitlist",
         "security": [],
         "requestBody": {
@@ -3871,8 +4015,17 @@
           }
         },
         "responses": {
+          "201": {
+            "description": "Joined"
+          },
           "200": {
-            "description": "OK"
+            "description": "Already on the list"
+          },
+          "400": {
+            "description": "Missing or invalid field"
+          },
+          "429": {
+            "description": "Too many sign-ups from this IP address"
           }
         }
       }
@@ -3883,17 +4036,10 @@
           "Waitlist"
         ],
         "summary": "Waitlist position and status",
+        "description": "Public counts. With a referral code it also returns that sign-up's first name, place and invite count (never contact details). Looking up by email is not supported.",
         "operationId": "waitlistStatus",
         "security": [],
         "parameters": [
-          {
-            "name": "email",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "code",
             "in": "query",
@@ -3966,6 +4112,9 @@
           },
           "429": {
             "description": "Too many new tickets from this network"
+          },
+          "409": {
+            "description": "The chat has ended, or belongs to another account. Start a new chat with a new sessionId."
           }
         },
         "description": "Guests can use it. When the request carries a valid session (Bearer token or `sp_token` cookie), the ticket's name and email come from the account and any `userId`/`userEmail`/`userName` in the body are ignored. Guests may give an email for replies; a guest's claimed `userId` is ignored. Opening a ticket emails the support inbox (`SUPPORT_INBOX_EMAIL`) and sends the customer a receipt (at most 3 a day per address; it never repeats their message). The response's `agentReply` is a one-time acknowledgement with the ticket number. Limited to 10 new tickets per hour per network."
@@ -3998,7 +4147,7 @@
             "description": "Invalid session id"
           }
         },
-        "description": "Returns the welcome message and the conversation for `sessionId`, including staff replies. Reading creates nothing."
+        "description": "Returns the welcome message and the conversation for `sessionId`, including staff replies. Reading creates nothing. A conversation started while signed in is returned only to that account, and a guest conversation only to a guest; anyone else gets just the welcome message and `ticket: null`, as for a new chat."
       },
       "post": {
         "tags": [
@@ -4055,9 +4204,12 @@
           },
           "429": {
             "description": "Too many messages"
+          },
+          "409": {
+            "description": "The chat has ended, or belongs to another account (or to a guest while signed in). Start a new chat with a new sessionId."
           }
         },
-        "description": "Guests can use it. When the request carries a valid session (Bearer token or `sp_token` cookie), the ticket's name and email come from the account and any `userId`/`userEmail`/`userName` in the body are ignored. Guests may give an email for replies; a guest's claimed `userId` is ignored. Opens a ticket if the session has none and reopens an answered or closed one. Follow-ups get no automatic reply; the support inbox is emailed at most every 10 minutes per ticket. Limited to 30 messages per 10 minutes per conversation."
+        "description": "Guests can use it. When the request carries a valid session (Bearer token or `sp_token` cookie), the ticket's name and email come from the account and any `userId`/`userEmail`/`userName` in the body are ignored. Guests may give an email for replies; a guest's claimed `userId` is ignored. Opens a ticket if the session has none. Follow-ups get no automatic reply; the support inbox is emailed at most every 10 minutes per ticket. Limited to 30 messages per 10 minutes per conversation."
       }
     },
     "/api/admin/disputes/{disputeId}/assign": {
@@ -4395,6 +4547,57 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/waitlist": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Everyone on the waitlist, oldest first (admins only)",
+        "operationId": "adminWaitlist",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/waitlist/export": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Download the waitlist as a CSV file (admins only)",
+        "operationId": "adminWaitlistExport",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }
@@ -4924,7 +5127,7 @@
           "Admin"
         ],
         "summary": "Reply to a support ticket",
-        "description": "Adds a reply to the customer's chat and emails it to them (category `support`). Marks the ticket `answered`, or `closed` with `close: true`. Admins only. Admins and support agents.",
+        "description": "Adds a reply to the customer's chat and emails it to them (category `support`). Marks the ticket `answered`, or `closed` with `close: true`. Only the assigned agent can reply; replying to an unassigned ticket assigns it to you. Admins and support agents.",
         "operationId": "replySupportTicket",
         "security": [
           {
@@ -4979,6 +5182,9 @@
           },
           "403": {
             "description": "Admins only"
+          },
+          "409": {
+            "description": "Another agent has the ticket (take it over first), or the ticket is closed"
           }
         }
       }
@@ -4989,7 +5195,7 @@
           "Admin"
         ],
         "summary": "Close or reopen a support ticket",
-        "description": "A customer message also reopens a closed ticket. Admins only. Admins and support agents.",
+        "description": "Closing records `closedBy: staff`. A closed chat takes no more customer messages (they start a new chat) or staff replies until reopened. Admins and support agents.",
         "operationId": "setSupportTicketStatus",
         "security": [
           {
@@ -5096,6 +5302,198 @@
           }
         },
         "description": "Admins only. Returns a one-time token for the invite link (valid 24 hours). role is mediator (default) or support; admins cannot be invited. Mediators work assigned dispute cases; support agents can only use the support inbox."
+      }
+    },
+    "/api/support/conversation/end": {
+      "post": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "End a support chat (customer)",
+        "operationId": "endSupportConversation",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "description": "The conversation's key from the browser (24-128 letters, digits, '-' or '_')."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ticket (status closed, closedBy customer)"
+          },
+          "404": {
+            "description": "No chat for this session"
+          },
+          "409": {
+            "description": "The chat belongs to another account"
+          }
+        },
+        "description": "Closes the conversation for its owner (the same account, or a guest). Ending an ended chat changes nothing. The customer can then rate it and start a new chat; staff can reopen it."
+      }
+    },
+    "/api/support/rating": {
+      "post": {
+        "tags": [
+          "Support"
+        ],
+        "summary": "Rate an ended support chat",
+        "operationId": "rateSupportConversation",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessionId",
+                  "rating"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "description": "The conversation's key from the browser (24-128 letters, digits, '-' or '_')."
+                  },
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "description": "Up to 1000 characters"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ticket with the rating"
+          },
+          "400": {
+            "description": "Rating outside 1-5 or comment too long"
+          },
+          "404": {
+            "description": "No chat for this session"
+          },
+          "409": {
+            "description": "The chat has not ended, or belongs to another account"
+          },
+          "429": {
+            "description": "Too many ratings"
+          }
+        },
+        "description": "Only after the chat has ended. The rating counts for the agent the ticket was assigned to, or else the last agent who replied. Rating again replaces the earlier rating. Customers never see which agent it was credited to."
+      }
+    },
+    "/api/admin/support/tickets/{ticketNumber}/assign": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Claim, take over or release a support ticket",
+        "operationId": "assignSupportTicket",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "ticketNumber",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "e.g. SUP-4101"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "claim",
+                      "release"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ticket with assignedTo / assignedName"
+          },
+          "400": {
+            "description": "Unknown action"
+          },
+          "404": {
+            "description": "No such ticket"
+          },
+          "409": {
+            "description": "Release of a ticket another agent holds"
+          },
+          "403": {
+            "description": "Admins and support agents only"
+          }
+        },
+        "description": "`claim` assigns the ticket to you; if another agent holds it, you take it over (recorded in the activity). `release` unassigns a ticket you hold. One agent answers a customer at a time. Admins and support agents."
+      }
+    },
+    "/api/admin/support/ratings": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Customer ratings per support agent",
+        "operationId": "supportRatings",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "agents (staffId, staffName, count, average, recent ratings with comments) and `all`"
+          },
+          "403": {
+            "description": "Admins and support agents only"
+          }
+        },
+        "description": "Admins see every agent; support agents see only their own ratings."
       }
     }
   }

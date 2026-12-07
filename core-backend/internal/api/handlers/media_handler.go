@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg" // registers JPEG for image.DecodeConfig
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,10 +20,23 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
+
+	"core-backend/internal/services"
 )
 
 const (
 	defaultVideoUploadLimitMB = 100
+	defaultPhotoUploadLimitMB = 3
+
+	// Upload purposes. An empty purpose means dispute evidence, which is what
+	// every upload was before listing photos existed.
+	purposeDisputeEvidence = "dispute_evidence"
+	purposeListingPhoto    = "listing_photo"
+
+	// Listing photos are resized in the browser to at most 1600 px; these
+	// bounds leave room for that and reject icons and oversized originals.
+	maxListingPhotoSide = 4096
+	minListingPhotoSide = 200
 )
 
 type MediaHandler struct {
@@ -28,23 +45,39 @@ type MediaHandler struct {
 	presigner     *s3.PresignClient
 	initErr       error
 	privateBucket string
+	publicBucket  string
+	// publicBaseURL is where the public bucket is served (CDN_BASE_URL).
+	publicBaseURL string
 	region        string
 	endpoint      string
 	videoLimitMB  int64
+	photoLimitMB  int64
 }
 
 type mediaUploadRequest struct {
 	FileType    string `json:"fileType"`
 	FileSize    int64  `json:"fileSize"`
 	ReferenceID string `json:"referenceId"`
+	Purpose     string `json:"purpose,omitempty"`
+}
+
+// mediaTarget is where one kind of upload goes and how big it may be.
+type mediaTarget struct {
+	folder   string
+	bucket   string
+	maxBytes int64
+	public   bool
 }
 
 func NewMediaHandler() *MediaHandler {
 	return &MediaHandler{
 		privateBucket: os.Getenv("S3_PRIVATE_BUCKET_NAME"),
+		publicBucket:  os.Getenv("S3_PUBLIC_BUCKET_NAME"),
+		publicBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
 		region:        envOrDefault("S3_REGION", "eu-west-1"),
 		endpoint:      os.Getenv("S3_ENDPOINT_URL"),
 		videoLimitMB:  positiveEnvInt64("MAX_VIDEO_UPLOAD_MB", defaultVideoUploadLimitMB),
+		photoLimitMB:  positiveEnvInt64("MAX_PHOTO_UPLOAD_MB", defaultPhotoUploadLimitMB),
 	}
 }
 
@@ -65,11 +98,6 @@ func positiveEnvInt64(name string, fallback int64) int64 {
 
 func (h *MediaHandler) s3Clients(r *http.Request) error {
 	h.clientOnce.Do(func() {
-		if h.privateBucket == "" {
-			h.initErr = errors.New("S3_PRIVATE_BUCKET_NAME is required")
-			return
-		}
-
 		cfg, err := config.LoadDefaultConfig(r.Context(), config.WithRegion(h.region))
 		if err != nil {
 			h.initErr = fmt.Errorf("load object storage configuration: %w", err)
@@ -93,13 +121,17 @@ func (h *MediaHandler) PresignUpload(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
-	folder, bucket, maxBytes, err := h.uploadTarget(request.FileType)
+	target, err := h.uploadTarget(request.Purpose, request.FileType)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if request.FileSize <= 0 || request.FileSize > maxBytes {
-		JSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("File exceeds the %d MB upload limit", maxBytes/(1024*1024)))
+	if request.FileSize <= 0 || request.FileSize > target.maxBytes {
+		JSONError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("File exceeds the %d MB upload limit", target.maxBytes/(1024*1024)))
+		return
+	}
+	if target.bucket == "" || (target.public && h.publicBaseURL == "") {
+		JSONError(w, http.StatusServiceUnavailable, "Object storage is not configured")
 		return
 	}
 	if err := h.s3Clients(r); err != nil {
@@ -108,9 +140,9 @@ func (h *MediaHandler) PresignUpload(w http.ResponseWriter, r *http.Request, use
 	}
 
 	extension := extensionForContentType(request.FileType)
-	key := fmt.Sprintf("%s/%s/%s%s", folder, userID.String(), uuid.NewString(), extension)
+	key := fmt.Sprintf("%s/%s/%s%s", target.folder, userID.String(), uuid.NewString(), extension)
 	presigned, err := h.presigner.PresignPutObject(r.Context(), &s3.PutObjectInput{
-		Bucket:        aws.String(bucket),
+		Bucket:        aws.String(target.bucket),
 		Key:           aws.String(key),
 		ContentType:   aws.String(request.FileType),
 		ContentLength: aws.Int64(request.FileSize),
@@ -136,17 +168,23 @@ func (h *MediaHandler) CompleteUpload(w http.ResponseWriter, r *http.Request, us
 	var request struct {
 		Key      string `json:"key"`
 		FileType string `json:"fileType"`
+		Purpose  string `json:"purpose,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
-	folder, bucket, maxBytes, err := h.uploadTarget(request.FileType)
+	target, err := h.uploadTarget(request.Purpose, request.FileType)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	prefix := fmt.Sprintf("%s/%s/", folder, userID.String())
+	bucket, maxBytes := target.bucket, target.maxBytes
+	if bucket == "" || (target.public && h.publicBaseURL == "") {
+		JSONError(w, http.StatusServiceUnavailable, "Object storage is not configured")
+		return
+	}
+	prefix := fmt.Sprintf("%s/%s/", target.folder, userID.String())
 	if !strings.HasPrefix(request.Key, prefix) || strings.Contains(request.Key, "..") || strings.Contains(request.Key, "\\") {
 		JSONError(w, http.StatusForbidden, "The uploaded object does not belong to this account")
 		return
@@ -182,18 +220,120 @@ func (h *MediaHandler) CompleteUpload(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 
-	response := map[string]interface{}{
+	if !target.public {
+		JSONSuccess(w, http.StatusOK, map[string]interface{}{
+			"key":       request.Key,
+			"sizeBytes": *head.ContentLength,
+			"fileType":  request.FileType,
+			"private":   true,
+		})
+		return
+	}
+
+	// Public photos are read back and checked before anyone can see them:
+	// the browser is meant to have resized them and removed their metadata,
+	// but a seller could skip the website and upload an original.
+	if message := h.checkPublicPhoto(r, bucket, request.Key, maxBytes); message != "" {
+		if _, deleteErr := h.client.DeleteObject(r.Context(), &s3.DeleteObjectInput{
+			Bucket: aws.String(bucket),
+			Key:    aws.String(request.Key),
+		}); deleteErr != nil {
+			JSONError(w, http.StatusInternalServerError, "Upload validation failed and the object could not be removed")
+			return
+		}
+		JSONError(w, http.StatusUnprocessableEntity, message)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{
 		"key":       request.Key,
 		"sizeBytes": *head.ContentLength,
 		"fileType":  request.FileType,
-		"private":   true,
+		"fileUrl":   h.publicBaseURL + "/" + request.Key,
+		"private":   false,
+	})
+}
+
+// checkPublicPhoto downloads an uploaded listing photo and returns why it is
+// not acceptable, or "" when it is.
+func (h *MediaHandler) checkPublicPhoto(r *http.Request, bucket, key string, maxBytes int64) string {
+	object, err := h.client.GetObject(r.Context(), &s3.GetObjectInput{
+		Bucket: aws.String(bucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return "Uploaded photo could not be verified"
 	}
-	JSONSuccess(w, http.StatusOK, response)
+	defer object.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(object.Body, maxBytes+1))
+	if err != nil || int64(len(data)) > maxBytes {
+		return "Uploaded photo could not be verified"
+	}
+	if err := validateListingPhoto(data); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// validateListingPhoto accepts a JPEG of sensible size that carries no EXIF
+// or XMP metadata (where phones store GPS location and device serials).
+func validateListingPhoto(data []byte) error {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || format != "jpeg" {
+		return errors.New("The photo isn't a valid JPEG image")
+	}
+	if config.Width > maxListingPhotoSide || config.Height > maxListingPhotoSide {
+		return fmt.Errorf("The photo is too large; use at most %d pixels per side", maxListingPhotoSide)
+	}
+	if config.Width < minListingPhotoSide || config.Height < minListingPhotoSide {
+		return fmt.Errorf("The photo is too small; use at least %d pixels per side", minListingPhotoSide)
+	}
+	if jpegHasMetadata(data) {
+		return errors.New("The photo still contains camera metadata such as location; upload it through the Scrowpoint website")
+	}
+	return nil
+}
+
+// jpegHasMetadata reports whether a JPEG has an APP1 segment (EXIF or XMP)
+// before its image data. It walks the segment headers up to start-of-scan.
+func jpegHasMetadata(data []byte) bool {
+	if len(data) < 4 || data[0] != 0xFF || data[1] != 0xD8 {
+		return true // not a JPEG we can inspect: treat as unsafe
+	}
+	i := 2
+	for i+4 <= len(data) {
+		if data[i] != 0xFF {
+			return true
+		}
+		marker := data[i+1]
+		if marker == 0xFF { // fill byte
+			i++
+			continue
+		}
+		if marker == 0xDA { // start of scan: no more header segments
+			return false
+		}
+		if marker == 0xE1 { // APP1: EXIF or XMP
+			return true
+		}
+		if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) {
+			i += 2 // markers without a length
+			continue
+		}
+		length := int(data[i+2])<<8 | int(data[i+3])
+		if length < 2 {
+			return true
+		}
+		i += 2 + length
+	}
+	return true
 }
 
 func (h *MediaHandler) PrivateEvidenceDownloadURL(r *http.Request, key string) (string, error) {
 	if err := validatePrivateEvidenceKey(key); err != nil {
 		return "", err
+	}
+	if h.privateBucket == "" {
+		return "", errors.New("S3_PRIVATE_BUCKET_NAME is required")
 	}
 	if err := h.s3Clients(r); err != nil {
 		return "", err
@@ -230,14 +370,35 @@ func validatePrivateEvidenceKey(key string) error {
 	return nil
 }
 
-func (h *MediaHandler) uploadTarget(contentType string) (string, string, int64, error) {
-	if !strings.HasPrefix(contentType, "video/") {
-		return "", "", 0, errors.New("Only video evidence can use direct uploads; upload images through the image-processing service")
+func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, error) {
+	switch purpose {
+	case purposeListingPhoto:
+		// The browser re-encodes every listing photo as JPEG, which also
+		// drops its metadata.
+		if !strings.EqualFold(contentType, "image/jpeg") {
+			return mediaTarget{}, errors.New("Listing photos must be JPEG images")
+		}
+		return mediaTarget{
+			folder:   services.ListingPhotoFolder,
+			bucket:   h.publicBucket,
+			maxBytes: h.photoLimitMB * 1024 * 1024,
+			public:   true,
+		}, nil
+	case "", purposeDisputeEvidence:
+		if !strings.HasPrefix(contentType, "video/") {
+			return mediaTarget{}, errors.New("Only video evidence can use direct uploads")
+		}
+		if extensionForContentType(contentType) == "" {
+			return mediaTarget{}, errors.New("Unsupported media content type")
+		}
+		return mediaTarget{
+			folder:   "dispute_evidence",
+			bucket:   h.privateBucket,
+			maxBytes: h.videoLimitMB * 1024 * 1024,
+		}, nil
+	default:
+		return mediaTarget{}, errors.New("Unknown upload purpose")
 	}
-	if extensionForContentType(contentType) == "" {
-		return "", "", 0, errors.New("Unsupported media content type")
-	}
-	return "dispute_evidence", h.privateBucket, h.videoLimitMB * 1024 * 1024, nil
 }
 
 func extensionForContentType(contentType string) string {

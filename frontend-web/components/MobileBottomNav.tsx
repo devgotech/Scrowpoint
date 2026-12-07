@@ -7,6 +7,7 @@ import { Home, Lock, Package, ShieldCheck, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthContext";
 import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
+import { isStandalonePage } from "@/lib/app-chrome";
 
 /**
  * MobileBottomNav Component for Scrowpoint.
@@ -88,6 +89,9 @@ export function MobileBottomNav({
       show: true,
     },
   ].filter((item) => item.show);
+
+  // Landing pages such as the waitlist bring their own header and footer.
+  if (!activePath && isStandalonePage(routerPathname)) return null;
 
   return (
     <nav

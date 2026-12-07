@@ -30,12 +30,26 @@ var EmailCategories = []EmailCategory{
 
 // EmailMessage is one email to send. Template names the message (e.g.
 // "password_reset") for the email log; it is never shown to the recipient.
+// Body is the plain-text version and is always set. HTML and Inline are set by
+// the emails package's templates: when HTML is set the email is sent as
+// multipart/alternative (text and HTML), with Inline attached as images the
+// HTML refers to by "cid:" + ContentID.
 type EmailMessage struct {
 	Category EmailCategory
 	Template string
 	To       string
 	Subject  string
 	Body     string
+	HTML     string
+	Inline   []InlineFile
+}
+
+// InlineFile is an image embedded in an HTML email.
+type InlineFile struct {
+	ContentID   string // without angle brackets, e.g. "art-security@scrowpoint"
+	ContentType string // e.g. "image/png"
+	Filename    string
+	Data        []byte
 }
 
 // emailIdentity is the From and Reply-To used for one category.

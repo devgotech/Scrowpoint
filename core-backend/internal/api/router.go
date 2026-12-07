@@ -272,6 +272,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.supportHandler.CreateSupportTicket(w, r, rt.supportViewer(r))
 		return
 	}
+	if path == "/api/support/conversation/end" {
+		rt.supportHandler.EndConversation(w, r, rt.supportViewer(r))
+		return
+	}
+	if path == "/api/support/rating" {
+		rt.supportHandler.RateConversation(w, r, rt.supportViewer(r))
+		return
+	}
 
 	// Automated IMEI / Serial Number Blacklist & Duplicate Lookup
 	if path == "/api/listings/verify-imei" {
@@ -450,6 +458,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderTracking(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && (parts[3] == "confirm-receipt" || parts[3] == "deliver" || parts[3] == "release"):
 			rt.orderHandler.ConfirmReceipt(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
+			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "receipt":
@@ -527,6 +537,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.supportHandler.ReplyToTicket(w, r, parts[4], userID, rt.staffName(r, userID))
 				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "status":
 					rt.supportHandler.SetTicketStatus(w, r, parts[4], userID, rt.staffName(r, userID))
+				case len(parts) == 6 && parts[2] == "support" && parts[3] == "tickets" && parts[5] == "assign":
+					rt.supportHandler.AssignTicket(w, r, parts[4], userID, rt.staffName(r, userID))
+				case path == "/api/admin/support/ratings":
+					rt.supportHandler.Ratings(w, r, userID, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/disputes" && r.Method == http.MethodGet:
 					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
@@ -557,6 +571,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist":
+					rt.waitlistHandler.AdminList(w, r)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":
+					rt.waitlistHandler.AdminExportCSV(w, r)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):

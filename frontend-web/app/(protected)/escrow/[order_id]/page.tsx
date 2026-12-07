@@ -10,6 +10,7 @@ import {
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Truck,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
@@ -24,6 +25,8 @@ import {
 } from "@/components/escrow/OrderSummaryCard";
 import { ChatMessageList } from "@/components/escrow/ChatMessageList";
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
+import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
+import { useAuth } from "@/components/providers/AuthContext";
 import { ordersApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -56,16 +59,23 @@ export default function EscrowRoomPage({
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
   const [isSettledModalOpen, setIsSettledModalOpen] = useState(false);
   const [liveWaybill, setLiveWaybill] = useState<string>("GIG-948102-LOS");
+  const [liveCourier, setLiveCourier] = useState<string>("GIG Logistics Express");
+  const [sellerId, setSellerId] = useState<string | null>(null);
+  const { userId } = useAuth();
+  // Only the listing's seller ships; everyone else sees the buyer's desk.
+  const isSeller = Boolean(userId && sellerId && userId === sellerId);
 
   useEffect(() => {
     let mounted = true;
     ordersApi.getById(orderId).then((res) => {
       if (!mounted || !res.ok || !res.data) return;
-      const st = (res.data.status || "").toUpperCase();
-      if (res.data.tracking_number) {
-        setLiveWaybill(res.data.tracking_number);
-      }
-      if (st === "FUNDED") {
+      const order = res.data;
+      setSellerId(order.listing?.sellerId ?? order.seller_id ?? null);
+      // A loaded order shows only its own tracking (none until it ships).
+      setLiveWaybill(order.trackingNumber || order.tracking_number || "");
+      setLiveCourier(order.trackingCarrier || order.courier_name || "");
+      const st = (order.escrowState || order.status || "").toUpperCase();
+      if (st === "FUNDED" || st === "FUNDS_HELD") {
         setCurrentState("funds_held");
       } else if (st === "SHIPPED" || st === "IN_TRANSIT") {
         setCurrentState("in_transit");
@@ -73,8 +83,12 @@ export default function EscrowRoomPage({
         setCurrentState("inspection_period");
       } else if (st === "DISPUTED") {
         setCurrentState("disputed");
-      } else if (st === "COMPLETED" || st === "SETTLED") {
+      } else if (st === "COMPLETED" || st === "SETTLED" || st === "RELEASED_MANUAL") {
         setCurrentState("completed");
+      } else if (st === "CREATED" || st === "PENDING_PAYMENT") {
+        setCurrentState("pending_payment");
+      } else if (st === "REFUNDED") {
+        setCurrentState("refunded");
       }
     });
     return () => {
@@ -103,8 +117,8 @@ export default function EscrowRoomPage({
         : currentState === "in_transit"
         ? "SHIPPED"
         : "DELIVERED",
-    courierWaybill: liveWaybill,
-    courierPartner: "GIG Logistics Express",
+    courierWaybill: liveWaybill || undefined,
+    courierPartner: liveCourier || undefined,
     inspectionRemainingSeconds: 6840, // 1h 54m left
   };
 
@@ -117,6 +131,25 @@ export default function EscrowRoomPage({
   const handleDisputeSubmitted = () => {
     setCurrentState("disputed");
   };
+
+  const handleShipped = (shipment: { carrier: string; trackingNumber: string }) => {
+    setLiveCourier(shipment.carrier);
+    setLiveWaybill(shipment.trackingNumber);
+    setCurrentState("in_transit");
+  };
+
+  const shipmentDetails = liveWaybill ? (
+    <div className="border border-ink-faint bg-paper p-3 space-y-1 rounded-card">
+      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+        <Truck className="h-4 w-4 text-ink" />
+        <span>Shipped with {liveCourier || "the courier"}</span>
+      </div>
+      <p className="font-secondary text-xs text-ink/75">
+        Tracking number{" "}
+        <span className="font-mono font-bold text-ink break-all">{liveWaybill}</span>
+      </p>
+    </div>
+  ) : null;
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
@@ -196,6 +229,7 @@ export default function EscrowRoomPage({
           <EscrowTrackerStepper
             currentState={currentState}
             trackingNumber={orderData.courierWaybill}
+            courierName={orderData.courierPartner}
             orderNumber={orderData.orderId}
           />
 
@@ -208,7 +242,46 @@ export default function EscrowRoomPage({
               {/* Order Summary Card */}
               <OrderSummaryCard order={orderData} />
 
+              {/* Seller Shipping Desk: add courier & tracking once paid */}
+              {isSeller && (
+                <div className="border border-ink-faint bg-surface p-6 space-y-5 rounded-card">
+                  <div className="flex items-center gap-2.5 pb-3.5 border-b border-ink-faint">
+                    <div className="flex h-8 w-8 items-center justify-center bg-ink text-white">
+                      <Truck className="h-4 w-4 text-accent-orange" />
+                    </div>
+                    <div>
+                      <span className="font-primary text-sm font-bold tracking-[-0.02em] text-ink block">
+                        Seller Shipping Desk
+                      </span>
+                      <span className="font-mono text-caption uppercase tracking-wider text-ink/60">
+                        Courier &amp; Tracking
+                      </span>
+                    </div>
+                  </div>
+                  {currentState === "funds_held" ? (
+                    <ShipOrderForm orderId={orderId} onShipped={handleShipped} />
+                  ) : currentState === "pending_payment" ? (
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      Wait for the buyer&apos;s payment to be held in escrow before
+                      you send the gadget.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {shipmentDetails}
+                      <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                        {currentState === "in_transit"
+                          ? "The buyer has the tracking. Your payout is released once they confirm the gadget arrived and passes inspection."
+                          : currentState === "completed"
+                          ? "This trade is settled."
+                          : "The buyer has received the gadget."}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Action Engine: Release Funds or Report Issue */}
+              {!isSeller && (
               <div className="border border-ink-faint bg-surface p-6 space-y-5 rounded-card">
                 <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
                   <div className="flex items-center gap-2.5">
@@ -269,8 +342,22 @@ export default function EscrowRoomPage({
                         : "Contact Support About Case"}
                     </button>
                   </div>
+                ) : currentState === "pending_payment" ||
+                  currentState === "funds_held" ? (
+                  <div className="border border-ink-faint bg-paper p-4 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                      <Truck className="h-4 w-4 text-ink" />
+                      <span>Waiting for the seller to ship</span>
+                    </div>
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      Your payment is held safely in escrow. You&apos;ll see the
+                      courier and tracking number here, and by email, as soon as
+                      the seller ships.
+                    </p>
+                  </div>
                 ) : (
                   <div className="space-y-4">
+                    {shipmentDetails}
                     {/* Primary Pill CTA: Approve & Release Funds */}
                     <div>
                       <button
@@ -309,6 +396,7 @@ export default function EscrowRoomPage({
                   </div>
                 )}
               </div>
+              )}
             </div>
 
             {/* ===============================================================

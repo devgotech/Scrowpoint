@@ -3,14 +3,15 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
+	"core-backend/internal/emails"
 	"core-backend/internal/services"
 )
 
@@ -159,24 +160,19 @@ func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *h
 		}
 	}
 	if h.deliver != nil {
-		template, subject, body := "account_recovery_declined", "Your Scrowpoint account recovery was declined",
-			"We couldn't confirm that the recovery request came from you, so two-step sign-in stays on. "+
-				"Reason: "+req.Note+"\n\nIf you still have trouble, reply to this email."
+		var email emails.Email = emails.AccountRecoveryDeclined{Reason: req.Note}
 		if req.Approve {
-			template = "account_recovery_approved"
-			subject = "Your Scrowpoint account was recovered"
-			body = "Two-step sign-in was removed from your account and all devices were signed out. " +
-				"Sign in with your password, then turn two-step sign-in back on under Settings > Security.\n\n" +
-				"For your protection, withdrawals and payout account changes are paused until " +
-				decision.PayoutHoldUntil.Format(time.RFC1123) + "."
-			if decision.IdentityRecheck {
-				body += " You'll also need to verify your identity again; it must match the name on your account."
+			approved := emails.AccountRecoveryApproved{IdentityRecheck: decision.IdentityRecheck}
+			if decision.PayoutHoldUntil != nil {
+				approved.PayoutsPausedUntil = *decision.PayoutHoldUntil
 			}
-			body += "\n\nIf you didn't ask for this, contact Scrowpoint support immediately."
+			email = approved
 		}
-		_, _ = h.deliver(r, services.EmailMessage{
-			Category: services.EmailSecurity, Template: template, To: decision.Email, Subject: subject, Body: body,
-		})
+		if msg, err := renderEmail("", decision.Email, email); err == nil {
+			_, _ = h.deliver(r, msg)
+		} else {
+			log.Printf("[ADMIN] render %s: %v", email.Name(), err)
+		}
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{
 		"request":         decision.Request,

@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
-import { CLIENT_HEADERS } from "@/lib/api";
+import React, { useEffect, useRef, useState } from "react";
+import { listingsApi, type BackendListingDTO } from "@/lib/api";
+import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
+import { uploadToPresignedUrl } from "@/lib/s3";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -55,6 +57,8 @@ function formatKoboToNgn(kobo: number): string {
   return `₦${naira.toLocaleString("en-NG")}`;
 }
 
+const categoryOptions = ["smartphone", "laptop", "tablet", "wearable", "gaming"] as const;
+
 export default function PostGadgetPage({
   onSuccess,
   onNavigateDashboard,
@@ -72,11 +76,11 @@ export default function PostGadgetPage({
     "smartphone" | "laptop" | "tablet" | "wearable" | "gaming"
   >("smartphone");
   const [brand, setBrand] = useState("Apple");
-  const [model, setModel] = useState("iPhone 15 Pro Max");
+  const [model, setModel] = useState("");
   const [storage, setStorage] = useState("256GB");
   const [ram, setRam] = useState("8GB");
-  const [color, setColor] = useState("Natural Titanium");
-  const [imei, setImei] = useState("358941092837461");
+  const [color, setColor] = useState("");
+  const [imei, setImei] = useState("");
   const [isVerifyingImei, setIsVerifyingImei] = useState(false);
   const [imeiVerificationResult, setImeiVerificationResult] = useState<{
     valid: boolean;
@@ -148,26 +152,24 @@ export default function PostGadgetPage({
   const [carrierStatus, setCarrierStatus] = useState<"unlocked" | "locked">(
     "unlocked"
   );
-  const [description, setDescription] = useState(
-    "Purchased brand new 7 months ago. Handled exclusively with silicon case and sapphire screen protector. TrueTone, 120Hz ProMotion and cameras operate perfectly. Comes with original packaging, braided USB-C cable and 35W brick."
-  );
+  const [description, setDescription] = useState("");
 
-  // Step 3: Media & Inspection Video State
-  const [images, setImages] = useState<string[]>([
-    "https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=800&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1591337676887-a217a6970a8a?w=800&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=800&auto=format&fit=crop&q=80",
-    "https://images.unsplash.com/photo-1574944985070-8f3ebc6b79d2?w=800&auto=format&fit=crop&q=80",
-  ]);
-  const [videoUrl] = useState<string>(
-    "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4"
-  );
-  const [videoUploaded] = useState(true);
+  // Step 3: Listing photos. Each photo is resized and cleaned in the browser,
+  // uploaded straight to storage, checked by the API, then attached to the
+  // seller's draft, so photos survive a page reload.
+  const [photos, setPhotos] = useState<{ id: string; url: string }[]>([]);
+  const [photoUploads, setPhotoUploads] = useState<
+    { id: string; name: string; progress: number }[]
+  >([]);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const MAX_PHOTOS = 10;
 
   // Step 4: Pricing (stored strictly in integer kobo per NEVER Rule #6) & Logistics
-  const [askingPriceKobo, setAskingPriceKobo] = useState<number>(98000000); // ₦980,000.00 in kobo
+  const [askingPriceKobo, setAskingPriceKobo] = useState<number>(0);
   const [stateRegion, setStateRegion] = useState("Lagos State");
-  const [pickupCity, setPickupCity] = useState("Ikeja GRA, Lagos");
+  const [pickupCity, setPickupCity] = useState("");
   const [courierProvider, setCourierProvider] = useState<"gig" | "dhl" | "kwik">(
     "gig"
   );
@@ -178,81 +180,156 @@ export default function PostGadgetPage({
   const buyerTotalKobo = askingPriceKobo + escrowFeeKobo + shippingFeeKobo;
   const sellerNetPayoutKobo = askingPriceKobo; // 0% Seller Fee
 
-  // Handle Photo Addition
-  const handleAddSamplePhoto = () => {
-    const samples = [
-      "https://images.unsplash.com/photo-1580910051074-3eb694886505?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1565849904461-04a58ad377e0?w=800&auto=format&fit=crop&q=80",
-    ];
-    const nextPhoto = samples[images.length % samples.length];
-    setImages([...images, nextPhoto]);
-  };
-
-  const handleRemovePhoto = (idx: number) => {
-    setImages(images.filter((_, i) => i !== idx));
-  };
-
-  // Submit Listing (`POST /api/listings`)
-  const handlePublish = async () => {
-    setIsSubmitting(true);
-    setPublishError(null);
-    try {
-      const res = await fetch("/api/listings", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...CLIENT_HEADERS,
-        },
-        body: JSON.stringify({
-          title: `${brand} ${model} ${storage} ${color}`,
-          category,
-          condition_grade: condition,
-          price_kobo: askingPriceKobo,
-          imei_or_serial: imei.trim(),
-          battery_health: batteryHealth,
-          storage_capacity: storage,
-          color,
-          location_city: pickupCity,
-          location_state: stateRegion,
-          description,
-          image_urls: images,
-        }),
-      });
-      if (res.ok) {
-        const payload = await res.json();
-        const createdId =
-          payload?.data?.id ||
-          payload?.id ||
-          `SP-LST-${Math.floor(100 + Math.random() * 900)}`;
-        setIsSubmitting(false);
-        setPublishedListingId(String(createdId));
-        onSuccess?.(String(createdId));
-        return;
+  // Resume the seller's draft: its photos and any details already saved.
+  useEffect(() => {
+    let active = true;
+    listingsApi.getDraft().then((result) => {
+      if (!active) return;
+      setDraftLoaded(true);
+      const draft = result.data;
+      if (!result.ok || !draft) return;
+      setPhotos(
+        [...(draft.media ?? [])]
+          .filter((item) => item.mediaType === "photo")
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+          .map((item) => ({ id: item.id, url: item.mediaUrl }))
+      );
+      if (draft.brand) setBrand(draft.brand);
+      if (draft.model) setModel(draft.model);
+      if (draft.storage) setStorage(draft.storage);
+      if (draft.color) setColor(draft.color);
+      if (draft.condition === "mint" || draft.condition === "good" || draft.condition === "fair") {
+        setCondition(draft.condition);
       }
-      // The backend refused the listing (e.g. identity not verified yet).
-      // Show the reason instead of pretending it was published.
-      const payload = await res.json().catch(() => null);
+      if (draft.batteryHealth) setBatteryHealth(draft.batteryHealth);
+      if (draft.imei) setImei(draft.imei);
+      if (draft.description) setDescription(draft.description);
+      if (draft.price > 0) setAskingPriceKobo(Math.round(draft.price * 100));
+      if (draft.locationCity) setPickupCity(draft.locationCity);
+      if (draft.locationState) setStateRegion(draft.locationState);
+      const savedCategory = categoryOptions.find((option) => option === draft.category);
+      if (savedCategory) setCategory(savedCategory);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePhotoFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setPhotoError(null);
+    const room = MAX_PHOTOS - photos.length - photoUploads.length;
+    const files = Array.from(fileList).slice(0, Math.max(0, room));
+    if (files.length < fileList.length) {
+      setPhotoError(`A listing can have up to ${MAX_PHOTOS} photos.`);
+    }
+
+    // One at a time: on mobile data, parallel uploads only slow each other down.
+    for (const file of files) {
+      const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      setPhotoUploads((current) => [...current, { id: uploadId, name: file.name, progress: 0 }]);
+      try {
+        const prepared = await prepareListingPhoto(file);
+        const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
+          purpose: "listing_photo",
+          onProgress: (progress) =>
+            setPhotoUploads((current) =>
+              current.map((item) => (item.id === uploadId ? { ...item, progress } : item))
+            ),
+        });
+        if (!uploaded.fileUrl) throw new Error("The photo was stored but has no address.");
+        const attached = await listingsApi.addDraftPhoto(uploaded.fileUrl);
+        if (!attached.ok || !attached.data) {
+          throw new Error(attached.error || "The photo couldn't be added to your listing.");
+        }
+        const media = attached.data;
+        setPhotos((current) => [...current, { id: media.id, url: media.mediaUrl }]);
+      } catch (error) {
+        const message =
+          error instanceof ListingPhotoError
+            ? error.message
+            : error instanceof Error
+            ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
+            : "The photo couldn't be uploaded.";
+        setPhotoError(`${file.name}: ${message}`);
+      } finally {
+        setPhotoUploads((current) => current.filter((item) => item.id !== uploadId));
+      }
+    }
+  };
+
+  const handleRemovePhoto = async (photoId: string) => {
+    setPhotoError(null);
+    const removed = await listingsApi.removeDraftMedia(photoId);
+    if (!removed.ok) {
+      setPhotoError(removed.error || "The photo couldn't be removed.");
+      return;
+    }
+    setPhotos((current) => current.filter((photo) => photo.id !== photoId));
+  };
+
+  // Submit Listing: save the details to the draft, then publish it.
+  const handlePublish = async () => {
+    setPublishError(null);
+    const missing: string[] = [];
+    if (!model.trim()) missing.push("the model");
+    if (!imei.trim()) missing.push("the IMEI or serial number");
+    if (photos.length === 0) missing.push("at least one photo");
+    if (askingPriceKobo <= 0) missing.push("a price");
+    if (!pickupCity.trim()) missing.push("the city it ships from");
+    if (missing.length > 0) {
+      setPublishError({ message: `Add ${missing.join(", ")} before publishing.`, needsKyc: false });
+      return;
+    }
+    if (photoUploads.length > 0) {
+      setPublishError({ message: "Wait for your photos to finish uploading.", needsKyc: false });
+      return;
+    }
+
+    setIsSubmitting(true);
+    const saved = await listingsApi.updateDraft({
+      category,
+      brand,
+      model: model.trim(),
+      storage,
+      color: color.trim(),
+      condition,
+      price: askingPriceKobo / 100,
+      currency: "NGN",
+      description: description.trim(),
+      batteryHealth,
+      imei: imei.trim(),
+      locationCity: pickupCity.trim(),
+      locationState: stateRegion,
+    });
+    if (!saved.ok) {
       setIsSubmitting(false);
       setPublishError({
         message:
-          payload?.error ||
-          (res.status === 401
+          saved.status === 401
             ? "Your session has expired. Sign in again to publish."
-            : "This listing could not be published."),
-        needsKyc: res.status === 403,
+            : saved.error || "Your listing details couldn't be saved.",
+        needsKyc: false,
       });
       return;
-    } catch {
-      // Fallback when backend is unreachable
     }
 
-    setTimeout(() => {
-      setIsSubmitting(false);
-      const newId = `SP-LST-${Math.floor(100 + Math.random() * 900)}`;
-      setPublishedListingId(newId);
-      onSuccess?.(newId);
-    }, 800);
+    const published = await listingsApi.publish();
+    setIsSubmitting(false);
+    if (published.ok && published.data) {
+      const listing: BackendListingDTO = published.data;
+      setPublishedListingId(listing.id);
+      onSuccess?.(listing.id);
+      return;
+    }
+    // The backend refused the listing (e.g. identity not verified yet).
+    setPublishError({
+      message:
+        published.status === 401
+          ? "Your session has expired. Sign in again to publish."
+          : published.error || "This listing could not be published.",
+      needsKyc: published.status === 403,
+    });
   };
 
   return (
@@ -319,8 +396,8 @@ export default function PostGadgetPage({
                 </h1>
 
                 <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-2xl leading-relaxed">
-                  Complete the hardware diagnostic audit and attach a 30-second
-                  inspection sweep. Buyers lock 100% of funds in Paystack
+                  Complete the hardware diagnostic audit and add photos of the
+                  actual device. Buyers lock 100% of funds in Paystack
                   custody before you dispatch via courier.
                 </p>
               </div>
@@ -360,8 +437,8 @@ export default function PostGadgetPage({
                 {
                   num: 3,
                   code: "[03] PROOF",
-                  title: "Media & Video",
-                  desc: "Angles + 30s Sweep",
+                  title: "Photos",
+                  desc: "1 to 10 device photos",
                 },
                 {
                   num: 4,
@@ -902,143 +979,136 @@ export default function PostGadgetPage({
                   <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div>
                       <span className="label block mb-1">
-                        [03] Cryptographic Media Evidence
+                        [03] Device Photos
                       </span>
                       <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Multi-Angle Photos &amp; 30s Inspection Sweep
+                        Photos of the Actual Device
                       </h2>
                     </div>
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
                       <CheckCircle2 className="h-3 w-3 text-trust" />
-                      <span>Escrow Proof Required</span>
+                      <span>At Least 1 Photo</span>
                     </span>
                   </div>
 
-                  {/* Multi-Photo Grid */}
+                  {/* Photo grid: real uploads, resized and cleaned in the browser */}
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
                         <Camera className="h-4 w-4 text-ink" />
-                        <span>Hardware Angle Photos ({images.length} Attached)</span>
-                      </label>
+                        <span>
+                          Device Photos ({photos.length} of {MAX_PHOTOS})
+                        </span>
+                      </span>
                       <button
                         type="button"
-                        onClick={handleAddSamplePhoto}
-                        className="font-mono text-xs uppercase tracking-wider font-bold text-accent-orange hover:text-ink flex items-center gap-1 transition-colors"
+                        onClick={() => photoInputRef.current?.click()}
+                        disabled={!draftLoaded || photos.length + photoUploads.length >= MAX_PHOTOS}
+                        className="font-mono text-xs uppercase tracking-wider font-bold text-accent-orange hover:text-ink disabled:opacity-40 flex items-center gap-1 transition-colors"
                       >
                         <Plus className="h-3.5 w-3.5" />
-                        <span>Add Sample Angle</span>
+                        <span>Add Photos</span>
                       </button>
                     </div>
 
+                    <input
+                      ref={photoInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                      multiple
+                      className="sr-only"
+                      aria-label="Choose device photos"
+                      onChange={(event) => {
+                        void handlePhotoFiles(event.target.files);
+                        event.target.value = "";
+                      }}
+                    />
+
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {images.map((img, idx) => (
+                      {photos.map((photo, idx) => (
                         <div
-                          key={idx}
+                          key={photo.id}
                           className="relative aspect-4/3 border border-ink-faint bg-paper group overflow-hidden rounded-card"
                         >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src={img}
-                            alt={`Device angle ${idx + 1}`}
+                            src={photo.url}
+                            alt={`Device photo ${idx + 1}`}
                             className="h-full w-full object-cover"
                           />
-                          <div className="absolute inset-0 bg-ink/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePhoto(idx)}
-                              className="h-9 w-9 rounded-full bg-state-error-strong text-white flex items-center justify-center hover:bg-red-700 transition-colors"
-                              title="Remove photo"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemovePhoto(photo.id)}
+                            className="absolute top-2 right-2 h-8 w-8 rounded-full bg-state-error-strong text-white flex items-center justify-center hover:bg-red-700 transition-colors sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
+                            title="Remove photo"
+                            aria-label={`Remove photo ${idx + 1}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                           <div className="absolute bottom-0 left-0 bg-ink text-white font-mono text-caption uppercase tracking-wider px-2 py-0.5">
-                            ANGLE 0{idx + 1}
+                            {idx === 0 ? "Cover" : `Photo ${String(idx + 1).padStart(2, "0")}`}
                           </div>
                         </div>
                       ))}
 
-                      {/* Dropzone Button */}
-                      <button
-                        type="button"
-                        onClick={handleAddSamplePhoto}
-                        className="aspect-4/3 border border-dashed border-ink/30 hover:border-ink bg-paper flex flex-col items-center justify-center p-3 text-center transition-colors rounded-card"
-                      >
-                        <Upload className="h-5 w-5 text-ink/65 mb-1.5" />
-                        <span className="font-mono text-meta font-bold uppercase tracking-wider text-ink">
-                          Add Photo
-                        </span>
-                        <span className="text-caption text-ink/60 font-secondary mt-0.5">
-                           chassis, ports, box
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Mandatory 30-Second Inspection Video Block */}
-                  <div className="border border-ink/15 bg-surface-muted p-5 sm:p-6 space-y-5 rounded-card">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <div className="h-9 w-9 shrink-0 bg-ink text-white flex items-center justify-center">
-                          <Video className="h-4 w-4 text-accent-orange" />
+                      {photoUploads.map((upload) => (
+                        <div
+                          key={upload.id}
+                          className="aspect-4/3 border border-ink-faint bg-surface-muted flex flex-col items-center justify-center p-3 text-center rounded-card"
+                          aria-live="polite"
+                        >
+                          <div className="h-5 w-5 border-2 border-ink border-t-transparent rounded-full animate-spin mb-2" />
+                          <span className="font-mono text-caption uppercase tracking-wider text-ink/70 truncate max-w-full">
+                            {upload.progress > 0 ? `Uploading ${upload.progress}%` : "Preparing"}
+                          </span>
                         </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-                              30-Second Hardware Inspection Video
-                            </h3>
-                            <span className="font-mono text-caption uppercase tracking-widest font-bold text-accent-orange">
-                              • MANDATORY PROOF
-                            </span>
-                          </div>
-                          <p className="text-xs text-ink/65 font-secondary mt-0.5">
-                            Recorded proof of physical condition, Settings &gt;
-                            About IMEI screen, and live touch response.
-                          </p>
-                        </div>
-                      </div>
+                      ))}
 
-                      {videoUploaded && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-surface border border-ink-faint px-3 py-1 font-mono text-meta font-bold text-trust-strong self-start sm:self-auto">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-trust" />
-                          <span>30s Sweep Verified</span>
-                        </span>
+                      {photos.length + photoUploads.length < MAX_PHOTOS && (
+                        <button
+                          type="button"
+                          onClick={() => photoInputRef.current?.click()}
+                          disabled={!draftLoaded}
+                          className="aspect-4/3 border border-dashed border-ink/30 hover:border-ink bg-paper flex flex-col items-center justify-center p-3 text-center transition-colors rounded-card disabled:opacity-40"
+                        >
+                          <Upload className="h-5 w-5 text-ink/65 mb-1.5" />
+                          <span className="font-mono text-meta font-bold uppercase tracking-wider text-ink">
+                            Add Photo
+                          </span>
+                          <span className="text-caption text-ink/60 font-secondary mt-0.5">
+                            front, back, screen on, ports, box
+                          </span>
+                        </button>
                       )}
                     </div>
 
-                    {/* Video Player */}
-                    <div className="relative aspect-video w-full bg-ink border border-ink">
-                      <video
-                        src={videoUrl}
-                        controls
-                        playsInline
-                        poster={images[0]}
-                        className="h-full w-full object-contain"
-                      />
-                      <div className="absolute top-3 left-3 bg-ink/90 text-white font-mono text-caption uppercase tracking-wider px-2.5 py-1 flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full bg-trust" />
-                        <span>Escrow Evidence Stream</span>
-                      </div>
-                    </div>
+                    {photoError && (
+                      <p role="alert" className="text-xs text-state-error-strong">
+                        {photoError}
+                      </p>
+                    )}
 
-                    {/* 4-Point Sweep Protocol */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-surface border border-ink-faint p-4 text-xs font-secondary text-ink/80 rounded-card">
-                      <div className="flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-trust-strong shrink-0" />
-                        <span>01. 360° chassis &amp; display glass sweep</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-trust-strong shrink-0" />
-                        <span>02. Settings &gt; General &gt; About IMEI match</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-trust-strong shrink-0" />
-                        <span>03. Battery Health maximum capacity screen</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Check className="h-3.5 w-3.5 text-trust-strong shrink-0" />
-                        <span>04. Full-screen digitizer touch drag test</span>
-                      </div>
+                    <p className="text-xs text-ink/60 font-secondary leading-relaxed">
+                      Photograph the device you are selling, not stock images. The
+                      first photo is the cover. Photos are resized on your phone
+                      before upload, and their hidden location data is removed.
+                    </p>
+                  </div>
+
+                  {/* Listing video: not available yet */}
+                  <div className="border border-ink/15 bg-surface-muted p-5 sm:p-6 rounded-card flex items-start gap-3">
+                    <div className="h-9 w-9 shrink-0 bg-ink text-white flex items-center justify-center">
+                      <Video className="h-4 w-4 text-accent-orange" />
+                    </div>
+                    <div>
+                      <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
+                        Inspection video: coming soon
+                      </h3>
+                      <p className="text-xs text-ink/65 font-secondary mt-0.5">
+                        Listing videos are on the way. Until then, show the
+                        screen, the IMEI page (Settings &gt; General &gt; About)
+                        and the battery health in your photos.
+                      </p>
                     </div>
                   </div>
                 </div>
@@ -1356,11 +1426,19 @@ export default function PostGadgetPage({
                   {/* Architectural Preview Card (rounded-card) */}
                   <div className="border border-ink-faint bg-surface rounded-card">
                     <div className="rounded-t-card relative aspect-4/3 bg-surface-muted border-b border-ink-faint overflow-hidden">
-                      <img
-                        src={images[0]}
-                        alt="Device preview"
-                        className="h-full w-full object-cover"
-                      />
+                      {photos[0] ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={photos[0].url}
+                          alt="Device preview"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <div className="h-full w-full flex flex-col items-center justify-center text-ink/45 font-mono text-caption uppercase tracking-wider gap-1.5">
+                          <Camera className="h-5 w-5" />
+                          <span>Add a photo</span>
+                        </div>
+                      )}
                       <div className="absolute top-2.5 left-2.5 bg-ink text-white font-mono text-caption px-2.5 py-1 uppercase tracking-wider font-bold">
                         {condition} Grade
                       </div>
@@ -1369,12 +1447,6 @@ export default function PostGadgetPage({
                         <span>SmileID KYC</span>
                       </div>
 
-                      {videoUploaded && (
-                        <div className="absolute bottom-2.5 left-2.5 bg-ink/90 text-white font-mono text-caption uppercase tracking-wider px-2.5 py-1 flex items-center gap-1.5">
-                          <Video className="h-3 w-3 text-accent-orange" />
-                          <span>30s Sweep Attached</span>
-                        </div>
-                      )}
                     </div>
 
                     <div className="p-4 space-y-3">
@@ -1407,7 +1479,7 @@ export default function PostGadgetPage({
                           <span className="truncate">{pickupCity}</span>
                         </div>
                         <span className="font-bold text-ink truncate">
-                          {user?.name || "Adeola Tech Hub"}
+                          {user?.name?.trim().split(/\s+/)[0] || "You"}
                         </span>
                       </div>
                     </div>
@@ -1480,10 +1552,10 @@ export default function PostGadgetPage({
               </div>
               <div className="flex justify-between">
                 <span className="text-ink/65 uppercase">
-                  30s Sweep Proof:
+                  Photos:
                 </span>
                 <span className="font-bold text-trust-strong">
-                  Verified &amp; Attached
+                  {photos.length} attached
                 </span>
               </div>
             </div>

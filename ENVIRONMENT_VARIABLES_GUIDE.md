@@ -37,7 +37,7 @@ The frontend is a Next.js application. API requests use same-origin `/api/*` pat
 
 The Go backend uses the pgx `database/sql` driver. It keeps the pooled `DATABASE_URL` for application traffic and opens `DATABASE_URL_UNPOOLED` only while applying additive migrations. It loads service-owned records on startup and atomically saves updated JSONB service snapshots before returning API responses; the escrow worker also persists after each run. Current domain models and `init.sql` have field/relationship mismatches, so the existing relational tables are left intact and the migration adds `application_service_state` rather than attempting a destructive or lossy table conversion. Keep the Go API on a single active writer until the services are moved to row-level relational repositories.
 
-### B. Direct video upload configuration
+### B. Direct upload configuration (dispute videos and listing photos)
 
 | Variable Name | Purpose | Local Development | Production (Render) |
 | :--- | :--- | :--- | :--- |
@@ -46,8 +46,13 @@ The Go backend uses the pgx `database/sql` driver. It keeps the pooled `DATABASE
 | `S3_REGION` | S3 region (`auto` for R2) | `eu-west-1` | Bucket region or `auto` |
 | `S3_ENDPOINT_URL` | Optional S3-compatible endpoint; required for R2 | Empty for AWS S3 | `https://<account-id>.r2.cloudflarestorage.com` for R2; empty for AWS |
 | `MAX_VIDEO_UPLOAD_MB` | Maximum direct video upload size | `100` | `100` |
+| `S3_PUBLIC_BUCKET_NAME` | Public bucket for listing photos | Public test bucket | Public production bucket |
+| `CDN_BASE_URL` | Public address of that bucket, no trailing `/` (photo URLs start with it) | R2 dev URL or test domain | `https://media.scrowpoint.com` |
+| `MAX_PHOTO_UPLOAD_MB` | Largest listing photo after the browser resizes it | `3` | `3` |
 
 Video files are uploaded by the browser directly to the private bucket using a short-lived URL; the Go API does not relay the video bytes. The browser checks that a video is no longer than 60 seconds, and the API checks the stored object's actual content type and size after upload. The original video is retained without transcoding. Configure the private bucket's CORS policy to allow `PUT` from your frontend origin with the `Content-Type` request header; do not make this bucket public.
+
+Listing photos are resized and re-saved as JPEG in the browser (which removes GPS and other camera metadata), uploaded directly to the **public** bucket, then read back by the API, which deletes any photo that isn't a JPEG of 200–4096 px or still carries EXIF/XMP metadata. The public bucket needs the same CORS rule (`PUT` from the frontend origin, `Content-Type` header), and the R2 token must be allowed to write to it. See `context_docs/10_media_pipeline.md`.
 
 ### C. Authentication, JWT & OAuth 2.0 (`Google` & `Facebook`)
 
@@ -105,6 +110,7 @@ this flow, so do not post invitation links publicly.
 | `SMILE_ID_PARTNER_ID` | Partner identifier for Nigerian NIN / BVN & Liveness verification | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
 | `SMILE_ID_API_KEY` | Secret API key for signing SmileID biometric KYC requests | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
+| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 
 ---
 
