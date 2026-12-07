@@ -69,23 +69,25 @@ Open `http://localhost:3000` in your browser.
 
 ---
 
-## 4. Deploying to Render (1-Click Blueprint or Manual Setup)
+## 4. Deploying to Render
 
-### Option A: 1-Click Render Blueprint (`render.yaml`) — Recommended
-Both the repository root (`/render.yaml`) and `/scrowpoint_workspace/render.yaml` contain pre-configured Render Blueprints:
-1. Push your code to a GitHub repository.
-2. Go to [Render Dashboard](https://dashboard.render.com/) and click **New +** → **Blueprint**.
-3. Select your GitHub repository.
-4. Render will automatically read `render.yaml` and create:
-   - **`scrowpoint-core-backend`**: Docker web service built from `scrowpoint_workspace/core-backend/Dockerfile` with `/health` probe.
-   - **`scrowpoint-media-service`**: Docker web service built from `scrowpoint_workspace/media-service/Dockerfile` with dynamic `$PORT` binding.
-   - **`scrowpoint-db`**: Managed PostgreSQL 16 database automatically wired to `scrowpoint-core-backend` via `DATABASE_URL`.
-5. Enter your Paystack (`PAYSTACK_SECRET_KEY`, `PAYSTACK_PUBLIC_KEY`), SmileID (`SMILE_ID_PARTNER_ID`, `SMILE_ID_API_KEY`), and object-storage values when prompted. Configure the private evidence bucket on the Go backend and separate public/private buckets on the media service. For R2, set the endpoint URL and region `auto`. Keep the private bucket non-public and configure its upload CORS for your frontend origin, then click **Apply**.
+The live API services were created by hand in Frankfurt, one per environment:
+`scrowpoint-api-staging` (branch `staging`) and `scrowpoint-api` (branch `main`).
+They are not connected to a Render Blueprint. [`render.yaml`](render.yaml) is the
+reference for their settings and every variable they read.
+
+### Option A: Set up a new environment by hand
+1. In the [Render Dashboard](https://dashboard.render.com/), click **New +** → **Web Service** and pick the GitHub repository.
+2. Region **Frankfurt**, branch `staging` or `main`, root directory `core-backend`, runtime Docker, Dockerfile `./Dockerfile`, health check `/health`.
+3. Add every variable listed for the API in `render.yaml` on the service's **Environment** page. Use Paystack test keys and Smile ID sandbox on staging. For R2, set the endpoint URL, region `auto`, the private bucket (evidence videos) and the public bucket with `CDN_BASE_URL` (listing photos). Both buckets need a CORS rule that lets the website `PUT`.
+4. Never point two API services at the same database: see [context_docs/8_render_region_move.md](context_docs/8_render_region_move.md).
+
+Don't create a Blueprint from `render.yaml` while the live services exist: Render would create and deploy a second set of services.
 
 ### Option B: Deploy the Next.js Frontend on Render
 Deploy `frontend-web` as a Node web service; Next.js must run as a server because its `/api/*` rewrites forward requests to the Go backend.
 1. In Render Dashboard, click **New +** → **Web Service**.
 2. Connect your GitHub repository.
 3. Set the **Root Directory** to `frontend-web`, the **Build Command** to `npm ci && npm run build`, and the **Start Command** to `npm run start`.
-4. Add `CORE_BACKEND_URL` with the URL of the deployed `scrowpoint-core-backend` service.
+4. Add `CORE_BACKEND_URL` with the API domain (`https://api-staging.scrowpoint.com` or `https://api.scrowpoint.com`).
 5. Click **Create Web Service**.

@@ -45,6 +45,9 @@ type KYCStatusResponse struct {
 	// Smile ID session the user never finished), awaiting_result (capture
 	// submitted, waiting for Smile ID), in_review, approved, or rejected.
 	Stage string `json:"stage"`
+	// SandboxOutcomes lists Smile ID's test identities, only when talking to
+	// Smile ID's sandbox, so testers can choose the result they want.
+	SandboxOutcomes []SandboxOutcome `json:"sandboxOutcomes,omitempty"`
 }
 
 const (
@@ -168,7 +171,7 @@ func NewSmileIDClient(partnerID, apiKey string, configs ...SmileIDClientConfig) 
 func (c *SmileIDClient) CreateWebToken(
 	ctx context.Context,
 	userID, sessionID uuid.UUID,
-	callbackURL string,
+	callbackURL, sandboxOutcome string,
 ) (string, error) {
 	if c.partnerID == "" || c.apiKey == "" {
 		return "", errors.New("Smile ID is not configured")
@@ -196,7 +199,7 @@ func (c *SmileIDClient) CreateWebToken(
 	payload := map[string]string{"callback_url": callbackURL}
 	// Sandbox only: bind a Smile ID test identity so the outcome is
 	// deterministic. Never applied in production.
-	if identity, ok := sandboxTestIdentity(c.environment); ok {
+	if identity, ok := sandboxTestIdentity(c.environment, sandboxOutcome); ok {
 		payload["given_names"] = identity.givenNames
 		payload["last_name"] = identity.lastName
 		payload["email"] = identity.email
@@ -348,10 +351,12 @@ func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubm
 	return verification, nil
 }
 
+// StartSmileIDSession mints a Biometric KYC session. sandboxOutcome picks a
+// Smile ID test identity (see SandboxOutcomes) and is ignored in production.
 func (s *KYCService) StartSmileIDSession(
 	ctx context.Context,
 	userID uuid.UUID,
-	callbackURL, frontendBaseURL string,
+	callbackURL, frontendBaseURL, sandboxOutcome string,
 ) (*SmileIDWebSession, error) {
 	user, err := s.authService.GetUserByID(ctx, userID)
 	if err != nil {
@@ -363,7 +368,7 @@ func (s *KYCService) StartSmileIDSession(
 		return nil, ErrKYCAlreadyApproved
 	}
 	sessionID := uuid.New()
-	token, err := s.smileIDClient.CreateWebToken(ctx, userID, sessionID, callbackURL)
+	token, err := s.smileIDClient.CreateWebToken(ctx, userID, sessionID, callbackURL, sandboxOutcome)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +411,7 @@ func (s *KYCService) StartSmileIDSession(
 		JobID:       sessionID.String(),
 		IDTypes:     s.smileIDClient.BiometricKYCIDTypes(ctx, token, "NG"),
 		UserDetailsBound: func() bool {
-			_, bound := sandboxTestIdentity(environment)
+			_, bound := sandboxTestIdentity(environment, sandboxOutcome)
 			return bound
 		}(),
 		PartnerName: "Scrowpoint",
@@ -647,7 +652,27 @@ func (s *KYCService) GetStatus(ctx context.Context, userID uuid.UUID) (*KYCStatu
 		RequiresAction:  requiresAction,
 		Message:         msg,
 		Stage:           stage,
+		SandboxOutcomes: s.sandboxOutcomes(),
 	}, nil
+}
+
+// sandboxOutcomes returns the test identities testers can pick, or nil
+// outside Smile ID's sandbox.
+func (s *KYCService) sandboxOutcomes() []SandboxOutcome {
+	if s.smileIDClient == nil || s.smileIDClient.environment != "sandbox" {
+		return nil
+	}
+	out := make([]SandboxOutcome, 0, len(smileIDSandboxIdentityOrder))
+	for _, key := range smileIDSandboxIdentityOrder {
+		identity := smileIDSandboxIdentities[key]
+		out = append(out, SandboxOutcome{
+			Key:    key,
+			Label:  identity.label,
+			Result: identity.result,
+			Name:   identity.givenNames + " " + identity.lastName,
+		})
+	}
+	return out
 }
 
 func (s *KYCService) GetHistory(ctx context.Context, userID uuid.UUID) ([]db.UserVerification, error) {
@@ -1023,6 +1048,10 @@ func smileIDReasonText(reason, message string) string {
 		return "The selfie couldn't be used. Try again in better light."
 	case "service_unavailable":
 		return "The ID authority was unavailable. Try again later."
+	case "internal_error":
+		return "Smile ID had a problem processing this verification. Try again later."
+	case "age_requirement_not_met":
+		return "You must be over the minimum age to sell on Scrowpoint."
 	}
 	if strings.TrimSpace(message) != "" {
 		return strings.TrimSpace(message)
@@ -1030,32 +1059,61 @@ func smileIDReasonText(reason, message string) string {
 	return strings.TrimSpace(reason)
 }
 
-// smileIDSandboxIdentity is one of Smile ID's documented sandbox test
-// identities; the sandbox returns a fixed outcome for each.
+// smileIDSandboxIdentity is one of Smile ID's sandbox test identities for
+// Biometric KYC. The sandbox matches on given names, last name and email
+// together, returns a fixed result for each, and rejects any other name.
+// Source: docs.usesmileid.com, Testing in Sandbox.
 type smileIDSandboxIdentity struct {
 	givenNames, lastName, email string
+	label, result               string
 }
 
-// smileIDSandboxIdentities maps SMILE_ID_SANDBOX_OUTCOME values to Smile ID's
-// Biometric KYC test identities (docs: Testing in Sandbox).
+// SandboxOutcome is a test identity as offered on the verify page.
+type SandboxOutcome struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Result string `json:"result"`
+	Name   string `json:"name"`
+}
+
 var smileIDSandboxIdentities = map[string]smileIDSandboxIdentity{
-	"clear":         {"Amina Fatou", "Clearwater", "amina.clearwater@example.com"},
-	"high_risk":     {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com"},
-	"face_mismatch": {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com"},
-	"not_found":     {"Fatima Bello", "Ghostwell", "fatima.ghostwell@example.com"},
-	"spoof":         {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com"},
-	"attention":     {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com"},
-	"error":         {"Kofi Mensah", "Blurton", "kofi.blurton@example.com"},
+	"clear":               {"Amina Fatou", "Clearwater", "amina.clearwater@example.com", "Verified", "clear"},
+	"attention":           {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com", "Needs a manual check (medium risk)", "attention · medium_risk"},
+	"many_flags":          {"Bayo Oluwaseun", "Manyflags", "bayo.manyflags+promo@tempmail.example.com", "Needs a manual check (many fraud signals)", "attention · medium_risk"},
+	"face_mismatch":       {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com", "Rejected: selfie doesn't match the ID", "block · face_verification_failed"},
+	"not_found":           {"Fatima Bello", "Ghostwell", "fatima.ghostwell@example.com", "Rejected: ID number not found", "block · identifier_not_found"},
+	"spoof":               {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com", "Rejected: liveness check failed", "block · spoof_detected"},
+	"spoof_ring":          {"Adaora Ngozi", "Spoofring", "adaora.spoofring@example.com", "Rejected: spoof ring", "block · spoof_detected"},
+	"classic_spoof":       {"Lerato Naledi", "Classicspoof", "lerato.classicspoof@example.com", "Rejected: photo-of-a-photo spoof", "block · spoof_detected"},
+	"high_risk":           {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com", "Rejected: high risk", "block · high_risk"},
+	"fraud_network":       {"Sipho Themba", "Fraudnet", "sipho.fraudnet@example.com", "Rejected: linked to a fraud network", "block · high_risk"},
+	"error":               {"Kofi Mensah", "Blurton", "kofi.blurton@example.com", "Error: selfie unusable", "error · image_unavailable_or_invalid"},
+	"no_id_photo":         {"Imran John", "Facelessby", "imran.facelessby@example.com", "Error: ID record has no photo", "error · image_unavailable_or_invalid"},
+	"service_unavailable": {"Ngozi Ifeoma", "Downsworth", "ngozi.downsworth@example.com", "Error: ID authority unavailable", "error · service_unavailable"},
+	"internal_error":      {"Chidinma Obi", "Glitchford", "chidinma.glitchford@example.com", "Error: Smile ID internal error", "error · internal_error"},
 }
 
-// sandboxTestIdentity returns the test identity chosen by
-// SMILE_ID_SANDBOX_OUTCOME, only when talking to Smile ID's sandbox.
-func sandboxTestIdentity(environment string) (smileIDSandboxIdentity, bool) {
+// smileIDSandboxIdentityOrder is the order the verify page lists them in.
+var smileIDSandboxIdentityOrder = []string{
+	"clear", "attention", "many_flags", "face_mismatch", "not_found", "spoof",
+	"spoof_ring", "classic_spoof", "high_risk", "fraud_network", "error",
+	"no_id_photo", "service_unavailable", "internal_error",
+}
+
+// sandboxTestIdentity returns the test identity for a session, only when
+// talking to Smile ID's sandbox: the one the tester chose, else
+// SMILE_ID_SANDBOX_OUTCOME, else the "clear" identity, since the sandbox
+// rejects names that aren't test identities.
+func sandboxTestIdentity(environment, chosen string) (smileIDSandboxIdentity, bool) {
 	if environment != "sandbox" {
 		return smileIDSandboxIdentity{}, false
 	}
-	identity, ok := smileIDSandboxIdentities[strings.ToLower(strings.TrimSpace(os.Getenv("SMILE_ID_SANDBOX_OUTCOME")))]
-	return identity, ok
+	for _, key := range []string{chosen, os.Getenv("SMILE_ID_SANDBOX_OUTCOME"), "clear"} {
+		if identity, ok := smileIDSandboxIdentities[strings.ToLower(strings.TrimSpace(key))]; ok {
+			return identity, true
+		}
+	}
+	return smileIDSandboxIdentity{}, false
 }
 
 // SmileIDVerificationStatus is a v3 GET /v3/status/{job_id} result.

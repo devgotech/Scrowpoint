@@ -28,11 +28,19 @@ func (h *KYCHandler) StartSmileIDSession(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	// Optional, sandbox only: which Smile ID test identity to use.
+	var body struct {
+		SandboxOutcome string `json:"sandboxOutcome"`
+	}
+	if r.Body != nil {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body)
+	}
 	session, err := h.kycService.StartSmileIDSession(
 		r.Context(),
 		userID,
 		os.Getenv("SMILE_ID_CALLBACK_URL"),
 		os.Getenv("FRONTEND_BASE_URL"),
+		body.SandboxOutcome,
 	)
 	if errors.Is(err, services.ErrKYCAlreadyApproved) {
 		JSONError(w, http.StatusConflict, err.Error())

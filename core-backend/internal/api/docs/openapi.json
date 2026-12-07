@@ -1177,7 +1177,8 @@
           "200": {
             "description": "KYC status payload"
           }
-        }
+        },
+        "description": "In Smile ID's sandbox the response also lists `sandboxOutcomes`: the test identities (key, label, result, name) a tester can choose."
       }
     },
     "/api/kyc/history": {
@@ -3397,6 +3398,23 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        },
+        "description": "Mints a Smile ID Biometric KYC token. In Smile ID's sandbox the session uses a test identity, which decides the result: `sandboxOutcome` picks one (keys from `sandboxOutcomes` on GET /api/kyc/status), else SMILE_ID_SANDBOX_OUTCOME, else `clear`. Ignored in production.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sandboxOutcome": {
+                    "type": "string",
+                    "example": "clear"
+                  }
+                }
+              }
+            }
           }
         }
       }

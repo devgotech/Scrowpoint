@@ -1,5 +1,20 @@
 # Moving the Render API services to Frankfurt
 
+**Status (6 Dec 2026): done.** `scrowpoint-api-staging` and `scrowpoint-api` serve
+`api-staging` and `api.scrowpoint.com` from Frankfurt. Left to do in Render:
+
+- **Stop the old Blueprint.** It was set up with the Oregon services and still
+  deploys them on every push to `staging` or `main`, even while suspended.
+  Render → **Blueprints** → the Scrowpoint Blueprint(s) → turn off auto-sync,
+  or disconnect the Blueprint (check it keeps, not deletes, the services). The
+  Frankfurt services aren't part of it, so this doesn't affect them.
+- **Delete the Oregon services** (`scrowpoint-core-backend`,
+  `scrowpoint-core-backend-oxlt`) and the Oregon media services if they still
+  exist. Until then, set Auto-Deploy to Off on each.
+
+`render.yaml` now describes the Frankfurt services and is not used as a
+Blueprint.
+
 **Why:** the Render services were created in **Oregon**, but the Neon database is
 in **London (AWS eu-west-2)**. Every database call crossed the Atlantic (~140 ms).
 Frankfurt is ~15 ms from London and much closer to users in Nigeria.

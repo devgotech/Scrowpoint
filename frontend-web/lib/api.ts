@@ -288,6 +288,16 @@ export interface KYCStatusDTO {
   rejectionReason?: string;
   /** not_started | awaiting_result | in_review | approved | rejected */
   stage?: string;
+  /** Smile ID sandbox only: test identities the tester can choose from. */
+  sandboxOutcomes?: SandboxOutcomeDTO[];
+}
+
+/** A Smile ID sandbox test identity and the result it always produces. */
+export interface SandboxOutcomeDTO {
+  key: string;
+  label: string;
+  result: string;
+  name: string;
 }
 
 export const kycApi = {
@@ -311,7 +321,8 @@ export const kycApi = {
       body: JSON.stringify({ sessionId, smileJobId }),
     }),
 
-  startSmileIDSession: () =>
+  /** sandboxOutcome picks a Smile ID test identity; ignored in production. */
+  startSmileIDSession: (sandboxOutcome?: string) =>
     apiFetch<{
       token: string;
       environment: "sandbox" | "production";
@@ -330,6 +341,7 @@ export const kycApi = {
       themeColor: string;
     }>("/api/kyc/smile/session", {
       method: "POST",
+      body: JSON.stringify(sandboxOutcome ? { sandboxOutcome } : {}),
     }),
 };
 
