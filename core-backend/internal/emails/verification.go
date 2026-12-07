@@ -41,15 +41,18 @@ type IdentityApproved struct {
 func (IdentityApproved) Name() string { return "identity_approved" }
 
 func (e IdentityApproved) Build(links Links) (string, Content) {
-	return "You're verified on Scrowpoint", Content{
+	c := Content{
 		Preheader:  "You can now sell and get paid.",
 		Heading:    "You're verified",
 		Greeting:   greet(e.UserName),
 		Paragraphs: []string{"Your identity check passed. You can now list gadgets for sale and get paid."},
-		Details:    []Detail{{Label: "Verified legal name", Value: e.LegalName}},
 		Action:     &Action{Label: "List a gadget", URL: links.URL("/seller/post-gadget")},
-		Note:       "Payout bank accounts must be in this name.",
 	}
+	if e.LegalName != "" {
+		c.Details = []Detail{{Label: "Verified legal name", Value: e.LegalName}}
+		c.Note = "Payout bank accounts must be in this name."
+	}
+	return "You're verified on Scrowpoint", c
 }
 
 // IdentityNeedsReview says a person has to look at the check.

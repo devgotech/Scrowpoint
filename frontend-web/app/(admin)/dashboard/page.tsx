@@ -14,6 +14,7 @@ import {
 import {
   KYCManualApprovalQueue,
   SAMPLE_PENDING_KYC,
+  type KYCDecision,
   type PendingKYCRecord,
 } from "@/components/admin/KYCManualApprovalQueue";
 import { adminApi, adminSupportApi } from "@/lib/api";
@@ -91,6 +92,24 @@ export default function AdminDashboardPage({
             userEmail: review.email,
             docType: review.idType || "Identity document",
             submittedAt: new Date(review.submittedAt).toLocaleString("en-NG"),
+            status: review.status,
+            source: review.source,
+            flagReason: review.reason,
+            phone: review.phone,
+            location: review.location,
+            accountCreatedAt: review.accountCreatedAt
+              ? new Date(review.accountCreatedAt).toLocaleDateString("en-NG", { dateStyle: "medium" })
+              : undefined,
+            legalName: review.legalName,
+            recoveryCheck: review.recoveryCheck,
+            smileJobId: review.smileJobId,
+            verifiedName: review.verifiedName,
+            dateOfBirth: review.dateOfBirth,
+            idNumberLast4: review.idNumberLast4,
+            documentUrl: review.documentUrl,
+            selfieUrl: review.selfieUrl,
+            previousAttempts: review.previousAttempts,
+            previousRejections: review.previousRejections,
           }))
         );
       });
@@ -100,25 +119,20 @@ export default function AdminDashboardPage({
     };
   }, [isAdmin]);
 
-  const handleReviewKyc = async (id: string, decision: "APPROVE" | "REJECT") => {
+  // The queue removes a row only when this resolves ok; errors show on the row.
+  const handleReviewKyc = async (id: string, decision: KYCDecision) => {
     const record = pendingKyc?.find((item) => item.id === id);
     const who = record?.userName ?? "this applicant";
-    const result = await adminApi.reviewKYC(id, {
-      decision,
-      reason:
-        decision === "APPROVE"
-          ? "Cleared by Senior Compliance Officer"
-          : "Document glare / biometric recapture required",
-    });
+    const result = await adminApi.reviewKYC(id, decision);
     if (!result.ok) {
-      setKycActionNotice(`Could not record the decision for ${who}: ${result.error || "request failed"}`);
-      return;
+      return { ok: false, error: `Not saved: ${result.error || "request failed"}` };
     }
     setKycActionNotice(
-      decision === "APPROVE"
-        ? `Approved identity verification for ${who}.`
-        : `Rejected identity verification for ${who}; they will need to resubmit.`
+      decision.approve
+        ? `Approved identity verification for ${who}. They've been emailed.`
+        : `Rejected identity verification for ${who}. They've been emailed the reason and can try again.`
     );
+    return { ok: true };
   };
 
   const handleSelectCase = (caseId: string) => {
@@ -236,8 +250,7 @@ export default function AdminDashboardPage({
             <KYCManualApprovalQueue
               key={pendingKyc === null ? "loading" : "loaded"}
               items={pendingKyc ?? []}
-              onApprove={(id) => handleReviewKyc(id, "APPROVE")}
-              onReject={(id) => handleReviewKyc(id, "REJECT")}
+              onDecide={handleReviewKyc}
             />
           )}
 
