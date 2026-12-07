@@ -2,16 +2,22 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"core-backend/internal/db"
 	"core-backend/internal/services"
 )
 
 type DisputeHandler struct {
 	disputeService *services.DisputeService
+	media          *MediaHandler
 }
 
 func NewDisputeHandler(disputeService *services.DisputeService) *DisputeHandler {
@@ -54,16 +60,46 @@ func (h *DisputeHandler) OpenDispute(w http.ResponseWriter, r *http.Request, buy
 	JSONSuccess(w, http.StatusCreated, dispute)
 }
 
-func (h *DisputeHandler) GetDispute(w http.ResponseWriter, r *http.Request) {
+// disputeIDFromPath reads the dispute ID from /api/disputes/{id}/...
+func disputeIDFromPath(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 3 {
 		JSONError(w, http.StatusBadRequest, "Dispute ID is required")
-		return
+		return uuid.Nil, false
 	}
-
 	disputeID, err := uuid.Parse(parts[2])
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return uuid.Nil, false
+	}
+	return disputeID, true
+}
+
+// writeDisputeError maps a dispute service error to a status code.
+func writeDisputeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, services.ErrDisputeNotFound):
+		JSONError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden):
+		JSONError(w, http.StatusForbidden, err.Error())
+	default:
+		JSONError(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+// canView answers 404 for a dispute the user may not see, so its existence
+// isn't revealed.
+func (h *DisputeHandler) canView(w http.ResponseWriter, disputeID, userID uuid.UUID, role db.UserRole) bool {
+	if !h.disputeService.CanViewDispute(disputeID, userID, role) {
+		JSONError(w, http.StatusNotFound, "dispute not found")
+		return false
+	}
+	return true
+}
+
+func (h *DisputeHandler) GetDispute(w http.ResponseWriter, r *http.Request, userID uuid.UUID, role db.UserRole) {
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok || !h.canView(w, disputeID, userID, role) {
 		return
 	}
 
@@ -76,11 +112,9 @@ func (h *DisputeHandler) GetDispute(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
-func (h *DisputeHandler) GetTimeline(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	disputeID, err := uuid.Parse(parts[2])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+func (h *DisputeHandler) GetTimeline(w http.ResponseWriter, r *http.Request, userID uuid.UUID, role db.UserRole) {
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok || !h.canView(w, disputeID, userID, role) {
 		return
 	}
 
@@ -109,7 +143,7 @@ func (h *DisputeHandler) SubmitEvidence(w http.ResponseWriter, r *http.Request, 
 
 	evidence, err := h.disputeService.SubmitEvidence(r.Context(), disputeID, userID, req)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		writeDisputeError(w, err)
 		return
 	}
 
@@ -126,7 +160,7 @@ func (h *DisputeHandler) FinalizeEvidence(w http.ResponseWriter, r *http.Request
 
 	dispute, err := h.disputeService.FinalizeEvidenceSubmission(r.Context(), disputeID, userID)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		writeDisputeError(w, err)
 		return
 	}
 
@@ -149,18 +183,18 @@ func (h *DisputeHandler) Respond(w http.ResponseWriter, r *http.Request, sellerI
 
 	dispute, err := h.disputeService.RespondToDispute(r.Context(), disputeID, sellerID, req)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		writeDisputeError(w, err)
 		return
 	}
 
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
-func (h *DisputeHandler) GetReturnLabel(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	disputeID, err := uuid.Parse(parts[2])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+// GetReturnLabel returns the return's deadline and stage (and a label, if
+// one was ever issued) to the buyer or seller.
+func (h *DisputeHandler) GetReturnLabel(w http.ResponseWriter, r *http.Request, userID uuid.UUID, role db.UserRole) {
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok || !h.canView(w, disputeID, userID, role) {
 		return
 	}
 
@@ -170,71 +204,95 @@ func (h *DisputeHandler) GetReturnLabel(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if dispute.ReturnLabelURL == "" {
-		JSONError(w, http.StatusNotFound, "No return label issued for this dispute")
+	if dispute.ReturnDeadline == nil {
+		JSONError(w, http.StatusNotFound, "No return has been agreed on this dispute")
 		return
 	}
 
 	JSONSuccess(w, http.StatusOK, map[string]string{
 		"returnLabelUrl": dispute.ReturnLabelURL,
-		"deadline":       dispute.ReturnDeadline.Format("2006-01-02T15:04:05Z"),
+		"returnStage":    string(dispute.ReturnStage),
+		"deadline":       dispute.ReturnDeadline.UTC().Format(time.RFC3339),
 	})
 }
 
+// MarkReturnShipped is the buyer sending the item back: courier, tracking
+// and at least one photo of it packed.
 func (h *DisputeHandler) MarkReturnShipped(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	disputeID, err := uuid.Parse(parts[2])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
 		return
 	}
 
-	var req struct {
-		TrackingNumber string `json:"trackingNumber"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TrackingNumber == "" {
+	var req services.ReturnShipmentInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxShipRequestBytes)).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "trackingNumber is required")
 		return
 	}
-
-	dispute, err := h.disputeService.MarkReturnShipped(r.Context(), disputeID, buyerID, req.TrackingNumber)
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+	tracking, msg := cleanShippingField(req.TrackingNumber, "trackingNumber", maxTrackingNumberLength)
+	if msg != "" {
+		JSONError(w, http.StatusBadRequest, msg)
 		return
 	}
-
-	JSONSuccess(w, http.StatusOK, dispute)
-}
-
-func (h *DisputeHandler) ConfirmReturn(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	disputeID, err := uuid.Parse(parts[2])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
-		return
-	}
-
-	dispute, err := h.disputeService.ConfirmReturnCondition(r.Context(), disputeID, sellerID)
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	JSONSuccess(w, http.StatusOK, dispute)
-}
-
-func (h *DisputeHandler) OpenSubCase(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	parentDisputeID, err := uuid.Parse(parts[2])
-	if err != nil {
-		// If an index or non-UUID (e.g. "1") was supplied in testing, attempt resolving to the first/latest dispute
-		list, _, listErr := h.disputeService.ListDisputes(r.Context(), "", 1, 10)
-		if listErr == nil && len(list) > 0 {
-			parentDisputeID = list[0].ID
-		} else {
-			JSONError(w, http.StatusBadRequest, "Invalid parent dispute UUID")
+	for _, c := range tracking {
+		if !isTrackingRune(c) {
+			JSONError(w, http.StatusBadRequest, "trackingNumber may only contain letters, digits, spaces and - _ / .")
 			return
 		}
+	}
+	carrier, msg := cleanShippingField(req.Carrier, "carrier", maxCarrierLength)
+	if msg != "" {
+		JSONError(w, http.StatusBadRequest, msg)
+		return
+	}
+	req.Carrier, req.TrackingNumber = carrier, tracking
+
+	dispute, err := h.disputeService.MarkReturnShipped(r.Context(), disputeID, buyerID, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// ConfirmReturn is the seller checking the returned item against the IMEI
+// recorded at listing. A match in good condition refunds the buyer; anything
+// else opens a sub-case for a mediator.
+func (h *DisputeHandler) ConfirmReturn(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
+		return
+	}
+
+	var req services.ReturnCheckInput
+	if r.Body != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxShipRequestBytes)).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+			JSONError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+	}
+	if utf8.RuneCountInString(req.Notes) > maxReturnNotesLength {
+		JSONError(w, http.StatusBadRequest, "notes is too long")
+		return
+	}
+
+	dispute, err := h.disputeService.CheckReturn(r.Context(), disputeID, sellerID, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// maxReturnNotesLength bounds the seller's note on a returned item.
+const maxReturnNotesLength = 1000
+
+func (h *DisputeHandler) OpenSubCase(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
+	parentDisputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
+		return
 	}
 
 	var req struct {
@@ -261,7 +319,7 @@ func (h *DisputeHandler) OpenSubCase(w http.ResponseWriter, r *http.Request, sel
 
 	subCase, err := h.disputeService.OpenSubCase(r.Context(), parentDisputeID, sellerID, subInput)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		writeDisputeError(w, err)
 		return
 	}
 
@@ -284,7 +342,7 @@ func (h *DisputeHandler) SubmitAppeal(w http.ResponseWriter, r *http.Request, ap
 
 	appeal, err := h.disputeService.SubmitAppeal(r.Context(), disputeID, appellantID, req)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		writeDisputeError(w, err)
 		return
 	}
 

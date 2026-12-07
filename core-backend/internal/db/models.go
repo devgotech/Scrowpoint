@@ -360,7 +360,14 @@ type Order struct {
 	TrackingNumber      string            `json:"trackingNumber,omitempty" db:"tracking_number"`
 	TrackingCarrier     string            `json:"trackingCarrier,omitempty" db:"tracking_carrier"`
 	DeliveredAt         *time.Time        `json:"deliveredAt,omitempty" db:"delivered_at"`
-	CompletedAt         *time.Time        `json:"completedAt,omitempty" db:"completed_at"`
+	// Shipping proof, recorded when the seller marks the order shipped: photos
+	// of the packed device with its IMEI label or *#06# screen (private
+	// storage keys), and the last 4 digits of the IMEI or serial the seller
+	// read off the device as they packed it. A return is checked against it.
+	ShippedAt        *time.Time `json:"shippedAt,omitempty" db:"shipped_at"`
+	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty" db:"-"`
+	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty" db:"shipped_imei_last4"`
+	CompletedAt      *time.Time `json:"completedAt,omitempty" db:"completed_at"`
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
@@ -414,12 +421,47 @@ type Dispute struct {
 	ReturnDeadline         *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`
 	ReturnTrackingNumber   string            `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
 	ReturnLabelURL         string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
-	MediatorNotes          string            `json:"mediatorNotes,omitempty" db:"mediator_notes"`
-	SellerResponseNotes    string            `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
-	Evidence               []DisputeEvidence `json:"evidence,omitempty" db:"-"`
-	CreatedAt              time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt              time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt              *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	// The return: where it stands, how the buyer sent it, and what the seller
+	// found when it came back.
+	ReturnStage         ReturnStage       `json:"returnStage,omitempty" db:"return_stage"`
+	ReturnCarrier       string            `json:"returnCarrier,omitempty" db:"return_carrier"`
+	ReturnShippedAt     *time.Time        `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
+	ReturnPhotoKeys     []string          `json:"returnPhotoKeys,omitempty" db:"-"`
+	ReturnCheck         *ReturnCheck      `json:"returnCheck,omitempty" db:"-"`
+	MediatorNotes       string            `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	SellerResponseNotes string            `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
+	Evidence            []DisputeEvidence `json:"evidence,omitempty" db:"-"`
+	CreatedAt           time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt           time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt           *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// ReturnStage is where a return stands once the seller accepts fault.
+type ReturnStage string
+
+const (
+	// The buyer has to send the item back before the return deadline.
+	ReturnStageAwaitingReturn ReturnStage = "awaiting_return"
+	// The buyer has sent it; the seller checks it when it arrives.
+	ReturnStageShipped ReturnStage = "shipped"
+	// The seller found the same device in the same condition: buyer refunded.
+	ReturnStageAccepted ReturnStage = "accepted"
+	// The seller found a different device, or damage: a mediator decides.
+	ReturnStageRejected ReturnStage = "rejected"
+)
+
+// ReturnCheck is what the seller found when the returned item arrived.
+type ReturnCheck struct {
+	CheckedAt time.Time `json:"checkedAt"`
+	// IMEIFoundLast4 is the last 4 digits of the IMEI or serial on the device
+	// that came back; IMEIMatches says whether the whole number matched the
+	// one recorded at listing.
+	IMEIFoundLast4 string     `json:"imeiFoundLast4"`
+	IMEIMatches    bool       `json:"imeiMatches"`
+	ConditionOK    bool       `json:"conditionOk"`
+	Notes          string     `json:"notes,omitempty"`
+	PhotoKeys      []string   `json:"photoKeys,omitempty"`
+	SubCaseID      *uuid.UUID `json:"subCaseId,omitempty"`
 }
 
 type DisputeEvidence struct {

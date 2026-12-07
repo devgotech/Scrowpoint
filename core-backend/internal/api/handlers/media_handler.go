@@ -32,6 +32,9 @@ const (
 	// every upload was before listing photos existed.
 	purposeDisputeEvidence = "dispute_evidence"
 	purposeListingPhoto    = "listing_photo"
+	// Photos of a device packed for shipping or return, and of a returned
+	// device being checked. Private: only the buyer, seller and mediator see them.
+	purposeShippingProof = "shipping_proof"
 
 	// Listing photos are resized in the browser to at most 1600 px; these
 	// bounds leave room for that and reject icons and oversized originals.
@@ -67,6 +70,9 @@ type mediaTarget struct {
 	bucket   string
 	maxBytes int64
 	public   bool
+	// checkPhoto reads the uploaded photo back and refuses it unless it is a
+	// clean JPEG (no camera metadata such as GPS location).
+	checkPhoto bool
 }
 
 func NewMediaHandler() *MediaHandler {
@@ -220,6 +226,23 @@ func (h *MediaHandler) CompleteUpload(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 
+	// Photos are read back and checked before anyone can see them: the
+	// browser is meant to have resized them and removed their metadata, but
+	// someone could skip the website and upload an original.
+	if target.checkPhoto {
+		if message := h.checkPublicPhoto(r, bucket, request.Key, maxBytes); message != "" {
+			if _, deleteErr := h.client.DeleteObject(r.Context(), &s3.DeleteObjectInput{
+				Bucket: aws.String(bucket),
+				Key:    aws.String(request.Key),
+			}); deleteErr != nil {
+				JSONError(w, http.StatusInternalServerError, "Upload validation failed and the object could not be removed")
+				return
+			}
+			JSONError(w, http.StatusUnprocessableEntity, message)
+			return
+		}
+	}
+
 	if !target.public {
 		JSONSuccess(w, http.StatusOK, map[string]interface{}{
 			"key":       request.Key,
@@ -230,20 +253,6 @@ func (h *MediaHandler) CompleteUpload(w http.ResponseWriter, r *http.Request, us
 		return
 	}
 
-	// Public photos are read back and checked before anyone can see them:
-	// the browser is meant to have resized them and removed their metadata,
-	// but a seller could skip the website and upload an original.
-	if message := h.checkPublicPhoto(r, bucket, request.Key, maxBytes); message != "" {
-		if _, deleteErr := h.client.DeleteObject(r.Context(), &s3.DeleteObjectInput{
-			Bucket: aws.String(bucket),
-			Key:    aws.String(request.Key),
-		}); deleteErr != nil {
-			JSONError(w, http.StatusInternalServerError, "Upload validation failed and the object could not be removed")
-			return
-		}
-		JSONError(w, http.StatusUnprocessableEntity, message)
-		return
-	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{
 		"key":       request.Key,
 		"sizeBytes": *head.ContentLength,
@@ -329,7 +338,7 @@ func jpegHasMetadata(data []byte) bool {
 }
 
 func (h *MediaHandler) PrivateEvidenceDownloadURL(r *http.Request, key string) (string, error) {
-	if err := validatePrivateEvidenceKey(key); err != nil {
+	if err := validatePrivateEvidenceKey(key); err != nil && !services.IsProofKey(key) {
 		return "", err
 	}
 	if h.privateBucket == "" {
@@ -379,10 +388,23 @@ func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, e
 			return mediaTarget{}, errors.New("Listing photos must be JPEG images")
 		}
 		return mediaTarget{
-			folder:   services.ListingPhotoFolder,
-			bucket:   h.publicBucket,
-			maxBytes: h.photoLimitMB * 1024 * 1024,
-			public:   true,
+			folder:     services.ListingPhotoFolder,
+			bucket:     h.publicBucket,
+			maxBytes:   h.photoLimitMB * 1024 * 1024,
+			public:     true,
+			checkPhoto: true,
+		}, nil
+	case purposeShippingProof:
+		// Re-encoded as JPEG in the browser, like listing photos, so the
+		// other party never gets the photographer's location.
+		if !strings.EqualFold(contentType, "image/jpeg") {
+			return mediaTarget{}, errors.New("Shipping photos must be JPEG images")
+		}
+		return mediaTarget{
+			folder:     services.ShippingProofFolder,
+			bucket:     h.privateBucket,
+			maxBytes:   h.photoLimitMB * 1024 * 1024,
+			checkPhoto: true,
 		}, nil
 	case "", purposeDisputeEvidence:
 		if !strings.HasPrefix(contentType, "video/") {

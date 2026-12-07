@@ -125,6 +125,62 @@ components:
           maxLength: 64
           pattern: ^[A-Za-z0-9 _/.-]+$
           example: GIG-48213377
+        packingPhotoKeys:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: string
+            example: shipping_proof/7d3c.../1f2e....jpg
+          description: Keys from POST /api/media/complete (purpose shipping_proof), uploaded by the seller
+        imeiLast4:
+          type: string
+          maxLength: 4
+          example: '7518'
+          description: Last 4 of the IMEI or serial on the device in the box. Required when the listing has one.
+    ReturnShipmentRequest:
+      type: object
+      required:
+      - carrier
+      - trackingNumber
+      - photoKeys
+      properties:
+        carrier:
+          type: string
+          maxLength: 60
+        trackingNumber:
+          type: string
+          maxLength: 64
+          pattern: ^[A-Za-z0-9 _/.-]+$
+        photoKeys:
+          type: array
+          minItems: 1
+          maxItems: 6
+          items:
+            type: string
+          description: shipping_proof uploads by the buyer of the device packed for return
+    ReturnCheckRequest:
+      type: object
+      required:
+      - imei
+      - conditionOk
+      properties:
+        imei:
+          type: string
+          description: IMEI or serial on the returned device; compared with the one recorded at listing
+        conditionOk:
+          type: boolean
+          description: True when it came back in the condition it was sent
+        notes:
+          type: string
+          maxLength: 1000
+          description: Required unless the IMEI matches and conditionOk is true
+        photoKeys:
+          type: array
+          maxItems: 6
+          items:
+            type: string
+          description: shipping_proof uploads by the seller; at least one is required unless the return is accepted
     LoginRequest:
       type: object
       required:
@@ -1126,7 +1182,10 @@ paths:
       description: Seller only. Adds the courier and tracking number to an order in `funds_held` and moves it to `in_transit`.
         The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace
         collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces
-        and `- _ / .`.
+        and `- _ / .`. The seller must add 1-6 packing photos (`shipping_proof` uploads from their own account) showing the
+        device and its IMEI label or *#06# screen, and the last 4 of the IMEI or serial in the box, which must match the
+        listing. These are kept on the order (`shippedAt`, `packingPhotoKeys`, `shippedImeiLast4`) so a return can be checked
+        against them.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1147,13 +1206,39 @@ paths:
         '200':
           description: Order, now `in_transit`, with `trackingCarrier` and `trackingNumber`
         '400':
-          description: Invalid order ID, payload, carrier or tracking number
+          description: Invalid order ID, payload, carrier or tracking number; missing packing photo, a photo from another
+            account, or IMEI digits that don't match the listing
         '403':
           description: Caller is not the listing's seller
         '404':
           description: Order not found
         '409':
           description: Order is not waiting for shipment (not `funds_held`)
+  /api/orders/{orderId}/device-check:
+    get:
+      tags:
+      - Orders
+      summary: IMEI checks, packing photos and the return
+      operationId: orderDeviceCheck
+      description: For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else
+        gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived
+        links to the packing, return and return-check photos, and the order's dispute as far as the return goes.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Device check (`viewerRole`, `listingImeiLast4`, `shippedImeiLast4`, `packingPhotos`, `returnPhotos`,
+            `returnCheckPhotos`, `dispute`)
+        '404':
+          description: Order not found, or not the caller's
   /api/orders/{orderId}/dispatch:
     get:
       tags:
@@ -1367,6 +1452,7 @@ paths:
           description: Dispute opened
   /api/disputes/{disputeId}:
     get:
+      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404.
       tags:
       - Disputes
       summary: Get dispute
@@ -1383,12 +1469,15 @@ paths:
       responses:
         '200':
           description: Dispute detail
+        '404':
+          description: Not found, or the caller may not see it
   /api/disputes/{disputeId}/timeline:
     get:
       tags:
       - Disputes
       summary: Dispute timeline
       operationId: disputeTimeline
+      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1407,6 +1496,7 @@ paths:
       - Disputes
       summary: Submit evidence
       operationId: submitEvidence
+      description: Buyer or seller on the order, while evidence is being collected.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1425,6 +1515,7 @@ paths:
       - Disputes
       summary: Finalize evidence package
       operationId: finalizeEvidence
+      description: Buyer only. Moves the dispute to `seller_review` and gives the seller 24 hours to respond.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1441,8 +1532,10 @@ paths:
     post:
       tags:
       - Disputes
-      summary: Counterparty response
+      summary: Seller accepts a return or contests the claim
       operationId: disputeRespond
+      description: Seller only, while the dispute is in `seller_review`. `accept_fault` opens a 72-hour return window
+        (`returnStage` `awaiting_return`); anything else routes the case to mediation.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1452,15 +1545,36 @@ paths:
         required: true
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - accept_fault
+                  - contest
+                notes:
+                  type: string
       responses:
         '200':
           description: Response recorded
+        '400':
+          description: The dispute isn't waiting for the seller
+        '403':
+          description: Caller is not the seller
+        '404':
+          description: Dispute not found
   /api/disputes/{disputeId}/return-label:
     get:
       tags:
       - Disputes
-      summary: Get return shipping label
+      summary: Return deadline and stage
       operationId: returnLabel
+      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`, `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1472,13 +1586,17 @@ paths:
           type: string
       responses:
         '200':
-          description: Label
+          description: Return deadline and stage
+        '404':
+          description: No return agreed, or the caller may not see the dispute
   /api/disputes/{disputeId}/return-shipped:
     post:
       tags:
       - Disputes
-      summary: Mark return shipped
+      summary: Buyer sends the item back
       operationId: returnShipped
+      description: Buyer only, while `returnStage` is `awaiting_return` and before `returnDeadline`. Needs the courier, the
+        tracking number and 1-6 photos of the device packed for return.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1488,15 +1606,31 @@ paths:
         required: true
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnShipmentRequest'
       responses:
         '200':
-          description: Marked shipped
+          description: Dispute with `returnStage` `shipped`
+        '400':
+          description: Missing or invalid fields, no return due, or the window has closed
+        '403':
+          description: Caller is not the buyer
+        '404':
+          description: Dispute not found
   /api/disputes/{disputeId}/confirm-return:
     post:
       tags:
       - Disputes
-      summary: Confirm return received
+      summary: Seller checks the returned item
       operationId: confirmReturn
+      description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
+        the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
+        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
+        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1506,9 +1640,55 @@ paths:
         required: true
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnCheckRequest'
       responses:
         '200':
-          description: Confirmed
+          description: Dispute with `returnCheck` recorded
+        '400':
+          description: Missing IMEI, notes or photos, or no return waiting to be checked
+        '403':
+          description: Caller is not the seller
+        '404':
+          description: Dispute not found
+  /api/disputes/{disputeId}/check-return:
+    post:
+      tags:
+      - Disputes
+      summary: Seller checks the returned item
+      operationId: checkReturn
+      description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
+        the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
+        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
+        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnCheckRequest'
+      responses:
+        '200':
+          description: Dispute with `returnCheck` recorded
+        '400':
+          description: Missing IMEI, notes or photos, or no return waiting to be checked
+        '403':
+          description: Caller is not the seller
+        '404':
+          description: Dispute not found
   /api/disputes/{disputeId}/subcases:
     post:
       tags:
@@ -2295,6 +2475,7 @@ paths:
                   enum:
                   - dispute_evidence
                   - listing_photo
+                  - shipping_proof
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -2303,7 +2484,8 @@ paths:
         '200':
           description: OK
       description: Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public
-        bucket; they must be JPEGs prepared in the browser (resized, metadata removed).
+        bucket; they must be JPEGs prepared in the browser (resized, metadata removed). Shipping proof photos (purpose
+        shipping_proof) are the same kind of JPEG but go to the private bucket, under shipping_proof/{userId}/.
   /api/media/complete:
     post:
       tags:
@@ -2330,6 +2512,7 @@ paths:
                   enum:
                   - dispute_evidence
                   - listing_photo
+                  - shipping_proof
               required:
               - key
               - fileType

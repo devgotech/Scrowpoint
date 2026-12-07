@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -203,6 +204,7 @@ func (s *EscrowService) TransitionToInTransit(
 	sellerID uuid.UUID,
 	trackingNumber string,
 	carrier string,
+	proof ShipmentProof,
 ) (*db.Order, error) {
 	order, err := s.orderService.GetOrderByID(ctx, orderID, sellerID)
 	if err != nil {
@@ -213,6 +215,20 @@ func (s *EscrowService) TransitionToInTransit(
 	// has no seller to check against, so it can't be shipped either.
 	if order.Listing == nil || order.Listing.SellerID != sellerID {
 		return nil, errors.New("forbidden: only seller can initiate shipment")
+	}
+
+	// Proof of what went in the box: a photo of the packed device, and the
+	// last 4 digits of its IMEI or serial, which must match the listing.
+	photos, err := checkProofPhotos(proof.PackingPhotoKeys, sellerID, MinProofPhotos, "the device packed, showing its IMEI label or *#06# screen")
+	if err != nil {
+		return nil, &ShipmentProofError{err.Error()}
+	}
+	last4 := strings.ToUpper(strings.TrimSpace(proof.IMEILast4))
+	if want := order.Listing.IMEILast4; want != "" && last4 != strings.ToUpper(want) {
+		if len(last4) != 4 {
+			return nil, &ShipmentProofError{"enter the last 4 digits of the IMEI or serial of the device you're sending"}
+		}
+		return nil, &ShipmentProofError{fmt.Sprintf("the last 4 digits (%s) don't match the IMEI or serial on your listing, which ends %s; check you're packing the right device", last4, want)}
 	}
 
 	s.orderService.Mu.Lock()
@@ -228,13 +244,30 @@ func (s *EscrowService) TransitionToInTransit(
 	storedOrder.EscrowState = db.EscrowStateInTransit
 	storedOrder.TrackingNumber = trackingNumber
 	storedOrder.TrackingCarrier = carrier
-	storedOrder.UpdatedAt = time.Now()
+	now := time.Now()
+	storedOrder.ShippedAt = &now
+	storedOrder.PackingPhotoKeys = photos
+	storedOrder.ShippedIMEILast4 = last4
+	storedOrder.UpdatedAt = now
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
 	s.events.emit(orderEvent(EventOrderShipped, &orderCopy))
 
 	return &orderCopy, nil
 }
+
+// ShipmentProof is what the seller records when shipping: photos of the
+// packed device and the last 4 digits of its IMEI or serial.
+type ShipmentProof struct {
+	PackingPhotoKeys []string
+	IMEILast4        string
+}
+
+// ShipmentProofError is a problem with the seller's shipping proof; the
+// message is safe to show them.
+type ShipmentProofError struct{ msg string }
+
+func (e *ShipmentProofError) Error() string { return e.msg }
 
 func (s *EscrowService) StartInspectionPeriod(ctx context.Context, orderID uuid.UUID) (*db.Order, error) {
 	s.orderService.Mu.Lock()

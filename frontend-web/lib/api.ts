@@ -530,8 +530,15 @@ export interface BackendOrderDTO {
   deliveredAt?: string;
   inspectionExpiresAt?: string;
   completedAt?: string;
+  /** When the seller marked it shipped, with photos of it packed. */
+  shippedAt?: string;
+  packingPhotoKeys?: string[];
+  /** Last 4 of the IMEI or serial the seller read off the device when packing. */
+  shippedImeiLast4?: string;
   listing?: {
     sellerId?: string;
+    /** Last 4 of the IMEI or serial recorded at listing. */
+    imeiLast4?: string;
     brand?: string;
     model?: string;
     storage?: string;
@@ -539,6 +546,50 @@ export interface BackendOrderDTO {
     condition?: string;
     media?: { mediaUrl: string; mediaType?: string }[];
     seller?: { displayName?: string };
+  };
+}
+
+/** A shipping-proof photo with a short-lived link to view it. */
+export interface ProofPhotoDTO {
+  key: string;
+  /** Empty when storage couldn't be reached. */
+  url?: string;
+}
+
+export type ReturnStage = "awaiting_return" | "shipped" | "accepted" | "rejected";
+
+export interface ReturnCheckDTO {
+  checkedAt: string;
+  imeiFoundLast4: string;
+  imeiMatches: boolean;
+  conditionOk: boolean;
+  notes?: string;
+  subCaseId?: string;
+}
+
+/** GET /api/orders/{id}/device-check */
+export interface DeviceCheckDTO {
+  orderId: string;
+  viewerRole: "buyer" | "seller" | "staff";
+  listingImeiLast4?: string;
+  shippedImeiLast4?: string;
+  shippedAt?: string;
+  packingPhotos: ProofPhotoDTO[];
+  returnPhotos: ProofPhotoDTO[];
+  returnCheckPhotos: ProofPhotoDTO[];
+  dispute?: {
+    id: string;
+    status: string;
+    issueType: string;
+    sellerResponseDeadline?: string;
+    sellerResponseNotes?: string;
+    returnStage?: ReturnStage;
+    returnDeadline?: string;
+    returnCarrier?: string;
+    returnTrackingNumber?: string;
+    returnShippedAt?: string;
+    returnCheck?: ReturnCheckDTO;
+    mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
   };
 }
 
@@ -573,8 +624,15 @@ export const ordersApi = {
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 
-  /** Seller only: add courier and tracking to a paid order (funds_held → in_transit). */
-  ship: (id: string, payload: { carrier: string; trackingNumber: string }) =>
+  /**
+   * Seller only: add courier and tracking to a paid order (funds_held →
+   * in_transit), with at least one photo of the device packed (uploaded with
+   * purpose "shipping_proof") and the last 4 of its IMEI or serial.
+   */
+  ship: (
+    id: string,
+    payload: { carrier: string; trackingNumber: string; packingPhotoKeys: string[]; imeiLast4: string }
+  ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -598,14 +656,9 @@ export const ordersApi = {
       body: JSON.stringify({ reason: reason || "Buyer requested cancellation" }),
     }),
 
-  submitReturnShipment: (
-    id: string,
-    payload: { courier_name: string; tracking_number: string; notes?: string }
-  ) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/return-shipment`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
+  deviceCheck: (id: string) =>
+    apiFetch<DeviceCheckDTO>(`/api/orders/${encodeURIComponent(id)}/device-check`),
 
   getEscrowStatus: (orderId: string) =>
     apiFetch<{ order_id: string; status: string; locked_kobo: number; ledger_balanced: boolean }>(
@@ -725,6 +778,37 @@ export const disputesApi = {
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/submit`, {
       method: "POST",
     }),
+
+  /** Seller only: accept a return ("accept_fault") or contest the claim. */
+  respond: (id: string, payload: { decision: "accept_fault" | "contest"; notes: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only: the item is on its way back, with a photo of it packed. */
+  returnShipped: (
+    id: string,
+    payload: { carrier: string; trackingNumber: string; photoKeys: string[] }
+  ) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/return-shipped`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /**
+   * Seller only: what came back. The IMEI or serial is checked against the
+   * listing; a match in good condition refunds the buyer, anything else
+   * needs notes and photos and goes to a mediator.
+   */
+  checkReturn: (
+    id: string,
+    payload: { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+  ) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/check-return`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
 
 // ============================================================================
@@ -757,6 +841,8 @@ export interface AdminDisputeEvidenceResponseDTO {
   evidence: AdminDisputeEvidenceDTO[];
   sellerResponseNotes?: string;
   mediatorNotes?: string;
+  /** IMEI or serial at listing, packing and return, with photos. */
+  deviceCheck?: DeviceCheckDTO;
 }
 
 /** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */
