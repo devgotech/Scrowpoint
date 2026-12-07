@@ -80,11 +80,11 @@ type kycState struct {
 	ActiveJobMap  map[string]uuid.UUID
 }
 
+// waitlistState is the saved waitlist. Snapshots from earlier versions also
+// hold ClaimedCount and RecentFeed (made-up numbers); they are ignored.
 type waitlistState struct {
-	EntriesByID  map[uuid.UUID]*db.WaitlistEntry
-	TotalSlots   int
-	ClaimedCount int
-	RecentFeed   []RecentWaitlistFeedItem
+	EntriesByID map[uuid.UUID]*db.WaitlistEntry
+	TotalSlots  int
 }
 
 type supportState struct {
@@ -200,7 +200,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 
 	s.Waitlist.mu.RLock()
-	err = collect("waitlist", waitlistState{s.Waitlist.entriesByID, s.Waitlist.totalSlots, s.Waitlist.claimedCount, s.Waitlist.recentFeed})
+	err = collect("waitlist", waitlistState{s.Waitlist.entriesByID, s.Waitlist.totalSlots})
 	s.Waitlist.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -389,16 +389,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		return err
 	}
 	if waitlist.EntriesByID != nil {
-		s.Waitlist.entriesByID = waitlist.EntriesByID
-		s.Waitlist.entriesByMail = make(map[string]*db.WaitlistEntry, len(waitlist.EntriesByID))
-		s.Waitlist.entriesByCode = make(map[string]*db.WaitlistEntry, len(waitlist.EntriesByID))
-		for _, entry := range waitlist.EntriesByID {
-			s.Waitlist.entriesByMail[entry.Email] = entry
-			s.Waitlist.entriesByCode[entry.ReferralCode] = entry
-		}
-		s.Waitlist.totalSlots = waitlist.TotalSlots
-		s.Waitlist.claimedCount = waitlist.ClaimedCount
-		s.Waitlist.recentFeed = waitlist.RecentFeed
+		s.Waitlist.mu.Lock()
+		s.Waitlist.restoreEntries(waitlist.EntriesByID, waitlist.TotalSlots)
+		s.Waitlist.mu.Unlock()
 	}
 
 	var support supportState

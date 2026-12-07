@@ -38,50 +38,9 @@ export interface WaitlistRecord extends WaitlistFormData {
 }
 
 const TOTAL_SLOTS = 500;
-const INITIAL_CLAIMED = 412;
-
-const RECENT_SIGNUPS = [
-  {
-    id: "SP-C1-412",
-    name: "Chidi Okafor",
-    location: "Computer Village, Ikeja",
-    role: "Verified Merchant",
-    volume: "₦1M+ / mo",
-    time: "3m ago",
-  },
-  {
-    id: "SP-C1-411",
-    name: "Fatima Bello",
-    location: "Wuse 2, Abuja",
-    role: "Gadget Buyer",
-    volume: "₦200k–₦1M",
-    time: "8m ago",
-  },
-  {
-    id: "SP-C1-410",
-    name: "Babatunde Adeleke",
-    location: "Lekki Phase 1, Lagos",
-    role: "Buyer & Seller",
-    volume: "₦1M+ / mo",
-    time: "14m ago",
-  },
-  {
-    id: "SP-C1-409",
-    name: "David Kalu",
-    location: "GRA, Port Harcourt",
-    role: "Verified Merchant",
-    volume: "₦1M+ / mo",
-    time: "22m ago",
-  },
-  {
-    id: "SP-C1-408",
-    name: "Ngozi Madu",
-    location: "Bodija, Ibadan",
-    role: "Gadget Buyer",
-    volume: "₦200k–₦1M",
-    time: "34m ago",
-  },
-];
+// Below this many sign-ups the page says "500 founding places" instead of
+// showing a count, so an early list doesn't look empty.
+const SHOW_COUNT_FROM = 50;
 
 const GADGET_OPTIONS = [
   "iPhones & iPads",
@@ -167,51 +126,67 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
     customCity?: string;
   }>({});
 
-  const [liveClaimedCount, setLiveClaimedCount] = useState<number>(INITIAL_CLAIMED);
+  const [liveClaimedCount, setLiveClaimedCount] = useState<number>(0);
+  const [totalSlots, setTotalSlots] = useState<number>(TOTAL_SLOTS);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [alreadyJoined, setAlreadyJoined] = useState(false);
 
   // Restore saved waitlist reservation from localStorage and sync live queue telemetry from GET /api/waitlist/status
   useEffect(() => {
-    let savedEmail = "";
+    // The confirmation email links here with ?code=, so a person can see
+    // their place on any device. Otherwise use the place saved on this one.
+    let code = "";
+    let saved: WaitlistRecord | null = null;
     if (typeof window !== "undefined") {
+      code = new URLSearchParams(window.location.search).get("code")?.trim() || "";
       try {
-        const saved =
-          localStorage.getItem("sp_waitlist_user") ||
-          localStorage.getItem("sp_waitlist_user");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          // Restore client-only reservation data after hydration to avoid an SSR mismatch.
-          // eslint-disable-next-line react-hooks/set-state-in-effect
-          setSubmittedData(parsed);
-          savedEmail = parsed?.email || "";
-        }
+        const raw = localStorage.getItem("sp_waitlist_user");
+        if (raw) saved = JSON.parse(raw) as WaitlistRecord;
       } catch {}
+      if (saved && (!code || saved.referralCode === code.toUpperCase())) {
+        // Restore client-only reservation data after hydration to avoid an SSR mismatch.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setSubmittedData(saved);
+        code = saved.referralCode;
+      } else {
+        saved = null;
+      }
     }
 
     const fetchWaitlistStatus = async () => {
       try {
-        const query = savedEmail ? `?email=${encodeURIComponent(savedEmail)}` : "";
+        const query = code ? `?code=${encodeURIComponent(code)}` : "";
         const res = await fetch(`/api/waitlist/status${query}`);
-        if (res.ok) {
-          const payload = await res.json();
-          const data = payload?.data || payload;
-          if (typeof data?.claimedSlots === "number") {
-            setLiveClaimedCount(data.claimedSlots);
-          }
-          if (data?.entry) {
-            setSubmittedData((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    queuePosition: data.entry.queuePosition ?? prev.queuePosition,
-                    referralCode: data.entry.referralCode ?? prev.referralCode,
-                    referralCount: data.entry.referralCount ?? prev.referralCount,
-                  }
-                : prev
-            );
-          }
-        }
+        if (!res.ok) return;
+        const payload = await res.json();
+        const data = payload?.data || payload;
+        if (typeof data?.claimedSlots === "number") setLiveClaimedCount(data.claimedSlots);
+        if (typeof data?.totalSlots === "number" && data.totalSlots > 0) setTotalSlots(data.totalSlots);
+        const entry = data?.entry;
+        if (!entry?.referralCode) return;
+        setSubmittedData((prev) => {
+          const base: WaitlistRecord = prev ?? {
+            fullName: entry.firstName || "",
+            email: "",
+            phone: "",
+            role: "both",
+            city: "",
+            favoriteGadgets: [],
+            monthlyVolume: "",
+            joinedAt: "",
+            queuePosition: entry.queuePosition,
+            referralCode: entry.referralCode,
+            referralCount: entry.referralCount ?? 0,
+          };
+          return {
+            ...base,
+            queuePosition: entry.queuePosition ?? base.queuePosition,
+            referralCode: entry.referralCode,
+            referralCount: entry.referralCount ?? base.referralCount,
+          };
+        });
       } catch {
-        // Fallback to local waitlist state when offline
+        // Keep whatever is shown; the counts are only decoration.
       }
     };
 
@@ -271,9 +246,9 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
         : null;
     const referredBy = urlParams?.get("ref") || undefined;
 
-    let newQueueNumber = liveClaimedCount + 1;
-    let refCode = `SP-C1-${Math.floor(1000 + Math.random() * 9000)}`;
-    let referralCount = 0;
+    setSubmitError(null);
+    setAlreadyJoined(false);
+    let entry: { queuePosition?: number; referralCode?: string; referralCount?: number } | null = null;
 
     try {
       const res = await fetch("/api/waitlist", {
@@ -290,19 +265,29 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
           referredBy,
         }),
       });
-      if (res.ok) {
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        const entry = data?.entry || data;
-        if (entry?.queuePosition) newQueueNumber = entry.queuePosition;
-        if (entry?.referralCode) refCode = entry.referralCode;
-        if (typeof entry?.referralCount === "number") referralCount = entry.referralCount;
-        if (typeof data?.claimedSlots === "number") {
-          setLiveClaimedCount(data.claimedSlots);
-        }
+      const payload = await res.json().catch(() => null);
+      const data = payload?.data;
+      if (!res.ok) {
+        setSubmitError(payload?.error || "We couldn't add you to the list. Please try again.");
+        setIsSubmitting(false);
+        return;
       }
+      if (typeof data?.claimedSlots === "number") setLiveClaimedCount(data.claimedSlots);
+      if (data?.alreadyJoined) {
+        setAlreadyJoined(true);
+        setIsSubmitting(false);
+        return;
+      }
+      entry = data?.entry ?? null;
     } catch {
-      // Fallback to local generation when offline
+      setSubmitError("We couldn't reach Scrowpoint. Check your connection and try again.");
+      setIsSubmitting(false);
+      return;
+    }
+    if (!entry?.referralCode || !entry.queuePosition) {
+      setSubmitError("We couldn't add you to the list. Please try again.");
+      setIsSubmitting(false);
+      return;
     }
 
     const record: WaitlistRecord = {
@@ -313,14 +298,14 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
       city: resolvedCity,
       favoriteGadgets: formData.favoriteGadgets,
       monthlyVolume: formData.monthlyVolume,
-      queuePosition: newQueueNumber,
-      referralCode: refCode,
+      queuePosition: entry.queuePosition,
+      referralCode: entry.referralCode,
       joinedAt: new Date().toLocaleDateString("en-US", {
         month: "short",
         day: "numeric",
         year: "numeric",
       }),
-      referralCount,
+      referralCount: entry.referralCount ?? 0,
     };
 
     setSubmittedData(record);
@@ -348,7 +333,6 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
   const handleResetForNew = () => {
     if (typeof window !== "undefined") {
       localStorage.removeItem("sp_waitlist_user");
-      localStorage.removeItem("sp_waitlist_user");
     }
     setSubmittedData(null);
     setFormData({
@@ -364,9 +348,12 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
     setFormErrors({});
   };
 
-  const currentClaimed = submittedData ? submittedData.queuePosition : INITIAL_CLAIMED;
-  const remainingSlots = TOTAL_SLOTS - currentClaimed;
-  const capacityPercentage = Math.min(100, Math.round((currentClaimed / TOTAL_SLOTS) * 100));
+  const currentClaimed = Math.min(liveClaimedCount, totalSlots);
+  const remainingSlots = totalSlots - currentClaimed;
+  const capacityPercentage = Math.min(100, Math.round((currentClaimed / totalSlots) * 100));
+  // Only show live numbers once the list is big enough to mean something.
+  const showCount = liveClaimedCount >= SHOW_COUNT_FROM;
+  const slotsLabel = showCount ? `${remainingSlots} of ${totalSlots} Slots Open` : `${totalSlots} Founding Slots`;
 
   const referralUrl = submittedData
     ? `https://scrowpoint.com/waitlist?ref=${submittedData.referralCode}`
@@ -406,7 +393,7 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
               </span>
               <span className="text-ink/25">•</span>
               <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                {remainingSlots} of {TOTAL_SLOTS} Slots Open
+                {slotsLabel}
               </span>
             </div>
           </div>
@@ -468,7 +455,7 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
                     <span>Wave 1 Priority Access</span>
                     <span aria-hidden="true" className="text-ink/25">•</span>
                     <span className="text-accent-orange font-bold">
-                      {remainingSlots} Founding Slots Remaining
+                      {showCount ? `${remainingSlots} Founding Slots Remaining` : `${totalSlots} Founding Slots`}
                     </span>
                   </div>
 
@@ -631,12 +618,15 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
                           Cohort 01 Reservation Desk
                         </span>
                       </div>
-                      <span className="font-mono text-meta text-white/80">
-                        {currentClaimed}/{TOTAL_SLOTS} Claimed
-                      </span>
+                      {showCount && (
+                        <span className="font-mono text-meta text-white/80">
+                          {currentClaimed}/{totalSlots} Claimed
+                        </span>
+                      )}
                     </div>
 
                     {/* Capacity Bar */}
+                    {showCount && (
                     <div className="px-6 pt-5 pb-4 border-b border-ink-faint bg-paper">
                       <div className="flex items-center justify-between text-xs font-mono mb-2">
                         <span className="text-ink font-bold uppercase tracking-wider">
@@ -653,6 +643,7 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
                         />
                       </div>
                     </div>
+                    )}
 
                     {/* Form Body */}
                     <form onSubmit={handleSubmit} className="p-6 sm:p-8 space-y-5">
@@ -897,6 +888,16 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
 
                       {/* Submit Pill CTA */}
                       <div className="pt-2 space-y-2.5">
+                        {submitError && (
+                          <p role="alert" className="text-xs font-semibold text-state-error-strong">
+                            {submitError}
+                          </p>
+                        )}
+                        {alreadyJoined && (
+                          <p role="status" className="text-xs font-semibold text-trust-strong">
+                            You&apos;re already on the list. We&apos;ve emailed your place and invite link to that address.
+                          </p>
+                        )}
                         <button
                           type="submit"
                           disabled={isSubmitting}
@@ -959,18 +960,24 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
                           <span className="font-mono uppercase text-ink/60">Registered Holder</span>
                           <span className="font-primary font-bold text-ink">{submittedData.fullName}</span>
                         </div>
-                        <div className="flex items-center justify-between py-2.5 px-3.5">
-                          <span className="font-mono uppercase text-ink/60">Token Delivery</span>
-                          <span className="font-mono font-semibold text-ink">{submittedData.email}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2.5 px-3.5">
-                          <span className="font-mono uppercase text-ink/60">Primary Hub</span>
-                          <span className="font-secondary font-semibold text-ink">{submittedData.city}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2.5 px-3.5">
-                          <span className="font-mono uppercase text-ink/60">Est. Volume</span>
-                          <span className="font-mono font-bold text-trust-strong">{submittedData.monthlyVolume}</span>
-                        </div>
+                        {submittedData.email && (
+                          <div className="flex items-center justify-between py-2.5 px-3.5">
+                            <span className="font-mono uppercase text-ink/60">Token Delivery</span>
+                            <span className="font-mono font-semibold text-ink">{submittedData.email}</span>
+                          </div>
+                        )}
+                        {submittedData.city && (
+                          <div className="flex items-center justify-between py-2.5 px-3.5">
+                            <span className="font-mono uppercase text-ink/60">Primary Hub</span>
+                            <span className="font-secondary font-semibold text-ink">{submittedData.city}</span>
+                          </div>
+                        )}
+                        {submittedData.monthlyVolume && (
+                          <div className="flex items-center justify-between py-2.5 px-3.5">
+                            <span className="font-mono uppercase text-ink/60">Est. Volume</span>
+                            <span className="font-mono font-bold text-trust-strong">{submittedData.monthlyVolume}</span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Referral Priority Boost */}
@@ -1087,50 +1094,6 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
         </section>
 
         {/* ===================================================================
-            4. LIVE COHORT 01 ENROLLMENT LEDGER
-            =================================================================== */}
-        <section className="border-b border-ink-faint py-16 bg-paper">
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <span className="label block mb-1">Live Enrollment Feed</span>
-                <h3 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
-                  Recent Nigerian Buyers &amp; Merchants in Cohort 01
-                </h3>
-              </div>
-              <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-trust-strong font-bold">
-                <span className="h-2 w-2 rounded-full bg-trust animate-pulse" />
-                <span>Verified Pre-Launch Queue</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 border border-ink-faint bg-surface divide-y sm:divide-y-0 sm:divide-x divide-ink-faint rounded-card">
-              {RECENT_SIGNUPS.map((signup) => (
-                <div key={signup.id} className="p-5 space-y-2.5 flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between font-mono text-caption text-ink/55">
-                      <span>{signup.id}</span>
-                      <span>{signup.time}</span>
-                    </div>
-                    <div className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">
-                      {signup.name}
-                    </div>
-                    <p className="font-secondary text-xs text-ink/65">
-                      {signup.location}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-ink/10 flex items-center justify-between font-mono text-caption uppercase tracking-wider">
-                    <span className="text-ink font-semibold">{signup.role}</span>
-                    <span className="text-trust-strong font-bold">{signup.volume}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ===================================================================
             5. FOUNDING COHORT FAQ LEDGER
             =================================================================== */}
         <section className="py-16 sm:py-24 bg-paper">
@@ -1224,15 +1187,6 @@ export default function WaitlistPage({ onNavigateHome }: WaitlistPageProps) {
               >
                 <Mail className="h-3.5 w-3.5" />
                 <span>early@scrowpoint.com</span>
-              </a>
-              <a
-                href="https://wa.me/2348000000000?text=Hello%20Scrowpoint%20Team%2C%20I%20have%20an%20inquiry%20about%20Founding%20Cohort%2001"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-trust-strong font-bold hover:underline inline-flex items-center gap-1"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span>WhatsApp Desk</span>
               </a>
             </div>
           </div>

@@ -3968,6 +3968,7 @@
           "Waitlist"
         ],
         "summary": "Join the founding-cohort waitlist",
+        "description": "Adds the person and emails them their place and invite link. Returns 201 with only their first name, place and referral code. If the email is already on the list it returns 200 with alreadyJoined=true and no details, and re-sends the confirmation email at most once a day. Limited to 20 sign-ups per hour per IP address.",
         "operationId": "joinWaitlist",
         "security": [],
         "requestBody": {
@@ -4014,8 +4015,17 @@
           }
         },
         "responses": {
+          "201": {
+            "description": "Joined"
+          },
           "200": {
-            "description": "OK"
+            "description": "Already on the list"
+          },
+          "400": {
+            "description": "Missing or invalid field"
+          },
+          "429": {
+            "description": "Too many sign-ups from this IP address"
           }
         }
       }
@@ -4026,17 +4036,10 @@
           "Waitlist"
         ],
         "summary": "Waitlist position and status",
+        "description": "Public counts. With a referral code it also returns that sign-up's first name, place and invite count (never contact details). Looking up by email is not supported.",
         "operationId": "waitlistStatus",
         "security": [],
         "parameters": [
-          {
-            "name": "email",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
           {
             "name": "code",
             "in": "query",
@@ -4544,6 +4547,57 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/waitlist": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Everyone on the waitlist, oldest first (admins only)",
+        "operationId": "adminWaitlist",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/waitlist/export": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Download the waitlist as a CSV file (admins only)",
+        "operationId": "adminWaitlistExport",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       }

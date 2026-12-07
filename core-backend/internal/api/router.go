@@ -571,6 +571,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist":
+					rt.waitlistHandler.AdminList(w, r)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":
+					rt.waitlistHandler.AdminExportCSV(w, r)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
