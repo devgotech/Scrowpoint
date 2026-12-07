@@ -427,7 +427,7 @@ func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.T
 	var refused *paystackError
 	switch {
 	case errors.As(err, &refused):
-		log.Printf("[PAYOUT] Paystack refused transfer %s: %s", claimed.Reference, refused.message)
+		log.Printf("[PAYOUT] Paystack refused transfer %s: %s", claimed.Reference, sanitizeForLog(refused.message))
 		s.finishPayout(claimed.Reference, "failed", "", "Paystack refused the transfer: "+refused.message, now)
 	case err != nil:
 		// Unknown whether it went: stay processing and ask Paystack later.
@@ -503,7 +503,7 @@ func (s *PaymentService) finishPayout(reference, status, transferCode, reason st
 	case "otp":
 		stored.Status = db.PayoutStatusFailed
 		stored.FailureReason = "The transfer is waiting on our side. Our team has been told."
-		log.Printf("[PAYOUT] Transfer %s needs an OTP: turn off OTP for transfers in the Paystack dashboard, then retry it", reference)
+		log.Printf("[PAYOUT] Transfer %s needs an OTP: turn off OTP for transfers in the Paystack dashboard, then retry it", sanitizeForLog(reference))
 	default: // pending, received, queued, processing
 		stored.Status = db.PayoutStatusProcessing
 	}
@@ -519,7 +519,7 @@ func (s *PaymentService) finishPayout(reference, status, transferCode, reason st
 	}
 	s.mu.Unlock()
 	if emit != "" {
-		log.Printf("[PAYOUT] Payout %s (%s) %s", done.ID, reference, done.Status)
+		log.Printf("[PAYOUT] Payout %s (%s) %s", done.ID, sanitizeForLog(reference), done.Status)
 		s.events.emit(payoutEvent(emit, done, account))
 	}
 	return true
@@ -652,7 +652,7 @@ func (s *PaymentService) sendRefund(ctx context.Context, r db.Refund, now time.T
 	var refused *paystackError
 	switch {
 	case errors.As(err, &refused):
-		log.Printf("[REFUND] Paystack refused refund %s: %s", claimed.ID, refused.message)
+		log.Printf("[REFUND] Paystack refused refund %s: %s", claimed.ID, sanitizeForLog(refused.message))
 		s.finishRefund(claimed.ID, "failed", "", "Paystack refused the refund: "+refused.message, now)
 	case err != nil:
 		// Can't tell whether it went. Paystack won't refund more than was
