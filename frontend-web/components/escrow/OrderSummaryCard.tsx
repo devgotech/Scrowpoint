@@ -92,11 +92,15 @@ export function OrderSummaryCard({ order, className }: OrderSummaryCardProps) {
 
       {/* Gadget Snippet */}
       <div className="flex items-center gap-3">
-        <img
-          src={order.gadgetImage}
-          alt={order.gadgetTitle}
-          className="h-16 w-16 object-cover border border-ink-faint bg-surface-muted rounded-ui"
-        />
+        {order.gadgetImage ? (
+          <img
+            src={order.gadgetImage}
+            alt={order.gadgetTitle}
+            className="h-16 w-16 object-cover border border-ink-faint bg-surface-muted rounded-ui"
+          />
+        ) : (
+          <div aria-hidden="true" className="h-16 w-16 shrink-0 border border-ink-faint bg-surface-muted rounded-ui" />
+        )}
         <div className="min-w-0 flex-1">
           <span className="label block">
             {order.condition} Grade
@@ -179,7 +183,7 @@ export function OrderSummaryCard({ order, className }: OrderSummaryCardProps) {
               <span className="font-mono text-ink">₦{(order.escrowFee).toLocaleString()}</span>
             </div>
             <div className="flex justify-between text-ink/65">
-              <span>Tracked Logistics</span>
+              <span>Payment Processing</span>
               <span className="font-mono text-ink">₦{(order.logisticsFee).toLocaleString()}</span>
             </div>
             <div className="flex justify-between pt-2 border-t border-ink-faint font-bold text-ink">

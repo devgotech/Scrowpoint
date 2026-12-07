@@ -27,8 +27,7 @@ import { ChatMessageList } from "@/components/escrow/ChatMessageList";
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { useAuth } from "@/components/providers/AuthContext";
-import { ordersApi } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { ordersApi, type BackendOrderDTO } from "@/lib/api";
 
 /**
  * Screen 7: The Active Escrow Room & P2P Ledger (Phase 3 §1, §2, §3)
@@ -53,62 +52,79 @@ export default function EscrowRoomPage({
   onNavigateDisputes,
 }: EscrowRoomPageProps) {
   const routeParams = useParams<{ order_id?: string }>();
-  const orderId = providedOrderId ?? routeParams.order_id ?? "sp-ord-94218a";
-  const [currentState, setCurrentState] =
-    useState<EscrowState>("inspection_period");
+  const orderId = providedOrderId ?? routeParams.order_id ?? "";
+  const [order, setOrder] = useState<BackendOrderDTO | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [currentState, setCurrentState] = useState<EscrowState>("pending_payment");
   const [isDisputeModalOpen, setIsDisputeModalOpen] = useState(false);
+  const [disputeMode, setDisputeMode] = useState<"problem" | "not_received">("problem");
   const [isSettledModalOpen, setIsSettledModalOpen] = useState(false);
-  const [liveWaybill, setLiveWaybill] = useState<string>("GIG-948102-LOS");
-  const [liveCourier, setLiveCourier] = useState<string>("GIG Logistics Express");
-  const [sellerId, setSellerId] = useState<string | null>(null);
+  const [confirmingRelease, setConfirmingRelease] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [liveWaybill, setLiveWaybill] = useState<string>("");
+  const [liveCourier, setLiveCourier] = useState<string>("");
   const { userId } = useAuth();
+  const sellerId = order?.listing?.sellerId ?? order?.seller_id ?? null;
   // Only the listing's seller ships; everyone else sees the buyer's desk.
   const isSeller = Boolean(userId && sellerId && userId === sellerId);
 
+  const applyOrder = (next: BackendOrderDTO) => {
+    setOrder(next);
+    // A loaded order shows only its own tracking (none until it ships).
+    setLiveWaybill(next.trackingNumber || next.tracking_number || "");
+    setLiveCourier(next.trackingCarrier || next.courier_name || "");
+    setCurrentState(escrowStateOf(next.escrowState || next.status || ""));
+  };
+
   useEffect(() => {
+    if (!orderId) return;
     let mounted = true;
     ordersApi.getById(orderId).then((res) => {
-      if (!mounted || !res.ok || !res.data) return;
-      const order = res.data;
-      setSellerId(order.listing?.sellerId ?? order.seller_id ?? null);
-      // A loaded order shows only its own tracking (none until it ships).
-      setLiveWaybill(order.trackingNumber || order.tracking_number || "");
-      setLiveCourier(order.trackingCarrier || order.courier_name || "");
-      const st = (order.escrowState || order.status || "").toUpperCase();
-      if (st === "FUNDED" || st === "FUNDS_HELD") {
-        setCurrentState("funds_held");
-      } else if (st === "SHIPPED" || st === "IN_TRANSIT") {
-        setCurrentState("in_transit");
-      } else if (st === "DELIVERED" || st === "INSPECTION") {
-        setCurrentState("inspection_period");
-      } else if (st === "DISPUTED") {
-        setCurrentState("disputed");
-      } else if (st === "COMPLETED" || st === "SETTLED" || st === "RELEASED_MANUAL") {
-        setCurrentState("completed");
-      } else if (st === "CREATED" || st === "PENDING_PAYMENT") {
-        setCurrentState("pending_payment");
-      } else if (st === "REFUNDED") {
-        setCurrentState("refunded");
+      if (!mounted) return;
+      if (!res.ok || !res.data) {
+        setLoadError(res.error || "We couldn't find this trade.");
+        return;
       }
+      setLoadError(null);
+      applyOrder(res.data);
     });
     return () => {
       mounted = false;
     };
   }, [orderId]);
 
+  const listing = order?.listing;
+  const amount = order?.itemPrice ?? 0;
+  const sellerName = listing?.seller?.displayName || "the seller";
+  const naira = (value: number) => `₦${value.toLocaleString("en-NG")}`;
+  const inspectionEnds = order?.inspectionExpiresAt ?? null;
+  const inspectionEndsLabel = inspectionEnds
+    ? new Date(inspectionEnds).toLocaleString("en-NG", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      })
+    : "";
+
   const orderData: EscrowOrderData = {
-    orderId,
-    gadgetId: "g-001",
-    gadgetTitle: "Apple iPhone 14 Pro Max 256GB Deep Purple",
-    gadgetImage:
-      "https://images.unsplash.com/photo-1678685888221-cda773a3dcdb?w=600&auto=format&fit=crop&q=80",
-    condition: "mint",
-    amount: 850000,
-    escrowFee: 21250, // 2.5%
-    logisticsFee: 4500,
-    totalDeposit: 875750,
-    buyerName: "Adeola (Buyer)",
-    sellerName: "Chidi Gadgets (Seller)",
+    orderId: orderId.slice(0, 8).toUpperCase(),
+    gadgetId: order?.listing_id ?? "",
+    gadgetTitle:
+      [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") ||
+      order?.listing_title ||
+      "Your gadget",
+    gadgetImage: listing?.media?.find((m) => m.mediaType !== "video")?.mediaUrl ?? "",
+    condition: listing?.condition ?? "",
+    amount,
+    escrowFee: order?.platformFee ?? 0,
+    logisticsFee: order?.gatewayFee ?? 0,
+    totalDeposit: order?.totalAmount ?? 0,
+    buyerName: "Buyer",
+    sellerName: listing?.seller?.displayName || "Seller",
     status:
       currentState === "disputed"
         ? "DISPUTED"
@@ -116,16 +132,43 @@ export default function EscrowRoomPage({
         ? "SETTLED"
         : currentState === "in_transit"
         ? "SHIPPED"
+        : currentState === "funds_held"
+        ? "FUNDED"
+        : currentState === "pending_payment"
+        ? "PENDING_PAYMENT"
         : "DELIVERED",
     courierWaybill: liveWaybill || undefined,
     courierPartner: liveCourier || undefined,
-    inspectionRemainingSeconds: 6840, // 1h 54m left
   };
 
-  const handleReleaseFunds = async () => {
-    await ordersApi.confirmRelease(orderId, { delivery_otp: "482910" });
-    setCurrentState("completed");
-    setIsSettledModalOpen(true);
+  const runBuyerStep = async (
+    step: (id: string) => ReturnType<typeof ordersApi.markReceived>,
+    after?: () => void
+  ) => {
+    setBusy(true);
+    setActionError(null);
+    const res = await step(orderId);
+    setBusy(false);
+    if (!res.ok || !res.data) {
+      setActionError(res.error || "That didn't go through. Please try again.");
+      return;
+    }
+    // Keep the listing details from the first load; the step returns the order alone.
+    applyOrder({ ...order, ...res.data, listing: res.data.listing ?? order?.listing } as BackendOrderDTO);
+    after?.();
+  };
+
+  const handleMarkReceived = () => runBuyerStep(ordersApi.markReceived);
+
+  const handleReleaseFunds = () =>
+    runBuyerStep(ordersApi.release, () => {
+      setConfirmingRelease(false);
+      setIsSettledModalOpen(true);
+    });
+
+  const openDispute = (mode: "problem" | "not_received") => {
+    setDisputeMode(mode);
+    setIsDisputeModalOpen(true);
   };
 
   const handleDisputeSubmitted = () => {
@@ -167,9 +210,11 @@ export default function EscrowRoomPage({
             ? "FUNDS_HELD"
             : currentState === "in_transit"
             ? "IN_TRANSIT"
+            : currentState === "pending_payment"
+            ? "PENDING_PAYMENT"
             : "INSPECTION_PERIOD"
         }
-        initialSecondsRemaining={6840}
+        deadline={currentState === "inspection_period" ? inspectionEnds : null}
         itemTitle={orderData.gadgetTitle}
       />
 
@@ -193,38 +238,16 @@ export default function EscrowRoomPage({
                 Active Escrow Room ({orderData.orderId})
               </span>
             </div>
-
-            {/* Interactive Stage Selector */}
-            <div className="flex items-center gap-1 bg-surface border border-ink-faint p-1 self-start sm:self-auto overflow-x-auto max-w-full rounded-card">
-              <span className="font-mono text-caption uppercase tracking-wider font-bold text-ink/55 px-2.5">
-                Preview Stage:
-              </span>
-              {(
-                [
-                  { id: "funds_held", label: "Funded" },
-                  { id: "in_transit", label: "Shipped" },
-                  { id: "inspection_period", label: "48H Inspection" },
-                  { id: "disputed", label: "Disputed" },
-                  { id: "completed", label: "Settled" },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setCurrentState(s.id as EscrowState)}
-                  className={cn(
-                    "px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors whitespace-nowrap",
-                    currentState === s.id
-                      ? "bg-ink text-white font-bold"
-                      : "text-ink/65 hover:text-ink hover:bg-paper"
-                  )}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
           </div>
 
+          {loadError ? (
+            <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
+              {loadError}
+            </div>
+          ) : !order ? (
+            <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading your trade…</p>
+          ) : (
+          <>
           {/* 3. Escrow Tracker Stepper (5-step timeline) */}
           <EscrowTrackerStepper
             currentState={currentState}
@@ -272,8 +295,10 @@ export default function EscrowRoomPage({
                         {currentState === "in_transit"
                           ? "The buyer has the tracking. Your payout is released once they confirm the gadget arrived and passes inspection."
                           : currentState === "completed"
-                          ? "This trade is settled."
-                          : "The buyer has received the gadget."}
+                          ? `This trade is settled. ${naira(amount)} is in your Scrowpoint balance.`
+                          : currentState === "disputed"
+                          ? "The buyer reported a problem. A mediator will ask you both for evidence."
+                          : `The buyer has the gadget and is checking it. If they don't report a problem by ${inspectionEndsLabel}, you're paid automatically.`}
                       </p>
                     </div>
                   )}
@@ -310,9 +335,8 @@ export default function EscrowRoomPage({
                       <span>Escrow Trade Successfully Settled</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/80">
-                      <span className="font-mono font-bold">₦850,000</span> has
-                      been disbursed directly to Chidi Gadgets&apos; verified
-                      bank account.
+                      <span className="font-mono font-bold">{naira(amount)}</span>{" "}
+                      has been released to {sellerName}.
                     </p>
                   </div>
                 ) : currentState === "disputed" ? (
@@ -322,7 +346,7 @@ export default function EscrowRoomPage({
                       <span>Dispute Active — Funds Safely Frozen</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/80 leading-relaxed">
-                      Your <span className="font-mono font-bold">₦875,750</span>{" "}
+                      Your <span className="font-mono font-bold">{naira(order?.totalAmount ?? 0)}</span>{" "}
                       deposit is safely locked in Paystack custody while our
                       mediation specialist reviews the inspection evidence.
                     </p>
@@ -355,34 +379,111 @@ export default function EscrowRoomPage({
                       the seller ships.
                     </p>
                   </div>
-                ) : (
+                ) : currentState === "in_transit" ? (
                   <div className="space-y-4">
                     {shipmentDetails}
-                    {/* Primary Pill CTA: Approve & Release Funds */}
                     <div>
                       <button
                         type="button"
-                        onClick={handleReleaseFunds}
-                        className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
+                        onClick={handleMarkReceived}
+                        disabled={busy}
+                        className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
                       >
                         <CheckCircle2 className="h-4 w-4 text-trust" />
-                        <span>Everything Works — Approve Payout</span>
+                        <span>{busy ? "Saving…" : "I've Received It"}</span>
                       </button>
                       <p className="font-secondary text-meta text-ink/65 text-center mt-2">
-                        Releases{" "}
-                        <span className="font-mono font-bold text-ink">
-                          ₦850,000
-                        </span>{" "}
-                        to {orderData.sellerName.replace(" (Seller)", "")}{" "}
-                        instantly.
+                        Starts your 48 hours to check it. Your money stays
+                        locked until you&apos;re happy.
                       </p>
                     </div>
+                    <div className="pt-2 border-t border-ink/10">
+                      <button
+                        type="button"
+                        onClick={() => openDispute("not_received")}
+                        className="w-full h-11 border border-ink-faint bg-surface hover:bg-paper text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
+                      >
+                        <AlertTriangle className="h-4 w-4 text-state-warning-strong" />
+                        <span>It Hasn&apos;t Arrived</span>
+                      </button>
+                      <p className="font-secondary text-meta text-ink/60 text-center mt-1.5">
+                        Freezes the payment and asks the seller for proof of
+                        delivery.
+                      </p>
+                    </div>
+                  </div>
+                ) : currentState === "refunded" ? (
+                  <div className="border border-ink-faint bg-paper p-4 space-y-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                      <CheckCircle2 className="h-4 w-4 text-ink" />
+                      <span>Refunded</span>
+                    </div>
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      This trade was refunded to you.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {shipmentDetails}
+                    {inspectionEndsLabel && (
+                      <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                        Check it by{" "}
+                        <span className="font-bold text-ink">{inspectionEndsLabel}</span>.
+                        If you don&apos;t report a problem by then, {sellerName}{" "}
+                        is paid automatically.
+                      </p>
+                    )}
+                    {/* Primary Pill CTA: Approve & Release Funds */}
+                    {confirmingRelease ? (
+                      <div className="border border-ink bg-paper p-4 space-y-3 rounded-card">
+                        <p className="font-secondary text-xs text-ink leading-relaxed">
+                          Release{" "}
+                          <span className="font-mono font-bold">{naira(amount)}</span>{" "}
+                          to {sellerName}? This can&apos;t be undone, and you
+                          won&apos;t be able to report a problem afterwards.
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingRelease(false)}
+                            disabled={busy}
+                            className="flex-1 h-11 rounded-full border border-ink-faint bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:bg-paper transition-colors"
+                          >
+                            Not Yet
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleReleaseFunds}
+                            disabled={busy}
+                            className="flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors disabled:opacity-60"
+                          >
+                            {busy ? "Releasing…" : "Yes, Release"}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmingRelease(true)}
+                          className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
+                        >
+                          <CheckCircle2 className="h-4 w-4 text-trust" />
+                          <span>Everything Works — Release Payment</span>
+                        </button>
+                        <p className="font-secondary text-meta text-ink/65 text-center mt-2">
+                          Pays{" "}
+                          <span className="font-mono font-bold text-ink">{naira(amount)}</span>{" "}
+                          to {sellerName} now.
+                        </p>
+                      </div>
+                    )}
 
                     {/* Secondary Warning Button: Report Hardware Issue */}
                     <div className="pt-2 border-t border-ink/10">
                       <button
                         type="button"
-                        onClick={() => setIsDisputeModalOpen(true)}
+                        onClick={() => openDispute("problem")}
                         className="w-full h-11 border border-state-warning bg-state-warning/15 hover:bg-state-warning/25 text-state-warning-strong text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
                       >
                         <AlertTriangle className="h-4 w-4 text-state-warning-strong" />
@@ -394,6 +495,11 @@ export default function EscrowRoomPage({
                       </p>
                     </div>
                   </div>
+                )}
+                {actionError && (
+                  <p role="alert" className="text-xs text-state-error-strong">
+                    {actionError}
+                  </p>
                 )}
               </div>
               )}
@@ -412,16 +518,19 @@ export default function EscrowRoomPage({
               />
             </div>
           </div>
+          </>
+          )}
         </div>
       </main>
 
       {/* Dispute Modal */}
       <EvidenceUploadForm
-        orderId={orderData.orderId}
-        orderAmount={orderData.amount}
+        orderId={orderId}
+        orderAmount={orderData.totalDeposit}
         isOpen={isDisputeModalOpen}
         onClose={() => setIsDisputeModalOpen(false)}
         onSubmitDispute={handleDisputeSubmitted}
+        mode={disputeMode}
       />
 
       {/* Success Payout Modal */}
@@ -440,16 +549,16 @@ export default function EscrowRoomPage({
                 Escrow Settlement Complete
               </span>
               <h3 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                Payout Disbursed<span className="text-accent-orange">.</span>
+                Payment Released<span className="text-accent-orange">.</span>
               </h3>
             </div>
             <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-              You confirmed the device passed your home inspection.{" "}
+              You confirmed the gadget passed your inspection.{" "}
               <span className="font-mono font-bold text-ink">
-                ₦850,000
+                {naira(amount)}
               </span>{" "}
-              has been transferred to {orderData.sellerName}. Your warranty
-              receipt has been emailed to you.
+              has been released to {sellerName}. Your receipt is on its way
+              to your email.
             </p>
             <button
               type="button"
@@ -466,4 +575,29 @@ export default function EscrowRoomPage({
       <DashboardUtilityBar />
     </div>
   );
+}
+
+/** Maps the API's escrow state to the room's stage. */
+function escrowStateOf(raw: string): EscrowState {
+  switch (raw.toLowerCase()) {
+    case "funds_held":
+    case "funded":
+      return "funds_held";
+    case "in_transit":
+    case "shipped":
+      return "in_transit";
+    case "inspection_period":
+    case "delivered":
+      return "inspection_period";
+    case "disputed":
+      return "disputed";
+    case "completed":
+    case "settled":
+    case "released_manual":
+      return "completed";
+    case "refunded":
+      return "refunded";
+    default:
+      return "pending_payment";
+  }
 }

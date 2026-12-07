@@ -33,6 +33,12 @@ export interface EvidenceUploadFormProps {
     description: string;
     evidenceCount: number;
   }) => void;
+  /**
+   * "problem": the item arrived with a fault (a video is required).
+   * "not_received": the item never came; there's nothing to film, so the
+   * seller is asked for proof of delivery instead.
+   */
+  mode?: "problem" | "not_received";
 }
 
 export function EvidenceUploadForm({
@@ -41,8 +47,11 @@ export function EvidenceUploadForm({
   isOpen,
   onClose,
   onSubmitDispute,
+  mode = "problem",
 }: EvidenceUploadFormProps) {
-  const [category, setCategory] = useState("not_as_described");
+  const notReceived = mode === "not_received";
+  const [chosenCategory, setCategory] = useState("not_as_described");
+  const category = notReceived ? "not_received" : chosenCategory;
   const [description, setDescription] = useState("");
   const [evidenceFiles, setEvidenceFiles] = useState<string[]>([]);
   const [pendingDisputeId, setPendingDisputeId] = useState<string | null>(null);
@@ -64,7 +73,7 @@ export function EvidenceUploadForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim() || isEvidenceUploading) return;
-    if (evidenceFiles.length === 0) {
+    if (!notReceived && evidenceFiles.length === 0) {
       setSubmitError("Upload at least one video before submitting the dispute.");
       return;
     }
@@ -136,10 +145,10 @@ export function EvidenceUploadForm({
             </div>
             <div>
               <span className="font-mono text-caption font-bold uppercase tracking-wider text-state-warning-strong">
-                48-Hour Inspection Safeguard
+                {notReceived ? "Delivery Safeguard" : "48-Hour Inspection Safeguard"}
               </span>
               <h2 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink">
-                Open Dispute & Freeze Escrow
+                {notReceived ? "Report Item Not Received" : "Open Dispute & Freeze Escrow"}
               </h2>
             </div>
           </div>
@@ -159,11 +168,13 @@ export function EvidenceUploadForm({
           <div>
             <strong className="block mb-0.5">Automated Escrow Lock:</strong>
             Submitting this report immediately hard-freezes ₦{orderAmount.toLocaleString()} in Paystack custody and transitions this trade to formal arbitration.
+            {notReceived && " The seller then has 24 hours to show proof the item was delivered to you."}
           </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Dispute Category Radio Group */}
+          {!notReceived && (
           <div className="space-y-2">
             <label className="label block">
               Issue Classification
@@ -198,6 +209,7 @@ export function EvidenceUploadForm({
               ))}
             </div>
           </div>
+          )}
 
           {/* Description Textarea */}
           <div className="space-y-1.5">
@@ -205,19 +217,24 @@ export function EvidenceUploadForm({
               htmlFor="dispute-desc"
               className="label block"
             >
-              Detailed Defect Description
+              {notReceived ? "What happened?" : "Detailed Defect Description"}
             </label>
             <textarea
               id="dispute-desc"
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Explain exactly what is wrong (e.g. Battery health is 78% instead of 97% stated, screen digitizer has dead touch line)..."
+              placeholder={
+                notReceived
+                  ? "e.g. Tracking hasn't moved since Monday and the courier says they have no record of the parcel."
+                  : "Explain exactly what is wrong (e.g. Battery health is 78% instead of 97% stated, screen digitizer has dead touch line)..."
+              }
               className="w-full p-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-card"
             />
           </div>
 
           {/* Private Video Evidence */}
+          {!notReceived && (
           <div className="space-y-2">
             <label className="label block">
               Device Inspection Video
@@ -240,6 +257,7 @@ export function EvidenceUploadForm({
               onError={(error) => setSubmitError(error.message)}
             />
           </div>
+          )}
 
           {submitError && (
             <p role="alert" className="text-xs text-state-error-strong">
@@ -263,7 +281,7 @@ export function EvidenceUploadForm({
               type="submit"
               variant="destructive"
               size="sm"
-              disabled={isSubmitting || isEvidenceUploading || !description.trim() || evidenceFiles.length === 0}
+              disabled={isSubmitting || isEvidenceUploading || !description.trim() || (!notReceived && evidenceFiles.length === 0)}
               className="h-10 px-5 text-xs font-semibold gap-2 bg-state-error hover:bg-state-error-hover text-white"
             >
               <Scale className="h-4 w-4" />

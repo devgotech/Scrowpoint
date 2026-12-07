@@ -786,3 +786,28 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 		VerifiedAt:       time.Now(),
 	}, nil
 }
+
+// lookup returns a listing by ID without the read checks GetListingByID does.
+// Safe on a nil service.
+func (s *ListingService) lookup(id uuid.UUID) (*db.Listing, bool) {
+	if s == nil {
+		return nil, false
+	}
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	listing, ok := s.ListingsByID[id]
+	return listing, ok
+}
+
+// markSold marks a listing sold once its order completes. Safe on a nil service.
+func (s *ListingService) markSold(id uuid.UUID, at time.Time) {
+	if s == nil {
+		return
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	if listing, ok := s.ListingsByID[id]; ok {
+		listing.Status = db.ListingSold
+		listing.UpdatedAt = at
+	}
+}

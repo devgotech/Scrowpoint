@@ -94,11 +94,15 @@ func TestConfirmReceiptStartsInspectionThenCompletesOrder(t *testing.T) {
 	listing := &db.Listing{ID: uuid.New(), SellerID: uuid.New(), Status: db.ListingLocked}
 	order := &db.Order{
 		ID: uuid.New(), ListingID: listing.ID, BuyerID: buyerID,
-		EscrowState: db.EscrowStateInTransit,
+		EscrowState: db.EscrowStateInTransit, ItemPrice: 200000, Currency: "NGN",
 	}
 	listings.ListingsByID[listing.ID] = listing
 	service := NewOrderService(listings, auth)
 	service.OrdersByID[order.ID] = order
+	escrow := NewEscrowService(service, auth)
+	if _, err := escrow.AppendLedgerEntry(ctx, order.ID, db.EscrowTxDeposit, 200000, "NGN", &buyerID, nil, "DEP-test", "funded"); err != nil {
+		t.Fatalf("deposit: %v", err)
+	}
 
 	inspection, err := service.ConfirmReceipt(ctx, order.ID, buyerID)
 	if err != nil {
@@ -114,4 +118,18 @@ func TestConfirmReceiptStartsInspectionThenCompletesOrder(t *testing.T) {
 	if completed.EscrowState != db.EscrowStateCompleted || listing.Status != db.ListingSold {
 		t.Errorf("final receipt did not complete order/sell listing: order=%+v listing=%+v", completed, listing)
 	}
+	if !hasLedgerEntry(escrow, order.ID, db.EscrowTxRelease) {
+		t.Error("buyer release wrote no REL ledger entry")
+	}
+}
+
+func hasLedgerEntry(escrow *EscrowService, orderID uuid.UUID, txType db.EscrowTxType) bool {
+	escrow.mu.Lock()
+	defer escrow.mu.Unlock()
+	for _, entry := range escrow.ledger[orderID] {
+		if entry.TransactionType == txType {
+			return true
+		}
+	}
+	return false
 }

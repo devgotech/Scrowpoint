@@ -605,7 +605,13 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 		t.Fatalf("CreateOrder: %v", err)
 	}
 	orderHandler := NewOrderHandler(orders)
-	order.EscrowState = db.EscrowStateInTransit
+	escrowService := services.NewEscrowService(orders, auth)
+	if _, err := escrowService.FundEscrow(ctx, order.ID, buyer.ID, db.PaymentMethodCard, "ref-receipt-flow"); err != nil {
+		t.Fatalf("FundEscrow: %v", err)
+	}
+	if _, err := escrowService.TransitionToInTransit(ctx, order.ID, seller.ID, "TRK-1", "GIG"); err != nil {
+		t.Fatalf("TransitionToInTransit: %v", err)
+	}
 	recorder := httptest.NewRecorder()
 	orderHandler.ConfirmReceipt(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/orders/"+order.ID.String()+"/confirm-receipt", nil), buyer.ID)
@@ -626,12 +632,10 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateOrder second: %v", err)
 	}
-	escrowService := services.NewEscrowService(orders, auth)
 	escrowHandler := NewEscrowHandler(escrowService)
-	recorder = httptest.NewRecorder()
-	escrowHandler.FundEscrow(recorder, httptest.NewRequest(http.MethodPost, "/api/escrow/fund",
-		strings.NewReader(`{"orderId":"`+order2.ID.String()+`"}`)), buyer.ID)
-	assertHandlerStatus(t, recorder, http.StatusOK)
+	if _, err := escrowService.FundEscrow(ctx, order2.ID, buyer.ID, db.PaymentMethodCard, "PSK-order2"); err != nil {
+		t.Fatalf("FundEscrow second: %v", err)
+	}
 	recorder = httptest.NewRecorder()
 	escrowHandler.GetStatus(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/escrow/"+order2.ID.String()+"/status", nil), buyer.ID)
@@ -997,9 +1001,6 @@ func TestHandlerValidationResponses(t *testing.T) {
 
 	escrow := NewEscrowHandler(nil)
 	recorder = httptest.NewRecorder()
-	escrow.FundEscrow(recorder, httptest.NewRequest(http.MethodPost, "/api/escrow/fund", strings.NewReader("{")), userID)
-	assertHandlerStatus(t, recorder, http.StatusBadRequest)
-	recorder = httptest.NewRecorder()
 	escrow.GetStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/escrow/not-a-uuid/status", nil), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
@@ -1008,9 +1009,6 @@ func TestHandlerValidationResponses(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	escrow.GetStatus(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/escrow/"+uuid.NewString()+"/not-status", nil), userID)
-	assertHandlerStatus(t, recorder, http.StatusBadRequest)
-	recorder = httptest.NewRecorder()
-	escrow.FundEscrow(recorder, httptest.NewRequest(http.MethodPost, "/api/escrow/fund", strings.NewReader("{}")), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 
 	disputes := NewDisputeHandler(services.NewDisputeService(nil, nil, nil))

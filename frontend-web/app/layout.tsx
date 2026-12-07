@@ -6,6 +6,7 @@ import "./globals.css";
 import { AuthProvider } from "@/components/providers/AuthContext";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import { LiveChatWidget } from "@/components/support/LiveChatWidget";
+import { ReferralCapture } from "@/components/referrals/ReferralCapture";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const spaceGrotesk = Space_Grotesk({
@@ -48,6 +49,7 @@ export default function RootLayout({
             <Suspense fallback={null}>
               <LiveChatWidget />
             </Suspense>
+            <ReferralCapture />
           </TooltipProvider>
         </AuthProvider>
       </body>

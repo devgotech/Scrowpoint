@@ -8,6 +8,7 @@ import { DashboardUtilityBar } from "@/components/footers";
 import { AvatarChangeCard } from "@/components/settings/AvatarChangeCard";
 import { KYCStatusCard } from "@/components/settings/KYCStatusCard";
 import { ProfileDetailsForm } from "@/components/settings/ProfileDetailsForm";
+import { ReferralCard } from "@/components/settings/ReferralCard";
 import { SecuritySettings } from "@/components/settings/SecuritySettings";
 
 /**
@@ -62,6 +63,9 @@ export default function SettingsProfilePage({
 
           {/* 2. KYC Status Badge */}
           <KYCStatusCard />
+
+          {/* Founding badge and invite link */}
+          <ReferralCard />
 
           {/* 3. Profile & Store Identity Form */}
           <ProfileDetailsForm />

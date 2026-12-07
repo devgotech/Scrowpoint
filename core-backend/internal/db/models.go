@@ -204,7 +204,16 @@ type User struct {
 	// verify the same legal name before the account is trusted again.
 	RecoveryIdentityCheck bool `json:"recoveryIdentityCheck,omitempty" db:"recovery_identity_check"`
 	// StoreName is the public merchant name shown on listings.
-	StoreName       string     `json:"storeName,omitempty" db:"store_name"`
+	StoreName string `json:"storeName,omitempty" db:"store_name"`
+	// FoundingMemberSince is when the account claimed a Founding Cohort 01
+	// invite from the waitlist. Nil for everyone else.
+	FoundingMemberSince *time.Time `json:"foundingMemberSince,omitempty" db:"founding_member_since"`
+	// ReferralCode is the account's own invite code. A founding member keeps
+	// their waitlist code; other accounts get one the first time they ask.
+	ReferralCode string `json:"referralCode,omitempty" db:"referral_code"`
+	// ReferredByCode is the invite code this account signed up with. It is
+	// set once, in the account's first days, and never changed.
+	ReferredByCode  string     `json:"referredByCode,omitempty" db:"referred_by_code"`
 	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
 	RatingAvg       float64    `json:"ratingAvg" db:"rating_avg"`
 	RatingCount     int        `json:"ratingCount" db:"rating_count"`
@@ -355,11 +364,11 @@ type Order struct {
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
-	Listing             *Listing          `json:"listing,omitempty" db:"-"`
-	Buyer               *User             `json:"buyer,omitempty" db:"-"`
-	CreatedAt           time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt           time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt           *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	Listing                  *Listing   `json:"listing,omitempty" db:"-"`
+	Buyer                    *User      `json:"buyer,omitempty" db:"-"`
+	CreatedAt                time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt                time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt                *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Payment struct {
@@ -495,8 +504,13 @@ type WaitlistEntry struct {
 	ReferralCount    int       `json:"referralCount" db:"referral_count"`
 	QueuePosition    int       `json:"queuePosition" db:"queue_position"`
 	PriorityUnlocked bool      `json:"priorityUnlocked" db:"priority_unlocked"`
-	CreatedAt        time.Time `json:"createdAt" db:"created_at"`
-	UpdatedAt        time.Time `json:"updatedAt" db:"updated_at"`
+	// InvitedAt is when an admin sent this person the founding-group invite.
+	InvitedAt *time.Time `json:"invitedAt,omitempty" db:"invited_at"`
+	// ClaimedAt and AccountID record the account that used the invite.
+	ClaimedAt *time.Time `json:"claimedAt,omitempty" db:"claimed_at"`
+	AccountID *uuid.UUID `json:"accountId,omitempty" db:"account_id"`
+	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time  `json:"updatedAt" db:"updated_at"`
 }
 
 type OrderChatMessage struct {

@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -107,5 +108,47 @@ func TestEscrowStatusAndLedgerEnforceOrderAccess(t *testing.T) {
 	}
 	if _, err := service.GetLedger(ctx, order.ID, uuid.New()); err == nil || !strings.Contains(err.Error(), "forbidden") {
 		t.Errorf("GetLedger unauthorized error = %v, want forbidden", err)
+	}
+}
+
+// A buyer tapping release while the auto-release worker runs must pay the
+// seller once.
+func TestReleaseFundsToSellerPaysOnceUnderRace(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	listings := NewListingService(auth)
+	buyerID := uuid.New()
+	listing := &db.Listing{ID: uuid.New(), SellerID: uuid.New(), Status: db.ListingLocked}
+	listings.ListingsByID[listing.ID] = listing
+	orders := NewOrderService(listings, auth)
+	order := &db.Order{ID: uuid.New(), ListingID: listing.ID, BuyerID: buyerID, EscrowState: db.EscrowStateInspectionPeriod, ItemPrice: 100000, Currency: "NGN"}
+	orders.OrdersByID[order.ID] = order
+	escrow := NewEscrowService(orders, auth)
+	if _, err := escrow.AppendLedgerEntry(ctx, order.ID, db.EscrowTxDeposit, 300000, "NGN", &buyerID, nil, "DEP", "funded"); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(2)
+		go func() { defer wg.Done(); _, _ = escrow.BuyerRelease(ctx, order.ID, buyerID) }()
+		go func() { defer wg.Done(); _, _ = escrow.ReleaseFundsToSeller(ctx, order.ID, false, "auto") }()
+	}
+	wg.Wait()
+
+	if !hasLedgerEntry(escrow, order.ID, db.EscrowTxRelease) {
+		t.Fatal("no release")
+	}
+	n := 0
+	for _, e := range escrow.ledger[order.ID] {
+		if e.TransactionType == db.EscrowTxRelease {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("release entries = %d, want 1", n)
+	}
+	if listing.Status != db.ListingSold {
+		t.Errorf("listing status = %s, want sold", listing.Status)
 	}
 }

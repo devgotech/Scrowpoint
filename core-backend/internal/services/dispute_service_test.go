@@ -123,3 +123,20 @@ func TestEvidenceMustExistBeforeFinalization(t *testing.T) {
 		t.Errorf("retrieved dispute does not include its evidence: %+v", disputeCopy.Evidence)
 	}
 }
+
+// "Not received" can be submitted without proof: the seller answers it with
+// proof of delivery.
+func TestNotReceivedNeedsNoBuyerEvidence(t *testing.T) {
+	service, order, buyerID := newDisputeServiceFixture(db.EscrowStateInTransit)
+	dispute, err := service.OpenDispute(context.Background(), buyerID, OpenDisputeInput{OrderID: order.ID, IssueType: IssueNotReceived, Notes: "Nothing came"})
+	if err != nil {
+		t.Fatalf("OpenDispute: %v", err)
+	}
+	finalized, err := service.FinalizeEvidenceSubmission(context.Background(), dispute.ID, buyerID)
+	if err != nil {
+		t.Fatalf("FinalizeEvidenceSubmission: %v", err)
+	}
+	if finalized.Status != db.DisputeStatusSellerReview || finalized.SellerResponseDeadline == nil {
+		t.Fatalf("seller was not asked to respond: %+v", finalized)
+	}
+}

@@ -37,12 +37,20 @@ type EscrowService struct {
 // SetEvents makes the service report escrow events (for customer emails).
 func (s *EscrowService) SetEvents(events *Events) { s.events = events }
 
+// InspectionWindow is how long the buyer has to check the item once it has
+// arrived. When it ends with no problem reported, the seller is paid.
+const InspectionWindow = 48 * time.Hour
+
 func NewEscrowService(orderService *OrderService, authService *AuthService) *EscrowService {
-	return &EscrowService{
+	s := &EscrowService{
 		ledger:       make(map[uuid.UUID][]db.EscrowTransaction),
 		orderService: orderService,
 		authService:  authService,
 	}
+	if orderService != nil {
+		orderService.escrow = s
+	}
+	return s
 }
 
 func (s *EscrowService) AppendLedgerEntry(
@@ -242,7 +250,7 @@ func (s *EscrowService) StartInspectionPeriod(ctx context.Context, orderID uuid.
 	}
 
 	now := time.Now()
-	expiresAt := now.Add(48 * time.Hour)
+	expiresAt := now.Add(InspectionWindow)
 
 	order.EscrowState = db.EscrowStateInspectionPeriod
 	order.DeliveredAt = &now
@@ -253,61 +261,95 @@ func (s *EscrowService) StartInspectionPeriod(ctx context.Context, orderID uuid.
 	return order, nil
 }
 
+// BuyerRelease is the buyer saying the item is fine during the inspection
+// window: the seller is paid now instead of when the window ends.
+func (s *EscrowService) BuyerRelease(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	s.orderService.Mu.RLock()
+	order, exists := s.orderService.OrdersByID[orderID]
+	var owner uuid.UUID
+	var state db.EscrowState
+	if exists && order.DeletedAt == nil {
+		owner, state = order.BuyerID, order.EscrowState
+	}
+	s.orderService.Mu.RUnlock()
+	if !exists || owner == uuid.Nil {
+		return nil, errors.New("order not found")
+	}
+	if owner != buyerID {
+		return nil, errors.New("forbidden: only the buyer can release payment")
+	}
+	if state != db.EscrowStateInspectionPeriod {
+		return nil, fmt.Errorf("cannot release payment: order is in '%s' state (must be 'inspection_period')", state)
+	}
+	return s.ReleaseFundsToSeller(ctx, orderID, false, "Buyer confirmed the item and released payment.")
+}
+
+// ReleaseFundsToSeller pays the seller: it writes the REL ledger entry, marks
+// the order completed (or released_manual for an admin) and the listing sold.
+// The state is claimed before the ledger is written, so a buyer tapping
+// release while the auto-release worker runs can't pay the seller twice.
 func (s *EscrowService) ReleaseFundsToSeller(
 	ctx context.Context,
 	orderID uuid.UUID,
 	adminTriggered bool,
 	notes string,
 ) (*db.Order, error) {
+	targetState := db.EscrowStateCompleted
+	if adminTriggered {
+		targetState = db.EscrowStateReleasedManual
+	}
+
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
 	if !exists {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
 	}
-
-	targetState := db.EscrowStateCompleted
-	if adminTriggered {
-		targetState = db.EscrowStateReleasedManual
-	}
-
 	if err := db.ValidateStateTransition(order.EscrowState, targetState); err != nil {
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
-	s.orderService.Mu.Unlock()
-
+	previousState := order.EscrowState
+	order.EscrowState = targetState
 	var sellerID uuid.UUID
 	if order.Listing != nil {
 		sellerID = order.Listing.SellerID
+	} else if listing, ok := s.orderService.listingService.lookup(order.ListingID); ok {
+		sellerID = listing.SellerID
 	}
+	amount, currency := order.ItemPrice, order.Currency
+	s.orderService.Mu.Unlock()
 
 	relRef := fmt.Sprintf("REL-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
 	_, err := s.AppendLedgerEntry(
 		ctx,
-		order.ID,
+		orderID,
 		db.EscrowTxRelease,
-		order.ItemPrice,
-		order.Currency,
+		amount,
+		currency,
 		nil,
 		&sellerID,
 		relRef,
-		fmt.Sprintf("Escrow released to seller payout wallet. Amount: %.2f %s. %s", order.ItemPrice, order.Currency, notes),
+		fmt.Sprintf("Escrow released to seller payout wallet. Amount: %.2f %s. %s", amount, currency, notes),
 	)
 	if err != nil {
+		s.orderService.Mu.Lock()
+		order.EscrowState = previousState
+		s.orderService.Mu.Unlock()
 		return nil, err
 	}
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
-	order.EscrowState = targetState
 	order.CompletedAt = &now
 	order.UpdatedAt = now
+	s.orderService.listingService.markSold(order.ListingID, now)
 	released := orderEvent(EventOrderReleased, order)
+	orderCopy := *order
 	s.orderService.Mu.Unlock()
 	s.events.emit(released)
 
-	return order, nil
+	return &orderCopy, nil
 }
 
 func (s *EscrowService) RefundBuyer(
@@ -399,4 +441,9 @@ func (s *EscrowService) GetLedger(ctx context.Context, orderID, requestorID uuid
 		copyEntries = append(copyEntries, e)
 	}
 	return copyEntries, nil
+}
+
+// MarkReceived is the buyer saying the item has arrived; see OrderService.MarkReceived.
+func (s *EscrowService) MarkReceived(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	return s.orderService.MarkReceived(ctx, orderID, buyerID)
 }
