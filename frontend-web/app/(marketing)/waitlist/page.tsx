@@ -4,7 +4,8 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Copy, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SOCIAL_LINKS } from "@/lib/social-links";
+import { SiteFooter } from "@/components/footers/SiteFooter";
+import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 import { EscrowBench } from "@/components/marketing/waitlist/EscrowBench";
 import { BalanceScale } from "@/components/marketing/waitlist/BalanceScale";
 import "@/components/iso/iso.css";
@@ -227,7 +228,7 @@ export default function WaitlistPage() {
       {/* Header */}
       <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="font-primary text-xl font-extrabold leading-none tracking-[-0.05em] text-ink">
+          <Link href={homeHref()} className="font-primary text-xl font-extrabold leading-none tracking-[-0.05em] text-ink">
             SCROWPOINT<span className="text-accent-orange">.</span>
           </Link>
           {place ? (
@@ -405,38 +406,7 @@ export default function WaitlistPage() {
         </section>
       </main>
 
-      <footer className="border-t border-ink-faint px-5 py-10 sm:px-8">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 font-mono text-caption text-ink/50 sm:flex-row">
-          <span className="order-3 sm:order-1">© {new Date().getFullYear()} Scrowpoint</span>
-          <ul aria-label="Scrowpoint on social media" className="order-1 flex items-center gap-1 sm:order-2">
-            {SOCIAL_LINKS.map(({ label, url, icon: Icon }) => (
-              <li key={label}>
-                {url ? (
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={label}
-                    className="flex h-10 w-10 items-center justify-center rounded-full text-ink/55 transition-colors hover:bg-ink/5 hover:text-ink"
-                  >
-                    <Icon className="h-[18px] w-[18px]" stroke={1.6} />
-                  </a>
-                ) : (
-                  <span title={`${label}: coming soon`} className="flex h-10 w-10 items-center justify-center text-ink/30">
-                    <Icon className="h-[18px] w-[18px]" stroke={1.6} />
-                    <span className="sr-only">{label} (coming soon)</span>
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-          <nav className="order-2 flex gap-6 sm:order-3">
-            <Link href="/legal/privacy" className="hover:text-ink">Privacy</Link>
-            <Link href="/legal/terms" className="hover:text-ink">Terms</Link>
-            <Link href="/" className="hover:text-ink">Home</Link>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter showHome={!isWaitlistMode()} className="bg-transparent" />
     </div>
   );
 }

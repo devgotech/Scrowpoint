@@ -79,6 +79,8 @@ export interface FacebookSignInButtonProps {
   className?: string;
   /** Rendered when Facebook sign-in isn't configured or can't load. */
   fallback?: React.ReactNode;
+  /** Told whether Facebook sign-in can be shown once that's known. */
+  onAvailabilityChange?: (available: boolean) => void;
 }
 
 export function FacebookSignInButton({
@@ -88,8 +90,12 @@ export function FacebookSignInButton({
   children,
   className,
   fallback = null,
+  onAvailabilityChange,
 }: FacebookSignInButtonProps) {
   const [status, setStatus] = useState<Status>("loading");
+  useEffect(() => {
+    if (status !== "loading") onAvailabilityChange?.(status === "ready");
+  }, [status, onAvailabilityChange]);
   const [sdk, setSdk] = useState<FacebookSDK | null>(null);
 
   useEffect(() => {

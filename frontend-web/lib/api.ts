@@ -205,7 +205,7 @@ export const authApi = {
   googleConfig: () => apiFetch<{ clientId: string }>("/api/auth/oauth/google/config"),
 
   /** Exchanges a Google Identity Services ID token for a Scrowpoint session. */
-  googleLogin: (payload: { credential: string; termsAccepted?: boolean }) =>
+  googleLogin: (payload: { credential: string; termsAccepted?: boolean; inviteCode?: string }) =>
     apiFetch<AuthResponseDTO>("/api/auth/oauth/google", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -216,7 +216,7 @@ export const authApi = {
     apiFetch<{ appId: string; graphVersion: string }>("/api/auth/oauth/facebook/config"),
 
   /** Exchanges a Facebook Login access token for a Scrowpoint session. */
-  facebookLogin: (payload: { accessToken: string; termsAccepted?: boolean }) =>
+  facebookLogin: (payload: { accessToken: string; termsAccepted?: boolean; inviteCode?: string }) =>
     apiFetch<AuthResponseDTO>("/api/auth/oauth/facebook", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -1229,7 +1229,26 @@ export interface SupportExchangeDTO {
   agentReply: SupportMessageDTO | null;
 }
 
+export interface SupportConversationDTO {
+  sessionId: string;
+  ticketNumber: string;
+  status: "open" | "answered" | "closed" | string;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string;
+  lastMessage: string;
+  lastSender: "user" | "agent" | string;
+  rating?: number;
+}
+
 export const supportApi = {
+  /** The customer's chats, newest first: the account's, plus guest chats this device kept. */
+  conversations: (sessionIds: string[]) =>
+    apiFetch<{ conversations: SupportConversationDTO[] }>(
+      `/api/support/conversations?sessionIds=${encodeURIComponent(sessionIds.join(","))}`,
+      { cache: "no-store" }
+    ),
+
   conversation: (sessionId: string) =>
     apiFetch<{ messages: SupportMessageDTO[]; ticket: SupportTicketDTO | null }>(
       `/api/support/messages?sessionId=${encodeURIComponent(sessionId)}`,

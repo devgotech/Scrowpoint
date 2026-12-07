@@ -102,6 +102,10 @@ components:
         termsAccepted:
           type: boolean
           description: Must be true
+        inviteCode:
+          type: string
+          description: Founding invite code from the invite link. While sign-ups are invite-only (SIGNUP_MODE, on by default
+            outside development), a new account needs an unused invite, either this code or one sent to the email.
       required:
       - email
       - password
@@ -410,6 +414,8 @@ paths:
           description: User created with JWT
         '400':
           description: Validation error
+        '403':
+          description: Sign-ups are invite-only and there's no unused founding invite for this code or email
       description: Same as /api/auth/signup. Sets the `sp_token` cookie; in development without SMTP the response includes
         `verificationCodePreview`.
   /api/auth/signup:
@@ -1709,6 +1715,9 @@ paths:
                 termsAccepted:
                   type: boolean
                   description: Required to create a new account
+                inviteCode:
+                  type: string
+                  description: Founding invite code; needed to create a new account while sign-ups are invite-only
               required:
               - credential
       responses:
@@ -1743,6 +1752,9 @@ paths:
                 termsAccepted:
                   type: boolean
                   description: Required to create a new account
+                inviteCode:
+                  type: string
+                  description: Founding invite code; needed to create a new account while sign-ups are invite-only
               required:
               - accessToken
       responses:
@@ -2522,6 +2534,25 @@ paths:
         an email for replies; a guest's claimed `userId` is ignored. Opening a ticket emails the support inbox (`SUPPORT_INBOX_EMAIL`)
         and sends the customer a receipt (at most 3 a day per address; it never repeats their message). The response's `agentReply`
         is a one-time acknowledgement with the ticket number. Limited to 10 new tickets per hour per network.
+  /api/support/conversations:
+    get:
+      tags:
+      - Support
+      summary: List the customer's support chats
+      operationId: listSupportConversations
+      security: []
+      parameters:
+      - name: sessionIds
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Comma-separated session ids of chats this device started (up to 20)
+      responses:
+        '200':
+          description: conversations, newest first (session id, ticket number, status, last message, dates, rating)
+      description: A signed-in customer gets every chat their account started, on any device. The session ids add chats
+        started on this device; only chats the viewer owns are listed (guests see guest chats). Up to 20.
   /api/support/messages:
     get:
       tags:

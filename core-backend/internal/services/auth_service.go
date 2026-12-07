@@ -75,6 +75,11 @@ type AuthService struct {
 	EmailChanges map[uuid.UUID]*pendingEmailChange
 	// Recoveries holds lost-authenticator account recovery requests.
 	Recoveries map[uuid.UUID]*AccountRecovery
+	// SignupGate, when set, decides whether a new account may be created for
+	// this email and invite code (sign-ups are invite-only before launch).
+	// Signing in to an existing account never goes through it. It's called
+	// with Mu held, so it must not call back into AuthService.
+	SignupGate func(email, inviteCode string) error
 }
 
 func NewAuthService() *AuthService {
@@ -103,6 +108,16 @@ type SignUpInput struct {
 	Role            db.UserRole `json:"role,omitempty"`
 	TermsAcceptedAt *time.Time  `json:"termsAcceptedAt,omitempty"`
 	TermsVersion    string      `json:"termsVersion,omitempty"`
+	// InviteCode is the founding invite from the sign-up link, if any.
+	InviteCode string `json:"inviteCode,omitempty"`
+}
+
+// allowNewAccountLocked applies SignupGate, if any.
+func (s *AuthService) allowNewAccountLocked(email, inviteCode string) error {
+	if s.SignupGate == nil {
+		return nil
+	}
+	return s.SignupGate(strings.ToLower(strings.TrimSpace(email)), strings.TrimSpace(inviteCode))
 }
 
 func (s *AuthService) SignUp(ctx context.Context, in SignUpInput) (*db.User, error) {
@@ -112,6 +127,11 @@ func (s *AuthService) SignUp(ctx context.Context, in SignUpInput) (*db.User, err
 	email := strings.ToLower(strings.TrimSpace(in.Email))
 	if existing, exists := s.UsersByEmail[email]; exists && s.canResumeSignUpLocked(existing) {
 		return s.resumeSignUpLocked(existing, in)
+	}
+	if _, exists := s.UsersByEmail[email]; !exists {
+		if err := s.allowNewAccountLocked(email, in.InviteCode); err != nil {
+			return nil, err
+		}
 	}
 	return s.createUserLocked(in, in.Role, false)
 }
@@ -667,6 +687,9 @@ func (s *AuthService) socialLoginLocked(accounts map[string]uuid.UUID, identity 
 		} else {
 			if !termsAccepted || termsVersion == "" {
 				return nil, nil, errors.New("accepting the terms of service is required to create an account")
+			}
+			if err := s.allowNewAccountLocked(identity.Email, identity.InviteCode); err != nil {
+				return nil, nil, err
 			}
 			user = s.newOAuthUserLocked(identity.Email, identity.Name, termsVersion)
 		}
