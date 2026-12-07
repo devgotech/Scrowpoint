@@ -2794,6 +2794,77 @@ paths:
             text/csv:
               schema:
                 type: string
+  /api/admin/waitlist/invite:
+    post:
+      tags:
+      - Admin
+      summary: Invite people from the waitlist to the founding group (admins only)
+      description: Send {"count":N} to invite the next N people by queue place, or {"ids":[...]} to invite chosen
+        people (at most 200). Each is marked invited and emailed a link to /register?invite=CODE. People already
+        invited are skipped.
+      operationId: adminWaitlistInvite
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                count:
+                  type: integer
+                ids:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: How many were invited, and their entries
+  /api/referrals/me:
+    get:
+      tags:
+      - Waitlist
+      summary: The signed-in account's founding place and invite code
+      operationId: referralStatus
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: foundingMember, foundingMemberSince, foundingPerkExpiresAt, referralCode, referred
+  /api/referrals/claim:
+    post:
+      tags:
+      - Waitlist
+      summary: Link the account to its founding invite and record who referred it
+      description: The website sends the codes from the link the person arrived with. A founding invite code must
+        have been sent by an admin and not used by another account (409). Without a code, an invited waitlist
+        entry with the account's email is linked. The referral is set once, within 7 days of sign-up; unknown or
+        own codes are ignored.
+      operationId: referralClaim
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invite:
+                  type: string
+                ref:
+                  type: string
+      responses:
+        '200':
+          description: The account's referral status
+        '400':
+          description: The invite code isn't valid
+        '409':
+          description: Another account already used this invite
   /api/admin/kyc/pending:
     get:
       tags:

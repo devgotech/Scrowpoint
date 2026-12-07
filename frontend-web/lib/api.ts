@@ -782,6 +782,10 @@ export interface WaitlistEntryDTO {
   referralCount: number;
   queuePosition: number;
   priorityUnlocked: boolean;
+  /** When an admin sent the founding-group invite. */
+  invitedAt?: string;
+  /** When the person created their account from the invite. */
+  claimedAt?: string;
   createdAt: string;
 }
 
@@ -867,6 +871,13 @@ export const adminApi = {
 
   /** Admin only: every waitlist sign-up, oldest first. */
   listWaitlist: () => apiFetch<{ entries: WaitlistEntryDTO[]; total: number }>("/api/admin/waitlist"),
+
+  /** Admin only: invite the next `count` people by place, or the chosen ids, to the founding group. */
+  inviteWaitlist: (payload: { count: number } | { ids: string[] }) =>
+    apiFetch<{ invited: number; entries: WaitlistEntryDTO[] }>("/api/admin/waitlist/invite", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
@@ -1263,4 +1274,23 @@ export const adminSupportApi = {
   /** Customer ratings per agent. Admins get everyone; support agents get their own. */
   ratings: () =>
     apiFetch<{ agents: SupportAgentRatingDTO[]; all: boolean }>("/api/admin/support/ratings", { cache: "no-store" }),
+};
+
+/** The signed-in account's founding place and invite code (GET /api/referrals/me). */
+export interface ReferralStatusDTO {
+  foundingMember: boolean;
+  foundingMemberSince?: string;
+  /** The fee-free first purchase must be made before this. */
+  foundingPerkExpiresAt?: string;
+  referralCode: string;
+  /** Whether the account signed up with someone's invite. */
+  referred: boolean;
+}
+
+export const referralApi = {
+  status: () => apiFetch<ReferralStatusDTO>("/api/referrals/me", { cache: "no-store" }),
+
+  /** Sends the codes kept from the link the person arrived with (?invite=, ?ref=). */
+  claim: (codes: { invite?: string; ref?: string }) =>
+    apiFetch<ReferralStatusDTO>("/api/referrals/claim", { method: "POST", body: JSON.stringify(codes) }),
 };

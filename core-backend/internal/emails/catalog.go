@@ -64,7 +64,7 @@ func Samples() []Email {
 
 		Welcome{UserName: "Ada Obi"},
 		WaitlistConfirmed{UserName: "Ada Obi", ReferralCode: "SP-C1-ADA4F2"},
-		FoundingCohort{UserName: "Ada Obi"},
+		FoundingCohort{UserName: "Ada Obi", InviteCode: "SP-C1-ADA4F2"},
 		ReferralReward{UserName: "Ada Obi", Friend: "Tunde", Reward: "₦2,000 off your next escrow fee"},
 
 		RecoveryRequestAlert{UserEmail: "ada@example.com", RequestID: "rec_7f31", At: at},

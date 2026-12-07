@@ -90,6 +90,21 @@ missing ₦100k is about 15 full-fee trades.
 
 ## 6. What to build
 
+**Status (7 Dec 2026):** part 1 (the waitlist side) is built on
+`feat/w6-waitlist`: items 1, 2 and 6, the `FoundingCohort` email, the profile
+invite link and badge. Decided while building it:
+- Every account gets an invite link, not only waitlist members.
+- Invites go out in batches chosen by an admin.
+- Referrers who only sell get nothing usable for MVP.
+- No milestone bonus yet.
+
+Part 2 (items 3 to 5, the fee quote, credit ledger and reward trigger, and the
+`ReferralReward` email) waits for the delivery and release work (M1/M2) to land,
+because it changes the same order code.
+
+**Don't send founding invites until part 2 is live:** the invite email promises
+the fee-free first purchase.
+
 Backend (`core-backend`):
 1. **Founding flag on the account.** When an invited waitlist member signs up,
    link the account to the waitlist entry and record `founding_member_since`.

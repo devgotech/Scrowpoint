@@ -67,23 +67,33 @@ func (e WaitlistConfirmed) Build(links Links) (string, Content) {
 type FoundingCohort struct {
 	onboarding
 	UserName string
-	JoinURL  string
+	// InviteCode is the person's waitlist code. The link carries it so the
+	// account they create is linked to their founding place.
+	InviteCode string
+	// JoinURL overrides the link.
+	JoinURL string
 }
 
 func (FoundingCohort) Name() string { return "founding_cohort" }
 
 func (e FoundingCohort) Build(links Links) (string, Content) {
-	url := e.JoinURL
-	if url == "" {
-		url = links.URL("/register")
+	link := e.JoinURL
+	if link == "" {
+		link = links.URL("/register")
+		if e.InviteCode != "" {
+			link = links.URL("/register?invite=" + url.QueryEscape(e.InviteCode))
+		}
 	}
 	return "Your place in Scrowpoint's founding group is ready", Content{
-		Preheader:  "You're one of the first to buy and sell with Scrowpoint escrow.",
-		Heading:    "Your place is ready",
-		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"You're in Scrowpoint's founding group: among the first to buy and sell gadgets with escrow. Create your account to claim your place."},
-		Action:     &Action{Label: "Claim my place", URL: url},
-		Note:       "Tell us what works and what doesn't. Reply to any email and a person on the team reads it.",
+		Preheader: "Your first purchase is fee-free, up to ₦3,000 of fees.",
+		Heading:   "Your place is ready",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"You're in Scrowpoint's founding group: among the first to buy and sell gadgets with escrow. Create your account with the button below to claim your place. Sign up with this email address, or use the button, so we can match your account to your place.",
+			"As a founding member, your first purchase is fee-free (we cover up to ₦3,000 of the escrow fee) if you make it within 90 days of claiming your place. Your profile also carries a founding member badge.",
+		},
+		Action: &Action{Label: "Claim my place", URL: link},
+		Note:   "Tell us what works and what doesn't. Reply to any email and a person on the team reads it.",
 	}
 }
 

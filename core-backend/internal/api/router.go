@@ -398,6 +398,11 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID)
 
+		case path == "/api/referrals/me" && rt.waitlistHandler != nil:
+			rt.waitlistHandler.ReferralStatus(w, r, userID)
+		case path == "/api/referrals/claim" && rt.waitlistHandler != nil:
+			rt.waitlistHandler.ClaimReferral(w, r, userID)
+
 		case path == "/api/users/me/profile":
 			rt.userHandler.UpdateProfile(w, r, userID)
 		case path == "/api/users/me/avatar":
@@ -575,6 +580,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.waitlistHandler.AdminList(w, r)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":
 					rt.waitlistHandler.AdminExportCSV(w, r)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/invite":
+					rt.waitlistHandler.AdminInvite(w, r)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
