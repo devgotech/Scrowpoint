@@ -398,6 +398,11 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID)
 
+		case path == "/api/referrals/me" && rt.waitlistHandler != nil:
+			rt.waitlistHandler.ReferralStatus(w, r, userID)
+		case path == "/api/referrals/claim" && rt.waitlistHandler != nil:
+			rt.waitlistHandler.ClaimReferral(w, r, userID)
+
 		case path == "/api/users/me/profile":
 			rt.userHandler.UpdateProfile(w, r, userID)
 		case path == "/api/users/me/avatar":
@@ -456,8 +461,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":
 			rt.orderHandler.GetOrderTracking(w, r, userID)
-		case len(parts) == 4 && parts[1] == "orders" && (parts[3] == "confirm-receipt" || parts[3] == "deliver" || parts[3] == "release"):
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "confirm-receipt":
 			rt.orderHandler.ConfirmReceipt(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "received":
+			rt.escrowHandler.MarkReceived(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
+			rt.escrowHandler.ReleasePayment(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
 			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
@@ -473,8 +482,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 3 && parts[1] == "orders" && r.Method == http.MethodGet:
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 
-		case path == "/api/escrow/fund":
-			rt.escrowHandler.FundEscrow(w, r, userID)
+		// There is deliberately no route that marks an order paid: only a
+		// verified Paystack payment (the webhook) funds escrow.
 		case (len(parts) == 4 && parts[1] == "escrow" && parts[3] == "status") || (len(parts) == 4 && parts[1] == "escrow" && parts[2] == "orders"):
 			rt.escrowHandler.GetStatus(w, r, userID)
 		case len(parts) == 4 && parts[1] == "escrow" && parts[3] == "ledger":
@@ -575,6 +584,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.waitlistHandler.AdminList(w, r)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":
 					rt.waitlistHandler.AdminExportCSV(w, r)
+				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/invite":
+					rt.waitlistHandler.AdminInvite(w, r)
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):

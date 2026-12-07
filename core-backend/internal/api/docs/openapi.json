@@ -438,31 +438,6 @@
           }
         }
       },
-      "FundEscrowRequest": {
-        "type": "object",
-        "required": [
-          "orderId",
-          "paymentMethod"
-        ],
-        "properties": {
-          "orderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "paymentMethod": {
-            "type": "string",
-            "enum": [
-              "card",
-              "bank",
-              "crypto",
-              "wallet"
-            ]
-          },
-          "gatewayReference": {
-            "type": "string"
-          }
-        }
-      },
       "OpenDisputeRequest": {
         "type": "object",
         "properties": {
@@ -1717,8 +1692,9 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Buyer confirms receipt (starts 48h inspection)",
+        "summary": "Buyer confirms receipt (older single-button path)",
         "operationId": "confirmReceipt",
+        "description": "Kept for older clients. While the order is `in_transit` it does what `/received` does; during the inspection window it does what `/release` does.",
         "security": [
           {
             "BearerAuth": []
@@ -1741,6 +1717,98 @@
         "responses": {
           "200": {
             "description": "Inspection period started"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/received": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Buyer says the item has arrived (starts the 48h inspection)",
+        "operationId": "markReceived",
+        "description": "Buyer only. Moves an `in_transit` order to `inspection_period`, sets `deliveredAt`, and sets `inspectionExpiresAt` 48 hours ahead. The buyer is emailed the `order_delivered` template. When the window ends with no problem reported, the seller is paid automatically.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order, now `inspection_period`"
+          },
+          "400": {
+            "description": "Invalid order ID"
+          },
+          "403": {
+            "description": "Caller is not the buyer"
+          },
+          "404": {
+            "description": "Order not found"
+          },
+          "409": {
+            "description": "Order is not `in_transit`"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/release": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Buyer releases payment to the seller",
+        "operationId": "releasePayment",
+        "description": "Buyer only, during the inspection window. Writes the release entry to the escrow ledger, completes the order and marks the listing sold. A release can happen once; a second call, or one racing the automatic release, gets 409.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order, now `completed`"
+          },
+          "400": {
+            "description": "Invalid order ID"
+          },
+          "403": {
+            "description": "Caller is not the buyer"
+          },
+          "404": {
+            "description": "Order not found"
+          },
+          "409": {
+            "description": "Order is not in `inspection_period`"
           }
         }
       }
@@ -2064,37 +2132,6 @@
         "responses": {
           "201": {
             "description": "Payout requested"
-          }
-        }
-      }
-    },
-    "/api/escrow/fund": {
-      "post": {
-        "tags": [
-          "Escrow"
-        ],
-        "summary": "Fund escrow directly",
-        "operationId": "fundEscrow",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FundEscrowRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Escrow funded (funds_held)"
           }
         }
       }
@@ -4598,6 +4635,119 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/admin/waitlist/invite": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Invite people from the waitlist to the founding group (admins only)",
+        "description": "Send {\"count\":N} to invite the next N people by queue place, or {\"ids\":[...]} to invite chosen people (at most 200). Each is marked invited and emailed a link to /register?invite=CODE. People already invited are skipped.",
+        "operationId": "adminWaitlistInvite",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many were invited, and their entries"
+          }
+        }
+      }
+    },
+    "/api/referrals/me": {
+      "get": {
+        "tags": [
+          "Waitlist"
+        ],
+        "summary": "The signed-in account's founding place and invite code",
+        "operationId": "referralStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "foundingMember, foundingMemberSince, foundingPerkExpiresAt, referralCode, referred"
+          }
+        }
+      }
+    },
+    "/api/referrals/claim": {
+      "post": {
+        "tags": [
+          "Waitlist"
+        ],
+        "summary": "Link the account to its founding invite and record who referred it",
+        "description": "The website sends the codes from the link the person arrived with. A founding invite code must have been sent by an admin and not used by another account (409). Without a code, an invited waitlist entry with the account's email is linked. The referral is set once, within 7 days of sign-up; unknown or own codes are ignored.",
+        "operationId": "referralClaim",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "invite": {
+                    "type": "string"
+                  },
+                  "ref": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The account's referral status"
+          },
+          "400": {
+            "description": "The invite code isn't valid"
+          },
+          "409": {
+            "description": "Another account already used this invite"
           }
         }
       }

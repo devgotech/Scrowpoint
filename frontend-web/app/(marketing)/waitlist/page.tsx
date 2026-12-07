@@ -192,6 +192,24 @@ export default function WaitlistPage() {
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://scrowpoint.com";
   const inviteUrl = place ? `${origin}/waitlist?ref=${place.referralCode}` : "";
+  // Someone else on this browser (a friend, a partner) wants to join too.
+  const joinAnother = () => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {}
+    const url = new URL(window.location.href);
+    url.searchParams.delete("code");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    setPlace(null);
+    setFullName("");
+    setEmail("");
+    setRole("buyer");
+    setErrors({});
+    setSubmitError(null);
+    setAlreadyJoined(false);
+    window.setTimeout(() => nameRef.current?.focus(), 50);
+  };
+
   const copyInvite = () => {
     if (!inviteUrl || !navigator?.clipboard) return;
     navigator.clipboard.writeText(inviteUrl).then(() => {
@@ -240,7 +258,7 @@ export default function WaitlistPage() {
 
             <div ref={formRef} className="mx-auto mt-12 max-w-xl scroll-mt-24">
               {place ? (
-                <JoinedCard place={place} inviteUrl={inviteUrl} copied={copied} onCopy={copyInvite} whatsappUrl={whatsappUrl} />
+                <JoinedCard place={place} inviteUrl={inviteUrl} copied={copied} onCopy={copyInvite} whatsappUrl={whatsappUrl} onJoinAnother={joinAnother} />
               ) : (
                 <form onSubmit={handleSubmit} noValidate className="text-left">
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -467,12 +485,14 @@ function JoinedCard({
   copied,
   onCopy,
   whatsappUrl,
+  onJoinAnother,
 }: {
   place: SavedPlace;
   inviteUrl: string;
   copied: boolean;
   onCopy: () => void;
   whatsappUrl: string;
+  onJoinAnother: () => void;
 }) {
   return (
     <div className="border border-ink-faint bg-surface px-6 py-8 text-center sm:px-10">
@@ -496,6 +516,12 @@ function JoinedCard({
       <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-sm font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
         Share on WhatsApp
       </a>
+      <p className="mt-6 border-t border-ink-faint pt-5 text-sm text-ink/50">
+        {place.firstName ? `Not ${place.firstName}?` : "Someone else?"}{" "}
+        <button type="button" onClick={onJoinAnother} className="font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
+          Join with another email
+        </button>
+      </p>
     </div>
   );
 }

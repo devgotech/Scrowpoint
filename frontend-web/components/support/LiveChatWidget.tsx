@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { SupportChatWindow } from "./SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
-import { isStandalonePage } from "@/lib/app-chrome";
+import { hidesBottomBar, hidesChatButton } from "@/lib/app-chrome";
 
 /**
  * LiveChatWidget Component (Phase 5 §3 - Customer Support)
@@ -38,13 +38,15 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
     };
   }, []);
 
-  // Landing pages such as the waitlist answer questions in their own FAQ.
-  if (isStandalonePage(pathname)) return null;
+  // Hidden on landing, sign-in and admin screens (lib/app-chrome.ts).
+  if (hidesChatButton(pathname)) return null;
 
   return (
     <div
       className={cn(
-        "fixed bottom-20 right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end",
+        "fixed right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end",
+        // Sit above the mobile bottom bar only where that bar shows.
+        hidesBottomBar(pathname) ? "bottom-6" : "bottom-20",
         className
       )}
     >

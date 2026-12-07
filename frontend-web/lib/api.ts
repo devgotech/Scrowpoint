@@ -519,9 +519,27 @@ export interface BackendOrderDTO {
   // Fields as the Go API sends them (camelCase).
   buyerId?: string;
   escrowState?: string;
+  fulfillmentMethod?: "shipping" | "local_handoff";
+  itemPrice?: number;
+  platformFee?: number;
+  gatewayFee?: number;
+  totalAmount?: number;
+  currency?: string;
   trackingNumber?: string;
   trackingCarrier?: string;
-  listing?: { sellerId?: string };
+  deliveredAt?: string;
+  inspectionExpiresAt?: string;
+  completedAt?: string;
+  listing?: {
+    sellerId?: string;
+    brand?: string;
+    model?: string;
+    storage?: string;
+    color?: string;
+    condition?: string;
+    media?: { mediaUrl: string; mediaType?: string }[];
+    seller?: { displayName?: string };
+  };
 }
 
 /** Limits enforced by POST /api/orders/{id}/ship. */
@@ -562,15 +580,16 @@ export const ordersApi = {
       body: JSON.stringify(payload),
     }),
 
-  deliver: (id: string) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/deliver`, {
+  /** Buyer only: the item has arrived (in_transit → inspection_period, starts the 48h). */
+  markReceived: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/received`, {
       method: "POST",
     }),
 
-  confirmRelease: (id: string, payload?: { delivery_otp?: string }) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/confirm`, {
+  /** Buyer only, during inspection: the item is fine, pay the seller now. */
+  release: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/release`, {
       method: "POST",
-      body: JSON.stringify(payload || {}),
     }),
 
   cancel: (id: string, reason?: string) =>
@@ -584,12 +603,6 @@ export const ordersApi = {
     payload: { courier_name: string; tracking_number: string; notes?: string }
   ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/return-shipment`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  fundEscrow: (payload: { order_id: string; payment_reference: string; amount_kobo: number }) =>
-    apiFetch<{ status: string; order_id: string; reference: string }>("/api/escrow/fund", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -782,6 +795,10 @@ export interface WaitlistEntryDTO {
   referralCount: number;
   queuePosition: number;
   priorityUnlocked: boolean;
+  /** When an admin sent the founding-group invite. */
+  invitedAt?: string;
+  /** When the person created their account from the invite. */
+  claimedAt?: string;
   createdAt: string;
 }
 
@@ -867,6 +884,13 @@ export const adminApi = {
 
   /** Admin only: every waitlist sign-up, oldest first. */
   listWaitlist: () => apiFetch<{ entries: WaitlistEntryDTO[]; total: number }>("/api/admin/waitlist"),
+
+  /** Admin only: invite the next `count` people by place, or the chosen ids, to the founding group. */
+  inviteWaitlist: (payload: { count: number } | { ids: string[] }) =>
+    apiFetch<{ invited: number; entries: WaitlistEntryDTO[] }>("/api/admin/waitlist/invite", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   /** Admin only: identity submissions waiting for a manual decision, oldest first. */
   listPendingKYC: () => apiFetch<PendingKYCReviewDTO[]>("/api/admin/kyc/pending"),
@@ -1263,4 +1287,23 @@ export const adminSupportApi = {
   /** Customer ratings per agent. Admins get everyone; support agents get their own. */
   ratings: () =>
     apiFetch<{ agents: SupportAgentRatingDTO[]; all: boolean }>("/api/admin/support/ratings", { cache: "no-store" }),
+};
+
+/** The signed-in account's founding place and invite code (GET /api/referrals/me). */
+export interface ReferralStatusDTO {
+  foundingMember: boolean;
+  foundingMemberSince?: string;
+  /** The fee-free first purchase must be made before this. */
+  foundingPerkExpiresAt?: string;
+  referralCode: string;
+  /** Whether the account signed up with someone's invite. */
+  referred: boolean;
+}
+
+export const referralApi = {
+  status: () => apiFetch<ReferralStatusDTO>("/api/referrals/me", { cache: "no-store" }),
+
+  /** Sends the codes kept from the link the person arrived with (?invite=, ?ref=). */
+  claim: (codes: { invite?: string; ref?: string }) =>
+    apiFetch<ReferralStatusDTO>("/api/referrals/claim", { method: "POST", body: JSON.stringify(codes) }),
 };

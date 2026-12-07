@@ -339,3 +339,117 @@ func (s *WaitlistService) renumberFromJoinOrder() {
 		e.QueuePosition = pos
 	}
 }
+
+// ErrWaitlistInviteUsed means another account already used this invite.
+var ErrWaitlistInviteUsed = errors.New("this founding invite has already been used by another account")
+
+// InviteEntries marks people as invited to the founding group and returns
+// them, so the caller can send each one the invite email. With ids it invites
+// those people; otherwise the next `count` people by queue place. People who
+// were already invited are skipped.
+func (s *WaitlistService) InviteEntries(ctx context.Context, count int, ids []uuid.UUID, now time.Time) []db.WaitlistEntry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var picked []*db.WaitlistEntry
+	if len(ids) > 0 {
+		seen := make(map[uuid.UUID]bool, len(ids))
+		for _, id := range ids {
+			if e, ok := s.entriesByID[id]; ok && e.InvitedAt == nil && !seen[id] {
+				seen[id] = true
+				picked = append(picked, e)
+			}
+		}
+	} else if count > 0 {
+		waiting := make([]*db.WaitlistEntry, 0, len(s.entriesByID))
+		for _, e := range s.entriesByID {
+			if e.InvitedAt == nil {
+				waiting = append(waiting, e)
+			}
+		}
+		sort.Slice(waiting, func(i, j int) bool {
+			a, b := waiting[i], waiting[j]
+			if a.QueuePosition != b.QueuePosition {
+				return a.QueuePosition < b.QueuePosition
+			}
+			if !a.CreatedAt.Equal(b.CreatedAt) {
+				return a.CreatedAt.Before(b.CreatedAt)
+			}
+			return a.Email < b.Email
+		})
+		if count < len(waiting) {
+			waiting = waiting[:count]
+		}
+		picked = waiting
+	}
+
+	out := make([]db.WaitlistEntry, 0, len(picked))
+	for _, e := range picked {
+		at := now
+		e.InvitedAt = &at
+		e.UpdatedAt = now
+		out = append(out, *e)
+	}
+	return out
+}
+
+// EntryByCode returns the sign-up with this referral code.
+func (s *WaitlistService) EntryByCode(code string) (db.WaitlistEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.entriesByCode[strings.ToUpper(strings.TrimSpace(code))]
+	if !ok {
+		return db.WaitlistEntry{}, false
+	}
+	return *e, true
+}
+
+// EntryByEmail returns the sign-up with this email address.
+func (s *WaitlistService) EntryByEmail(email string) (db.WaitlistEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.entriesByMail[strings.ToLower(strings.TrimSpace(email))]
+	if !ok {
+		return db.WaitlistEntry{}, false
+	}
+	return *e, true
+}
+
+// HasCode reports whether a referral code belongs to a waitlist sign-up.
+func (s *WaitlistService) HasCode(code string) bool {
+	_, ok := s.EntryByCode(code)
+	return ok
+}
+
+// markClaimed records that an account used this person's invite. Claiming
+// again with the same account is fine; another account gets
+// ErrWaitlistInviteUsed.
+func (s *WaitlistService) markClaimed(entryID, accountID uuid.UUID, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.entriesByID[entryID]
+	if !ok || e.InvitedAt == nil {
+		return errors.New("this invite isn't valid")
+	}
+	if e.AccountID != nil {
+		if *e.AccountID == accountID {
+			return nil
+		}
+		return ErrWaitlistInviteUsed
+	}
+	at, id := now, accountID
+	e.ClaimedAt = &at
+	e.AccountID = &id
+	e.UpdatedAt = now
+	return nil
+}
+
+// releaseClaim undoes markClaimed when the account side of a claim fails.
+func (s *WaitlistService) releaseClaim(entryID, accountID uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.entriesByID[entryID]; ok && e.AccountID != nil && *e.AccountID == accountID {
+		e.AccountID = nil
+		e.ClaimedAt = nil
+	}
+}
