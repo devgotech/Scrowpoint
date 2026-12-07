@@ -49,7 +49,7 @@ scrowpoint_workspace/
 
 ### B. Listings, payment and payouts
 1. **Sellers post a gadget** with specs, IMEI/serial checks, photos and an inspection video. Sellers pay no fee.
-2. **Buyers pay through Paystack's hosted checkout.** The buyer fee is tiered (`5.0%` up to ₦150k, `2.5%` up to ₦750k, `1.5%` above; `0%` for Founding Cohort 01). Paystack's signed webhook (`/api/payments/paystack/webhook`) moves the order to `funds_held`.
+2. **Buyers pay through Paystack's hosted checkout.** The buyer fee is tiered (`5.0%` up to ₦150k, `2.5%` up to ₦750k, `1.5%` above). Planned: Founding Cohort 01 members get their first purchase fee-free up to ₦3,000, and referred friends get 50% off their first fee (see `context_docs/14_referral_rewards.md`). Paystack's signed webhook (`/api/payments/paystack/webhook`) moves the order to `funds_held`.
 3. **Payout bank accounts must match the seller's verified legal name** (checked through Paystack); mismatches wait for admin review. Withdrawals need approved KYC and, with 2FA on, an authenticator code.
 
 ### C. Delivery, inspection and disputes
