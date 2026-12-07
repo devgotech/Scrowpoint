@@ -1396,6 +1396,7 @@ paths:
       - Payments
       summary: List payouts
       operationId: listPayouts
+      description: "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes)."
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1405,19 +1406,37 @@ paths:
     post:
       tags:
       - Payments
-      summary: Request payout
+      summary: Request payout (removed)
       operationId: requestPayout
+      description: "Withdrawals are gone: payouts are sent per order automatically. Always 410."
       security:
       - BearerAuth: []
       - CookieAuth: []
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PayoutRequest'
       responses:
-        '201':
-          description: Payout requested
+        '410':
+          description: Payouts are automatic
+  /api/orders/{id}/refund:
+    get:
+      tags:
+      - Payments
+      summary: The buyer's refund for an order
+      operationId: orderRefund
+      description: "Status of the Paystack refund to the card or bank the buyer paid with: pending, processing, completed, failed or held. Buyer only."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "amount, includesFee, status, failureReason, processedAt"
+        '404':
+          description: "No refund, or not your order"
   /api/escrow/{orderId}/status:
     get:
       tags:
@@ -2915,6 +2934,9 @@ paths:
                   description: refund_buyer, release_to_seller or split
                 notes:
                   type: string
+                refundFee:
+                  type: boolean
+                  description: "Also refund the escrow fee and payment fee (refund_buyer or split), e.g. when the seller never shipped. Default false."
               required:
               - outcome
       responses:
@@ -3456,6 +3478,63 @@ paths:
       responses:
         '200':
           description: "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
+  /api/admin/payouts:
+    get:
+      tags:
+      - Admin
+      summary: Every order payout and refund
+      operationId: adminMoneyQueue
+      description: "payouts and refunds, newest first, with status, failureReason and attempts. Failed or held ones can be retried."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: "{payouts: [...], refunds: [...]}"
+  /api/admin/payouts/{id}/retry:
+    post:
+      tags:
+      - Admin
+      summary: Send a failed or held payout again
+      operationId: adminRetryPayout
+      description: "After fixing the cause (Paystack balance, OTP for transfers turned off). Sent with a new reference on the next sweep."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "The payout, pending again"
+        '409':
+          description: "Not failed or held"
+  /api/admin/refunds/{id}/retry:
+    post:
+      tags:
+      - Admin
+      summary: Send a failed or held refund again
+      operationId: adminRetryRefund
+      description: "Check the Paystack dashboard first: Paystack refuses to refund more than was paid, so a retry can't refund twice."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "The refund, pending again"
+        '409':
+          description: "Not failed or held"
   /api/admin/email-stats:
     get:
       tags:

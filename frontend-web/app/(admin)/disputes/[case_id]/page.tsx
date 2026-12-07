@@ -76,7 +76,8 @@ export default function ArbitrationRoomPage({
   }));
 
   const handleExecuteVerdict = async (
-    type: "refund_buyer" | "release_seller" | "split"
+    type: "refund_buyer" | "release_seller" | "split",
+    options: { refundFee: boolean }
   ) => {
     const outcomeMap = {
       refund_buyer: "refund_buyer" as const,
@@ -88,6 +89,7 @@ export default function ArbitrationRoomPage({
     const result = await adminApi.resolveDispute(caseId, {
       outcome: outcomeMap[type],
       notes: `Executed binding arbitration ruling (${outcomeMap[type]}) for ${caseId}`,
+      refundFee: type !== "release_seller" && options.refundFee,
     });
     if (!result.ok) {
       setVerdictMessage(null);
@@ -101,15 +103,19 @@ export default function ArbitrationRoomPage({
 
     if (type === "refund_buyer") {
       setVerdictMessage(
-        "Ruling Executed: 100% Full Refund issued to Buyer Adeola Fashola upon return waybill receipt."
+        options.refundFee
+          ? "Ruling recorded: the buyer is being refunded the item price and our fee."
+          : "Ruling recorded: the buyer is being refunded the item price."
       );
     } else if (type === "release_seller") {
       setVerdictMessage(
-        "Ruling Executed: Escrow funds released to Seller Chidi Tech Hub."
+        "Ruling recorded: the money is being paid to the seller's bank account."
       );
     } else {
       setVerdictMessage(
-        "Ruling Executed: 50/50 Split compromise settlement disbursed."
+        options.refundFee
+          ? "Ruling recorded: half the item price and our fee go back to the buyer; the other half goes to the seller."
+          : "Ruling recorded: half the item price goes back to the buyer; the other half goes to the seller."
       );
     }
   };

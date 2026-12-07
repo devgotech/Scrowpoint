@@ -68,6 +68,12 @@ type paymentState struct {
 	Payments       map[string]*db.Payment
 	PaymentMethods map[uuid.UUID][]*db.SavedPaymentMethod
 	Payouts        map[uuid.UUID][]*db.Payout
+	Refunds        map[uuid.UUID]*db.Refund
+	// RecipientCodes are Paystack transfer recipients by payout account, and
+	// PayoutRecipients the recipient each payout last used. Both are hidden
+	// from JSON on the records themselves.
+	RecipientCodes   map[uuid.UUID]string
+	PayoutRecipients map[uuid.UUID]string
 }
 
 type disputeState struct {
@@ -167,7 +173,16 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 
 	s.Payments.mu.RLock()
-	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts})
+	payoutRecipients := map[uuid.UUID]string{}
+	for _, list := range s.Payments.payouts {
+		for _, p := range list {
+			if p.RecipientCode != "" {
+				payoutRecipients[p.ID] = p.RecipientCode
+			}
+		}
+	}
+	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts,
+		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients})
 	s.Payments.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -343,8 +358,19 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if payments.PaymentMethods != nil {
 		s.Payments.paymentMethods = payments.PaymentMethods
 	}
+	if payments.Refunds != nil {
+		s.Payments.refunds = payments.Refunds
+	}
+	if payments.RecipientCodes != nil {
+		s.Payments.recipientCodes = payments.RecipientCodes
+	}
 	if payments.Payouts != nil {
 		s.Payments.payouts = payments.Payouts
+		for _, list := range s.Payments.payouts {
+			for _, p := range list {
+				p.RecipientCode = payments.PayoutRecipients[p.ID]
+			}
+		}
 	}
 
 	var disputes disputeState

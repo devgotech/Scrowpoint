@@ -97,8 +97,8 @@ func TestAccountRecoveryApproval(t *testing.T) {
 	if _, err := payments.AddPayoutAccount(ctx, seller.ID, AddPayoutAccountInput{AccountNumber: "0123456789", BankCode: "058"}); err != ErrPayoutRecoveryHold {
 		t.Fatalf("add during hold = %v", err)
 	}
-	if _, err := payments.RequestPayout(ctx, seller.ID, PayoutRequestInput{Amount: 1}); err != ErrPayoutRecoveryHold {
-		t.Fatalf("payout during hold = %v", err)
+	if got := payments.payoutTargetFor(ctx, seller.ID).reason; got != reasonRecoveryHold {
+		t.Fatalf("payout during hold: reason = %q, want the recovery hold", got)
 	}
 	past := time.Now().Add(-time.Minute)
 	seller.PayoutHoldUntil = &past

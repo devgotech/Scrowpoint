@@ -344,6 +344,8 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	}
 	previousState := order.EscrowState
 	order.EscrowState = targetState
+	// Claimed with the state, so the payout sweep pays it exactly once.
+	order.SellerPayoutAmount = order.ItemPrice
 	var sellerID uuid.UUID
 	if order.Listing != nil {
 		sellerID = order.Listing.SellerID
@@ -368,6 +370,7 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	if err != nil {
 		s.orderService.Mu.Lock()
 		order.EscrowState = previousState
+		order.SellerPayoutAmount = 0
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
@@ -385,49 +388,127 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	return &orderCopy, nil
 }
 
-func (s *EscrowService) RefundBuyer(
-	ctx context.Context,
-	orderID uuid.UUID,
-	notes string,
-) (*db.Order, error) {
+// RefundBuyer refunds the item price (the escrow fee is kept).
+func (s *EscrowService) RefundBuyer(ctx context.Context, orderID uuid.UUID, notes string) (*db.Order, error) {
+	return s.RefundBuyerWithFee(ctx, orderID, false, notes)
+}
+
+// RefundBuyerWithFee ends escrow in the buyer's favour. The buyer is owed the
+// item price, or everything they paid when includeFee is set (for example a
+// seller who never shipped). The payment sweep sends it back through Paystack.
+// The state is claimed before the ledger is written, so two refunds at once
+// can't both go through.
+func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
 	if !exists {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
 	}
-
 	if err := db.ValidateStateTransition(order.EscrowState, db.EscrowStateRefunded); err != nil {
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
+	previousState := order.EscrowState
+	refund := order.ItemPrice
+	if includeFee {
+		refund = order.TotalAmount
+	}
+	order.EscrowState = db.EscrowStateRefunded
+	order.BuyerRefundAmount = db.RoundToKobo(refund)
+	order.RefundIncludesFee = includeFee
+	itemPrice, currency, buyerID := order.ItemPrice, order.Currency, order.BuyerID
 	s.orderService.Mu.Unlock()
 
+	feeNote := "platform fee non-refundable"
+	if includeFee {
+		feeNote = "escrow fee refunded too"
+	}
 	refRef := fmt.Sprintf("REF-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
-	_, err := s.AppendLedgerEntry(
-		ctx,
-		order.ID,
-		db.EscrowTxRefund,
-		order.ItemPrice,
-		order.Currency,
-		nil,
-		&order.BuyerID,
-		refRef,
-		fmt.Sprintf("Dispute refund issued to buyer. Amount: %.2f %s (platform fee non-refundable). %s", order.ItemPrice, order.Currency, notes),
-	)
+	// The ledger tracks escrow: the item price leaves it. A refunded fee comes
+	// out of Scrowpoint's fee income, not escrow.
+	_, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxRefund, itemPrice, currency, nil, &buyerID, refRef,
+		fmt.Sprintf("Refund to buyer. Amount: %.2f %s (%s). %s", refund, currency, feeNote, notes))
 	if err != nil {
+		s.orderService.Mu.Lock()
+		order.EscrowState = previousState
+		order.BuyerRefundAmount = 0
+		order.RefundIncludesFee = false
+		s.orderService.Mu.Unlock()
 		return nil, err
 	}
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
-	order.EscrowState = db.EscrowStateRefunded
 	order.UpdatedAt = now
 	refunded := orderEvent(EventOrderRefunded, order)
+	orderCopy := *order
 	s.orderService.Mu.Unlock()
 	s.events.emit(refunded)
+	return &orderCopy, nil
+}
 
-	return order, nil
+// SplitFunds ends a dispute with half the item price to each side: the buyer
+// is refunded half (plus everything else they paid when includeFee is set)
+// and the seller is paid the rest. The order ends released_manual.
+func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
+	s.orderService.Mu.Lock()
+	order, exists := s.orderService.OrdersByID[orderID]
+	if !exists {
+		s.orderService.Mu.Unlock()
+		return nil, errors.New("order not found")
+	}
+	if err := db.ValidateStateTransition(order.EscrowState, db.EscrowStateReleasedManual); err != nil {
+		s.orderService.Mu.Unlock()
+		return nil, err
+	}
+	previousState := order.EscrowState
+	buyerHalf := db.RoundToKobo(order.ItemPrice / 2)
+	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf)
+	refund := buyerHalf
+	if includeFee {
+		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.ItemPrice)
+	}
+	order.EscrowState = db.EscrowStateReleasedManual
+	order.BuyerRefundAmount = refund
+	order.RefundIncludesFee = includeFee
+	order.SellerPayoutAmount = sellerHalf
+	currency, buyerID := order.Currency, order.BuyerID
+	var sellerID uuid.UUID
+	if order.Listing != nil {
+		sellerID = order.Listing.SellerID
+	} else if listing, ok := s.orderService.listingService.lookup(order.ListingID); ok {
+		sellerID = listing.SellerID
+	}
+	s.orderService.Mu.Unlock()
+
+	undo := func(err error) (*db.Order, error) {
+		s.orderService.Mu.Lock()
+		order.EscrowState = previousState
+		order.BuyerRefundAmount, order.SellerPayoutAmount, order.RefundIncludesFee = 0, 0, false
+		s.orderService.Mu.Unlock()
+		return nil, err
+	}
+	short := orderID.String()[:8]
+	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxSplit, buyerHalf, currency, nil, &buyerID,
+		fmt.Sprintf("SPLIT-BUYER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half refunded to buyer. "+notes); err != nil {
+		return undo(err)
+	}
+	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxSplit, sellerHalf, currency, nil, &sellerID,
+		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half paid to seller. "+notes); err != nil {
+		return undo(err)
+	}
+
+	now := time.Now()
+	s.orderService.Mu.Lock()
+	order.CompletedAt = &now
+	order.UpdatedAt = now
+	s.orderService.listingService.markSold(order.ListingID, now)
+	refunded := orderEvent(EventOrderRefunded, order)
+	orderCopy := *order
+	s.orderService.Mu.Unlock()
+	s.events.emit(refunded)
+	return &orderCopy, nil
 }
 
 func (s *EscrowService) GetEscrowStatus(ctx context.Context, orderID, requestorID uuid.UUID) (*EscrowStatusDTO, error) {

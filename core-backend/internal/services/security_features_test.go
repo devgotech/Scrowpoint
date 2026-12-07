@@ -71,8 +71,8 @@ func TestPayoutAccountNameCheckAndReview(t *testing.T) {
 	if err != nil || held.NameMatchStatus != PayoutNameReview || held.AccountName != "SOMEONE ELSE ENTERPRISES" {
 		t.Fatalf("mismatched account = %+v, %v", held, err)
 	}
-	if _, err := service.RequestPayout(ctx, seller.ID, PayoutRequestInput{Amount: 1, PaymentMethodID: held.ID}); err != ErrPayoutAccountNotReady {
-		t.Fatalf("payout to held account = %v", err)
+	if payoutAccountUsable(held) {
+		t.Fatal("payouts could go to an account waiting for review")
 	}
 
 	queue := service.ListPayoutAccountsForReview(ctx)
