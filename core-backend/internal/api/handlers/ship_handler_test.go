@@ -55,9 +55,23 @@ func newShipFixture(t *testing.T) *shipFixture {
 	return &shipFixture{auth: auth, orders: orders, handler: NewEscrowHandler(escrow), events: events, buyer: buyer, seller: seller, order: order}
 }
 
+// testProofKey is a packing photo key as if owner had uploaded it.
+func testProofKey(owner uuid.UUID) string {
+	return services.ShippingProofFolder + "/" + owner.String() + "/" + uuid.NewString() + ".jpg"
+}
+
+// withProof adds a packing photo uploaded by owner to a JSON ship body.
+func withProof(body string, owner uuid.UUID) string {
+	if !strings.HasPrefix(body, "{\"") {
+		return body
+	}
+	return `{"packingPhotoKeys":["` + testProofKey(owner) + `"],` + body[1:]
+}
+
+// ship sends a ship request; bodies get a packing photo from the seller.
 func (f *shipFixture) ship(method string, orderID uuid.UUID, userID uuid.UUID, body string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
-	f.handler.MarkShipped(recorder, httptest.NewRequest(method, "/api/orders/"+orderID.String()+"/ship", strings.NewReader(body)), userID)
+	f.handler.MarkShipped(recorder, httptest.NewRequest(method, "/api/orders/"+orderID.String()+"/ship", strings.NewReader(withProof(body, f.seller.ID))), userID)
 	return recorder
 }
 
@@ -140,7 +154,7 @@ func TestMarkShippedRefusesUnpaidOrders(t *testing.T) {
 	handler := NewEscrowHandler(services.NewEscrowService(orders, f.auth))
 	rec := httptest.NewRecorder()
 	handler.MarkShipped(rec, httptest.NewRequest(http.MethodPost, "/api/orders/"+unpaid.ID.String()+"/ship",
-		strings.NewReader(`{"carrier":"GIG","trackingNumber":"GIG-1"}`)), f.seller.ID)
+		strings.NewReader(withProof(`{"carrier":"GIG","trackingNumber":"GIG-1"}`, f.seller.ID))), f.seller.ID)
 	assertHandlerStatus(t, rec, http.StatusConflict)
 }
 

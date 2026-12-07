@@ -41,7 +41,7 @@ func TestOrderLifecycleReportsEachStepOnce(t *testing.T) {
 	if _, err := escrow.FundEscrow(ctx, order.ID, buyerID, db.PaymentMethodCard, "ref"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := escrow.TransitionToInTransit(ctx, order.ID, order.Listing.SellerID, "TRK-1", "GIG"); err != nil {
+	if _, err := escrow.TransitionToInTransit(ctx, order.ID, order.Listing.SellerID, "TRK-1", "GIG", testProof(order.Listing.SellerID, "")); err != nil {
 		t.Fatal(err)
 	}
 	delivered, err := orders.ConfirmReceipt(ctx, order.ID, buyerID)

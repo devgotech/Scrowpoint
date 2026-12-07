@@ -50,6 +50,9 @@ func NewRouter(
 	if mediaHandler == nil {
 		mediaHandler = handlers.NewMediaHandler()
 	}
+	if disputeHandler != nil {
+		disputeHandler.SetMedia(mediaHandler)
+	}
 	return &Router{
 		authHandler:         authHandler,
 		userHandler:         userHandler,
@@ -481,6 +484,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.escrowHandler.MarkReceived(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
 			rt.escrowHandler.ReleasePayment(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "device-check":
+			rt.disputeHandler.GetDeviceCheck(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
 			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
@@ -517,7 +522,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/disputes" && r.Method == http.MethodPost:
 			rt.disputeHandler.OpenDispute(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "timeline":
-			rt.disputeHandler.GetTimeline(w, r)
+			rt.disputeHandler.GetTimeline(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "evidence":
 			rt.disputeHandler.SubmitEvidence(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "submit":
@@ -525,17 +530,17 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "respond":
 			rt.disputeHandler.Respond(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-label":
-			rt.disputeHandler.GetReturnLabel(w, r)
+			rt.disputeHandler.GetReturnLabel(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
-		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "confirm-return":
+		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
 			rt.disputeHandler.ConfirmReturn(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "sub-case" || parts[3] == "subcases"):
 			rt.disputeHandler.OpenSubCase(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "appeal":
 			rt.disputeHandler.SubmitAppeal(w, r, userID)
 		case len(parts) == 3 && parts[1] == "disputes" && r.Method == http.MethodGet:
-			rt.disputeHandler.GetDispute(w, r)
+			rt.disputeHandler.GetDispute(w, r, userID, claims.Role)
 
 		case strings.HasPrefix(path, "/api/admin/"):
 			middleware.RequirePermission(adminRoutePermission(path, r.Method, parts))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -8,6 +8,7 @@ import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
 import { ReadonlyChatTranscript } from "@/components/admin/ReadonlyChatTranscript";
 import { EvidenceViewer } from "@/components/admin/EvidenceViewer";
+import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
 import { VerdictActionGroup } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { adminApi, type AdminDisputeEvidenceResponseDTO } from "@/lib/api";
@@ -196,6 +197,9 @@ export default function ArbitrationRoomPage({
                 isLoading={isEvidenceLoading}
                 error={evidenceError}
               />
+              {disputeEvidence?.deviceCheck && (
+                <DeviceCheckSummary check={disputeEvidence.deviceCheck} />
+              )}
             </div>
           </div>
 

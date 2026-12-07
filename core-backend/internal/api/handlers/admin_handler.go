@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,16 +11,6 @@ import (
 	"core-backend/internal/db"
 	"core-backend/internal/services"
 )
-
-// writeDisputeError maps dispute permission failures to 403 and everything
-// else to 400.
-func writeDisputeError(w http.ResponseWriter, err error) {
-	if errors.Is(err, services.ErrDisputeForbidden) {
-		JSONError(w, http.StatusForbidden, err.Error())
-		return
-	}
-	JSONError(w, http.StatusBadRequest, err.Error())
-}
 
 type AdminHandler struct {
 	disputeService    *services.DisputeService
@@ -149,14 +138,20 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 		})
 	}
 
-	JSONSuccess(w, http.StatusOK, map[string]interface{}{
+	response := map[string]interface{}{
 		"disputeId":           dispute.ID,
 		"orderId":             dispute.OrderID,
 		"issueType":           dispute.IssueType,
 		"evidence":            evidence,
 		"sellerResponseNotes": dispute.SellerResponseNotes,
 		"mediatorNotes":       dispute.MediatorNotes,
-	})
+	}
+	// The device check: IMEI/serial at listing, at packing and on the
+	// returned device, with the photos taken at each step.
+	if check, err := h.disputeService.DeviceCheck(r.Context(), dispute.OrderID, actorID, role); err == nil {
+		response["deviceCheck"] = newDeviceCheckView(h.mediaHandler, r, check)
+	}
+	JSONSuccess(w, http.StatusOK, response)
 }
 
 func (h *AdminHandler) IssueVerdict(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, role db.UserRole) {

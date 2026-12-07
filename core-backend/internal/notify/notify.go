@@ -113,7 +113,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
-				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber}
+				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4}
 			})
 		case services.EventOrderDelivered:
 			if order.InspectionExpiresAt != nil {
