@@ -519,9 +519,27 @@ export interface BackendOrderDTO {
   // Fields as the Go API sends them (camelCase).
   buyerId?: string;
   escrowState?: string;
+  fulfillmentMethod?: "shipping" | "local_handoff";
+  itemPrice?: number;
+  platformFee?: number;
+  gatewayFee?: number;
+  totalAmount?: number;
+  currency?: string;
   trackingNumber?: string;
   trackingCarrier?: string;
-  listing?: { sellerId?: string };
+  deliveredAt?: string;
+  inspectionExpiresAt?: string;
+  completedAt?: string;
+  listing?: {
+    sellerId?: string;
+    brand?: string;
+    model?: string;
+    storage?: string;
+    color?: string;
+    condition?: string;
+    media?: { mediaUrl: string; mediaType?: string }[];
+    seller?: { displayName?: string };
+  };
 }
 
 /** Limits enforced by POST /api/orders/{id}/ship. */
@@ -562,15 +580,16 @@ export const ordersApi = {
       body: JSON.stringify(payload),
     }),
 
-  deliver: (id: string) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/deliver`, {
+  /** Buyer only: the item has arrived (in_transit → inspection_period, starts the 48h). */
+  markReceived: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/received`, {
       method: "POST",
     }),
 
-  confirmRelease: (id: string, payload?: { delivery_otp?: string }) =>
-    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/confirm`, {
+  /** Buyer only, during inspection: the item is fine, pay the seller now. */
+  release: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/release`, {
       method: "POST",
-      body: JSON.stringify(payload || {}),
     }),
 
   cancel: (id: string, reason?: string) =>
@@ -584,12 +603,6 @@ export const ordersApi = {
     payload: { courier_name: string; tracking_number: string; notes?: string }
   ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/return-shipment`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  fundEscrow: (payload: { order_id: string; payment_reference: string; amount_kobo: number }) =>
-    apiFetch<{ status: string; order_id: string; reference: string }>("/api/escrow/fund", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

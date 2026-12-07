@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Buyers confirm delivery and release payment (M1 + M2, part 1)**: once an order shipped, nothing could start the 48-hour check or pay the seller with a ledger entry, and the escrow room ran on sample data. Rules and research: `context_docs/13_delivery_and_release.md`.
+  - **Received starts the 48 hours.** `POST /api/orders/{id}/received` (buyer only, while in transit) moves the order to `inspection_period` and sets `inspectionExpiresAt` to 48 hours later.
+  - **Release pays the seller once.** `POST /api/orders/{id}/release` (buyer only, during the 48 hours) completes the order, writes the release to the escrow ledger and marks the listing sold. Buyer releases and the automatic release at 48 hours both go through one path that claims the order before paying, so two at once can't pay twice. Wrong person gets 403, wrong time 409. `confirm-receipt` still works as the older one-step path.
+  - **"It hasn't arrived"** opens a dispute that needs no video from the buyer; the seller has 24 hours to show proof of delivery.
+  - **Escrow room uses the real order:** real item, amounts, seller name, tracking and the real 48-hour deadline. The sample data and the stage switcher are gone. The chat and stepper times are still sample data.
+  - **Security fix:** `POST /api/escrow/fund` let a buyer mark their own order paid without paying. The route is removed; only a verified Paystack payment (the webhook, which checks amount and currency) funds escrow.
 - **Founding invites and invite links (W6, part 1)**: admins can invite people from the waitlist, and accounts are linked to their founding place and to whoever referred them. Rules: `context_docs/14_referral_rewards.md`.
   - **Admin invites:** `/admin/waitlist` has "Invite next N" (by queue place) and "Invite selected", plus a founding-invite column (waiting, invited, account created) and two new CSV columns. `POST /api/admin/waitlist/invite` marks people invited and emails each one the founding invite with a `/register?invite=CODE` link, about two a second. People already invited are skipped.
   - **Linking accounts:** the website keeps `?invite=` and `?ref=` from the link someone arrives on and, once they're signed in, sends them to `POST /api/referrals/claim`. A founding invite works once; an invited waitlist email is also linked without the link (so Google sign-ups count). The referrer is set once, in the account's first 7 days, and can't be the account itself.

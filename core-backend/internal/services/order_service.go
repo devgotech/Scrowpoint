@@ -60,8 +60,11 @@ type OrderTrackingDTO struct {
 	DeliveredAt            *time.Time     `json:"deliveredAt,omitempty"`
 	InspectionExpiresAt    *time.Time     `json:"inspectionExpiresAt,omitempty"`
 	InspectionRemainingSec int64          `json:"inspectionRemainingSec"`
-	CanConfirmReceipt      bool           `json:"canConfirmReceipt"`
-	CanDispute             bool           `json:"canDispute"`
+	// CanMarkReceived: the buyer can say the item has arrived (starts the 48h).
+	CanMarkReceived bool `json:"canMarkReceived"`
+	// CanConfirmReceipt: the buyer can release payment to the seller now.
+	CanConfirmReceipt bool `json:"canConfirmReceipt"`
+	CanDispute        bool `json:"canDispute"`
 }
 
 type OrderService struct {
@@ -73,6 +76,9 @@ type OrderService struct {
 	listingService  *ListingService
 	authService     *AuthService
 	events          *Events
+	// escrow moves money; NewEscrowService sets it, so releases always go
+	// through the ledger.
+	escrow *EscrowService
 }
 
 // SetEvents makes the service report order events (for customer emails).
@@ -250,6 +256,7 @@ func (s *OrderService) GetOrderTracking(ctx context.Context, orderID, requestorI
 	var remainingSec int64 = 0
 	canConfirm := false
 	canDispute := false
+	canMarkReceived := false
 
 	if order.EscrowState == db.EscrowStateInspectionPeriod && order.InspectionExpiresAt != nil {
 		diff := time.Until(*order.InspectionExpiresAt)
@@ -259,7 +266,8 @@ func (s *OrderService) GetOrderTracking(ctx context.Context, orderID, requestorI
 			canDispute = (order.BuyerID == requestorID)
 		}
 	} else if order.EscrowState == db.EscrowStateInTransit {
-		canDispute = true
+		canDispute = order.BuyerID == requestorID
+		canMarkReceived = order.BuyerID == requestorID
 	}
 
 	return &OrderTrackingDTO{
@@ -272,12 +280,16 @@ func (s *OrderService) GetOrderTracking(ctx context.Context, orderID, requestorI
 		DeliveredAt:            order.DeliveredAt,
 		InspectionExpiresAt:    order.InspectionExpiresAt,
 		InspectionRemainingSec: remainingSec,
+		CanMarkReceived:        canMarkReceived,
 		CanConfirmReceipt:      canConfirm,
 		CanDispute:             canDispute,
 	}, nil
 }
 
-func (s *OrderService) ConfirmReceipt(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+// MarkReceived is the buyer saying the item has arrived. It moves the order
+// from in_transit to inspection_period and starts the 48-hour window in which
+// the buyer checks the item and either releases payment or reports a problem.
+func (s *OrderService) MarkReceived(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -285,41 +297,45 @@ func (s *OrderService) ConfirmReceipt(ctx context.Context, orderID, buyerID uuid
 	if !exists || order.DeletedAt != nil {
 		return nil, errors.New("order not found")
 	}
-
 	if order.BuyerID != buyerID {
-		return nil, errors.New("forbidden: only the buyer may confirm receipt of the item")
+		return nil, errors.New("forbidden: only the buyer can confirm the item arrived")
 	}
-
-	if order.EscrowState == db.EscrowStateInTransit {
-		// Delivery has been confirmed by buyer, initiating the official 48-hour inspection window.
-		now := time.Now()
-		expires := now.Add(48 * time.Hour)
-		order.EscrowState = db.EscrowStateInspectionPeriod
-		order.DeliveredAt = &now
-		order.InspectionExpiresAt = &expires
-		order.UpdatedAt = now
-		orderCopy := *order
-		s.events.emit(orderEvent(EventOrderDelivered, order))
-		return &orderCopy, nil
-	}
-
-	if order.EscrowState != db.EscrowStateInspectionPeriod {
-		return nil, fmt.Errorf("cannot confirm receipt: order is in '%s' state (must be 'in_transit' or 'inspection_period')", order.EscrowState)
+	if order.EscrowState != db.EscrowStateInTransit {
+		return nil, fmt.Errorf("cannot mark received: order is in '%s' state (must be 'in_transit')", order.EscrowState)
 	}
 
 	now := time.Now()
-	order.EscrowState = db.EscrowStateCompleted
-	order.CompletedAt = &now
+	expires := now.Add(InspectionWindow)
+	order.EscrowState = db.EscrowStateInspectionPeriod
+	order.DeliveredAt = &now
+	order.InspectionExpiresAt = &expires
 	order.UpdatedAt = now
-
-	if listing, exists := s.listingService.ListingsByID[order.ListingID]; exists {
-		listing.Status = db.ListingSold
-		listing.UpdatedAt = now
-	}
-
 	orderCopy := *order
-	s.events.emit(orderEvent(EventOrderReleased, order))
+	s.events.emit(orderEvent(EventOrderDelivered, order))
 	return &orderCopy, nil
+}
+
+// ConfirmReceipt is the older single-button path (POST .../confirm-receipt):
+// it marks the item received while it's in transit, and releases payment once
+// the inspection window has started.
+func (s *OrderService) ConfirmReceipt(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	s.Mu.RLock()
+	order, exists := s.OrdersByID[orderID]
+	var state db.EscrowState
+	if exists {
+		state = order.EscrowState
+	}
+	s.Mu.RUnlock()
+	if !exists {
+		return nil, errors.New("order not found")
+	}
+	if state == db.EscrowStateInTransit {
+		return s.MarkReceived(ctx, orderID, buyerID)
+	}
+	if s.escrow == nil {
+		return nil, errors.New("escrow service not configured")
+	}
+	return s.escrow.BuyerRelease(ctx, orderID, buyerID)
 }
 
 // inspectionReminderLead is how long before the inspection window ends the

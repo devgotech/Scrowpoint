@@ -164,6 +164,9 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 	return &evidence, nil
 }
 
+// IssueNotReceived is the dispute issue type for an item that never arrived.
+const IssueNotReceived = "not_received"
+
 func (s *DisputeService) FinalizeEvidenceSubmission(ctx context.Context, disputeID, userID uuid.UUID) (*db.Dispute, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -173,8 +176,10 @@ func (s *DisputeService) FinalizeEvidenceSubmission(ctx context.Context, dispute
 		return nil, errors.New("dispute not found")
 	}
 
+	// A buyer can't film a parcel that never came, so "not received" needs no
+	// proof from them: the seller answers it with proof of delivery.
 	evidenceList := s.EvidenceByDsp[dispute.ID]
-	if len(evidenceList) == 0 {
+	if len(evidenceList) == 0 && dispute.IssueType != IssueNotReceived {
 		return nil, errors.New("minimum 1 photo or video proof required before submitting dispute")
 	}
 

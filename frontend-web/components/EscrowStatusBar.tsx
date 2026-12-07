@@ -44,6 +44,11 @@ export interface EscrowStatusBarProps {
   state?: EscrowDisplayState;
   /** Seconds remaining in the inspection or action window. Default mock: 10800 (3h 0m) */
   initialSecondsRemaining?: number;
+  /**
+   * When the current window ends (ISO time). Overrides initialSecondsRemaining
+   * and stays true to the clock. Pass null when there is no deadline to show.
+   */
+  deadline?: string | null;
   itemTitle?: string;
 }
 
@@ -54,19 +59,27 @@ export function EscrowStatusBar({
   state = "INSPECTION_PERIOD",
   initialSecondsRemaining = 6840, // ~1h 54m to demonstrate <2h warning pulse by default
   itemTitle = "MacBook Pro 14' M2",
+  deadline,
 }: EscrowStatusBarProps) {
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(
-    initialSecondsRemaining
-  );
+  const deadlineMs = deadline ? Date.parse(deadline) : NaN;
+  const hasDeadline = Number.isFinite(deadlineMs);
+  const showTimer = deadline !== null && (deadline === undefined || hasDeadline);
+  const [now, setNow] = useState(() => Date.now());
+  const [countdown, setCountdown] = useState<number>(initialSecondsRemaining);
 
-  // Live countdown timer ticker
+  // Live countdown: read from the clock when there's a deadline, otherwise
+  // count down from initialSecondsRemaining.
   useEffect(() => {
-    if (secondsRemaining <= 0) return;
     const interval = setInterval(() => {
-      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
+      setNow(Date.now());
+      if (!hasDeadline) setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(interval);
-  }, [secondsRemaining]);
+  }, [hasDeadline]);
+
+  const secondsRemaining = hasDeadline
+    ? Math.max(0, Math.round((deadlineMs - now) / 1000))
+    : countdown;
 
   // Format seconds into HH:MM:SS
   const formattedCountdown = useMemo(() => {
@@ -81,7 +94,7 @@ export function EscrowStatusBar({
 
   // Is inspection expiring within 2 hours (< 7200s)?
   const isUrgent =
-    state === "INSPECTION_PERIOD" && secondsRemaining > 0 && secondsRemaining < 7200;
+    showTimer && state === "INSPECTION_PERIOD" && secondsRemaining > 0 && secondsRemaining < 7200;
 
   // Metadata configuration mapped strictly to UI Spec 1 & 2
   const statusConfig = useMemo(() => {
@@ -174,6 +187,7 @@ export function EscrowStatusBar({
         {/* Right: Dynamic Countdown Timer & CTA */}
         <div className="flex items-center gap-3 sm:gap-4 ml-auto">
           {/* Countdown Clock */}
+          {showTimer && (
           <div
             className={cn(
               "flex items-center gap-1.5 font-mono text-meta sm:text-xs px-2.5 py-0.5",
@@ -193,6 +207,7 @@ export function EscrowStatusBar({
             </span>
             <span>{formattedCountdown}</span>
           </div>
+          )}
 
           {/* Escrow Status Link */}
           <Link

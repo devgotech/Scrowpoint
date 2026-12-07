@@ -461,8 +461,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":
 			rt.orderHandler.GetOrderTracking(w, r, userID)
-		case len(parts) == 4 && parts[1] == "orders" && (parts[3] == "confirm-receipt" || parts[3] == "deliver" || parts[3] == "release"):
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "confirm-receipt":
 			rt.orderHandler.ConfirmReceipt(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "received":
+			rt.escrowHandler.MarkReceived(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
+			rt.escrowHandler.ReleasePayment(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
 			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
@@ -478,8 +482,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 3 && parts[1] == "orders" && r.Method == http.MethodGet:
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 
-		case path == "/api/escrow/fund":
-			rt.escrowHandler.FundEscrow(w, r, userID)
+		// There is deliberately no route that marks an order paid: only a
+		// verified Paystack payment (the webhook) funds escrow.
 		case (len(parts) == 4 && parts[1] == "escrow" && parts[3] == "status") || (len(parts) == 4 && parts[1] == "escrow" && parts[2] == "orders"):
 			rt.escrowHandler.GetStatus(w, r, userID)
 		case len(parts) == 4 && parts[1] == "escrow" && parts[3] == "ledger":
