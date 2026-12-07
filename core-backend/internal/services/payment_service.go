@@ -169,6 +169,10 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 	if order.BuyerID != buyerID {
 		return nil, errors.New("forbidden: buyer ID mismatch")
 	}
+	// Its discount or credit has been released for other orders.
+	if OrderCheckoutExpired(*order, time.Now()) {
+		return nil, ErrCheckoutExpired
+	}
 
 	if s.paystackSecret == "" {
 		return nil, errors.New("Paystack is not configured")

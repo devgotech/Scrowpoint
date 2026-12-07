@@ -105,7 +105,8 @@ func TestDeliveryFlowThroughRouter(t *testing.T) {
 	code, body = call(http.MethodPost, base+"/received", buyerToken, "")
 	expect("received before shipping", code, body, http.StatusConflict)
 
-	code, body = call(http.MethodPost, base+"/ship", sellerToken, `{"carrier":"GIG","trackingNumber":"GIG-555"}`)
+	code, body = call(http.MethodPost, base+"/ship", sellerToken,
+		`{"carrier":"GIG","trackingNumber":"GIG-555","packingPhotoKeys":["`+services.ShippingProofFolder+"/"+seller.ID.String()+"/"+uuid.NewString()+`.jpg"]}`)
 	expect("ship", code, body, http.StatusOK)
 
 	code, body = call(http.MethodPost, base+"/received", sellerToken, "")

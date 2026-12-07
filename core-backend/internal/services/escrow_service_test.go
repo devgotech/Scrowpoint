@@ -78,7 +78,7 @@ func TestFundEscrowAndStartInspectionPeriod(t *testing.T) {
 		t.Errorf("unexpected funding ledger: %+v", ledger)
 	}
 
-	if _, err := service.TransitionToInTransit(ctx, order.ID, order.Listing.SellerID, "TRACK-123", "Test Courier"); err != nil {
+	if _, err := service.TransitionToInTransit(ctx, order.ID, order.Listing.SellerID, "TRACK-123", "Test Courier", testProof(order.Listing.SellerID, "")); err != nil {
 		t.Fatalf("TransitionToInTransit returned error: %v", err)
 	}
 	inspection, err := service.StartInspectionPeriod(ctx, order.ID)

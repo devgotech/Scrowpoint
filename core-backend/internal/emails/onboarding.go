@@ -2,6 +2,7 @@ package emails
 
 import (
 	"net/url"
+	"time"
 
 	"core-backend/internal/services"
 )
@@ -97,12 +98,14 @@ func (e FoundingCohort) Build(links Links) (string, Content) {
 	}
 }
 
-// ReferralReward tells someone a referral earned them a reward.
+// ReferralReward tells someone a friend they invited finished their first
+// purchase, which earned them fee credit.
 type ReferralReward struct {
 	onboarding
 	UserName string
-	Friend   string // the referred person's first name
-	Reward   string // e.g. "₦2,000 off your next escrow fee"
+	Friend   string    // the referred person's first name
+	Reward   string    // e.g. "₦2,000 off your next escrow fee"
+	Expires  time.Time // optional: when the credit runs out
 }
 
 func (ReferralReward) Name() string { return "referral_reward" }
@@ -112,12 +115,19 @@ func (e ReferralReward) Build(links Links) (string, Content) {
 	if friend == "" {
 		friend = "Someone you invited"
 	}
-	return "You earned a referral reward", Content{
-		Preheader:  e.Reward,
-		Heading:    "You earned a reward",
-		Greeting:   greet(e.UserName),
-		Paragraphs: []string{friend + " joined Scrowpoint with your invite. Thanks for spreading the word."},
-		Details:    []Detail{{Label: "Your reward", Value: e.Reward}},
-		Action:     &Action{Label: "Open Scrowpoint", URL: links.URL("/")},
+	details := []Detail{{Label: "Your reward", Value: e.Reward}}
+	if !e.Expires.IsZero() {
+		details = append(details, Detail{Label: "Use it by", Value: e.Expires.In(wat).Format("2 Jan 2006")})
+	}
+	return "You earned fee credit", Content{
+		Preheader: e.Reward,
+		Heading:   "You earned fee credit",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			friend + " finished their first purchase on Scrowpoint through your invite. Thanks for spreading the word.",
+			"Your credit comes off the escrow fee on your next purchase automatically.",
+		},
+		Details: details,
+		Action:  &Action{Label: "See your credit", URL: links.URL("/settings/profile")},
 	}
 }

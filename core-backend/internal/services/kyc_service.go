@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -382,6 +383,7 @@ func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubm
 		"provider":      "manual_review",
 		"idType":        idType,
 		"idNumberLast4": idNumber[len(idNumber)-4:],
+		"idNumberHash":  IdentityNumberHash(idNumber),
 		"documentKey":   in.DocumentURL,
 		"selfieKey":     in.SelfieURL,
 		"submittedAt":   now.Format(time.RFC3339),
@@ -411,6 +413,63 @@ func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubm
 	s.events.emit(Event{Kind: EventIdentityInReview, UserID: user.ID, IdentityRef: providerRef})
 	copied := *verification
 	return &copied, nil
+}
+
+// IdentityNumberHash is a keyed fingerprint of an ID number (NIN, BVN,
+// licence...), so two accounts using the same ID can be spotted without
+// storing the number. The key is IDENTITY_HASH_KEY, else JWT_SECRET.
+func IdentityNumberHash(number string) string {
+	number = strings.ToUpper(strings.Join(strings.Fields(number), ""))
+	if number == "" {
+		return ""
+	}
+	key := os.Getenv("IDENTITY_HASH_KEY")
+	if key == "" {
+		key = os.Getenv("JWT_SECRET")
+	}
+	if key == "" {
+		key = "scrowpoint-identity-dev"
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write([]byte(number))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// IdentityNumberShared reports whether the ID number on userID's approved
+// check is also on another account's check. known is false when there is no
+// approved check with a recorded number to compare.
+func (s *KYCService) IdentityNumberShared(userID uuid.UUID) (known, shared bool) {
+	hashOf := func(record *db.UserVerification) string {
+		var meta struct {
+			IDNumberHash string `json:"idNumberHash"`
+		}
+		_ = json.Unmarshal(record.Metadata, &meta)
+		return meta.IDNumberHash
+	}
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	mine := ""
+	for _, record := range s.Verifications[userID] {
+		if record.Status == db.KYCApproved {
+			if h := hashOf(record); h != "" {
+				mine = h
+			}
+		}
+	}
+	if mine == "" {
+		return false, false
+	}
+	for other, records := range s.Verifications {
+		if other == userID {
+			continue
+		}
+		for _, record := range records {
+			if hashOf(record) == mine {
+				return true, true
+			}
+		}
+	}
+	return true, false
 }
 
 // emitIdentityOutcome tells the user about their check once its result is
@@ -1536,6 +1595,7 @@ func (s *KYCService) recordVerifiedIdentity(sessionID, idType string, fields smi
 			}
 			if digits := strings.TrimSpace(fields.IDNumber); len(digits) >= 4 {
 				metadata["idNumberLast4"] = digits[len(digits)-4:]
+				metadata["idNumberHash"] = IdentityNumberHash(digits)
 			}
 			if encoded, err := json.Marshal(metadata); err == nil {
 				record.Metadata = encoded

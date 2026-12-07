@@ -93,12 +93,20 @@ type OrderShipped struct {
 	Order     Order
 	Courier   string
 	Tracking  string
+	// IMEILast4 is the last 4 digits of the IMEI or serial the seller
+	// recorded when packing the device ("" when none was recorded).
+	IMEILast4 string
 }
 
 func (OrderShipped) Name() string { return "order_shipped" }
 
 func (e OrderShipped) Build(links Links) (string, Content) {
 	rows := append(e.Order.details(), Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
+	after := []string{"When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."}
+	if e.IMEILast4 != "" {
+		rows = append(rows, Detail{Label: "IMEI or serial ends", Value: e.IMEILast4})
+		after = append([]string{"The seller photographed the device as they packed it. When it arrives, dial *#06# (or check the label) and make sure the IMEI or serial ends in " + e.IMEILast4 + "."}, after...)
+	}
 	return "Your order " + e.Order.ref() + " has shipped", Content{
 		Preheader:  "Tracking: " + e.Tracking + " with " + e.Courier + ".",
 		Heading:    "Your gadget is on its way",
@@ -106,7 +114,7 @@ func (e OrderShipped) Build(links Links) (string, Content) {
 		Paragraphs: []string{"The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."},
 		Details:    rows,
 		Action:     e.Order.room(links),
-		After:      []string{"When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."},
+		After:      after,
 	}
 }
 
@@ -188,8 +196,13 @@ type OrderReceipt struct {
 	BuyerName string
 	Order     Order
 	Price      string
-	EscrowFee  string
-	PaymentFee string // optional: the card or transfer fee, when charged
+	EscrowFee  string // the fee before any discount or credit
+	// Discount is the founding or friend discount (e.g. "₦1,500"), with
+	// DiscountLabel naming it; Credit is the fee credit used. Both optional.
+	Discount      string
+	DiscountLabel string
+	Credit        string
+	PaymentFee    string // optional: the card or transfer fee, when charged
 	Total      string
 	PaidAt     time.Time // optional
 }
@@ -202,6 +215,16 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		rows = append(rows, Detail{Label: "Item", Value: e.Order.Item})
 	}
 	rows = append(rows, Detail{Label: "Price", Value: e.Price}, Detail{Label: "Escrow fee", Value: e.EscrowFee})
+	if e.Discount != "" {
+		label := e.DiscountLabel
+		if label == "" {
+			label = "Discount"
+		}
+		rows = append(rows, Detail{Label: label, Value: "−" + e.Discount})
+	}
+	if e.Credit != "" {
+		rows = append(rows, Detail{Label: "Fee credit", Value: "−" + e.Credit})
+	}
 	if e.PaymentFee != "" {
 		rows = append(rows, Detail{Label: "Payment fee", Value: e.PaymentFee})
 	}

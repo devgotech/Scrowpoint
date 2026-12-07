@@ -29,15 +29,21 @@ type SendOrderMessageInput struct {
 }
 
 type OrderReceiptDTO struct {
-	OrderID           uuid.UUID            `json:"orderId"`
-	ReceiptNumber     string               `json:"receiptNumber"`
-	ListingTitle      string               `json:"listingTitle"`
-	SKU               string               `json:"sku"`
-	BuyerID           uuid.UUID            `json:"buyerId"`
-	SellerID          uuid.UUID            `json:"sellerId"`
-	ItemPrice         float64              `json:"itemPrice"`
-	PlatformFee       float64              `json:"platformFee"`
-	PlatformFeePct    float64              `json:"platformFeePct"`
+	OrderID        uuid.UUID `json:"orderId"`
+	ReceiptNumber  string    `json:"receiptNumber"`
+	ListingTitle   string    `json:"listingTitle"`
+	SKU            string    `json:"sku"`
+	BuyerID        uuid.UUID `json:"buyerId"`
+	SellerID       uuid.UUID `json:"sellerId"`
+	ItemPrice      float64   `json:"itemPrice"`
+	PlatformFee    float64   `json:"platformFee"`
+	PlatformFeePct float64   `json:"platformFeePct"`
+	// The fee before rewards, the founding or friend discount and the fee
+	// credit used; PlatformFee is what was charged after them.
+	FeeBeforeDiscount float64              `json:"feeBeforeDiscount"`
+	FeeDiscount       float64              `json:"feeDiscount"`
+	FeeDiscountKind   string               `json:"feeDiscountKind,omitempty"`
+	FeeCreditUsed     float64              `json:"feeCreditUsed"`
 	GatewayFee        float64              `json:"gatewayFee"`
 	TotalPaid         float64              `json:"totalPaid"`
 	SellerPayout      float64              `json:"sellerPayout"`
@@ -79,6 +85,85 @@ type OrderService struct {
 	// escrow moves money; NewEscrowService sets it, so releases always go
 	// through the ledger.
 	escrow *EscrowService
+	// pricer applies founding / friend discounts and fee credit (W6).
+	pricer FeePricer
+}
+
+// FeePricer adjusts an escrow quote for the buyer's rewards
+// (RewardService). PriceOrder also holds the credit it applies for orderID.
+type FeePricer interface {
+	PreviewQuote(buyer db.User, buyerOrders []db.Order, base db.EscrowQuote, now time.Time) db.EscrowQuote
+	PriceOrder(buyer db.User, buyerOrders []db.Order, orderID uuid.UUID, base db.EscrowQuote, now time.Time) db.EscrowQuote
+}
+
+// SetPricer turns on reward pricing for new orders and quotes.
+func (s *OrderService) SetPricer(pricer FeePricer) { s.pricer = pricer }
+
+// buyerOrdersLocked copies a buyer's orders. The caller holds s.Mu.
+func (s *OrderService) buyerOrdersLocked(buyerID uuid.UUID) []db.Order {
+	var out []db.Order
+	for _, id := range s.OrdersByBuyer[buyerID] {
+		if o, ok := s.OrdersByID[id]; ok {
+			out = append(out, *o)
+		}
+	}
+	return out
+}
+
+// snapshotOrders copies every order, with its listing filled in.
+func (s *OrderService) snapshotOrders() map[uuid.UUID]db.Order {
+	s.Mu.RLock()
+	out := make(map[uuid.UUID]db.Order, len(s.OrdersByID))
+	for id, o := range s.OrdersByID {
+		out[id] = *o
+	}
+	s.Mu.RUnlock()
+	for id, o := range out {
+		if o.Listing == nil {
+			if listing, ok := s.listingService.lookup(o.ListingID); ok {
+				o.Listing = listing
+				out[id] = o
+			}
+		}
+	}
+	return out
+}
+
+// QuoteForBuyer is the quote for a listing as this buyer would pay it, with
+// their discount and credit (nothing is held).
+func (s *OrderService) QuoteForBuyer(ctx context.Context, listingID, buyerID uuid.UUID) (db.EscrowQuote, error) {
+	quote, err := s.GetQuoteForListing(ctx, listingID)
+	if err != nil || s.pricer == nil || buyerID == uuid.Nil {
+		return quote, err
+	}
+	buyer, err := s.authService.GetUserByID(ctx, buyerID)
+	if err != nil {
+		return quote, nil
+	}
+	s.authService.Mu.RLock()
+	buyerCopy := *buyer
+	s.authService.Mu.RUnlock()
+	s.Mu.RLock()
+	orders := s.buyerOrdersLocked(buyerID)
+	s.Mu.RUnlock()
+	return s.pricer.PreviewQuote(buyerCopy, orders, quote, time.Now()), nil
+}
+
+// OrderQuote is the stored price breakdown of an existing order.
+func OrderQuote(o db.Order) db.EscrowQuote {
+	fee := o.FeeBeforeDiscount
+	if fee == 0 {
+		fee = o.PlatformFee
+	}
+	q := db.EscrowQuote{
+		ItemPrice: o.ItemPrice, PlatformFee: o.PlatformFee, GatewayFee: o.GatewayFee,
+		TotalDue: o.TotalAmount, Currency: o.Currency, FeeBeforeDiscount: fee,
+		Discount: o.FeeDiscount, DiscountKind: o.FeeDiscountKind, CreditUsed: o.FeeCreditUsed,
+	}
+	if o.ItemPrice > 0 {
+		q.FeeTierRate = db.RoundToKobo(fee/o.ItemPrice*1000) / 1000
+	}
+	return q
 }
 
 // SetEvents makes the service report order events (for customer emails).
@@ -139,12 +224,26 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		return nil, err
 	}
 
+	s.authService.Mu.RLock()
+	buyerCopy := *buyer
+	s.authService.Mu.RUnlock()
+
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	now := time.Now()
+	orderID := uuid.New()
+	if s.pricer != nil {
+		// Priced under the order lock, so two checkouts at once can't both
+		// get the first-purchase discount or spend the same credit.
+		quote = s.pricer.PriceOrder(buyerCopy, s.buyerOrdersLocked(buyerID), orderID, quote, now)
+	}
 	order := &db.Order{
-		ID:                uuid.New(),
+		ID:                orderID,
+		FeeBeforeDiscount: quote.FeeBeforeDiscount,
+		FeeDiscount:       quote.Discount,
+		FeeDiscountKind:   quote.DiscountKind,
+		FeeCreditUsed:     quote.CreditUsed,
 		ListingID:         listing.ID,
 		BuyerID:           buyerID,
 		FulfillmentMethod: in.FulfillmentMethod,
@@ -403,6 +502,10 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 		ItemPrice:         order.ItemPrice,
 		PlatformFee:       order.PlatformFee,
 		PlatformFeePct:    feePct * 100,
+		FeeBeforeDiscount: OrderQuote(*order).FeeBeforeDiscount,
+		FeeDiscount:       order.FeeDiscount,
+		FeeDiscountKind:   order.FeeDiscountKind,
+		FeeCreditUsed:     order.FeeCreditUsed,
 		GatewayFee:        0.00,
 		TotalPaid:         order.TotalAmount,
 		SellerPayout:      sellerPayout,
@@ -678,4 +781,3 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	msgCopy := *msg
 	return &msgCopy, nil
 }
-

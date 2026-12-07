@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"core-backend/internal/services"
 )
 
 // Limits for the seller's shipping details. They are shown to the buyer and
@@ -22,6 +25,12 @@ const (
 type MarkShippedRequest struct {
 	Carrier        string `json:"carrier"`
 	TrackingNumber string `json:"trackingNumber"`
+	// PackingPhotoKeys are private uploads (purpose "shipping_proof") of the
+	// device packed, showing its IMEI label or *#06# screen.
+	PackingPhotoKeys []string `json:"packingPhotoKeys"`
+	// IMEILast4 is the last 4 digits of the IMEI or serial on the device in
+	// the box; it must match the listing.
+	IMEILast4 string `json:"imeiLast4"`
 }
 
 // MarkShipped lets the listing's seller add courier and tracking to a paid
@@ -64,9 +73,13 @@ func (h *EscrowHandler) MarkShipped(w http.ResponseWriter, r *http.Request, user
 		}
 	}
 
-	order, err := h.escrowService.TransitionToInTransit(r.Context(), orderID, userID, tracking, carrier)
+	order, err := h.escrowService.TransitionToInTransit(r.Context(), orderID, userID, tracking, carrier,
+		services.ShipmentProof{PackingPhotoKeys: req.PackingPhotoKeys, IMEILast4: req.IMEILast4})
 	if err != nil {
+		var proofErr *services.ShipmentProofError
 		switch {
+		case errors.As(err, &proofErr):
+			JSONError(w, http.StatusBadRequest, proofErr.Error())
 		case err.Error() == "order not found":
 			JSONError(w, http.StatusNotFound, err.Error())
 		case strings.HasPrefix(err.Error(), "forbidden"):

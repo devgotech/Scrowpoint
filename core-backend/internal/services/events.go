@@ -2,6 +2,7 @@ package services
 
 import (
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -31,6 +32,10 @@ const (
 	EventIdentityApproved  EventKind = "identity_approved"  // verified
 	EventIdentityRejected  EventKind = "identity_rejected"  // failed; the user can try again
 	EventIdentityReverify  EventKind = "identity_reverify"  // an admin asked the user to verify again
+
+	// EventReferralRewarded: a referred friend's first purchase completed and
+	// earned UserID fee credit.
+	EventReferralRewarded EventKind = "referral_rewarded"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -46,6 +51,11 @@ type Event struct {
 	UserID      uuid.UUID
 	LegalName   string
 	IdentityRef string
+	// EventReferralRewarded: the friend's first name, the credit and when it
+	// expires.
+	FriendName string
+	Amount     float64
+	ExpiresAt  *time.Time
 }
 
 // IsIdentity reports whether ev is about an identity check.

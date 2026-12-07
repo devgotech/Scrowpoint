@@ -29,6 +29,7 @@ type Router struct {
 	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
 	staffHandler        *handlers.StaffHandler
+	rewardsHandler      *handlers.RewardsHandler
 	jwtMw               *middleware.AuthMiddleware
 }
 
@@ -48,6 +49,9 @@ func NewRouter(
 ) *Router {
 	if mediaHandler == nil {
 		mediaHandler = handlers.NewMediaHandler()
+	}
+	if disputeHandler != nil {
+		disputeHandler.SetMedia(mediaHandler)
 	}
 	return &Router{
 		authHandler:         authHandler,
@@ -83,6 +87,11 @@ var mfaPendingAllowedPaths = map[string]bool{
 }
 
 // RegisterIdentityAdmin enables the admin identity and payout-review endpoints.
+// RegisterRewards adds the fee credit routes.
+func (rt *Router) RegisterRewards(h *handlers.RewardsHandler) {
+	rt.rewardsHandler = h
+}
+
 func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
 	rt.identityAdmin = h
 }
@@ -406,6 +415,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.waitlistHandler.ReferralStatus(w, r, userID)
 		case path == "/api/referrals/claim" && rt.waitlistHandler != nil:
 			rt.waitlistHandler.ClaimReferral(w, r, userID)
+		case path == "/api/credits/me" && rt.rewardsHandler != nil:
+			rt.rewardsHandler.MyCredit(w, r, userID)
 
 		case path == "/api/users/me/profile":
 			rt.userHandler.UpdateProfile(w, r, userID)
@@ -471,6 +482,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.escrowHandler.MarkReceived(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
 			rt.escrowHandler.ReleasePayment(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "device-check":
+			rt.disputeHandler.GetDeviceCheck(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
 			rt.escrowHandler.MarkShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "dispatch":
@@ -507,7 +520,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/disputes" && r.Method == http.MethodPost:
 			rt.disputeHandler.OpenDispute(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "timeline":
-			rt.disputeHandler.GetTimeline(w, r)
+			rt.disputeHandler.GetTimeline(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "evidence":
 			rt.disputeHandler.SubmitEvidence(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "submit":
@@ -515,17 +528,17 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "respond":
 			rt.disputeHandler.Respond(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-label":
-			rt.disputeHandler.GetReturnLabel(w, r)
+			rt.disputeHandler.GetReturnLabel(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
-		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "confirm-return":
+		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
 			rt.disputeHandler.ConfirmReturn(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "sub-case" || parts[3] == "subcases"):
 			rt.disputeHandler.OpenSubCase(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "appeal":
 			rt.disputeHandler.SubmitAppeal(w, r, userID)
 		case len(parts) == 3 && parts[1] == "disputes" && r.Method == http.MethodGet:
-			rt.disputeHandler.GetDispute(w, r)
+			rt.disputeHandler.GetDispute(w, r, userID, claims.Role)
 
 		case strings.HasPrefix(path, "/api/admin/"):
 			middleware.RequirePermission(adminRoutePermission(path, r.Method, parts))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -584,6 +597,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case rt.rewardsHandler != nil && path == "/api/admin/rewards/summary":
+					rt.rewardsHandler.Summary(w, r)
+				case rt.rewardsHandler != nil && len(parts) == 5 && parts[2] == "users" && parts[4] == "credits":
+					rt.rewardsHandler.UserCredit(w, r, parts[3])
+				case rt.rewardsHandler != nil && len(parts) == 6 && parts[2] == "users" && parts[4] == "credits" && parts[5] == "cancel":
+					rt.rewardsHandler.CancelCredit(w, r, parts[3], userID)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist":
 					rt.waitlistHandler.AdminList(w, r)
 				case rt.waitlistHandler != nil && path == "/api/admin/waitlist/export":

@@ -113,7 +113,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
-				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber}
+				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4}
 			})
 		case services.EventOrderDelivered:
 			if order.InspectionExpiresAt != nil {
@@ -144,6 +144,17 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 
 	if ev.IsIdentity() {
 		return append(out, n.identityEmails(ctx, ev, add)...)
+	}
+
+	if ev.Kind == services.EventReferralRewarded {
+		add(ev.UserID, func(name string) emails.Email {
+			e := emails.ReferralReward{UserName: name, Friend: ev.FriendName, Reward: Money(ev.Amount, "NGN") + " off your next escrow fee"}
+			if ev.ExpiresAt != nil {
+				e.Expires = *ev.ExpiresAt
+			}
+			return e
+		})
+		return out
 	}
 
 	account := ev.Account
@@ -213,18 +224,31 @@ var identityNotices = map[services.EventKind][2]string{
 	services.EventIdentityReverify:  {"Please verify your identity again", "Withdrawals are paused until you verify again. Your balance is safe."},
 }
 
-// postInApp records the in-app notice for an identity event.
+// postInApp records the in-app notice for an identity result or a referral
+// reward.
 func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
-	notice, ok := identityNotices[ev.Kind]
-	if !ok || n.inApp == nil || ev.UserID == uuid.Nil {
+	if n.inApp == nil || ev.UserID == uuid.Nil {
 		return
 	}
-	message := notice[1]
-	if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
-		message += " Reason: " + ev.Reason
+	title, message, link := "", "", "/verify-identity"
+	if notice, ok := identityNotices[ev.Kind]; ok {
+		title, message = notice[0], notice[1]
+		if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
+			message += " Reason: " + ev.Reason
+		}
+	} else if ev.Kind == services.EventReferralRewarded {
+		friend := ev.FriendName
+		if friend == "" {
+			friend = "A friend you invited"
+		}
+		title = "You earned " + Money(ev.Amount, "NGN") + " fee credit"
+		message = friend + " finished their first purchase. The credit comes off your next escrow fee."
+		link = "/settings/profile"
+	} else {
+		return
 	}
-	if _, err := n.inApp.SendNotification(ctx, ev.UserID, db.NotificationChannelInApp, string(ev.Kind), notice[0], message,
-		map[string]interface{}{"link": "/verify-identity"}); err != nil {
+	if _, err := n.inApp.SendNotification(ctx, ev.UserID, db.NotificationChannelInApp, string(ev.Kind), title, message,
+		map[string]interface{}{"link": link}); err != nil {
 		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
 	}
 }
@@ -297,6 +321,19 @@ func receipt(name string, order *db.Order, view emails.Order) emails.Email {
 		Price:     Money(order.ItemPrice, order.Currency),
 		EscrowFee: Money(order.PlatformFee, order.Currency),
 		Total:     Money(order.TotalAmount, order.Currency),
+	}
+	if order.FeeBeforeDiscount > order.PlatformFee {
+		r.EscrowFee = Money(order.FeeBeforeDiscount, order.Currency)
+	}
+	if order.FeeDiscount > 0 {
+		r.Discount = Money(order.FeeDiscount, order.Currency)
+		r.DiscountLabel = "Friend discount"
+		if order.FeeDiscountKind == services.DiscountFounding {
+			r.DiscountLabel = "Founding member discount"
+		}
+	}
+	if order.FeeCreditUsed > 0 {
+		r.Credit = Money(order.FeeCreditUsed, order.Currency)
 	}
 	if order.GatewayFee > 0 {
 		r.PaymentFee = Money(order.GatewayFee, order.Currency)
