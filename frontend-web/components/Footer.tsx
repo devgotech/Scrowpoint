@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  SiteFooter,
   MarketingFatFooter,
   MinimalistAuthFooter,
   DashboardUtilityBar,
@@ -17,11 +18,12 @@ import {
  * 2. MinimalistAuthFooter: For Auth, Onboarding (KYC), Checkout, Post Gadget Wizard, and Admin Arbitration Room.
  * 3. DashboardUtilityBar: For Dashboards, Wallet & Payouts, Escrow Room, Settings, and Notifications.
  *
- * For backwards compatibility, the default export `Footer` maps to `MarketingFatFooter`.
+ * The default export `Footer`, used by the public pages, is the clean SiteFooter
+ * (same layout as the waitlist). MarketingFatFooter is kept for the sandbox.
  */
 
 export { MarketingFatFooter, MinimalistAuthFooter, DashboardUtilityBar };
 export type { MarketingFatFooterProps, MinimalistAuthFooterProps, DashboardUtilityBarProps };
 
-export const Footer = MarketingFatFooter;
+export const Footer = SiteFooter;
 export default Footer;

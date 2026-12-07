@@ -2,11 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { LifeBuoy, MessageSquarePlus, Send, Star, X } from "lucide-react";
+import { ArrowLeft, History, LifeBuoy, MessageSquarePlus, Send, Star, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FAQQuickLinks } from "./FAQQuickLinks";
 import { cn } from "@/lib/utils";
-import { supportApi, type SupportMessageDTO, type SupportTicketDTO } from "@/lib/api";
+import { supportApi, type SupportConversationDTO, type SupportMessageDTO, type SupportTicketDTO } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 
 /**
@@ -18,10 +18,16 @@ import { useAuth } from "@/components/providers/AuthContext";
  * Each account (and guests) has its own conversation on a device, so signing
  * in as someone else never shows the previous person's chat; the server checks
  * this too. The customer can end a chat, rate it, and start a new one.
+ * Starting a new chat leaves the old one as it was: "Your chats" lists them
+ * all (an account's from every device, a guest's from this device), so an
+ * unfinished chat can be picked up again. Unsent text is kept per chat.
  */
 
 export const SUPPORT_EMAIL = "support@scrowpoint.com";
 const SESSION_KEY_PREFIX = "sp_support_session_id:";
+/** This device's earlier chats for an owner, newest first. */
+const HISTORY_KEY_PREFIX = "sp_support_sessions:";
+const MAX_KEPT_CHATS = 20;
 /** Used before conversations were kept per account; no longer read. */
 const LEGACY_SESSION_KEY = "sp_support_session_id";
 const VALID_SESSION = /^[A-Za-z0-9_-]{24,128}$/;
@@ -57,6 +63,50 @@ function supportSessionId(owner: string, fresh = false): string {
   }
 }
 
+function keptSessions(owner: string): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(HISTORY_KEY_PREFIX + owner) || "[]");
+    return Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string" && VALID_SESSION.test(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Remembers a chat on this device so it shows in "Your chats". */
+function keepSession(owner: string, sessionId: string) {
+  if (!VALID_SESSION.test(sessionId)) return;
+  try {
+    const next = [sessionId, ...keptSessions(owner).filter((id) => id !== sessionId)].slice(0, MAX_KEPT_CHATS);
+    window.localStorage.setItem(HISTORY_KEY_PREFIX + owner, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: the account's chats still list from the server */
+  }
+}
+
+/** Makes an earlier chat the current one on this device. */
+function rememberCurrentSession(owner: string, sessionId: string) {
+  try {
+    window.localStorage.setItem(SESSION_KEY_PREFIX + owner, sessionId);
+  } catch {
+    /* ignore */
+  }
+}
+
+function chatStatusLabel(status: string) {
+  if (status === "closed") return "Ended";
+  if (status === "answered") return "Replied";
+  return "Open";
+}
+
+function shortDate(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const today = new Date();
+  return d.toDateString() === today.toDateString()
+    ? d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true })
+    : d.toLocaleDateString("en-NG", { day: "numeric", month: "short" });
+}
+
 function toChatMessage(m: SupportMessageDTO): ChatMessage {
   return {
     id: m.id,
@@ -86,7 +136,7 @@ export interface SupportChatWindowProps {
   className?: string;
 }
 
-type Confirming = null | "end" | "new";
+type Confirming = null | "end";
 
 export function SupportChatWindow({ isOpen, onClose, owner, className }: SupportChatWindowProps) {
   const { isAuthenticated, user } = useAuth();
@@ -106,6 +156,10 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
   const [ratingComment, setRatingComment] = useState("");
   const [ratingSavedHere, setRatingSaved] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  // "Your chats": null while closed, otherwise the list (loading until fetched).
+  const [chatList, setChatList] = useState<SupportConversationDTO[] | "loading" | null>(null);
+  // Unsent text per chat, so switching chats doesn't lose it.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
 
   const ticketNumber = ticket?.ticketNumber ?? null;
   const ended = ticket?.status === "closed";
@@ -149,16 +203,32 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
 
   const needsEmail = !isAuthenticated && !ticketNumber;
 
-  /** Forgets this conversation on this device and opens an empty one. */
-  const resetToNewChat = () => {
-    setSessionId(supportSessionId(owner, true));
+  /** Shows a chat: a fresh one (no id) or an earlier one. The current chat is kept in "Your chats". */
+  const switchTo = (nextSessionId?: string) => {
+    if (ticket) keepSession(owner, sessionId);
+    setDrafts((current) => ({ ...current, [sessionId]: inputText }));
+    const next = nextSessionId ?? supportSessionId(owner, true);
+    if (nextSessionId) rememberCurrentSession(owner, nextSessionId);
+    setSessionId(next);
+    setInputText(drafts[next] ?? "");
     setTicket(null);
     setMessages([WELCOME]);
     setRating(0);
     setRatingComment("");
     setRatingSaved(false);
     setConfirming(null);
+    setChatList(null);
     setError(null);
+  };
+  const resetToNewChat = () => switchTo();
+
+  const openChatList = async () => {
+    if (ticket) keepSession(owner, sessionId);
+    setConfirming(null);
+    setChatList("loading");
+    const res = await supportApi.conversations(keptSessions(owner));
+    setChatList(res.ok && res.data ? res.data.conversations : []);
+    if (!res.ok) setError("We couldn't load your chats. Please try again.");
   };
 
   const endChat = async () => {
@@ -174,12 +244,6 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
     setConfirming(null);
     setError(null);
     return true;
-  };
-
-  const startNewChat = async () => {
-    // An open chat is ended first, so the team doesn't wait on it.
-    if (ticket && !ended && !(await endChat())) return;
-    resetToNewChat();
   };
 
   const submitRating = async () => {
@@ -250,6 +314,12 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
 
     const data = res.data;
     if (data.ticket) setTicket(data.ticket);
+    keepSession(owner, sessionId);
+    setDrafts((current) => {
+      const rest = { ...current };
+      delete rest[sessionId];
+      return rest;
+    });
     setMessages((prev) => {
       const next = prev.filter((m) => m.id !== localId && !m.failed);
       next.push(toChatMessage(data.userMessage));
@@ -296,13 +366,23 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
               End chat
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => (chatList ? setChatList(null) : void openChatList())}
+            className={cn("p-1 transition-colors cursor-pointer", chatList ? "text-white" : "text-white/70 hover:text-white")}
+            aria-label="Your chats"
+            aria-pressed={Boolean(chatList)}
+            title="Your chats"
+          >
+            <History className="h-4.5 w-4.5" />
+          </button>
           {ticket && (
             <button
               type="button"
-              onClick={() => (ended ? resetToNewChat() : setConfirming("new"))}
+              onClick={resetToNewChat}
               className="text-white/70 hover:text-white p-1 transition-colors cursor-pointer"
               aria-label="Start a new chat"
-              title="Start a new chat"
+              title="Start a new chat (this one stays in Your chats)"
             >
               <MessageSquarePlus className="h-4.5 w-4.5" />
             </button>
@@ -322,9 +402,7 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
       {confirming && (
         <div className="bg-paper border-b border-ink-faint px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0" role="alert">
           <p className="text-micro font-secondary text-ink">
-            {confirming === "end"
-              ? "End this chat? You can rate it, and start a new one any time."
-              : "Start a new chat? This ends the current one."}
+            End this chat? You can rate it, and start a new one any time.
           </p>
           <div className="flex gap-1.5 shrink-0">
             <Button
@@ -332,9 +410,9 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
               size="sm"
               className="h-7 px-2.5 text-micro"
               disabled={busy}
-              onClick={() => void (confirming === "end" ? endChat() : startNewChat())}
+              onClick={() => void endChat()}
             >
-              {confirming === "end" ? "End chat" : "New chat"}
+              End chat
             </Button>
             <Button type="button" size="sm" variant="outline" className="h-7 px-2.5 text-micro" onClick={() => setConfirming(null)}>
               Cancel
@@ -343,6 +421,68 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
         </div>
       )}
 
+      {chatList ? (
+        <div className="flex-1 min-h-0 overflow-y-auto bg-paper/70">
+          <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-ink-faint bg-surface">
+            <button
+              type="button"
+              onClick={() => setChatList(null)}
+              className="inline-flex items-center gap-1 text-xs text-ink/70 hover:text-ink"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back
+            </button>
+            <span className="text-xs font-semibold text-ink">Your chats</span>
+            <button type="button" onClick={resetToNewChat} className="text-xs font-semibold text-ink hover:text-accent-orange">
+              New chat
+            </button>
+          </div>
+          {chatList === "loading" ? (
+            <p className="p-4 text-xs text-ink/60">Loading your chats…</p>
+          ) : chatList.length === 0 ? (
+            <p className="p-4 text-xs text-ink/60">No earlier chats yet. Send a message and it will show here.</p>
+          ) : (
+            <ul className="divide-y divide-ink-faint">
+              {chatList.map((chat) => {
+                const current = chat.sessionId === sessionId;
+                const draft = drafts[chat.sessionId];
+                return (
+                  <li key={chat.sessionId}>
+                    <button
+                      type="button"
+                      onClick={() => (current ? setChatList(null) : switchTo(chat.sessionId))}
+                      className={cn("w-full text-left px-3.5 py-3 hover:bg-surface transition-colors", current && "bg-surface")}
+                    >
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-micro text-ink/60">
+                          {chat.ticketNumber}
+                          {current ? " · this chat" : ""}
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "px-1.5 py-0.5 font-mono text-micro rounded-ui",
+                              chat.status === "closed" ? "bg-ink/5 text-ink/50" : chat.status === "answered" ? "bg-trust/15 text-trust-strong" : "bg-accent-orange/10 text-accent-orange"
+                            )}
+                          >
+                            {chatStatusLabel(chat.status)}
+                          </span>
+                          <span className="font-mono text-micro text-ink/45">{shortDate(chat.updatedAt)}</span>
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-xs text-ink line-clamp-2">
+                        {chat.lastSender === "agent" ? "Support: " : "You: "}
+                        {chat.lastMessage || "…"}
+                      </span>
+                      {draft && <span className="mt-0.5 block text-micro text-accent-orange truncate">Unsent: {draft}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      ) : (
+      <>
       {/* Messages (the quick links scroll with them, so on short screens the
           header and the composer always stay visible) */}
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 bg-paper/70" aria-live="polite">
@@ -478,6 +618,8 @@ export function SupportChatWindow({ isOpen, onClose, owner, className }: Support
           <Link className="underline" href="/support">Help centre</Link>
         </p>
       </div>
+      )}
+      </>
       )}
     </div>
   );

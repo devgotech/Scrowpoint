@@ -108,6 +108,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"reset password", http.MethodPost, "/api/auth/reset-password", "{}", "", http.StatusBadRequest},
 		{"waitlist status", http.MethodGet, "/api/waitlist/status", "", "", http.StatusOK},
 		{"support messages", http.MethodGet, "/api/support/messages?sessionId=router-session-000000000001", "", "", http.StatusOK},
+		{"support chat list", http.MethodGet, "/api/support/conversations?sessionIds=router-session-000000000001", "", "", http.StatusOK},
 		{"support ticket", http.MethodPost, "/api/support/tickets", `{"sessionId":"router-session-000000000002","message":"help"}`, "", http.StatusCreated},
 		{"support inbox for admins", http.MethodGet, "/api/admin/support/tickets", "", adminToken, http.StatusOK},
 		{"support inbox closed to buyers", http.MethodGet, "/api/admin/support/tickets", "", buyerToken, http.StatusForbidden},

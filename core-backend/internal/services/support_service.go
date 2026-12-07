@@ -333,6 +333,97 @@ func supportAcknowledgement(ticket *db.SupportTicket) string {
 
 // ListTickets returns the staff inbox, newest activity first. status is one of
 // open, answered, closed or all ("" means open).
+// previewLocked returns the latest message a person wrote on this ticket (not
+// the automatic acknowledgement, an agent message with no staff id),
+// shortened, who wrote it, and how many messages the ticket has.
+func (s *SupportService) previewLocked(ticket *db.SupportTicket) (text, sender string, count int) {
+	for _, m := range s.messagesBySession[ticket.SessionID] {
+		if m.TicketID != ticket.TicketNumber {
+			continue
+		}
+		count++
+		if m.Sender == "agent" && m.StaffUserID == "" {
+			continue
+		}
+		text, sender = m.Text, m.Sender
+	}
+	if r := []rune(text); len(r) > supportPreviewLen {
+		text = string(r[:supportPreviewLen]) + "…"
+	}
+	return text, sender, count
+}
+
+// SupportConversation is one chat in a customer's list of chats.
+type SupportConversation struct {
+	SessionID    string     `json:"sessionId"`
+	TicketNumber string     `json:"ticketNumber"`
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+	ClosedAt     *time.Time `json:"closedAt,omitempty"`
+	LastMessage  string     `json:"lastMessage"`
+	LastSender   string     `json:"lastSender"`
+	Rating       int        `json:"rating,omitempty"`
+}
+
+// MaxCustomerConversations caps a customer's chat list and the session ids a
+// device may ask about.
+const MaxCustomerConversations = 20
+
+// CustomerConversations lists a customer's chats, newest first: every chat a
+// signed-in account started (on any device), plus the chats whose session ids
+// this device kept, where the viewer owns them (guests only see guest chats).
+func (s *SupportService) CustomerConversations(viewerUserID string, sessionIDs []string) []SupportConversation {
+	viewerUserID = strings.TrimSpace(viewerUserID)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	seen := map[string]bool{}
+	var tickets []*db.SupportTicket
+	add := func(t *db.SupportTicket) {
+		if t != nil && !seen[t.SessionID] && supportViewerOwns(t, viewerUserID) {
+			seen[t.SessionID] = true
+			tickets = append(tickets, t)
+		}
+	}
+	if viewerUserID != "" {
+		for _, t := range s.ticketsBySession {
+			if t.SignedIn && t.UserID == viewerUserID {
+				add(t)
+			}
+		}
+	}
+	for i, id := range sessionIDs {
+		if i >= MaxCustomerConversations {
+			break
+		}
+		if id = strings.TrimSpace(id); ValidSupportSessionID(id) {
+			add(s.ticketsBySession[id])
+		}
+	}
+
+	sort.Slice(tickets, func(i, j int) bool { return tickets[i].UpdatedAt.After(tickets[j].UpdatedAt) })
+	if len(tickets) > MaxCustomerConversations {
+		tickets = tickets[:MaxCustomerConversations]
+	}
+	out := make([]SupportConversation, 0, len(tickets))
+	for _, t := range tickets {
+		text, sender, _ := s.previewLocked(t)
+		out = append(out, SupportConversation{
+			SessionID:    t.SessionID,
+			TicketNumber: t.TicketNumber,
+			Status:       t.Status,
+			CreatedAt:    t.CreatedAt,
+			UpdatedAt:    t.UpdatedAt,
+			ClosedAt:     t.ClosedAt,
+			LastMessage:  text,
+			LastSender:   sender,
+			Rating:       t.Rating,
+		})
+	}
+	return out
+}
+
 func (s *SupportService) ListTickets(ctx context.Context, status string) []SupportTicketSummary {
 	status = strings.TrimSpace(status)
 	if status == "" {
@@ -349,22 +440,7 @@ func (s *SupportService) ListTickets(ctx context.Context, status string) []Suppo
 		}
 		summary := SupportTicketSummary{SupportTicket: *ticket}
 		summary.Activity = nil // the list stays light; the thread has the history
-		for _, m := range s.messagesBySession[ticket.SessionID] {
-			if m.TicketID != ticket.TicketNumber {
-				continue
-			}
-			summary.MessageCount++
-			// The preview shows the latest message a person wrote, not the
-			// automatic acknowledgement (an agent message with no staff id).
-			if m.Sender == "agent" && m.StaffUserID == "" {
-				continue
-			}
-			summary.LastMessage = m.Text
-			summary.LastSender = m.Sender
-		}
-		if r := []rune(summary.LastMessage); len(r) > supportPreviewLen {
-			summary.LastMessage = string(r[:supportPreviewLen]) + "…"
-		}
+		summary.LastMessage, summary.LastSender, summary.MessageCount = s.previewLocked(ticket)
 		if ticket.Status == SupportStatusOpen && ticket.WaitingSince != nil {
 			summary.CustomerWaited = int64(now.Sub(*ticket.WaitingSince).Seconds())
 		}

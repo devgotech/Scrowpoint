@@ -1,5 +1,6 @@
 "use client";
 
+import { homeHref } from "@/lib/launch-mode";
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -65,7 +66,7 @@ function MediatorInvitationForm() {
       <div className="w-full border-b border-ink-faint bg-surface py-3.5 px-4 sm:px-6">
         <div className="mx-auto max-w-md flex items-center justify-between">
           <Link
-            href="/"
+            href={homeHref()}
             className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.12em] text-ink/65 hover:text-accent-orange"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

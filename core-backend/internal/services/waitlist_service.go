@@ -415,6 +415,19 @@ func (s *WaitlistService) EntryByEmail(email string) (db.WaitlistEntry, bool) {
 	return *e, true
 }
 
+// HasUnusedInvite reports whether someone signing up with this email (and
+// invite code, which may be empty) holds a founding invite no account has
+// used yet: the code's, or the one sent to their email.
+func (s *WaitlistService) HasUnusedInvite(email, code string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	unused := func(e *db.WaitlistEntry) bool { return e != nil && e.InvitedAt != nil && e.AccountID == nil }
+	if code = strings.ToUpper(strings.TrimSpace(code)); code != "" && unused(s.entriesByCode[code]) {
+		return true
+	}
+	return unused(s.entriesByMail[strings.ToLower(strings.TrimSpace(email))])
+}
+
 // HasCode reports whether a referral code belongs to a waitlist sign-up.
 func (s *WaitlistService) HasCode(code string) bool {
 	_, ok := s.EntryByCode(code)

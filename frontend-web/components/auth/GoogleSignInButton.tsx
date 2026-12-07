@@ -81,6 +81,8 @@ export interface GoogleSignInButtonProps {
   /** Rendered when Google sign-in isn't configured or can't load. */
   fallback?: React.ReactNode;
   className?: string;
+  /** Told whether Google sign-in can be shown once that's known. */
+  onAvailabilityChange?: (available: boolean) => void;
 }
 
 export function GoogleSignInButton({
@@ -90,9 +92,13 @@ export function GoogleSignInButton({
   onError,
   fallback = null,
   className,
+  onAvailabilityChange,
 }: GoogleSignInButtonProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("loading");
+  useEffect(() => {
+    if (status !== "loading") onAvailabilityChange?.(status === "ready");
+  }, [status, onAvailabilityChange]);
 
   // Google keeps the callback from initialize(), so route through refs to
   // always call the latest handlers (e.g. after the terms box is ticked).
