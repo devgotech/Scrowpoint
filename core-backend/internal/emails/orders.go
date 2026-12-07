@@ -188,8 +188,13 @@ type OrderReceipt struct {
 	BuyerName string
 	Order     Order
 	Price      string
-	EscrowFee  string
-	PaymentFee string // optional: the card or transfer fee, when charged
+	EscrowFee  string // the fee before any discount or credit
+	// Discount is the founding or friend discount (e.g. "₦1,500"), with
+	// DiscountLabel naming it; Credit is the fee credit used. Both optional.
+	Discount      string
+	DiscountLabel string
+	Credit        string
+	PaymentFee    string // optional: the card or transfer fee, when charged
 	Total      string
 	PaidAt     time.Time // optional
 }
@@ -202,6 +207,16 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		rows = append(rows, Detail{Label: "Item", Value: e.Order.Item})
 	}
 	rows = append(rows, Detail{Label: "Price", Value: e.Price}, Detail{Label: "Escrow fee", Value: e.EscrowFee})
+	if e.Discount != "" {
+		label := e.DiscountLabel
+		if label == "" {
+			label = "Discount"
+		}
+		rows = append(rows, Detail{Label: label, Value: "−" + e.Discount})
+	}
+	if e.Credit != "" {
+		rows = append(rows, Detail{Label: "Fee credit", Value: "−" + e.Credit})
+	}
 	if e.PaymentFee != "" {
 		rows = append(rows, Detail{Label: "Payment fee", Value: e.PaymentFee})
 	}

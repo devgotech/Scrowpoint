@@ -105,6 +105,12 @@ func main() {
 		log.Println("[INFO] Sign-ups are invite-only (set SIGNUP_MODE=open to allow anyone)")
 	}
 	supportService := services.NewSupportService()
+	foundingService := services.NewFoundingService(authService, waitlistService)
+
+	// Fee rewards: founding and friend discounts and credit in every fee
+	// quote, and the ledger of fee credit earned through referrals.
+	rewardService := services.NewRewardService(authService, orderService, foundingService, kycService, paymentService)
+	orderService.SetPricer(rewardService)
 
 	// Email log: per-category send counts and recent sends (masked), persisted
 	// with the other state and readable at GET /api/admin/email-stats.
@@ -117,12 +123,14 @@ func main() {
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
 	kycService.SetEvents(events)
+	rewardService.SetEvents(events)
 	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
 		WithInApp(notificationService).
 		WithReviewInbox(complianceInbox()).
 		Handle)
 	persistentServices := services.PersistentServices{
 		EmailLog:      emailLog,
+		Rewards:       rewardService,
 		Auth:          authService,
 		Listings:      listingService,
 		Orders:        orderService,
@@ -238,7 +246,7 @@ func main() {
 	notificationHandler := handlers.NewNotificationHandler(notificationService)
 	waitlistHandler := handlers.NewWaitlistHandler(waitlistService).
 		WithMailer(authHandler).
-		WithAccounts(services.NewFoundingService(authService, waitlistService))
+		WithAccounts(foundingService)
 	supportHandler := handlers.NewSupportHandler(supportService).WithMailer(authHandler)
 
 	router := api.NewRouter(
@@ -260,6 +268,7 @@ func main() {
 		WithEmail(authHandler.DeliverEmail).
 		WithEmailLog(emailLog))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
+	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	persistingRouter := services.PersistingHandler(router, persistState)
 
 	cronInterval := 30 * time.Second
@@ -276,6 +285,9 @@ func main() {
 	// Fallback for Smile ID results whose callback never arrived: ask Smile ID
 	// directly for submitted jobs still waiting after a couple of minutes.
 	go kycService.RunSmileIDReconciler(ctx, time.Minute, persistState)
+	// Returns held credit, expires old credit and rewards referrers once a
+	// friend's first purchase completes.
+	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{

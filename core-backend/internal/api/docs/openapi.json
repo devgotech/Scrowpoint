@@ -5723,6 +5723,150 @@
         },
         "description": "Admins see every agent; support agents see only their own ratings."
       }
+    },
+    "/api/credits/me": {
+      "get": {
+        "tags": [
+          "Waitlist"
+        ],
+        "summary": "The signed-in account's fee credit",
+        "operationId": "myCredit",
+        "description": "Fee credit earned when friends you invited finish their first purchase. It comes off the escrow fee on your next purchases automatically and runs out 6 months after it was earned.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "balance, nextExpiry, nextExpiryAmount, rewardedFriends, rewardCap and the ledger entries (earn, spend, return, expire, cancel)"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/credits": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "A user's fee credit balance and ledger",
+        "operationId": "adminUserCredit",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Same shape as GET /api/credits/me"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/credits/cancel": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Cancel a user's unused fee credit",
+        "operationId": "adminCancelCredit",
+        "description": "For fraud. Each unused credit lot gets a cancel entry with the reason and the admin who cancelled it. A reason of at least 5 characters is required (400).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "cancelled (amount) and the new balance"
+          },
+          "400": {
+            "description": "No reason given"
+          }
+        }
+      }
+    },
+    "/api/admin/rewards/summary": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Monthly rewards budget check",
+        "operationId": "adminRewardsSummary",
+        "description": "Founding waivers, friend discounts and fee credit used on orders completed in the month, against the escrow fees collected. overBudget is true when rewards are more than 30% of fees before rewards.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "YYYY-MM; default this month (UTC)",
+            "schema": {
+              "type": "string",
+              "example": "2026-12"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
+          }
+        }
+      }
     }
   }
 }

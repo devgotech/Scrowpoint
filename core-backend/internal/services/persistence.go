@@ -30,6 +30,8 @@ type PersistentServices struct {
 	Support       *SupportService
 	// EmailLog is optional (nil in tests that don't need it).
 	EmailLog *EmailLog
+	// Rewards is optional too: the fee credit ledger.
+	Rewards *RewardService
 }
 
 type authState struct {
@@ -215,6 +217,11 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 
 	if s.EmailLog != nil {
 		if err := collect("email_log", s.EmailLog.exportState()); err != nil {
+			return nil, err
+		}
+	}
+	if s.Rewards != nil {
+		if err := collect("rewards", s.Rewards.exportState()); err != nil {
 			return nil, err
 		}
 	}
@@ -424,6 +431,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 			return err
 		}
 		s.EmailLog.restoreState(emailLog)
+	}
+	if s.Rewards != nil {
+		var rewards rewardState
+		if err := restore("rewards", &rewards); err != nil {
+			return err
+		}
+		s.Rewards.restoreState(rewards)
 	}
 
 	return nil

@@ -539,6 +539,11 @@ export interface BackendOrderDTO {
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
+  /** Rewards fixed when the order was made: platformFee is after them. */
+  feeBeforeDiscount?: number;
+  feeDiscount?: number;
+  feeDiscountKind?: FeeDiscountKind;
+  feeCreditUsed?: number;
   currency?: string;
   trackingNumber?: string;
   trackingCarrier?: string;
@@ -573,7 +578,28 @@ export interface EscrowLedgerEntryDTO {
   created_at: string;
 }
 
+export type FeeDiscountKind = "founding" | "referral";
+
+/** What a buyer pays, in naira (GET /api/orders/{listingId or orderId}/quote). */
+export interface EscrowQuoteDTO {
+  itemPrice: number;
+  feeTierRate: number;
+  /** The escrow fee after any discount and fee credit. */
+  platformFee: number;
+  gatewayFee: number;
+  totalDue: number;
+  currency: string;
+  feeBeforeDiscount: number;
+  discount?: number;
+  discountKind?: FeeDiscountKind;
+  creditUsed?: number;
+}
+
 export const ordersApi = {
+  /** The price for this buyer of a listing (or of an existing order), with rewards. */
+  quote: (listingOrOrderId: string) =>
+    apiFetch<EscrowQuoteDTO>(`/api/orders/${encodeURIComponent(listingOrOrderId)}/quote`, { cache: "no-store" }),
+
   create: (payload: {
     listingId: string;
     fulfillmentMethod: "shipping" | "local_handoff";
@@ -1358,8 +1384,31 @@ export interface ReferralStatusDTO {
   referred: boolean;
 }
 
+/** One line of the fee credit ledger. amount is signed, in naira. */
+export interface CreditEntryDTO {
+  id: string;
+  kind: "earn" | "spend" | "return" | "expire" | "cancel";
+  amount: number;
+  expiresAt?: string;
+  orderId?: string;
+  reason: string;
+  createdAt: string;
+}
+
+/** The signed-in account's fee credit (GET /api/credits/me). */
+export interface CreditBalanceDTO {
+  balance: number;
+  nextExpiry?: string;
+  nextExpiryAmount?: number;
+  rewardedFriends: number;
+  rewardCap: number;
+  entries: CreditEntryDTO[];
+}
+
 export const referralApi = {
   status: () => apiFetch<ReferralStatusDTO>("/api/referrals/me", { cache: "no-store" }),
+
+  credit: () => apiFetch<CreditBalanceDTO>("/api/credits/me", { cache: "no-store" }),
 
   /** Sends the codes kept from the link the person arrived with (?invite=, ?ref=). */
   claim: (codes: { invite?: string; ref?: string }) =>

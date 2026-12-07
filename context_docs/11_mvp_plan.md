@@ -20,7 +20,7 @@ Goal: a page we can share publicly, with honest numbers and a confirmation email
 | W3 | Send the "You're on the waitlist" email | Done | The template exists; nothing sends it. |
 | W4 | Admin view and CSV export of the waitlist | Done | No way to see who signed up. |
 | W5 | Redesign the waitlist page: less text, anatomy illustrations | Done | Hero, problem, FAQ and call to action with two animated figures. Plan: `12_waitlist_redesign.md`. |
-| W6 | Referral and founding-cohort rewards and emails | Missing | Templates only. Rules agreed 7 Dec: `14_referral_rewards.md`. Build before inviting the first group. |
+| W6 | Referral and founding-cohort rewards and emails | Built (not live) | Part 1 (invites, invite links) on dev. Part 2 (discounts, fee credit, referral reward and email) on `feat/w6-rewards`. Rules: `14_referral_rewards.md`. Ship before inviting the first group. |
 
 ## Milestone 1: The money flow works for real
 

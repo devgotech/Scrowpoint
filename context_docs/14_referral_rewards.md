@@ -98,9 +98,23 @@ invite link and badge. Decided while building it:
 - Referrers who only sell get nothing usable for MVP.
 - No milestone bonus yet.
 
-Part 2 (items 3 to 5, the fee quote, credit ledger and reward trigger, and the
-`ReferralReward` email) waits for the delivery and release work (M1/M2) to land,
-because it changes the same order code.
+Part 2 (items 3 to 5, the fee quote, credit ledger, reward trigger and the
+`ReferralReward` email, and the website lines) is built on `feat/w6-rewards`.
+Decided while building it:
+- The discount and credit are fixed on the order when it's created. An unpaid
+  order holds them for 24 hours; after that it can't be paid, its credit comes
+  back, and the next checkout counts as the first purchase again. A refunded
+  order also gives its credit back and doesn't use up the first purchase.
+- Credit is used soonest expiry first. Unused credit is written off as an
+  `expire` entry 6 months after it was earned.
+- The reward is paid by a sweep every 30 seconds, not inside the release, so a
+  friend who verifies their ID after their trade still earns the referrer the
+  credit. A purchase released by a mediator after a dispute doesn't count.
+- "Same ID" means the same ID number: it is stored as a keyed hash
+  (`IDENTITY_HASH_KEY`, else `JWT_SECRET`) on each check and compared across accounts.
+- `GET /api/admin/rewards/summary?month=` reports the budget rule in section 4.
+  There is no admin screen yet; credit is cancelled with
+  `POST /api/admin/users/{id}/credits/cancel`.
 
 **Don't send founding invites until part 2 is live:** the invite email promises
 the fee-free first purchase.

@@ -35,10 +35,12 @@ func (h *OrderHandler) GetOrderQuote(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
-	quote, err := h.orderService.GetQuoteForListing(r.Context(), targetID)
+	// An order keeps the fee it was priced at; a listing is priced for this
+	// buyer, with any founding or friend discount and their fee credit.
+	quote, err := h.orderService.QuoteForBuyer(r.Context(), targetID, userID)
 	if err != nil {
 		if order, oErr := h.orderService.GetOrderByID(r.Context(), targetID, userID); oErr == nil {
-			quote, err = h.orderService.GetQuote(r.Context(), order.ItemPrice, order.Currency)
+			quote, err = services.OrderQuote(*order), nil
 		}
 	}
 

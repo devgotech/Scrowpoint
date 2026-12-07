@@ -345,22 +345,30 @@ type ListingMedia struct {
 }
 
 type Order struct {
-	ID                  uuid.UUID         `json:"id" db:"id"`
-	ListingID           uuid.UUID         `json:"listingId" db:"listing_id"`
-	BuyerID             uuid.UUID         `json:"buyerId" db:"buyer_id"`
-	FulfillmentMethod   FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
-	EscrowState         EscrowState       `json:"escrowState" db:"escrow_state"`
-	ItemPrice           float64           `json:"itemPrice" db:"item_price"`
-	PlatformFee         float64           `json:"platformFee" db:"platform_fee"`
-	GatewayFee          float64           `json:"gatewayFee" db:"gateway_fee"`
-	TotalAmount         float64           `json:"totalAmount" db:"total_amount"`
-	Currency            string            `json:"currency" db:"currency"`
-	InspectionExpiresAt *time.Time        `json:"inspectionExpiresAt,omitempty" db:"inspection_expires_at"`
-	ShippingLabelURL    string            `json:"shippingLabelUrl,omitempty" db:"shipping_label_url"`
-	TrackingNumber      string            `json:"trackingNumber,omitempty" db:"tracking_number"`
-	TrackingCarrier     string            `json:"trackingCarrier,omitempty" db:"tracking_carrier"`
-	DeliveredAt         *time.Time        `json:"deliveredAt,omitempty" db:"delivered_at"`
-	CompletedAt         *time.Time        `json:"completedAt,omitempty" db:"completed_at"`
+	ID                uuid.UUID         `json:"id" db:"id"`
+	ListingID         uuid.UUID         `json:"listingId" db:"listing_id"`
+	BuyerID           uuid.UUID         `json:"buyerId" db:"buyer_id"`
+	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
+	EscrowState       EscrowState       `json:"escrowState" db:"escrow_state"`
+	ItemPrice         float64           `json:"itemPrice" db:"item_price"`
+	// PlatformFee is the escrow fee the buyer pays: FeeBeforeDiscount less
+	// FeeDiscount and FeeCreditUsed.
+	PlatformFee float64 `json:"platformFee" db:"platform_fee"`
+	GatewayFee  float64 `json:"gatewayFee" db:"gateway_fee"`
+	TotalAmount float64 `json:"totalAmount" db:"total_amount"`
+	Currency    string  `json:"currency" db:"currency"`
+	// Rewards (W6), fixed when the order is created. FeeDiscountKind is
+	// "founding" (first purchase fee-free) or "referral" (friend's 50% off).
+	FeeBeforeDiscount   float64    `json:"feeBeforeDiscount,omitempty" db:"fee_before_discount"`
+	FeeDiscount         float64    `json:"feeDiscount,omitempty" db:"fee_discount"`
+	FeeDiscountKind     string     `json:"feeDiscountKind,omitempty" db:"fee_discount_kind"`
+	FeeCreditUsed       float64    `json:"feeCreditUsed,omitempty" db:"fee_credit_used"`
+	InspectionExpiresAt *time.Time `json:"inspectionExpiresAt,omitempty" db:"inspection_expires_at"`
+	ShippingLabelURL    string     `json:"shippingLabelUrl,omitempty" db:"shipping_label_url"`
+	TrackingNumber      string     `json:"trackingNumber,omitempty" db:"tracking_number"`
+	TrackingCarrier     string     `json:"trackingCarrier,omitempty" db:"tracking_carrier"`
+	DeliveredAt         *time.Time `json:"deliveredAt,omitempty" db:"delivered_at"`
+	CompletedAt         *time.Time `json:"completedAt,omitempty" db:"completed_at"`
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
@@ -597,11 +605,21 @@ type SupportMessage struct {
 type EscrowQuote struct {
 	ItemPrice   float64 `json:"itemPrice"`
 	FeeTierRate float64 `json:"feeTierRate"`
+	// PlatformFee is what the buyer pays after any discount and credit.
 	PlatformFee float64 `json:"platformFee"`
 	GatewayFee  float64 `json:"gatewayFee"`
 	TotalDue    float64 `json:"totalDue"`
 	Currency    string  `json:"currency"`
+	// Rewards for this buyer (zero when none): the fee before them, the
+	// founding or friend discount, and fee credit applied.
+	FeeBeforeDiscount float64 `json:"feeBeforeDiscount"`
+	Discount          float64 `json:"discount,omitempty"`
+	DiscountKind      string  `json:"discountKind,omitempty"`
+	CreditUsed        float64 `json:"creditUsed,omitempty"`
 }
+
+// RoundToKobo rounds a naira amount to 2 decimal places.
+func RoundToKobo(v float64) float64 { return roundToCent(v) }
 
 func CalculateEscrowQuote(price float64, currency string) (EscrowQuote, error) {
 	if price <= 0 {
@@ -626,12 +644,13 @@ func CalculateEscrowQuote(price float64, currency string) (EscrowQuote, error) {
 	totalDue := roundToCent(price + platformFee)
 
 	return EscrowQuote{
-		ItemPrice:   price,
-		FeeTierRate: feeRate,
-		PlatformFee: platformFee,
-		GatewayFee:  0.0,
-		TotalDue:    totalDue,
-		Currency:    currency,
+		ItemPrice:         price,
+		FeeTierRate:       feeRate,
+		PlatformFee:       platformFee,
+		FeeBeforeDiscount: platformFee,
+		GatewayFee:        0.0,
+		TotalDue:          totalDue,
+		Currency:          currency,
 	}, nil
 }
 

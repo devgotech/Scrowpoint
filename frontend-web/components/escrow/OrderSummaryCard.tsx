@@ -22,7 +22,14 @@ export interface EscrowOrderData {
   gadgetImage: string;
   condition: string;
   amount: number;
+  /** The escrow fee the buyer pays, after any discount and fee credit. */
   escrowFee: number;
+  /** The escrow fee before rewards, when a discount or credit applies. */
+  feeBeforeDiscount?: number;
+  feeDiscount?: number;
+  feeDiscountKind?: "founding" | "referral";
+  feeCreditUsed?: number;
+  /** The card or transfer processing fee (0 when none). */
   logisticsFee: number;
   totalDeposit: number;
   buyerName: string;
@@ -36,10 +43,12 @@ export interface EscrowOrderData {
 export interface OrderSummaryCardProps {
   order: EscrowOrderData;
   className?: string;
+  /** Open the fee breakdown at first (e.g. to show a discount at checkout). */
+  defaultExpanded?: boolean;
 }
 
-export function OrderSummaryCard({ order, className }: OrderSummaryCardProps) {
-  const [isExpanded, setIsExpanded] = useState(false);
+export function OrderSummaryCard({ order, className, defaultExpanded = false }: OrderSummaryCardProps) {
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const [copied, setCopied] = useState(false);
 
   const handleCopyOrderId = () => {
@@ -180,12 +189,28 @@ export function OrderSummaryCard({ order, className }: OrderSummaryCardProps) {
             </div>
             <div className="flex justify-between text-ink/65">
               <span>Escrow Fee (Protected)</span>
-              <span className="font-mono text-ink">₦{(order.escrowFee).toLocaleString()}</span>
+              <span className="font-mono text-ink">
+                ₦{(order.feeBeforeDiscount ?? order.escrowFee).toLocaleString()}
+              </span>
             </div>
-            <div className="flex justify-between text-ink/65">
-              <span>Payment Processing</span>
-              <span className="font-mono text-ink">₦{(order.logisticsFee).toLocaleString()}</span>
-            </div>
+            {(order.feeDiscount ?? 0) > 0 && (
+              <div className="flex justify-between text-trust-strong">
+                <span>{order.feeDiscountKind === "founding" ? "Founding member discount" : "Friend discount"}</span>
+                <span className="font-mono">−₦{(order.feeDiscount ?? 0).toLocaleString()}</span>
+              </div>
+            )}
+            {(order.feeCreditUsed ?? 0) > 0 && (
+              <div className="flex justify-between text-trust-strong">
+                <span>Fee credit</span>
+                <span className="font-mono">−₦{(order.feeCreditUsed ?? 0).toLocaleString()}</span>
+              </div>
+            )}
+            {order.logisticsFee > 0 && (
+              <div className="flex justify-between text-ink/65">
+                <span>Payment Processing</span>
+                <span className="font-mono text-ink">₦{(order.logisticsFee).toLocaleString()}</span>
+              </div>
+            )}
             <div className="flex justify-between pt-2 border-t border-ink-faint font-bold text-ink">
               <span>Buyer Total Deposit</span>
               <span className="font-mono">₦{(order.totalDeposit).toLocaleString()}</span>

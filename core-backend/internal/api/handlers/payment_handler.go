@@ -46,6 +46,10 @@ func (h *PaymentHandler) InitializePaystack(w http.ResponseWriter, r *http.Reque
 
 	res, err := h.paymentService.InitializePaystackTransaction(r.Context(), req.OrderID, buyerID)
 	if err != nil {
+		if errors.Is(err, services.ErrCheckoutExpired) {
+			JSONError(w, http.StatusConflict, err.Error())
+			return
+		}
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
