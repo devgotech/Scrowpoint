@@ -61,30 +61,46 @@ func (e PayoutSent) Build(links Links) (string, Content) {
 	}
 }
 
-// PayoutFailed says the bank returned the money.
+// PayoutFailed says an order's payout couldn't be sent, or the bank didn't
+// accept it, and what the seller can do. The money is safe and is sent again
+// once the cause is fixed.
 type PayoutFailed struct {
 	payments
 	UserName string
 	Amount   string
-	Account  string
+	Account  string // optional: the account it was sent to
+	Order    string // optional: the order reference, e.g. "#3F2A9C1B"
 	Reason   string
+	// Held: it hasn't been sent yet (no usable account, identity not
+	// verified...), rather than refused by the bank.
+	Held bool
 }
 
 func (PayoutFailed) Name() string { return "payout_failed" }
 
 func (e PayoutFailed) Build(links Links) (string, Content) {
-	rows := []Detail{{Label: "Amount", Value: e.Amount}, {Label: "To", Value: e.Account}}
-	if e.Reason != "" {
-		rows = append(rows, Detail{Label: "Reason", Value: e.Reason})
+	rows := []Detail{{Label: "Amount", Value: e.Amount}}
+	if e.Order != "" {
+		rows = append(rows, Detail{Label: "Order", Value: e.Order})
 	}
-	return "Your payout didn't go through", Content{
-		Preheader:  "The money is back in your Scrowpoint balance.",
-		Heading:    "Your payout didn't go through",
+	if e.Account != "" {
+		rows = append(rows, Detail{Label: "To", Value: e.Account})
+	}
+	if e.Reason != "" {
+		rows = append(rows, Detail{Label: "What to do", Value: e.Reason})
+	}
+	subject, lead := "Your payout didn't go through", "Your bank didn't accept the payout. The money is safe with us."
+	if e.Held {
+		subject, lead = "We can't send your payout yet", "Your buyer's payment has been released to you, but we can't send it to your bank yet. The money is safe with us."
+	}
+	return subject, Content{
+		Preheader:  lead,
+		Heading:    subject,
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"Your bank didn't accept the payout, so the money is back in your Scrowpoint balance. Nothing is lost."},
+		Paragraphs: []string{lead},
 		Details:    rows,
 		Action:     wallet(links),
-		After:      []string{"Check your bank details in the wallet, then try again. Reply to this email if it keeps failing."},
+		After:      []string{"We send it automatically as soon as this is sorted. Reply to this email if you need help."},
 	}
 }
 
@@ -94,6 +110,10 @@ type RefundIssued struct {
 	UserName string
 	Order    Order
 	Refund   string
+	// FeeRefunded: the escrow fee came back too. Partial: the item price was
+	// split with the seller.
+	FeeRefunded bool
+	Partial     bool
 }
 
 func (RefundIssued) Name() string { return "refund_issued" }
@@ -103,11 +123,28 @@ func (e RefundIssued) Build(links Links) (string, Content) {
 		Preheader:  e.Refund + " is on its way back to you.",
 		Heading:    "Your refund is on its way",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"We've refunded the price of " + e.Order.itemOr("this order") + " to the way you paid. Card refunds can take a few working days to show."},
+		Paragraphs: []string{refundLead(e), "It goes back to the card or bank account you paid with. Card refunds can take 5 to 10 working days to show."},
 		Details:    append([]Detail{{Label: "Refund", Value: e.Refund}}, e.Order.details()...),
 		Action:     e.Order.room(links),
-		Note:       "The escrow fee isn't refunded.",
+		Note:       refundNote(e),
 	}
+}
+
+func refundLead(e RefundIssued) string {
+	switch {
+	case e.Partial:
+		return "The mediator split the price of " + e.Order.itemOr("this order") + " with the seller. We're refunding your share."
+	case e.FeeRefunded:
+		return "We're refunding everything you paid for " + e.Order.itemOr("this order") + "."
+	}
+	return "We're refunding the price of " + e.Order.itemOr("this order") + "."
+}
+
+func refundNote(e RefundIssued) string {
+	if e.FeeRefunded {
+		return "The escrow fee is included."
+	}
+	return "The escrow fee isn't refunded."
 }
 
 // PayoutAccountHeld says a new payout account needs checking.

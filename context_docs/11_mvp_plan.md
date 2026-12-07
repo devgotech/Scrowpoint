@@ -30,8 +30,10 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 |---|---|---|---|
 | M1 | Buyer confirms receipt | Broken | Website calls `/api/orders/{id}/confirm`, which doesn't exist; it then shows "completed" anyway with a fixed code. Inspection window and auto-release never start. |
 | M2 | Mark delivered so the inspection window starts | Broken | `deliver` exists in the API, never called by the website. |
-| M3 | Real payouts to sellers (Paystack transfers) | Stub | Payouts are marked "Completed" with a made-up reference; no money moves. |
-| M4 | Real refunds to buyers (Paystack refunds) | Partial | Dispute refunds and 50/50 splits only update the ledger. |
+| M3 | Real payouts to sellers (Paystack transfers) | Built (not live) | Each released order is sent to the seller's verified bank account automatically, on `feat/m3-m4-money`. Needs the live Paystack setup below before real money moves. |
+| M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and 50/50 splits go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
+
+Paystack setup before M3 and M4 go live: settle payments to the Paystack balance (not straight to our bank), so there is money to transfer from; ask Paystack to enable transfers through the API; turn off the OTP for transfers (Settings > Preferences), or every payout waits for a code; point the live webhook at `/api/webhooks/paystack` (it now also handles `transfer.*` and `refund.*`). Sellers who added a bank account before this change must add it again so Paystack has a transfer recipient for it.
 | M5 | Escrow room shows the real order | Partial | Title, photo, price, names and the countdown are hard-coded. |
 | M6 | Seller dashboard shows real orders | Broken | Response-shape mismatch, so it always shows sample orders. |
 | M7 | Marketplace and listing page show only real listings | Partial | Mock gadgets are mixed in; unknown listing ids show a fake iPhone. |

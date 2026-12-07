@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -117,10 +118,15 @@ type PaymentService struct {
 	payments        map[string]*db.Payment
 	paymentMethods  map[uuid.UUID][]*db.SavedPaymentMethod
 	payouts         map[uuid.UUID][]*db.Payout
-	escrowService   *EscrowService
-	orderService    *OrderService
-	authService     *AuthService
-	events          *Events
+	// refunds are Paystack refunds to buyers, by refund ID.
+	refunds map[uuid.UUID]*db.Refund
+	// recipientCodes are Paystack transfer recipients, by payout account ID.
+	// Kept here, not on the account, so they never reach an API response.
+	recipientCodes map[uuid.UUID]string
+	escrowService  *EscrowService
+	orderService   *OrderService
+	authService    *AuthService
+	events         *Events
 }
 
 // SetEvents makes the service report payout events (for customer emails).
@@ -154,6 +160,8 @@ func NewPaymentService(
 		payments:        make(map[string]*db.Payment),
 		paymentMethods:  make(map[uuid.UUID][]*db.SavedPaymentMethod),
 		payouts:         make(map[uuid.UUID][]*db.Payout),
+		refunds:         make(map[uuid.UUID]*db.Refund),
+		recipientCodes:  make(map[uuid.UUID]string),
 		escrowService:   escrowService,
 		orderService:    orderService,
 		authService:     authService,
@@ -295,6 +303,12 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 	var event PaystackWebhookPayload
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return errors.New("invalid webhook payload JSON")
+	}
+	if handled, err := s.handleMoneyWebhook(payload); handled {
+		return err
+	}
+	if event.Event != "charge.success" && event.Event != "charge.failed" {
+		return nil // other events need nothing from us
 	}
 
 	s.mu.RLock()
@@ -463,42 +477,41 @@ func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, method
 	return errors.New("payment method not found")
 }
 
+// calculateEarningsSummaryLocked: PendingBalance is money still in escrow,
+// AvailableBalance is money owed from settled orders that hasn't reached the
+// seller's bank yet (queued, being sent, held or failed), and TotalPaidOut is
+// what has. The caller holds s.mu.
 func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, sellerID uuid.UUID) *EarningsSummaryDTO {
-	var available float64 = 0.0
-	var pending float64 = 0.0
-
-	for _, o := range orders {
-		switch o.EscrowState {
-		case db.EscrowStateCompleted, db.EscrowStateReleasedManual:
-			available += o.ItemPrice
-		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod:
-			pending += o.ItemPrice
-		}
-	}
-
-	payoutList := s.payouts[sellerID]
-	var totalPaidOut float64 = 0.0
-	for _, p := range payoutList {
+	paid := map[uuid.UUID]bool{}
+	totalPaidOut := 0.0
+	for _, p := range s.payouts[sellerID] {
 		if p.Status == db.PayoutStatusCompleted {
 			totalPaidOut += p.Amount
+			if p.OrderID != nil {
+				paid[*p.OrderID] = true
+			}
 		}
 	}
-
-	netAvailable := available - totalPaidOut
-	if netAvailable < 0 {
-		netAvailable = 0
+	owed, pending := 0.0, 0.0
+	for _, o := range orders {
+		switch o.EscrowState {
+		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod, db.EscrowStateDisputed:
+			pending += o.ItemPrice
+		}
+		if o.SellerPayoutAmount > 0 && !paid[o.ID] {
+			owed += o.SellerPayoutAmount
+		}
 	}
-
 	return &EarningsSummaryDTO{
-		AvailableBalance: netAvailable,
-		PendingBalance:   pending,
-		TotalPaidOut:     totalPaidOut,
+		AvailableBalance: db.RoundToKobo(owed),
+		PendingBalance:   db.RoundToKobo(pending),
+		TotalPaidOut:     db.RoundToKobo(totalPaidOut),
 		Currency:         "NGN",
 	}
 }
 
 func (s *PaymentService) GetSellerEarningsSummary(ctx context.Context, sellerID uuid.UUID) (*EarningsSummaryDTO, error) {
-	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 100)
+	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 1000)
 	if err != nil {
 		return nil, err
 	}
@@ -508,85 +521,21 @@ func (s *PaymentService) GetSellerEarningsSummary(ctx context.Context, sellerID 
 	return s.calculateEarningsSummaryLocked(orders, sellerID), nil
 }
 
-func (s *PaymentService) RequestPayout(ctx context.Context, sellerID uuid.UUID, in PayoutRequestInput) (*db.Payout, error) {
-	if in.Amount <= 0 {
-		return nil, errors.New("payout amount must be greater than zero")
-	}
-
-	seller, err := s.authService.GetUserByID(ctx, sellerID)
-	if err != nil {
-		return nil, err
-	}
-	if seller.KYCStatus != db.KYCApproved {
-		return nil, ErrPayoutKYCRequired
-	}
-	if s.authService.PayoutRecoveryHold(sellerID) != nil {
-		return nil, ErrPayoutRecoveryHold
-	}
-	if err := s.authService.RequireSecondFactor(sellerID, in.TwoFactorCode); err != nil {
-		return nil, err
-	}
-
-	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 100)
-	if err != nil {
-		return nil, err
-	}
-
-	// SEC-04 Hardening: Atomically check available balance and write payout under exclusive lock.
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	var method *db.SavedPaymentMethod
-	for _, m := range s.paymentMethods[sellerID] {
-		if m.ID == in.PaymentMethodID && m.DeletedAt == nil {
-			method = m
-			break
-		}
-	}
-	if method == nil || method.Type != db.PaymentMethodTypeBank {
-		return nil, ErrPayoutAccountNotFound
-	}
-	if !payoutAccountUsable(method) {
-		return nil, ErrPayoutAccountNotReady
-	}
-
-	summary := s.calculateEarningsSummaryLocked(orders, sellerID)
-	if in.Amount > summary.AvailableBalance {
-		return nil, fmt.Errorf("insufficient available balance: requested %.2f NGN, available %.2f NGN", in.Amount, summary.AvailableBalance)
-	}
-
-	now := time.Now()
-	reference := fmt.Sprintf("BH-PAYOUT-%s-%d", sellerID.String()[:8], time.Now().Unix())
-	transferCode := fmt.Sprintf("TRF_%s", uuid.New().String()[:12])
-
-	payout := &db.Payout{
-		ID:                  uuid.New(),
-		SellerID:            sellerID,
-		Amount:              in.Amount,
-		Currency:            "NGN",
-		PaymentMethodID:     &in.PaymentMethodID,
-		Status:              db.PayoutStatusCompleted,
-		Reference:           reference,
-		GatewayTransferCode: transferCode,
-		CreatedAt:           now,
-		UpdatedAt:           now,
-	}
-
-	s.payouts[sellerID] = append(s.payouts[sellerID], payout)
-	paid, account := *payout, *method
-	s.events.emit(Event{Kind: EventPayoutSent, Payout: &paid, Account: &account})
-	return payout, nil
+// RequestPayout was the seller's "withdraw" button. Payouts are now sent per
+// order automatically (see payouts.go), so there is nothing to withdraw.
+func (s *PaymentService) RequestPayout(_ context.Context, _ uuid.UUID, _ PayoutRequestInput) (*db.Payout, error) {
+	return nil, ErrPayoutsAutomatic
 }
 
 func (s *PaymentService) GetPayoutHistory(ctx context.Context, sellerID uuid.UUID) ([]db.Payout, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	pList := s.payouts[sellerID]
-	var out []db.Payout
-	for _, p := range pList {
+	out := []db.Payout{}
+	for _, p := range s.payouts[sellerID] {
 		out = append(out, *p)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
 	return out, nil
 }
 

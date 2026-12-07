@@ -6,13 +6,13 @@ import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Plus, ShieldCheck, XCirc
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { BalanceCard } from "@/components/seller/BalanceCard";
-import { TransactionHistoryLedger } from "@/components/seller/TransactionHistoryLedger";
 import {
   apiFetch,
   authApi,
   payoutAccountsApi,
   paymentsApi,
   type PayoutAccountDTO,
+  type PayoutDTO,
 } from "@/lib/api";
 
 /**
@@ -48,18 +48,30 @@ const MATCH_LABELS: Record<string, { label: string; tone: string; icon: React.Re
   review: { label: "Name doesn't match — waiting for review", tone: "text-state-warning-strong", icon: <Clock className="h-3.5 w-3.5" /> },
   rejected: { label: "Rejected — use an account in your name", tone: "text-state-error-strong", icon: <XCircle className="h-3.5 w-3.5" /> },
 };
-const usable = (a: PayoutAccountDTO) => a.nameMatchStatus === "matched" || a.nameMatchStatus === "approved";
 const naira = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(n);
+
+// What each payout status means for the seller.
+const PAYOUT_LABELS: Record<PayoutDTO["status"], { label: string; tone: string }> = {
+  completed: { label: "Paid", tone: "text-trust-strong bg-trust/15 border-trust/30" },
+  processing: { label: "Sending", tone: "text-ink/75 bg-surface-muted border-ink-faint" },
+  pending: { label: "Sending soon", tone: "text-ink/75 bg-surface-muted border-ink-faint" },
+  held: { label: "Waiting on you", tone: "text-state-warning-strong bg-state-warning/15 border-state-warning/40" },
+  failed: { label: "Didn't go through", tone: "text-state-error-strong bg-state-error/10 border-state-error/30" },
+};
+const shortOrder = (id?: string) => (id ? `#${id.slice(0, 8).toUpperCase()}` : "");
+const when = (iso?: string) =>
+  iso ? new Date(iso).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "";
 
 export default function SellerWalletPage({
   onBackToDashboard,
 }: SellerWalletPageProps) {
   const [accounts, setAccounts] = useState<PayoutAccountDTO[]>([]);
-  const [available, setAvailable] = useState(0);
+  const [payouts, setPayouts] = useState<PayoutDTO[] | null>(null);
+  const [owed, setOwed] = useState(0);
   const [pending, setPending] = useState(0);
+  const [paidOut, setPaidOut] = useState(0);
   const [kycApproved, setKycApproved] = useState<boolean | null>(null);
-  const [twoFactorOn, setTwoFactorOn] = useState(false);
   // Set for 72 hours after a lost-authenticator account recovery.
   const [payoutHoldUntil, setPayoutHoldUntil] = useState<Date | null>(null);
 
@@ -72,24 +84,15 @@ export default function SellerWalletPage({
   const [nubanError, setNubanError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Withdraw
-  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
-  const [withdrawAmount, setWithdrawAmount] = useState("");
-  const [withdrawAccountId, setWithdrawAccountId] = useState("");
-  const [withdrawCode, setWithdrawCode] = useState("");
-  const [withdrawError, setWithdrawError] = useState<string | null>(null);
-  const [withdrawResult, setWithdrawResult] = useState<{ amount: number; reference: string } | null>(null);
-  const [isWithdrawing, setIsWithdrawing] = useState(false);
-
   const load = useCallback(async () => {
-    const [me, methods, earnings] = await Promise.all([
+    const [me, methods, earnings, history] = await Promise.all([
       authApi.getMe(),
       payoutAccountsApi.list(),
       paymentsApi.getEarningsSummary(),
+      paymentsApi.listPayouts(),
     ]);
     if (me.ok && me.data) {
       setKycApproved(me.data.kycStatus === "approved");
-      setTwoFactorOn(Boolean(me.data.twoFactorEnabled));
       const hold = me.data.payoutHoldUntil ? new Date(me.data.payoutHoldUntil) : null;
       setPayoutHoldUntil(hold && hold.getTime() > Date.now() ? hold : null);
     }
@@ -97,9 +100,11 @@ export default function SellerWalletPage({
       setAccounts(methods.data.filter((m) => m.type === "bank"));
     }
     if (earnings.ok && earnings.data) {
-      setAvailable(earnings.data.availableBalance ?? 0);
+      setOwed(earnings.data.availableBalance ?? 0);
       setPending(earnings.data.pendingBalance ?? 0);
+      setPaidOut(earnings.data.totalPaidOut ?? 0);
     }
+    setPayouts(history.ok && Array.isArray(history.data) ? history.data : []);
   }, []);
 
   useEffect(() => {
@@ -142,40 +147,7 @@ export default function SellerWalletPage({
     await load();
   };
 
-  const openWithdraw = () => {
-    setWithdrawResult(null);
-    setWithdrawError(null);
-    setWithdrawCode("");
-    setWithdrawAmount(available > 0 ? String(Math.floor(available)) : "");
-    setWithdrawAccountId((accounts.find((a) => a.isDefault && usable(a)) ?? accounts.find(usable))?.id ?? "");
-    setIsWithdrawModalOpen(true);
-  };
-
-  const handleExecuteWithdraw = async () => {
-    setIsWithdrawing(true);
-    setWithdrawError(null);
-    const amount = Number(withdrawAmount);
-    const res = await payoutAccountsApi.requestPayout({
-      amount,
-      paymentMethodId: withdrawAccountId,
-      ...(twoFactorOn ? { twoFactorCode: withdrawCode } : {}),
-    });
-    setIsWithdrawing(false);
-    if (!res.ok || !res.data) {
-      setWithdrawError(res.error || "The payout didn't go through.");
-      return;
-    }
-    setWithdrawResult({ amount: res.data.amount, reference: res.data.reference });
-    await load();
-  };
-
-  const usableAccounts = accounts.filter(usable);
-  const amountNumber = Number(withdrawAmount);
-  const canWithdraw =
-    withdrawAccountId !== "" &&
-    amountNumber > 0 &&
-    amountNumber <= available &&
-    (!twoFactorOn || withdrawCode.length >= 6);
+  const needsAction = (payouts ?? []).filter((p) => p.status === "held" || p.status === "failed");
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
@@ -206,8 +178,8 @@ export default function SellerWalletPage({
                 ESCROW SETTLEMENT WALLET<span className="text-accent-orange">.</span>
               </h1>
               <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                Manage verified NUBAN bank accounts, initiate instant NIBSS NIP
-                payouts, and inspect immutable settlement records.
+                When an order is released, we send its money straight to your
+                default bank account. You don&apos;t need to withdraw.
               </p>
             </div>
 
@@ -223,7 +195,7 @@ export default function SellerWalletPage({
             <div className="border border-state-warning/40 bg-state-warning/15 p-4 flex items-start gap-3 rounded-card">
               <AlertTriangle className="h-5 w-5 text-state-warning-strong shrink-0" />
               <p className="text-sm text-ink/80">
-                Your account was recently recovered, so withdrawals and payout account changes are paused until{" "}
+                Your account was recently recovered, so payouts and payout account changes are paused until{" "}
                 <strong>{payoutHoldUntil.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" })}</strong>.
                 This protects your money if someone else got into your account. Turn two-step sign-in back on under
                 Settings &gt; Security.
@@ -237,8 +209,8 @@ export default function SellerWalletPage({
               <div className="flex items-start gap-3">
                 <AlertTriangle className="h-5 w-5 text-state-warning-strong shrink-0" />
                 <p className="text-sm text-ink/80">
-                  Verify your identity before adding a payout account or withdrawing. Payouts only go to
-                  bank accounts in your verified legal name.
+                  Verify your identity so we can pay you. Payouts only go to bank accounts in your
+                  verified legal name, and sales wait until you&apos;re verified.
                 </p>
               </div>
               <Link
@@ -250,11 +222,21 @@ export default function SellerWalletPage({
             </div>
           )}
 
-          <BalanceCard
-            availableNaira={available}
-            lockedInEscrowNaira={pending}
-            onWithdrawClick={openWithdraw}
-          />
+          {needsAction.length > 0 && (
+            <div className="border border-state-warning/40 bg-state-warning/15 p-4 flex items-start gap-3 rounded-card">
+              <AlertTriangle className="h-5 w-5 text-state-warning-strong shrink-0" />
+              <div className="text-sm text-ink/80 space-y-1">
+                <p className="font-semibold text-ink">
+                  {needsAction.length === 1
+                    ? "One payout needs your attention."
+                    : `${needsAction.length} payouts need your attention.`}
+                </p>
+                <p>{needsAction[0].failureReason || "Check your payout bank account below."}</p>
+              </div>
+            </div>
+          )}
+
+          <BalanceCard owedNaira={owed} lockedInEscrowNaira={pending} paidOutNaira={paidOut} />
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             {/* Left 6 cols: Bank Accounts */}
@@ -278,6 +260,7 @@ export default function SellerWalletPage({
                 </div>
                 <p className="text-xs text-ink/65">
                   Accounts must be in your verified legal name. Others are held for a manual check.
+                  Payouts go to your default account.
                 </p>
                 {accounts.length === 0 ? (
                   <p className="text-sm text-ink/60 py-4">No payout accounts yet.</p>
@@ -307,9 +290,60 @@ export default function SellerWalletPage({
               </div>
             </div>
 
-            {/* Right 6 cols: Transaction History */}
+            {/* Right 6 cols: payouts, one per released order */}
             <div className="lg:col-span-6 space-y-6">
-              <TransactionHistoryLedger />
+              <div className="border border-ink-faint bg-surface rounded-card overflow-hidden">
+                <div className="p-5 border-b border-ink-faint">
+                  <h2 className="font-primary text-base font-bold text-ink">Payouts</h2>
+                  <p className="text-xs text-ink/65">One for each released order, newest first.</p>
+                </div>
+                {payouts === null ? (
+                  <p className="p-5 text-sm text-ink/60">Loading…</p>
+                ) : payouts.length === 0 ? (
+                  <p className="p-5 text-sm text-ink/60">
+                    No payouts yet. When a buyer accepts an item, its money is sent here automatically.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-ink-faint">
+                    {payouts.map((p) => {
+                      const label = PAYOUT_LABELS[p.status] ?? PAYOUT_LABELS.processing;
+                      return (
+                        <li key={p.id} className="p-4 space-y-1.5">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="font-primary text-sm font-bold text-ink">
+                                {p.orderId ? (
+                                  <Link href={`/escrow/${p.orderId}`} className="hover:text-accent-orange">
+                                    Order {shortOrder(p.orderId)}
+                                  </Link>
+                                ) : (
+                                  "Payout"
+                                )}
+                              </div>
+                              <div className="font-mono text-caption text-ink/60 mt-0.5">
+                                {[p.account, when(p.paidAt ?? p.createdAt), p.status === "held" ? "" : p.reference]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="font-mono text-sm font-bold text-ink">{naira(p.amount)}</div>
+                              <span
+                                className={`mt-1 inline-block border px-2 py-0.5 rounded-full font-mono text-caption uppercase tracking-wider font-bold ${label.tone}`}
+                              >
+                                {label.label}
+                              </span>
+                            </div>
+                          </div>
+                          {(p.status === "held" || p.status === "failed") && p.failureReason && (
+                            <p className="text-xs text-ink/75">{p.failureReason}</p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -445,117 +479,6 @@ export default function SellerWalletPage({
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Withdraw Modal */}
-      {isWithdrawModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/75 backdrop-blur-xs animate-in fade-in"
-        >
-          <div className="w-full max-w-md border border-ink bg-surface p-6 sm:p-8 space-y-5 rounded-card">
-            {withdrawResult ? (
-              <div className="text-center py-4 space-y-3">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-trust-strong/10 border border-trust-strong/25 text-trust-strong">
-                  <CheckCircle2 className="h-6 w-6 text-trust-strong" />
-                </div>
-                <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink">
-                  {naira(withdrawResult.amount)} payout requested
-                </h3>
-                <p className="font-secondary text-xs text-ink/70">
-                  Reference <span className="font-mono font-bold text-ink">{withdrawResult.reference}</span>
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setIsWithdrawModalOpen(false)}
-                  className="h-10 px-6 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold"
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <span className="label block mb-1">Withdraw to your bank</span>
-                  <h3 className="font-primary text-xl font-bold tracking-[-0.03em] text-ink">
-                    Available: {naira(available)}
-                  </h3>
-                </div>
-                {usableAccounts.length === 0 ? (
-                  <p className="text-sm text-ink/75">
-                    {kycApproved === false
-                      ? "Verify your identity first."
-                      : "Add a payout account in your verified name first. Accounts waiting for review can't receive payouts yet."}
-                  </p>
-                ) : (
-                  <div className="space-y-3">
-                    <label className="block space-y-1">
-                      <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">Amount (₦)</span>
-                      <input
-                        inputMode="numeric"
-                        value={withdrawAmount}
-                        onChange={(e) => setWithdrawAmount(e.target.value.replace(/[^\d]/g, ""))}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm text-ink focus:border-ink focus:outline-none"
-                      />
-                      {amountNumber > available && (
-                        <span className="text-xs text-state-error-strong">That&apos;s more than your available balance.</span>
-                      )}
-                    </label>
-                    <label className="block space-y-1">
-                      <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">To account</span>
-                      <select
-                        value={withdrawAccountId}
-                        onChange={(e) => setWithdrawAccountId(e.target.value)}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3 text-xs font-mono text-ink focus:border-ink focus:outline-none"
-                      >
-                        {usableAccounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.maskedDetails} — {a.accountName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {twoFactorOn && (
-                      <label className="block space-y-1">
-                        <span className="font-mono text-meta uppercase tracking-wider font-bold text-ink">Authenticator code</span>
-                        <input
-                          value={withdrawCode}
-                          onChange={(e) => setWithdrawCode(e.target.value.toUpperCase().slice(0, 9))}
-                          autoComplete="one-time-code"
-                          placeholder="000000"
-                          className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm tracking-[0.25em] text-ink focus:border-ink focus:outline-none"
-                        />
-                      </label>
-                    )}
-                  </div>
-                )}
-                {withdrawError && (
-                  <p role="alert" className="text-sm text-state-error-strong">
-                    {withdrawError}
-                  </p>
-                )}
-                <div className="flex gap-3 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsWithdrawModalOpen(false)}
-                    className="flex-1 h-11 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors rounded-ui"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canWithdraw || isWithdrawing}
-                    onClick={() => void handleExecuteWithdraw()}
-                    className="btn-primary flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-40 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
-                  >
-                    {isWithdrawing ? "Sending..." : "Withdraw"}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
         </div>
       )}
 

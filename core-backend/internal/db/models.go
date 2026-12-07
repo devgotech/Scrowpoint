@@ -178,6 +178,20 @@ const (
 	PayoutStatusProcessing PayoutStatus = "processing"
 	PayoutStatusCompleted  PayoutStatus = "completed"
 	PayoutStatusFailed     PayoutStatus = "failed"
+	// PayoutStatusHeld: can't be sent yet (no usable bank account, identity
+	// not verified, recovery hold, Paystack not set up). Retried by itself.
+	PayoutStatusHeld PayoutStatus = "held"
+)
+
+// RefundStatus is where a refund to the buyer's card or bank is.
+type RefundStatus string
+
+const (
+	RefundStatusPending    RefundStatus = "pending"    // decided, not sent to Paystack yet
+	RefundStatusProcessing RefundStatus = "processing" // Paystack accepted it
+	RefundStatusCompleted  RefundStatus = "completed"  // Paystack says it's processed
+	RefundStatusFailed     RefundStatus = "failed"     // Paystack refused or failed it; an admin retries
+	RefundStatusHeld       RefundStatus = "held"       // can't be sent (e.g. no Paystack payment); an admin handles it
 )
 
 type User struct {
@@ -359,10 +373,16 @@ type Order struct {
 	Currency    string  `json:"currency" db:"currency"`
 	// Rewards (W6), fixed when the order is created. FeeDiscountKind is
 	// "founding" (first purchase fee-free) or "referral" (friend's 50% off).
-	FeeBeforeDiscount   float64    `json:"feeBeforeDiscount,omitempty" db:"fee_before_discount"`
-	FeeDiscount         float64    `json:"feeDiscount,omitempty" db:"fee_discount"`
-	FeeDiscountKind     string     `json:"feeDiscountKind,omitempty" db:"fee_discount_kind"`
-	FeeCreditUsed       float64    `json:"feeCreditUsed,omitempty" db:"fee_credit_used"`
+	FeeBeforeDiscount float64 `json:"feeBeforeDiscount,omitempty" db:"fee_before_discount"`
+	FeeDiscount       float64 `json:"feeDiscount,omitempty" db:"fee_discount"`
+	FeeDiscountKind   string  `json:"feeDiscountKind,omitempty" db:"fee_discount_kind"`
+	FeeCreditUsed     float64 `json:"feeCreditUsed,omitempty" db:"fee_credit_used"`
+	// Money owed when escrow ends (M3/M4): what Paystack transfers to the
+	// seller and refunds to the buyer. Set by the release, refund or split;
+	// zero means nothing is owed (and orders settled before M3 stay as they were).
+	SellerPayoutAmount  float64    `json:"sellerPayoutAmount,omitempty" db:"seller_payout_amount"`
+	BuyerRefundAmount   float64    `json:"buyerRefundAmount,omitempty" db:"buyer_refund_amount"`
+	RefundIncludesFee   bool       `json:"refundIncludesFee,omitempty" db:"refund_includes_fee"`
 	InspectionExpiresAt *time.Time `json:"inspectionExpiresAt,omitempty" db:"inspection_expires_at"`
 	ShippingLabelURL    string     `json:"shippingLabelUrl,omitempty" db:"shipping_label_url"`
 	TrackingNumber      string     `json:"trackingNumber,omitempty" db:"tracking_number"`
@@ -392,6 +412,25 @@ type Payment struct {
 	CreatedAt          time.Time     `json:"createdAt" db:"created_at"`
 	UpdatedAt          time.Time     `json:"updatedAt" db:"updated_at"`
 	DeletedAt          *time.Time    `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// Refund is money going back to the buyer's card or bank through Paystack.
+type Refund struct {
+	ID          uuid.UUID    `json:"id" db:"id"`
+	OrderID     uuid.UUID    `json:"orderId" db:"order_id"`
+	BuyerID     uuid.UUID    `json:"buyerId" db:"buyer_id"`
+	Amount      float64      `json:"amount" db:"amount"`
+	Currency    string       `json:"currency" db:"currency"`
+	IncludesFee bool         `json:"includesFee" db:"includes_fee"`
+	Status      RefundStatus `json:"status" db:"status"`
+	// TransactionReference is the Paystack charge being refunded.
+	TransactionReference string     `json:"transactionReference,omitempty" db:"transaction_reference"`
+	GatewayRefundID      string     `json:"gatewayRefundId,omitempty" db:"gateway_refund_id"`
+	FailureReason        string     `json:"failureReason,omitempty" db:"failure_reason"`
+	Attempts             int        `json:"attempts" db:"attempts"`
+	ProcessedAt          *time.Time `json:"processedAt,omitempty" db:"processed_at"`
+	CreatedAt            time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt            time.Time  `json:"updatedAt" db:"updated_at"`
 }
 
 type EscrowTransaction struct {
@@ -493,9 +532,19 @@ type Payout struct {
 	Status              PayoutStatus `json:"status" db:"status"`
 	Reference           string       `json:"reference" db:"reference"`
 	GatewayTransferCode string       `json:"gatewayTransferCode,omitempty" db:"gateway_transfer_code"`
-	CreatedAt           time.Time    `json:"createdAt" db:"created_at"`
-	UpdatedAt           time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt           *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	// OrderID is the order this pays the seller for.
+	OrderID *uuid.UUID `json:"orderId,omitempty" db:"order_id"`
+	// Account is the bank account it went (or goes) to, e.g. "GTBank •••• 4821".
+	Account string `json:"account,omitempty" db:"account"`
+	// FailureReason says why it's held or failed, in words the seller can act on.
+	FailureReason string     `json:"failureReason,omitempty" db:"failure_reason"`
+	Attempts      int        `json:"attempts" db:"attempts"`
+	PaidAt        *time.Time `json:"paidAt,omitempty" db:"paid_at"`
+	// RecipientCode is the Paystack transfer recipient of the last attempt.
+	RecipientCode string     `json:"-" db:"recipient_code"`
+	CreatedAt     time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt     time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt     *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type WaitlistEntry struct {

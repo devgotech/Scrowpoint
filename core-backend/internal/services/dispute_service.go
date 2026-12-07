@@ -38,6 +38,9 @@ type SubCaseInput struct {
 type DisputeVerdictInput struct {
 	Outcome db.MediationOutcome `json:"outcome"`
 	Notes   string              `json:"notes"`
+	// RefundFee also gives back the escrow fee (and payment fee) on a refund or
+	// split, e.g. when the seller never shipped. Off by default.
+	RefundFee bool `json:"refundFee,omitempty"`
 }
 
 type AppealInput struct {
@@ -403,7 +406,7 @@ func (s *DisputeService) IssueMediationVerdict(
 
 	switch in.Outcome {
 	case db.MediationOutcomeRefundBuyer:
-		_, err := s.escrowService.RefundBuyer(ctx, dispute.OrderID, "Admin arbitration ruling: refunded to buyer")
+		_, err := s.escrowService.RefundBuyerWithFee(ctx, dispute.OrderID, in.RefundFee, "Admin arbitration ruling: refunded to buyer")
 		if err != nil {
 			return nil, rollback(err)
 		}
@@ -413,19 +416,8 @@ func (s *DisputeService) IssueMediationVerdict(
 			return nil, rollback(err)
 		}
 	case db.MediationOutcomeSplit:
-		order, err := s.orderService.GetOrderByID(ctx, dispute.OrderID, uuid.Nil)
-		if err == nil {
-			half := order.ItemPrice / 2
-			splitBuyerRef := fmt.Sprintf("SPLIT-BUYER-%s", dispute.ID.String()[:8])
-			splitSellerRef := fmt.Sprintf("SPLIT-SELLER-%s", dispute.ID.String()[:8])
-
-			var sellerID uuid.UUID
-			if order.Listing != nil {
-				sellerID = order.Listing.SellerID
-			}
-
-			_, _ = s.escrowService.AppendLedgerEntry(ctx, order.ID, db.EscrowTxSplit, half, order.Currency, nil, &order.BuyerID, splitBuyerRef, "Mediation 50% split refund to buyer")
-			_, _ = s.escrowService.AppendLedgerEntry(ctx, order.ID, db.EscrowTxSplit, half, order.Currency, nil, &sellerID, splitSellerRef, "Mediation 50% split payout to seller")
+		if _, err := s.escrowService.SplitFunds(ctx, dispute.OrderID, in.RefundFee, "Admin arbitration ruling: split"); err != nil {
+			return nil, rollback(err)
 		}
 	}
 

@@ -288,6 +288,8 @@ func main() {
 	// Returns held credit, expires old credit and rewards referrers once a
 	// friend's first purchase completes.
 	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
+	// Pays sellers and refunds buyers through Paystack for settled orders.
+	go paymentService.RunMoneySweeper(ctx, 30*time.Second, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{
