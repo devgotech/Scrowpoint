@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ShieldCheck, Wallet } from "lucide-react";
+import { ArrowLeft, LayoutList, ShieldCheck, Wallet } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -130,6 +130,13 @@ export default function SellerDashboardPage({
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/seller/listings"
+                className="h-10 px-4 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors inline-flex items-center gap-2 rounded-ui"
+              >
+                <LayoutList className="h-4 w-4 text-accent-orange" />
+                <span>My listings</span>
+              </Link>
               <button
                 type="button"
                 onClick={handleNavigateWallet}

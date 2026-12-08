@@ -30,7 +30,8 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
   const category = (CARD_CATEGORIES as readonly string[]).includes(listing.category?.toLowerCase())
     ? listing.category.toLowerCase()
     : "smartphone";
-  const condition = listing.condition === "good" || listing.condition === "fair" ? listing.condition : "mint";
+  const condition =
+    listing.condition === "good" || listing.condition === "fair" || listing.condition === "salvage" ? listing.condition : "mint";
   const location = [listing.locationCity, listing.locationState].filter(Boolean).join(", ");
 
   return {
@@ -47,6 +48,9 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
     location: location || undefined,
     batteryHealth: listing.batteryHealth || null,
     storage: listing.storage,
+    color: listing.color || undefined,
+    imeiLast4: listing.imeiLast4 || undefined,
+    imeiVerified: Boolean(listing.imeiVerified),
     sellerName: listing.seller?.displayName,
     sellerVerified: Boolean(listing.seller?.verified),
     description: listing.description?.trim() ?? "",

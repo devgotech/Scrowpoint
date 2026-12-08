@@ -29,10 +29,10 @@ type Router struct {
 	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
 	// healthDetails adds to /health, such as how saving is going.
-	healthDetails func() map[string]interface{}
-	staffHandler        *handlers.StaffHandler
-	rewardsHandler      *handlers.RewardsHandler
-	jwtMw               *middleware.AuthMiddleware
+	healthDetails  func() map[string]interface{}
+	staffHandler   *handlers.StaffHandler
+	rewardsHandler *handlers.RewardsHandler
+	jwtMw          *middleware.AuthMiddleware
 }
 
 func NewRouter(
@@ -484,6 +484,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				rt.listingHandler.HandleSaveListing(w, r, userID)
 			}
+		case len(parts) == 4 && parts[1] == "listings" && (parts[3] == "unpublish" || parts[3] == "relist"):
+			rt.listingHandler.HandleListingVisibility(w, r, userID)
 		case len(parts) == 3 && parts[1] == "listings" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 			rt.listingHandler.HandleSingleListing(w, r, userID)
 
