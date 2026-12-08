@@ -125,7 +125,13 @@ func main() {
 	paymentService.SetSmileID(smileClient)
 	kycService.SetEvents(events)
 	rewardService.SetEvents(events)
-	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
+	mailer := services.NewSMTPEmailSenderFromEnv()
+	if missing := mailer.MissingSettings(); len(missing) > 0 && env != "development" {
+		// Without these every email (sign-up codes, password resets, order and
+		// payout notices) fails; the failures show in GET /api/admin/email-stats.
+		log.Printf("[WARN] Email delivery is OFF in %s: missing %s", strings.ToUpper(env), strings.Join(missing, ", "))
+	}
+	events.Listen(notify.New(mailer, emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
 		WithInApp(notificationService).
 		WithReviewInbox(complianceInbox()).
 		Handle)

@@ -71,7 +71,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Partial | Template only. |
 | P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer, the company's legal name and address, and an account-deletion process. |
-| P9 | Production email check (Resend) | Check | You're testing this on staging. |
+| P9 | Production email check (Resend) | Check | DNS checked (DKIM, SPF and DMARC on mail.scrowpoint.com are in place; add `rua` to its DMARC record). The API now warns at startup if email is off. No bounce or complaint handling yet. Delivery still to be tested on staging. |
 
 ## Launch checklist
 
