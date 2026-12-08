@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -40,14 +41,64 @@ var (
 	ErrPayoutAccountNotFound = errors.New("payout account not found")
 	ErrPayoutAccountNotReady = errors.New("this payout account is waiting for review; you can withdraw once it's approved")
 	ErrBankLookupUnavailable = errors.New("bank account verification is unavailable right now; please try again later")
+	ErrBankAccountNotFound   = errors.New("we couldn't find that account; check the number and bank")
+	ErrBankLookupBusy        = errors.New("too many bank name checks right now; please try again in a few minutes")
+	// ErrBankLookupTestLimit is Paystack's test-mode cap of 3 real-bank lookups a day.
+	ErrBankLookupTestLimit = errors.New("this test server has used up today's bank name checks (Paystack test mode allows 3 a day); try again tomorrow")
 )
+
+// resolveTTL is how long a resolved account name is reused.
+const resolveTTL = 30 * time.Minute
+
+type resolvedName struct {
+	name    string
+	expires time.Time
+}
+
+// resolveCache holds recent account-name lookups by bank code and number.
+type resolveCache struct {
+	mu      sync.Mutex
+	entries map[string]resolvedName
+}
+
+func (c *resolveCache) get(key string, now time.Time) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[key]
+	if !ok || now.After(e.expires) {
+		return "", false
+	}
+	return e.name, true
+}
+
+func (c *resolveCache) put(key, name string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = map[string]resolvedName{}
+	}
+	for k, e := range c.entries {
+		if now.After(e.expires) {
+			delete(c.entries, k)
+		}
+	}
+	c.entries[key] = resolvedName{name: name, expires: now.Add(resolveTTL)}
+}
 
 // AddPayoutAccountInput is what the seller submits; the server resolves the rest.
 type AddPayoutAccountInput struct {
 	AccountNumber string `json:"accountNumber"`
 	BankCode      string `json:"bankCode"`
 	IsDefault     bool   `json:"isDefault"`
+	// AccountType is "personal" (default) or "business".
+	AccountType string `json:"accountType"`
 }
+
+// Payout account types.
+const (
+	PayoutAccountPersonal = "personal"
+	PayoutAccountBusiness = "business"
+)
 
 // payoutLegalName is the name payouts are matched against: the official name
 // from the ID record, or the account name for manually approved users.
@@ -79,14 +130,39 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	if bankCode == "" {
 		return nil, errors.New("choose your bank")
 	}
+	accountType := strings.ToLower(strings.TrimSpace(in.AccountType))
+	if accountType == "" {
+		accountType = PayoutAccountPersonal
+	}
+	if accountType != PayoutAccountPersonal && accountType != PayoutAccountBusiness {
+		return nil, errors.New("choose a personal or business account")
+	}
+	business := s.BusinessForUser(userID)
+	if business != nil && business.Status != db.BusinessVerified {
+		business = nil
+	}
+	if accountType == PayoutAccountBusiness && business == nil {
+		return nil, ErrBusinessNotVerified
+	}
 
 	accountName, provider, err := s.lookupAccountName(ctx, accountNumber, bankCode, user)
 	if err != nil {
 		return nil, err
 	}
+	if provider == "test" && accountType == PayoutAccountBusiness && accountNumber != testMismatchAccount {
+		accountName = business.BusinessName
+	}
 	legalName := payoutLegalName(user)
 	status, note := PayoutNameMatched, ""
-	if !NamesMatch(legalName, accountName) {
+	switch {
+	case accountType == PayoutAccountPersonal && NamesMatch(legalName, accountName):
+	case business != nil && BusinessNamesMatch(business.BusinessName, accountName):
+		// In the verified business's name, whichever type was picked.
+		accountType = PayoutAccountBusiness
+	case accountType == PayoutAccountBusiness:
+		status = PayoutNameReview
+		note = fmt.Sprintf("Bank account name %q doesn't match verified business %q", accountName, business.BusinessName)
+	default:
 		status = PayoutNameReview
 		note = fmt.Sprintf("Bank account name %q doesn't match verified name %q", accountName, legalName)
 	}
@@ -135,6 +211,7 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 		NameMatchStatus:    status,
 		NameMatchNote:      note,
 		ResolvedBy:         provider,
+		AccountType:        accountType,
 		IsDefault:          isDefault,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -155,6 +232,10 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 // production.
 func (s *PaymentService) lookupAccountName(ctx context.Context, accountNumber, bankCode string, user *db.User) (string, string, error) {
 	if s.hasLivePaystackKey() {
+		cacheKey := bankCode + ":" + accountNumber
+		if name, ok := s.resolved.get(cacheKey, time.Now()); ok {
+			return name, "paystack", nil
+		}
 		endpoint := fmt.Sprintf("%s/bank/resolve?account_number=%s&bank_code=%s",
 			strings.TrimRight(s.paystackAPIURLOrDefault(), "/"), url.QueryEscape(accountNumber), url.QueryEscape(bankCode))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -179,10 +260,14 @@ func (s *PaymentService) lookupAccountName(ctx context.Context, accountNumber, b
 			} `json:"data"`
 		}
 		_ = json.NewDecoder(res.Body).Decode(&body)
-		if res.StatusCode != http.StatusOK || !body.Status || body.Data.AccountName == "" {
-			return "", "", errors.New("we couldn't find that account; check the number and bank")
+		if res.StatusCode == http.StatusOK && body.Status && body.Data.AccountName != "" {
+			name := strings.ToUpper(strings.TrimSpace(body.Data.AccountName))
+			s.resolved.put(cacheKey, name, time.Now())
+			return name, "paystack", nil
 		}
-		return strings.ToUpper(strings.TrimSpace(body.Data.AccountName)), "paystack", nil
+		// Say what really went wrong: "not found" only when Paystack says so.
+		log.Printf("[PAYOUT] bank resolve for bank %s failed: HTTP %d: %s", sanitizeForLog(bankCode), res.StatusCode, sanitizeForLog(body.Message))
+		return "", "", resolveError(res.StatusCode, body.Message)
 	}
 	if strings.EqualFold(os.Getenv("ENV"), "production") {
 		return "", "", ErrBankLookupUnavailable
@@ -192,6 +277,23 @@ func (s *PaymentService) lookupAccountName(ctx context.Context, accountNumber, b
 		return "SOMEONE ELSE ENTERPRISES", "test", nil
 	}
 	return strings.ToUpper(payoutLegalName(user)), "test", nil
+}
+
+// resolveError turns a failed Paystack lookup into what the seller should
+// read. Paystack answers 400/422 for an account it can't find, 429 when a
+// limit is reached (test mode allows only 3 real-bank lookups a day), and 5xx
+// when it or the bank is down.
+func resolveError(status int, message string) error {
+	switch {
+	case status == http.StatusTooManyRequests && strings.Contains(strings.ToLower(message), "test mode"):
+		return ErrBankLookupTestLimit
+	case status == http.StatusTooManyRequests:
+		return ErrBankLookupBusy
+	case status >= 500, status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return ErrBankLookupUnavailable
+	default:
+		return ErrBankAccountNotFound
+	}
 }
 
 func (s *PaymentService) hasLivePaystackKey() bool {
@@ -217,6 +319,8 @@ type PayoutAccountReview struct {
 	Account   db.SavedPaymentMethod `json:"account"`
 	UserEmail string                `json:"userEmail"`
 	LegalName string                `json:"legalName"`
+	// Business is the owner's business verification, if any.
+	Business *db.BusinessVerification `json:"business,omitempty"`
 }
 
 // ListPayoutAccountsForReview returns accounts waiting for an admin decision.
@@ -238,6 +342,7 @@ func (s *PaymentService) ListPayoutAccountsForReview(ctx context.Context) []Payo
 			review.UserEmail = u.Email
 			review.LegalName = payoutLegalName(u)
 		}
+		review.Business = s.BusinessForUser(m.UserID)
 		out = append(out, review)
 	}
 	return out

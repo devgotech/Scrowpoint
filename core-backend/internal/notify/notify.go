@@ -189,6 +189,12 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.OrderCancelled{UserName: name, Role: emails.Buyer, Order: buyerView, Lapsed: true}
 				})
 			}
+		case services.EventDisputeOpened:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
+				})
+			}
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
@@ -298,43 +304,17 @@ var identityNotices = map[services.EventKind][2]string{
 	services.EventIdentityReverify:  {"Please verify your identity again", "Withdrawals are paused until you verify again. Your balance is safe."},
 }
 
-// postInApp records the in-app notice for an identity result, a referral
-// reward or a trade chat message.
+// postInApp records the notices for ev on each recipient's notifications
+// page (see inAppNotices).
 func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
-	if n.inApp == nil || ev.UserID == uuid.Nil {
+	if n.inApp == nil {
 		return
 	}
-	title, message, link := "", "", "/verify-identity"
-	if notice, ok := identityNotices[ev.Kind]; ok {
-		title, message = notice[0], notice[1]
-		if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
-			message += " Reason: " + ev.Reason
+	for _, notice := range inAppNotices(ev) {
+		if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
+			map[string]interface{}{"link": notice.link}); err != nil {
+			log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
 		}
-	} else if ev.Kind == services.EventOrderMessage && ev.Order != nil {
-		sender := ev.SenderName
-		if sender == "" {
-			sender = "The other side of your trade"
-		}
-		title = "New message from " + sender
-		message = ev.Text
-		if r := []rune(message); len(r) > 140 {
-			message = string(r[:140]) + "…"
-		}
-		link = "/escrow/" + ev.Order.ID.String()
-	} else if ev.Kind == services.EventReferralRewarded {
-		friend := ev.FriendName
-		if friend == "" {
-			friend = "A friend you invited"
-		}
-		title = "You earned " + Money(ev.Amount, "NGN") + " fee credit"
-		message = friend + " finished their first purchase. The credit comes off your next escrow fee."
-		link = "/settings/profile"
-	} else {
-		return
-	}
-	if _, err := n.inApp.SendNotification(ctx, ev.UserID, db.NotificationChannelInApp, string(ev.Kind), title, message,
-		map[string]interface{}{"link": link}); err != nil {
-		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
 	}
 }
 

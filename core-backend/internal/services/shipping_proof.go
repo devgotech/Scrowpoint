@@ -103,6 +103,7 @@ type DeviceCheckDispute struct {
 	IssueType              string               `json:"issueType"`
 	SellerResponseDeadline *time.Time           `json:"sellerResponseDeadline,omitempty"`
 	SellerResponseNotes    string               `json:"sellerResponseNotes,omitempty"`
+	SellerResponseMissedAt *time.Time           `json:"sellerResponseMissedAt,omitempty"`
 	ReturnStage            db.ReturnStage       `json:"returnStage,omitempty"`
 	ReturnDeadline         *time.Time           `json:"returnDeadline,omitempty"`
 	ReturnCarrier          string               `json:"returnCarrier,omitempty"`
@@ -111,6 +112,21 @@ type DeviceCheckDispute struct {
 	ReturnPhotoKeys        []string             `json:"returnPhotoKeys,omitempty"`
 	ReturnCheck            *db.ReturnCheck      `json:"returnCheck,omitempty"`
 	MediationOutcome       *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	// BuyerNotes is what the buyer wrote when opening the dispute.
+	BuyerNotes string `json:"buyerNotes,omitempty"`
+	// Evidence is what both sides have added, oldest first. Each item's
+	// MediaKey is turned into a short-lived link by the handler.
+	Evidence []DeviceCheckEvidence `json:"-"`
+}
+
+// DeviceCheckEvidence is one piece of dispute evidence and whose it is.
+type DeviceCheckEvidence struct {
+	Party       string          `json:"party"` // "buyer" or "seller"
+	SubmittedBy uuid.UUID       `json:"-"`
+	Type        db.EvidenceType `json:"evidenceType"`
+	MediaKey    string          `json:"-"`
+	Description string          `json:"description,omitempty"`
+	CreatedAt   time.Time       `json:"createdAt"`
 }
 
 // DeviceCheck returns the order's device check for userID: the buyer, the
@@ -141,6 +157,16 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			ReturnCarrier: main.ReturnCarrier, ReturnTrackingNumber: main.ReturnTrackingNumber,
 			ReturnShippedAt: main.ReturnShippedAt, ReturnPhotoKeys: append([]string(nil), main.ReturnPhotoKeys...),
 			MediationOutcome: main.MediationOutcome,
+			BuyerNotes:       main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
+		}
+		for _, item := range s.EvidenceByDsp[main.ID] {
+			if item.DeletedAt != nil {
+				continue
+			}
+			dispute.Evidence = append(dispute.Evidence, DeviceCheckEvidence{
+				SubmittedBy: item.SubmittedBy, Type: item.EvidenceType, MediaKey: item.MediaURL,
+				Description: item.Description, CreatedAt: item.CreatedAt,
+			})
 		}
 		if main.ReturnCheck != nil {
 			check := *main.ReturnCheck
@@ -149,6 +175,11 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 		}
 	}
 	s.Mu.RUnlock()
+	if dispute != nil {
+		for i := range dispute.Evidence {
+			dispute.Evidence[i].Party = s.orderParty(orderID, dispute.Evidence[i].SubmittedBy)
+		}
+	}
 
 	if viewer == "" {
 		if !staffOK || (role != db.RoleAdmin && role != db.RoleMediator) {

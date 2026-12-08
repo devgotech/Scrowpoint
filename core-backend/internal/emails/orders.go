@@ -245,13 +245,13 @@ func (OrderFundsReleased) Name() string { return "order_funds_released" }
 
 func (e OrderFundsReleased) Build(links Links) (string, Content) {
 	return "Funds released for order " + e.Order.ref(), Content{
-		Preheader:  e.Order.Amount + " is now in your Scrowpoint balance.",
+		Preheader:  e.Order.Amount + " is on its way to your bank account.",
 		Heading:    "Your funds are released",
 		Greeting:   greet(e.SellerName),
-		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to your Scrowpoint balance. You can withdraw it whenever you like."},
+		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to you. We send it to your payout bank account automatically, and email you when the transfer goes out."},
 		Details:    e.Order.details(),
-		Action:     &Action{Label: "Go to my wallet", URL: links.URL("/seller/wallet")},
-		Note:       "Withdrawals go to the bank account in your verified legal name.",
+		Action:     &Action{Label: "See my payouts", URL: links.URL("/seller/wallet")},
+		Note:       "Payouts go to the bank account in your verified legal name. If you haven't added one yet, add it so we can pay you.",
 	}
 }
 

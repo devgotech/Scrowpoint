@@ -60,7 +60,7 @@ import { AvatarChangeCard } from "@/components/settings/AvatarChangeCard";
 import { ProfileDetailsForm } from "@/components/settings/ProfileDetailsForm";
 import { SecuritySettings } from "@/components/settings/SecuritySettings";
 import { KYCStatusBadge } from "@/components/settings/KYCStatusBadge";
-import { NotificationFeed } from "@/components/notifications/NotificationFeed";
+import { NotificationFeed, SAMPLE_NOTIFICATIONS } from "@/components/notifications/NotificationFeed";
 import { FAQQuickLinks } from "@/components/support/FAQQuickLinks";
 
 // Admin Mediation Components (Phase 6)
@@ -721,7 +721,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["Notifications", "Push Alerts", "Escrow Updates"],
     render: () => (
       <div className="w-full max-w-md mx-auto">
-        <NotificationFeed />
+        <NotificationFeed notifications={SAMPLE_NOTIFICATIONS} />
       </div>
     ),
   },

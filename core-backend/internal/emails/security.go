@@ -204,7 +204,8 @@ func (e AccountRecoveryDeclined) Build(Links) (string, Content) {
 	return "Your Scrowpoint account recovery was declined", c
 }
 
-// NewSignInAlert tells the user about a sign-in from a new device. (Planned.)
+// NewSignInAlert tells the user about a sign-in from a browser or device the
+// account hasn't used before.
 type NewSignInAlert struct {
 	security
 	Device   string // e.g. "Chrome on Windows"
@@ -262,7 +263,7 @@ func (e TwoFactorChanged) Build(links Links) (string, Content) {
 	}
 }
 
-// PasswordChanged confirms a password change. (Planned.)
+// PasswordChanged confirms a password change (other devices are signed out).
 type PasswordChanged struct {
 	security
 	At time.Time

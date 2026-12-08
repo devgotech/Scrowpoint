@@ -345,6 +345,34 @@ func (h *PaymentHandler) ResolveBankAccount(w http.ResponseWriter, r *http.Reque
 
 // AddPayoutAccount handles POST /api/users/me/payout-accounts. The server
 // resolves the account name and checks it against the verified legal name.
+// Business handles GET and POST /api/users/me/business: the seller's
+// CAC-verified business, and checking one.
+func (h *PaymentHandler) Business(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	switch r.Method {
+	case http.MethodGet:
+		JSONSuccess(w, http.StatusOK, map[string]any{"business": h.paymentService.BusinessForUser(userID)})
+	case http.MethodPost:
+		var in services.VerifyBusinessInput
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			JSONError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+		business, err := h.paymentService.VerifyBusiness(r.Context(), userID, in)
+		switch {
+		case errors.Is(err, services.ErrPayoutKYCRequired):
+			JSONError(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, services.ErrBusinessAlreadyDone), errors.Is(err, services.ErrBusinessInReview):
+			JSONError(w, http.StatusConflict, err.Error())
+		case err != nil:
+			JSONError(w, http.StatusBadRequest, err.Error())
+		default:
+			JSONSuccess(w, http.StatusCreated, map[string]any{"business": business})
+		}
+	default:
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
 func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

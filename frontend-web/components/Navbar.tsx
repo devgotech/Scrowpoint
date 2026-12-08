@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/providers/AuthContext";
-import { useAccountActivity } from "@/components/providers/useAccountActivity";
+import { announceActivityChanged, useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
 import { activityApi, notificationLink, type ActivityNotificationDTO } from "@/lib/api";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
@@ -71,7 +71,7 @@ export function Navbar({
   // marked read.
   const openNotification = (n: ActivityNotificationDTO) => {
     if (!n.isRead) {
-      void activityApi.markNotificationRead(n.id).then(() => activity.refresh());
+      void activityApi.markNotificationRead(n.id).then(announceActivityChanged);
     }
     const link = notificationLink(n);
     if (!link) return;

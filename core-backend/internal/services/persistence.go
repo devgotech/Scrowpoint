@@ -75,6 +75,8 @@ type paymentState struct {
 	// from JSON on the records themselves.
 	RecipientCodes   map[uuid.UUID]string
 	PayoutRecipients map[uuid.UUID]string
+	// Businesses are sellers' CAC-verified businesses, by user.
+	Businesses map[uuid.UUID]*db.BusinessVerification `json:",omitempty"`
 }
 
 type disputeState struct {
@@ -183,7 +185,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		}
 	}
 	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts,
-		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients})
+		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses})
 	s.Payments.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -364,6 +366,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if payments.RecipientCodes != nil {
 		s.Payments.recipientCodes = payments.RecipientCodes
+	}
+	if payments.Businesses != nil {
+		s.Payments.businesses = payments.Businesses
 	}
 	if payments.Payouts != nil {
 		s.Payments.payouts = payments.Payouts

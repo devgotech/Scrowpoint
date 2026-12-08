@@ -198,7 +198,7 @@ func TestAuthOAuthHandlerAndAdditionalValidation(t *testing.T) {
 	handler.ResendVerification(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email/resend", nil), authResponse.Data.User.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	handler.ChangePassword(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/password/change", strings.NewReader("{")), uuid.New())
+	handler.ChangePassword(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/password/change", strings.NewReader("{")), uuid.New(), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.RevokeSession(recorder, httptest.NewRequest(http.MethodDelete, "/api/auth/sessions/invalid", nil), uuid.New(), uuid.New())
@@ -235,11 +235,11 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 	assertHandlerStatus(t, performHandlerRequest(handler.ResetPassword, http.MethodPost, "/api/auth/password/reset/confirm",
 		`{"token":"invalid-token","newPassword":"new-password-123"}`), http.StatusBadRequest)
 	assertHandlerStatus(t, performHandlerRequest(func(w http.ResponseWriter, r *http.Request) {
-		handler.ChangePassword(w, r, user.ID)
+		handler.ChangePassword(w, r, user.ID, uuid.Nil)
 	}, http.MethodPost, "/api/auth/password/change",
 		`{"oldPassword":"new-password-123","newPassword":"changed-password-123"}`), http.StatusOK)
 	assertHandlerStatus(t, performHandlerRequest(func(w http.ResponseWriter, r *http.Request) {
-		handler.ChangePassword(w, r, user.ID)
+		handler.ChangePassword(w, r, user.ID, uuid.Nil)
 	}, http.MethodPost, "/api/auth/password/change",
 		`{"oldPassword":"wrong-password","newPassword":"another-password-123"}`), http.StatusBadRequest)
 
@@ -823,7 +823,15 @@ func TestUserHandlerProfileAndAvatar(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.UpdateAvatar(recorder, httptest.NewRequest(http.MethodPut, "/api/users/me/avatar",
+		strings.NewReader(`{"avatarUrl":"/avatars/headphones.svg"}`)), user.ID)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.UpdateAvatar(recorder, httptest.NewRequest(http.MethodPut, "/api/users/me/avatar",
 		strings.NewReader(`{"avatarUrl":"https://cdn.example.test/avatar.png"}`)), user.ID)
+	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+	recorder = httptest.NewRecorder()
+	handler.UpdateAvatar(recorder, httptest.NewRequest(http.MethodPut, "/api/users/me/avatar",
+		strings.NewReader(`{"avatarUrl":""}`)), user.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.GetPublicProfile(recorder, httptest.NewRequest(http.MethodGet,

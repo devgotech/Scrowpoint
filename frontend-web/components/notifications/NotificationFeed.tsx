@@ -24,6 +24,7 @@ export interface NotificationItem {
   linkHref?: string;
 }
 
+/** Example notifications for the component sandbox only. */
 export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
   {
     id: "notif-1",
@@ -78,7 +79,7 @@ export interface NotificationFeedProps {
 }
 
 export function NotificationFeed({
-  notifications = SAMPLE_NOTIFICATIONS,
+  notifications = [],
   onSelectNotification,
   onMarkAllRead,
   loading = false,
@@ -93,6 +94,7 @@ export function NotificationFeed({
       : notifications;
 
   const filteredItems = items.filter((item) => (filter === "unread" ? !item.isRead : true));
+  const unreadCount = items.filter((item) => !item.isRead).length;
 
   const markAllRead = () => {
     setAllReadAt(notifications);
@@ -132,6 +134,11 @@ export function NotificationFeed({
           <h3 className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">
             Notification Activity
           </h3>
+          {!loading && unreadCount > 0 && (
+            <span className="font-mono text-caption font-bold text-white bg-accent-orange px-1.5 py-0.5 rounded-ui">
+              {unreadCount} unread
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -161,7 +168,8 @@ export function NotificationFeed({
           <button
             type="button"
             onClick={markAllRead}
-            className="text-meta font-mono text-ink/60 hover:text-accent-orange transition-colors cursor-pointer"
+            disabled={loading || unreadCount === 0}
+            className="text-meta font-mono text-ink/60 hover:text-accent-orange disabled:opacity-40 disabled:hover:text-ink/60 disabled:cursor-default transition-colors cursor-pointer"
           >
             Mark all read
           </button>
@@ -181,11 +189,13 @@ export function NotificationFeed({
           </div>
         ) : (
           filteredItems.map((n) => (
-            <div
+            <button
+              type="button"
               key={n.id}
               onClick={() => onSelectNotification?.(n)}
+              aria-label={`${n.isRead ? "" : "Unread: "}${n.title}`}
               className={cn(
-                "p-4 flex items-start gap-3 transition-colors cursor-pointer",
+                "w-full text-left p-4 flex items-start gap-3 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset",
                 !n.isRead ? "bg-paper hover:bg-surface-muted" : "bg-surface hover:bg-paper"
               )}
             >
@@ -217,7 +227,7 @@ export function NotificationFeed({
                   </div>
                 )}
               </div>
-            </div>
+            </button>
           ))
         )}
       </div>

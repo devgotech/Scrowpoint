@@ -154,6 +154,8 @@ export interface AuthUserDTO {
   legalNameVerifiedAt?: string;
   /** Public merchant name shown on listings. */
   storeName?: string;
+  /** A preset icon ("/avatars/laptop.svg") or an uploaded profile photo. */
+  avatarUrl?: string;
 }
 
 export interface AuthResponseDTO {
@@ -263,6 +265,16 @@ export const authApi = {
       method: "POST",
       headers: { Authorization: `Bearer ${mfaToken}` },
       body: JSON.stringify({ code }),
+    }),
+
+  /**
+   * Saves the avatar: a preset icon path, the fileUrl of a photo uploaded with
+   * purpose "profile_photo", or "" to remove it.
+   */
+  updateAvatar: (avatarUrl: string) =>
+    apiFetch<AuthUserDTO>("/api/users/me/avatar", {
+      method: "PUT",
+      body: JSON.stringify({ avatarUrl }),
     }),
 
   /** Saves profile fields. The backend refuses name changes once verified. */
@@ -720,7 +732,23 @@ export interface DeviceCheckDTO {
     returnShippedAt?: string;
     returnCheck?: ReturnCheckDTO;
     mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+    /** What the buyer wrote when opening the dispute. */
+    buyerNotes?: string;
+    /** Set when the seller let the 24 hours pass and a mediator took over. */
+    sellerResponseMissedAt?: string;
   };
+  /** What the buyer and seller added to the dispute, oldest first. */
+  evidence?: DisputeEvidenceItemDTO[];
+}
+
+/** A piece of dispute evidence, with a 5-minute link to it. */
+export interface DisputeEvidenceItemDTO {
+  party: "buyer" | "seller" | "";
+  evidenceType: "photo" | "video" | "tracking";
+  description?: string;
+  createdAt: string;
+  /** Empty when storage couldn't be reached. */
+  url?: string;
 }
 
 /** Limits enforced by POST /api/orders/{id}/ship. */
@@ -996,8 +1024,15 @@ export const disputesApi = {
       method: "POST",
     }),
 
-  /** Seller only: accept a return ("accept_fault") or contest the claim. */
-  respond: (id: string, payload: { decision: "accept_fault" | "contest"; notes: string }) =>
+  /**
+   * Seller only: accept a return ("accept_fault") or contest the claim.
+   * Contesting needs a reason (10+ characters). photoKeys are the seller's
+   * own photos, uploaded with purpose "shipping_proof".
+   */
+  respond: (
+    id: string,
+    payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
+  ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -1332,6 +1367,15 @@ export const adminApi = {
 // ACCOUNT SECURITY: two-factor sign-in, inactivity lock, email change
 // ============================================================================
 export const securityApi = {
+  /**
+   * Needs the current password. Signs out every other device and emails the
+   * account. New password: 8+ characters (12+ for staff), at most 72.
+   */
+  changePassword: (oldPassword: string, newPassword: string) =>
+    apiFetch<{ message: string }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ oldPassword, newPassword }),
+    }),
   beginTwoFactorSetup: () =>
     apiFetch<{ secret: string; otpauthUrl: string }>("/api/auth/2fa/setup", { method: "POST" }),
   enableTwoFactor: (code: string) =>
@@ -1378,14 +1422,51 @@ export interface PayoutAccountDTO {
   nameMatchStatus?: string;
   nameMatchNote?: string;
   resolvedBy?: string;
+  /** personal (in the seller's own name) or business (their verified business). */
+  accountType?: PayoutAccountType;
   isDefault: boolean;
   createdAt: string;
 }
 
+export type PayoutAccountType = "personal" | "business";
+
+/** CAC business types: business name, limited company, incorporated trustees. */
+export type BusinessType = "bn" | "co" | "it";
+
+/** A seller's CAC-registered business, checked so payouts can go to its account. */
+export interface BusinessVerificationDTO {
+  id: string;
+  userId: string;
+  businessType: BusinessType;
+  registrationNumber: string;
+  /** CAC's registered name when checked automatically, otherwise as entered. */
+  businessName: string;
+  /** verified | review | rejected */
+  status: "verified" | "review" | "rejected";
+  /** smile_id | admin | test */
+  source?: string;
+  people?: string[];
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export const payoutAccountsApi = {
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
-  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
+  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean; accountType?: PayoutAccountType }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Preview the bank's account name and whether it matches the seller (or their business). */
+  resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>
+    apiFetch<{ accountName: string; kycNameMatch: boolean; businessNameMatch: boolean }>(
+      "/api/payments/paystack/resolve-account",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  business: () => apiFetch<{ business: BusinessVerificationDTO | null }>("/api/users/me/business"),
+  verifyBusiness: (payload: { businessType: BusinessType; registrationNumber: string; businessName: string }) =>
+    apiFetch<{ business: BusinessVerificationDTO }>("/api/users/me/business", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1409,6 +1490,13 @@ export interface AdminIdentityLookupDTO {
 
 export interface PayoutAccountReviewDTO {
   account: PayoutAccountDTO & { userId: string };
+  userEmail: string;
+  legalName: string;
+  business?: BusinessVerificationDTO;
+}
+
+export interface BusinessReviewDTO {
+  business: BusinessVerificationDTO;
   userEmail: string;
   legalName: string;
 }
@@ -1473,6 +1561,12 @@ export const adminIdentityApi = {
     apiFetch<PayoutAccountDTO>(`/api/admin/payout-accounts/${encodeURIComponent(id)}/review`, {
       method: "POST",
       body: JSON.stringify({ approve, reason }),
+    }),
+  businessReviews: () => apiFetch<BusinessReviewDTO[]>("/api/admin/business-verifications/review"),
+  reviewBusiness: (id: string, approve: boolean, reason: string, businessName?: string) =>
+    apiFetch<BusinessVerificationDTO>(`/api/admin/business-verifications/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, reason, businessName }),
     }),
 };
 

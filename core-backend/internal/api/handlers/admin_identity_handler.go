@@ -112,6 +112,50 @@ func (h *AdminIdentityHandler) ReviewPayoutAccount(w http.ResponseWriter, r *htt
 	JSONSuccess(w, http.StatusOK, method)
 }
 
+// BusinessReviews handles GET /api/admin/business-verifications/review:
+// businesses that couldn't be checked with CAC automatically.
+func (h *AdminIdentityHandler) BusinessReviews(w http.ResponseWriter, r *http.Request) {
+	JSONSuccess(w, http.StatusOK, h.payments.ListBusinessesForReview(r.Context()))
+}
+
+// ReviewBusiness handles POST /api/admin/business-verifications/{id}/review
+// {approve, businessName, reason}, after the admin checked CAC's public search.
+func (h *AdminIdentityHandler) ReviewBusiness(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusNotFound, "Admin endpoint not found")
+		return
+	}
+	businessID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid business verification ID")
+		return
+	}
+	var req struct {
+		Approve      bool   `json:"approve"`
+		BusinessName string `json:"businessName"`
+		Reason       string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	business, err := h.payments.ReviewBusiness(r.Context(), adminID, businessID, req.Approve, req.BusinessName, req.Reason)
+	if errors.Is(err, services.ErrBusinessReviewMissed) {
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, business)
+}
+
 // RecoveryRequests handles GET /api/admin/recovery-requests: lost-authenticator
 // recovery requests waiting for a decision.
 func (h *AdminIdentityHandler) RecoveryRequests(w http.ResponseWriter, r *http.Request) {

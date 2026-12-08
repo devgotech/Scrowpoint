@@ -122,6 +122,7 @@ func main() {
 	orderService.SetEvents(events)
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
+	paymentService.SetSmileID(smileClient)
 	kycService.SetEvents(events)
 	rewardService.SetEvents(events)
 	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
@@ -309,6 +310,8 @@ func main() {
 	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
 	// Pays sellers and refunds buyers through Paystack for settled orders.
 	go paymentService.RunMoneySweeper(ctx, 30*time.Second, persistState)
+	// Sends a dispute to a mediator once the seller's 24 hours to respond run out.
+	go disputeService.RunDisputeSweeper(ctx, time.Minute, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{
