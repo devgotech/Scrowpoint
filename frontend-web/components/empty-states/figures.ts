@@ -507,15 +507,14 @@ const CABLE: Point3[] = [
 ];
 const GLAND: Plan = { x: 86, y: 24, w: 12, d: 12, r: 2 };
 
-function cable() {
-  const { P, S, D } = term;
-  // A smooth route through the waypoints, drawn as a tube: a dark core with a light stripe.
+/** A cable through 3D waypoints, smoothed and drawn as a tube with its shadow on the floor. */
+function cableSvg(P: Projection, route: Point3[]) {
   const smooth: Point3[] = [];
-  for (let i = 0; i < CABLE.length - 1; i++) {
-    const a = CABLE[Math.max(0, i - 1)]!;
-    const b = CABLE[i]!;
-    const c = CABLE[i + 1]!;
-    const d = CABLE[Math.min(CABLE.length - 1, i + 2)]!;
+  for (let i = 0; i < route.length - 1; i++) {
+    const a = route[Math.max(0, i - 1)]!;
+    const b = route[i]!;
+    const c = route[i + 1]!;
+    const d = route[Math.min(route.length - 1, i + 2)]!;
     for (let s = 0; s < 8; s++) {
       const t = s / 8;
       const t2 = t * t;
@@ -525,13 +524,18 @@ function cable() {
       smooth.push([cr(a[0], b[0], c[0], d[0]), cr(a[1], b[1], c[1], d[1]), cr(a[2], b[2], c[2], d[2])]);
     }
   }
-  smooth.push(CABLE[CABLE.length - 1]!);
+  smooth.push(route[route.length - 1]!);
   const d = k.pathOf(smooth.map((p) => k.iso(p, P)));
-  const out = [
+  return [
     `<path class="sp-cable-shadow" d="${k.pathOf(smooth.map(([x, y]) => k.iso([x + 1.5, y + 1.5, 0], P)))}"/>`,
     `<path class="sp-cable" d="${d}"/>`,
     `<path class="sp-cable-core" d="${d}"/>`,
-  ];
+  ].join("");
+}
+
+function cable() {
+  const { P, S, D } = term;
+  const out = [cableSvg(P, CABLE)];
   // Cable gland on the plate edge: a block with a ring nut the cable passes into.
   out.push(S(k.slabOf(GLAND, 0, 9, P, 3, 0.5), { tone: "mid", crease: "lo" }));
   out.push(D(k.corners(GLAND, 2).map(([x, y]) => [x, y, 9] as Point3), { size: 0.4, tone: "lo" }));
@@ -847,4 +851,379 @@ export const INDEX_SVG = k.figureSvg({
   height: HEIGHT,
   label: "A card-index cabinet with one drawer pulled out. The cards run up to a divider marked 404, and the place behind it is empty.",
   body: [plate(idx, INDEX_PLATE, 9), ruler(idx, -74, -8, INDEX_PLATE.y + INDEX_PLATE.d - 13), cabinet(), pulledDrawer()],
+});
+
+/* ------------------------------------------------------------------ */
+/* 6. The parcel scale (seller: no orders yet)                         */
+/* ------------------------------------------------------------------ */
+
+const SCALE_PLATE: Plan = { x: -104, y: -56, w: 208, d: 114, r: 7 };
+const SCALE_BASE: Plan = { x: -60, y: -38, w: 72, d: 58, r: 5 };
+const SCALE_BASE_TOP = 10;
+const PLATFORM: Plan = { x: -56, y: -36, w: 64, d: 42, r: 3 };
+const PLATFORM_Z = 14;
+const PLATFORM_TOP = 17.5;
+const CONSOLE: Plan = { x: -54, y: 8, w: 60, d: 10, r: 2 };
+const CONSOLE_TOP = 15;
+const SHEETS: Plan = { x: 24, y: -42, w: 58, d: 44, r: 0.6 };
+const LABEL_ROLL: Plane = [62, 26];
+
+const scaleP = k.fitProjection(
+  [...k.boxCorners(SCALE_PLATE, -13, 0), ...k.boxCorners(SCALE_BASE, 0, PLATFORM_TOP + 4)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 54 },
+);
+const scl = kitFor(scaleP);
+
+function parcelScale() {
+  const { P, S, L, D } = scl;
+  const out: string[] = [];
+  out.push(`<path class="iso-halo" d="${k.haloOf(k.insetPlan(SCALE_BASE, 4), 0, 0.1, P)}" style="filter:blur(5px)"/>`);
+  out.push(S(k.slabOf(SCALE_BASE, 0, SCALE_BASE_TOP, P, 5, 1.2), { tone: "mid", crease: "lo" }));
+  out.push(L(k.sideSeam(SCALE_BASE, 3, P, 5), { tone: "faint" }));
+  out.push(D(k.corners(SCALE_BASE, 3).map(([x, y]) => [x, y, SCALE_BASE_TOP] as Point3), { size: 0.45 }));
+  // Load cell column under the platform.
+  out.push(S(k.cylinder(-24, -15, 7.5, SCALE_BASE_TOP, 1, P, 28), { tone: "lo" }));
+  out.push(S(k.cylinder(-24, -15, 5.5, SCALE_BASE_TOP + 1, PLATFORM_Z - SCALE_BASE_TOP - 1, P, 28), { tone: "mid", crease: "none" }));
+  // The empty platform: the part to watch.
+  out.push(`<path class="iso-halo" d="${k.haloOf(k.insetPlan(PLATFORM, 3), SCALE_BASE_TOP, 0.1, P)}" style="filter:blur(3px)"/>`);
+  out.push(S(k.slabOf(PLATFORM, PLATFORM_Z, PLATFORM_TOP - PLATFORM_Z, P, 4, 0.8), { tone: "hi", lit: true, crease: "lo" }));
+  const deck = k.insetPlan(PLATFORM, 3.5);
+  out.push(L(k.planOutline(deck, PLATFORM_TOP, P, 3), { tone: "mid" }));
+  const ribs: string[] = [];
+  for (let x = deck.x + 5; x < deck.x + deck.w - 2; x += 5) ribs.push(k.lineOnTop([x, deck.y], [x, deck.y + deck.d], PLATFORM_TOP, P));
+  out.push(L(ribs.join(""), { tone: "faint" }));
+  out.push(D(k.corners(PLATFORM, 1.8).map(([x, y]) => [x, y, PLATFORM_TOP] as Point3), { size: 0.45, tone: "lo" }));
+
+  // Console: a display reading zero and two buttons.
+  out.push(S(k.slabOf(CONSOLE, SCALE_BASE_TOP, CONSOLE_TOP - SCALE_BASE_TOP, P, 3, 0.5), { tone: "mid" }));
+  const lcd: Plan = { x: CONSOLE.x + 3, y: CONSOLE.y + 1.6, w: 32, d: 6.8, r: 0.6 };
+  out.push(S(k.slabOf(lcd, CONSOLE_TOP, 0.3, P, 2), { tone: "lo", crease: "none", flat: true }));
+  out.push(k.faceTextSvg(k.topMatrix([lcd.x + lcd.w - 2, lcd.y + 4.4], CONSOLE_TOP + 0.3, P), "0.00 kg", { size: 4.6, tone: "hi", anchor: "end" }));
+  for (const x of [CONSOLE.x + 42, CONSOLE.x + 51]) {
+    out.push(S(k.cylinder(x, CONSOLE.y + 5, 2.2, CONSOLE_TOP, 1, P, 18, 0.3), { tone: "hi" }));
+  }
+  out.push(D([[CONSOLE.x + 38, CONSOLE.y + 2.5, CONSOLE_TOP]], { size: 0.55, tone: "lo" }));
+  return out.join("");
+}
+
+/** Flat-packed boxes waiting to be folded, and a roll of shipping labels. */
+function packing() {
+  const { P, S, L, D } = scl;
+  const out: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const sheet: Plan = { ...SHEETS, x: SHEETS.x + i * 1.6, y: SHEETS.y + i * 1.2 };
+    out.push(S(k.slabOf(sheet, i * 1.2, 1.2, P, 1), { tone: i === 2 ? "mid" : "lo", crease: "none" }));
+  }
+  const top: Plan = { ...SHEETS, x: SHEETS.x + 3.2, y: SHEETS.y + 2.4 };
+  const z = 3.6;
+  out.push(L(
+    k.lineOnTop([top.x + 16, top.y], [top.x + 16, top.y + top.d], z, P) +
+      k.lineOnTop([top.x + 38, top.y], [top.x + 38, top.y + top.d], z, P) +
+      k.lineOnTop([top.x, top.y + 13], [top.x + top.w, top.y + 13], z, P),
+    { tone: "faint", dashed: true },
+  ));
+  const [rx, ry] = LABEL_ROLL;
+  out.push(S(k.cylinder(rx, ry, 9.5, 0, 12, P, 40, 0.4), { tone: "hi", crease: "lo" }));
+  out.push(L(k.ring(rx, ry, 7.5, 12, P, 36), { tone: "faint" }));
+  out.push(L(k.ring(rx, ry, 3.4, 12, P, 24), { tone: "mid" }));
+  out.push(L(k.sideArc(rx, ry, 9.5, 4, P, 20) + k.sideArc(rx, ry, 9.5, 8, P, 20), { tone: "faint" }));
+  out.push(D([[rx, ry, 12]], { size: 0.5 }));
+  return out.join("");
+}
+
+export const SCALE_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "A parcel scale with nothing on it, reading 0.00 kg, beside flat-packed boxes and a roll of shipping labels.",
+  body: [plate(scl, SCALE_PLATE, 9), ruler(scl, -92, 20, SCALE_PLATE.y + SCALE_PLATE.d - 13), packing(), parcelScale()],
+});
+
+/* ------------------------------------------------------------------ */
+/* 7. The cash drawer (seller wallet: no payouts yet)                  */
+/* ------------------------------------------------------------------ */
+
+const TILL_PLATE: Plan = { x: -96, y: -60, w: 192, d: 126, r: 7 };
+const TILL: Plan = { x: -62, y: -52, w: 124, d: 46, r: 3 };
+const TILL_TOP = 32;
+const TILL_FRONT = TILL.y + TILL.d;
+const TILL_RIGHT = TILL.x + TILL.w;
+const TILL_PULL = 44;
+const DRAWER_X0 = -56;
+const DRAWER_X1 = 56;
+const DRAWER_Z = 4;
+const DRAWER_FRONT = TILL_FRONT + TILL_PULL;
+const TILL_DIAL: Plane = [78, 46];
+const TILL_DIAL_R = 8;
+
+const tillP = k.fitProjection(
+  [...k.boxCorners(TILL_PLATE, -13, 0), ...k.boxCorners(TILL, 0, TILL_TOP + 2)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 52 },
+);
+const till = kitFor(tillP);
+
+function tillBody() {
+  const { P, S, L, D } = till;
+  const out: string[] = [];
+  out.push(S(k.slabOf(TILL, 0, TILL_TOP, P, 3, 1.2), { tone: "mid", crease: "lo" }));
+  out.push(L(k.planOutline(k.insetPlan(TILL, 4), TILL_TOP, P, 3), { tone: "faint" }));
+  out.push(D(k.corners(TILL, 2.2).map(([x, y]) => [x, y, TILL_TOP] as Point3), { size: 0.45 }));
+  // Receipt slot and a key switch on the top.
+  out.push(L(k.planOutline({ x: -30, y: TILL.y + 10, w: 40, d: 2.4, r: 1.2 }, TILL_TOP, P, 3), { tone: "mid" }));
+  out.push(L(k.ring(32, TILL.y + 14, 4, TILL_TOP, P, 24) + k.ring(32, TILL.y + 14, 2.4, TILL_TOP, P, 20), { tone: "mid" }));
+  out.push(L(k.lineOnTop([32, TILL.y + 12.4], [32, TILL.y + 15.6], TILL_TOP, P), { tone: "hi" }));
+  const y = TILL_FRONT + 0.05;
+  out.push(`<path class="iso-shade" data-shade="0" d="${frontRect(till, y, DRAWER_X0 - 2, DRAWER_X1 + 2, DRAWER_Z - 1, DRAWER_Z + 15)}"/>`);
+  out.push(L(frontRect(till, y, DRAWER_X0 - 2, DRAWER_X1 + 2, DRAWER_Z - 1, DRAWER_Z + 15), { tone: "lo" }));
+  out.push(L(till.face([[TILL.x + 4, y, TILL_TOP - 6], [TILL_RIGHT - 4, y, TILL_TOP - 6]]), { tone: "faint" }));
+  // Vents on the right face.
+  const x = TILL_RIGHT + 0.05;
+  const vents: string[] = [];
+  for (let z = TILL_TOP - 8; z >= 10; z -= 3) vents.push(till.face([[x, TILL.y + 10, z], [x, TILL_FRONT - 10, z]]));
+  out.push(L(vents.join(""), { tone: "lo" }));
+  return out.join("");
+}
+
+function cashDrawer() {
+  const { P, S, L, D } = till;
+  const out: string[] = [];
+  const depth = DRAWER_FRONT - TILL_FRONT;
+  const y0 = TILL_FRONT;
+  out.push(`<path class="iso-halo" d="${k.haloOf({ x: DRAWER_X0, y: y0, w: DRAWER_X1 - DRAWER_X0, d: depth, r: 1 }, 0, 0.1, P)}" style="filter:blur(5px)"/>`);
+  out.push(S(k.slabOf({ x: DRAWER_X0, y: y0, w: 2, d: depth, r: 0.4 }, DRAWER_Z, 7, P, 2), { tone: "mid" }));
+  out.push(S(k.slabOf({ x: DRAWER_X0, y: y0, w: DRAWER_X1 - DRAWER_X0, d: depth, r: 0.4 }, DRAWER_Z, 2, P, 2), { tone: "hi", crease: "none" }));
+  const floor = DRAWER_Z + 2;
+  // Back row: five coin cups, all empty.
+  for (const x of [-40, -20, 0, 20, 40]) {
+    out.push(L(k.ring(x, y0 + 9, 6.4, floor, P, 32), { tone: "mid" }));
+    out.push(L(k.ring(x, y0 + 9, 4.6, floor, P, 28), { tone: "faint" }));
+    out.push(D([[x, y0 + 9, floor]], { size: 0.45, tone: "lo" }));
+  }
+  out.push(S(k.slabOf({ x: DRAWER_X0 + 2, y: y0 + 17, w: DRAWER_X1 - DRAWER_X0 - 4, d: 1.4, r: 0.3 }, floor, 4, P, 1), { tone: "mid", crease: "none" }));
+  // Front row: four note bays with spring clips lying flat, nothing under them.
+  for (const x of [-28, 0, 28]) out.push(S(k.slabOf({ x: x - 0.7, y: y0 + 18.4, w: 1.4, d: depth - 18.4, r: 0.3 }, floor, 4, P, 1), { tone: "mid", crease: "none" }));
+  for (const cx of [-42, -14, 14, 42]) {
+    out.push(S(k.slabOf({ x: cx - 9, y: y0 + 31, w: 18, d: 1.6, r: 0.6 }, floor + 2.2, 1, P, 2), { tone: "hi" }));
+    out.push(D([[cx - 9.6, y0 + 31.8, floor + 2.6], [cx + 9.6, y0 + 31.8, floor + 2.6]], { size: 0.5 }));
+  }
+  out.push(S(k.slabOf({ x: DRAWER_X1 - 2, y: y0, w: 2, d: depth, r: 0.4 }, DRAWER_Z, 7, P, 2), { tone: "mid" }));
+  // Drawer front with its lock and pull.
+  // Drawer front, cut low like a till tray, with its lock and pull.
+  out.push(S(k.slabOf({ x: DRAWER_X0 - 2, y: DRAWER_FRONT, w: DRAWER_X1 - DRAWER_X0 + 4, d: 3, r: 0.6 }, DRAWER_Z - 1, 10, P, 2, 0.4), { tone: "mid", crease: "lo" }));
+  const y = DRAWER_FRONT + 3.05;
+  out.push(L(frontRect(till, y, DRAWER_X0 + 1, DRAWER_X1 - 1, DRAWER_Z, DRAWER_Z + 8), { tone: "faint" }));
+  out.push(L(till.face([[-12, y + 1, DRAWER_Z + 3.4], [12, y + 1, DRAWER_Z + 3.4]]), { tone: "hi" }));
+  out.push(D([[-12, y + 1, DRAWER_Z + 3.4], [12, y + 1, DRAWER_Z + 3.4]], { size: 0.75, tone: "hi" }));
+  out.push(L(k.sideRing([40, y, DRAWER_Z + 4.4], 1.8, "y", P, 16), { tone: "mid" }));
+  out.push(L(till.face([[40, y, DRAWER_Z + 4], [40, y, DRAWER_Z + 2.8]]), { tone: "mid" }));
+  return out.join("");
+}
+
+/** Needle on the payout counter, as a share of full scale. */
+export function tillNeedle(share: number) {
+  return needle(till, TILL_DIAL, 0, TILL_DIAL_R, share);
+}
+
+export const TILL_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "A cash drawer pulled open with its coin cups and note bays empty, beside a payout counter at zero.",
+  body: [
+    plate(till, TILL_PLATE, 9),
+    ruler(till, -84, 36, TILL_PLATE.y + TILL_PLATE.d - 13),
+    tillBody(),
+    cashDrawer(),
+    dialGauge(till, TILL_DIAL, 0, TILL_DIAL_R),
+    `<path data-part="needle" class="iso-line" data-tone="hi" d="${tillNeedle(0)}" style="stroke-width:1.1"/>`,
+  ],
+});
+
+/* ------------------------------------------------------------------ */
+/* 8. The letter tray and bell (no notifications)                      */
+/* ------------------------------------------------------------------ */
+
+const TRAY_PLATE: Plan = { x: -100, y: -56, w: 200, d: 112, r: 7 };
+const TRAY: Plan = { x: -72, y: -40, w: 84, d: 58, r: 2 };
+const TRAY_WALL_H = 11;
+const UPPER_Z = 28;
+const BELL: Plane = [50, 20];
+const SPIKE: Plane = [62, -26];
+
+const trayP = k.fitProjection(
+  [...k.boxCorners(TRAY_PLATE, -13, 0), ...k.boxCorners(TRAY, 0, UPPER_Z + TRAY_WALL_H + 2)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 52 },
+);
+const tray = kitFor(trayP);
+
+function trayLevel(z: number, label: string | null, inside: string = "") {
+  const { P, S, L, D } = tray;
+  const out: string[] = [];
+  const floorTop = z + 1.6;
+  out.push(S(k.slabOf(TRAY, z, 1.6, P, 2, 0.3), { tone: "mid" }));
+  out.push(S(k.slabOf({ x: TRAY.x, y: TRAY.y, w: TRAY.w, d: 2, r: 0.4 }, floorTop, TRAY_WALL_H, P, 2), { tone: "mid" }));
+  out.push(S(k.slabOf({ x: TRAY.x, y: TRAY.y, w: 2, d: TRAY.d, r: 0.4 }, floorTop, TRAY_WALL_H, P, 2), { tone: "mid" }));
+  // The empty floor: a faint inset and the two pressed ribs that keep letters flat.
+  const bed = { x: TRAY.x + 5, y: TRAY.y + 5, w: TRAY.w - 10, d: TRAY.d - 10, r: 1 };
+  out.push(L(k.planOutline(bed, floorTop, P, 2), { tone: "faint" }));
+  out.push(L(k.lineOnTop([bed.x + 6, bed.y + 4], [bed.x + 6, bed.y + bed.d - 4], floorTop, P) + k.lineOnTop([bed.x + bed.w - 6, bed.y + 4], [bed.x + bed.w - 6, bed.y + bed.d - 4], floorTop, P), { tone: "lo" }));
+  // Anything standing inside the back corners (the posts), before the near wall covers it.
+  out.push(inside);
+  out.push(S(k.slabOf({ x: TRAY.x + TRAY.w - 2, y: TRAY.y, w: 2, d: TRAY.d, r: 0.4 }, floorTop, TRAY_WALL_H, P, 2), { tone: "mid" }));
+  // Low front lip with a label holder.
+  const lip: Plan = { x: TRAY.x + 18, y: TRAY.y + TRAY.d - 2, w: TRAY.w - 36, d: 2, r: 0.4 };
+  out.push(S(k.slabOf(lip, floorTop, 5, P, 2), { tone: "mid" }));
+  const y = lip.y + lip.d + 0.05;
+  out.push(L(frontRect(tray, y, -40, -20, floorTop + 1, floorTop + 4), { tone: "lo" }));
+  if (label) out.push(k.faceTextSvg(k.sideMatrix([-30, y], floorTop + 3.4, P, "left"), label, { size: 2.2, tone: "mid", anchor: "middle" }));
+  out.push(D([[TRAY.x + 3, TRAY.y + TRAY.d - 3, floorTop], [TRAY.x + TRAY.w - 3, TRAY.y + TRAY.d - 3, floorTop]], { size: 0.4, tone: "lo" }));
+  return out.join("");
+}
+
+/** A post standing on the lower tray's floor, in a corner, carrying the upper tray. */
+function trayPost([x, y]: Plane) {
+  const { P, S, D } = tray;
+  return (
+    S(k.cylinder(x, y, 2.4, 1.6, 1, P, 18), { tone: "lo" }) +
+    S(k.cylinder(x, y, 1.5, 2.6, UPPER_Z - 2.6, P, 16), { tone: "mid", crease: "none" }) +
+    D([[x, y, 2.6]], { size: 0.35, tone: "lo" })
+  );
+}
+
+function deskBell() {
+  const { P, S, L, D } = tray;
+  const [x, y] = BELL;
+  const out = [`<path class="iso-halo" d="${k.haloOf({ x: x - 10, y: y - 10, w: 20, d: 20, r: 10 }, 0, 0.1, P)}" style="filter:blur(4px)"/>`];
+  out.push(S(k.cylinder(x, y, 11, 0, 3, P, 40, 0.5), { tone: "mid" }));
+  out.push(L(k.knurl(x, y, 11, 0.6, 2.4, 44, P, 0.3), { tone: "faint" }));
+  // The dome in four steps, then the plunger.
+  const tiers: Array<[number, number, number]> = [[9.2, 3, 3], [7.8, 6, 2.4], [6, 8.4, 1.8], [3.8, 10.2, 1.2]];
+  for (const [r, z, h] of tiers) out.push(S(k.cylinder(x, y, r, z, h, P, 40, 0.3), { tone: "hi", lit: true, crease: "none" }));
+  out.push(S(k.cylinder(x, y, 1, 11.4, 3.4, P, 12), { tone: "mid", crease: "none" }));
+  out.push(S(k.cylinder(x, y, 2.4, 14.8, 1.6, P, 18, 0.3), { tone: "hi" }));
+  out.push(D([[x, y, 16.4]], { size: 0.45 }));
+  return out.join("");
+}
+
+function memoSpike() {
+  const { P, S, L } = tray;
+  const [x, y] = SPIKE;
+  return (
+    S(k.cylinder(x, y, 6.5, 0, 2.4, P, 32, 0.4), { tone: "mid" }) +
+    L(k.ring(x, y, 4.6, 2.4, P, 28), { tone: "faint" }) +
+    S(k.cylinder(x, y, 0.6, 2.4, 20, P, 10), { tone: "hi", crease: "none" })
+  );
+}
+
+const TRAY_POSTS: Plane[] = [
+  [TRAY.x + 4.5, TRAY.y + 4.5],
+  [TRAY.x + TRAY.w - 4.5, TRAY.y + 4.5],
+  [TRAY.x + 4.5, TRAY.y + TRAY.d - 4.5],
+  [TRAY.x + TRAY.w - 4.5, TRAY.y + TRAY.d - 4.5],
+];
+
+export const TRAY_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "A two-tier letter tray with nothing in either tier, beside a desk bell and an empty memo spike.",
+  body: [
+    plate(tray, TRAY_PLATE, 9),
+    ruler(tray, -88, 24, TRAY_PLATE.y + TRAY_PLATE.d - 13),
+    memoSpike(),
+    // Posts inside the right wall go in before it; the front-left one is clear of every wall.
+    trayLevel(0, null, [TRAY_POSTS[0]!, TRAY_POSTS[1]!, TRAY_POSTS[3]!].map(trayPost).join("")),
+    trayPost(TRAY_POSTS[2]!),
+    trayLevel(UPPER_Z, "INBOX"),
+    deskBell(),
+  ],
+});
+
+/* ------------------------------------------------------------------ */
+/* 9. The intercoms (escrow chat: no messages yet)                     */
+/* ------------------------------------------------------------------ */
+
+const TALK_PLATE: Plan = { x: -112, y: -48, w: 224, d: 100, r: 7 };
+const TALK_W = 46;
+const TALK_D = 32;
+const TALK_H = 22;
+const TALK_Y = -30;
+const TALK_LEFT = -62;
+const TALK_RIGHT = 52;
+
+const talkP = k.fitProjection(
+  [...k.boxCorners(TALK_PLATE, -13, 0), ...k.boxCorners({ x: TALK_LEFT - 23, y: TALK_Y, w: TALK_RIGHT - TALK_LEFT + 46, d: TALK_D, r: 0 }, 0, TALK_H + 6)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 50 },
+);
+const talk = kitFor(talkP);
+
+function intercom(cx: number, label: string) {
+  const { P, S, L, D } = talk;
+  const unit: Plan = { x: cx - TALK_W / 2, y: TALK_Y, w: TALK_W, d: TALK_D, r: 4 };
+  const front = unit.y + unit.d + 0.05;
+  const out = [`<path class="iso-halo" d="${k.haloOf(k.insetPlan(unit, 3), 0, 0.1, P)}" style="filter:blur(5px)"/>`];
+  out.push(S(k.slabOf(unit, 0, TALK_H, P, 5, 1.4), { tone: "mid", crease: "lo" }));
+  out.push(L(k.sideSeam(unit, 4, P, 5), { tone: "faint" }));
+  // Speaker grille on the front: a field of holes in a frame.
+  out.push(L(frontRect(talk, front, cx - 18, cx + 4, 6.5, TALK_H - 4), { tone: "lo" }));
+  const holes: Point3[] = [];
+  for (let x = cx - 16; x <= cx + 2.1; x += 2.6) for (let z = 8.5; z <= TALK_H - 5.9; z += 2.6) holes.push([x, front, z]);
+  out.push(D(holes, { size: 0.42, tone: "lo" }));
+  out.push(L(frontRect(talk, front, cx + 8, cx + 19, 13, 16.5), { tone: "faint" }));
+  out.push(k.faceTextSvg(k.sideMatrix([cx + 13.5, front], 15.8, P, "left"), label, { size: 1.9, tone: "mid", anchor: "middle" }));
+  out.push(L(k.sideRing([cx + 13.5, front, 8.6], 2, "y", P, 16), { tone: "mid" }));
+  // Top: talk bar, volume knob and a dark call lamp.
+  const top = TALK_H;
+  out.push(S(k.slabOf({ x: cx - 16, y: TALK_Y + 14, w: 22, d: 9, r: 2 }, top, 2.4, P, 3, 0.4), { tone: "hi", crease: "lo" }));
+  out.push(S(k.cylinder(cx + 13, TALK_Y + 18, 3.6, top, 3.4, P, 24, 0.4), { tone: "mid" }));
+  out.push(L(k.knurl(cx + 13, TALK_Y + 18, 3.6, top, top + 3.4, 22, P), { tone: "lo" }));
+  out.push(D([[cx + 13, TALK_Y + 18 - 2.2, top + 3.4]], { size: 0.45, tone: "hi" }));
+  out.push(S(k.cylinder(cx + 13, TALK_Y + 6, 2.8, top, 1.2, P, 20), { tone: "mid" }));
+  out.push(S(k.cylinder(cx + 13, TALK_Y + 6, 1.9, top + 1.2, 1.4, P, 20), { tone: "hi" }));
+  out.push(D(k.corners(unit, 3).map(([x, y]) => [x, y, top] as Point3), { size: 0.42 }));
+  return out.join("");
+}
+
+const TALK_CABLE: Point3[] = [
+  [TALK_LEFT + TALK_W / 2, TALK_Y + 10, 6],
+  [TALK_LEFT + TALK_W / 2 + 5, TALK_Y + 12, 2.2],
+  [TALK_LEFT + TALK_W / 2 + 10, TALK_Y + 30, 2.2],
+  [-6, 30, 2.2],
+  [14, 28, 2.2],
+  [TALK_RIGHT - TALK_W / 2 - 8, 10, 2.2],
+  [TALK_RIGHT - TALK_W / 2 - 3, TALK_Y + 12, 2.4],
+  [TALK_RIGHT - TALK_W / 2 + 1, TALK_Y + 10, 6],
+];
+
+/** The grommet where the cable leaves the left unit's right face. */
+function grommet() {
+  const { P, L } = talk;
+  const at: Point3 = [TALK_LEFT + TALK_W / 2 + 0.05, TALK_Y + 10, 6];
+  return (
+    `<path class="iso-fill" d="${k.pathOf(Array.from({ length: 18 }, (_, i) => {
+      const a = (i / 18) * Math.PI * 2;
+      return k.iso([at[0], at[1] + Math.cos(a) * 3, at[2] + Math.sin(a) * 3], P);
+    }), true)}"/>` +
+    L(k.sideRing(at, 3, "x", P, 18), { tone: "mid" }) +
+    L(k.sideRing(at, 1.6, "x", P, 14), { tone: "lo" })
+  );
+}
+
+export const TALK_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "Two desk intercoms, one for the buyer and one for the seller, joined by a cable. Both call lamps are dark.",
+  body: [
+    plate(talk, TALK_PLATE, 9),
+    ruler(talk, -100, -20, TALK_PLATE.y + TALK_PLATE.d - 12),
+    intercom(TALK_LEFT, "BUYER"),
+    cableSvg(talkP, TALK_CABLE),
+    grommet(),
+    intercom(TALK_RIGHT, "SELLER"),
+  ],
 });

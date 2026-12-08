@@ -3,6 +3,7 @@
 import React from "react";
 import { ArrowRight, Ban, Clock, CreditCard, Lock, RotateCcw, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
  * RecentOrdersTable Component (Phase 3 §1 - Seller Dashboard)
@@ -186,13 +187,14 @@ export function RecentOrdersTable({
       </div>
 
       {orders.length === 0 && (
-        <div className="p-8 text-center font-secondary text-xs text-ink/65">
-          {emptyMessage ?? "No orders yet."}
+        <div className="flex flex-col items-center gap-2 p-8 text-center font-secondary text-xs text-ink/65">
+          <StateFigure kind="no-orders" />
+          <p className="max-w-sm">{emptyMessage ?? "No orders yet."}</p>
         </div>
       )}
 
       {/* Desktop Table View */}
-      <div className="hidden md:block overflow-x-auto">
+      <div className={cn("hidden overflow-x-auto", orders.length > 0 && "md:block")}>
         <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="border-b border-ink-faint bg-paper font-mono text-caption uppercase tracking-[0.15em] font-bold text-ink/60">
