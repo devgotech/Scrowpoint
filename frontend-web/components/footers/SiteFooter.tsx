@@ -26,6 +26,7 @@ export function SiteFooter({ className, showHome = true }: SiteFooterProps) {
     { href: "/support", label: "Support" },
     { href: "/legal/privacy", label: "Privacy" },
     { href: "/legal/terms", label: "Terms" },
+    { href: "#cookie-settings", label: "Cookie settings" },
     ...(showHome ? [{ href: homeHref(), label: "Home" }] : []),
   ];
 

@@ -253,6 +253,13 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     try {
       setIsLoading(true);
       const res = await authApi.getMe();
+      if (res.status === 401) {
+        // The server no longer has this session (signed out elsewhere,
+        // expired, or replaced): stop showing the saved account.
+        clearAuthSession();
+        setUser(null);
+        return;
+      }
       if (!res.ok || !res.data?.id) return;
       const fresh = res.data;
       let saved: Partial<UserProfile> = {};

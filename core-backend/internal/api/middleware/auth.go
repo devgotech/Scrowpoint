@@ -73,6 +73,12 @@ func (m *AuthMiddleware) GenerateToken(user *db.User, sessionID uuid.UUID, ttl t
 
 func (m *AuthMiddleware) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A signed-in answer belongs to one person: no browser, proxy or CDN
+		// may keep it and hand it to whoever asks for the same URL next.
+		// Handlers that support revalidation (ETag) may override this.
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Add("Vary", "Cookie, Authorization")
+
 		// A Bearer header (API clients, the short-lived 2FA challenge token)
 		// wins; browsers otherwise send the httpOnly session cookie.
 		var tokenStr string

@@ -74,6 +74,7 @@ const FAT_FOOTER_COLUMNS: FooterColumn[] = [
       { label: "Help & Support", href: "/support" },
       { label: "Terms of Service", href: "/legal/terms" },
       { label: "Privacy & Data Protection", href: "/legal/privacy" },
+      { label: "Cookie settings", href: "#cookie-settings" },
       { label: "Buyer Protection", href: "/legal/buyer-protection" },
       { label: "Security", href: "/trust-and-safety" },
     ],

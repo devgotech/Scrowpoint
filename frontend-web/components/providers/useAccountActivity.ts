@@ -51,6 +51,18 @@ export function useAccountActivity(): AccountActivity {
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   const userId = isAuthenticated ? user?.id ?? null : null;
 
+  // When the account changes (sign out, or another account signs in on this
+  // browser), drop the last account's trades at once instead of showing them
+  // until the new fetch finishes.
+  const [shownFor, setShownFor] = useState(userId);
+  if (shownFor !== userId) {
+    setShownFor(userId);
+    setTrades([]);
+    setNotifications([]);
+    setLoaded(false);
+    setTradesFailed(false);
+  }
+
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
