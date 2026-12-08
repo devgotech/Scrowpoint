@@ -41,6 +41,11 @@ export interface GadgetListingData {
   location?: string;
   batteryHealth?: number | null;
   storage?: string;
+  color?: string;
+  /** Last 4 digits of the IMEI or serial number. */
+  imeiLast4?: string;
+  /** The IMEI passed its check-digit test (not a blacklist check). */
+  imeiVerified?: boolean;
   sellerName?: string;
   sellerVerified?: boolean;
   videoUrl?: string;
