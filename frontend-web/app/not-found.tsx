@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Home, Search, ShieldCheck } from "lucide-react";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
  * 404 Not Found Page for Scrowpoint.
@@ -15,11 +16,7 @@ export default function NotFound() {
         <div className="h-1.5 w-full bg-ink" />
 
         <div className="p-8 space-y-6">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center border border-ink/15 bg-surface-muted rounded-ui">
-            <span className="font-mono text-2xl font-bold tracking-[-0.04em] text-ink">
-              404
-            </span>
-          </div>
+          <StateFigure kind="not-found" className="mx-auto" />
 
           <div className="space-y-2">
             <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
