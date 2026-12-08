@@ -39,6 +39,11 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
 | M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
 | M9 | Check production data storage | Built | One server saves at a time (deploys can't overwrite newer data); money is saved before it's sent; hourly copies kept 7 days; `/health` reports saving. See `15_data_storage.md`. |
+| D1 | Remove the made-up delivery fee and courier picker from the listing form | Broken | The form adds a fixed ₦4,500 "Insured Waybill" line and a GIG / DHL / Kwik picker; neither is saved or charged. See `16_delivery_methods.md`. |
+| D2 | Delivery methods and delivery fee at checkout | Missing | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
+| D3 | Park / driver delivery | Missing | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
+| D4 | Return costs | Missing | The side at fault pays; the mediator records it and it comes out of the seller's next payouts. |
+| D5 | Damage in delivery | To discuss | 50/50 split if both agree, otherwise mediation. Open questions in `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin
 
@@ -87,6 +92,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)
+- Courier partner: delivery quotes at checkout and automatic tracking (D6 in `16_delivery_methods.md`)
 
 ## Already done (for the record)
 
