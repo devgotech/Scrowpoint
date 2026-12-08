@@ -2,6 +2,7 @@
 
 import React, { useId, useRef, useState } from "react";
 import { CLIENT_HEADERS } from "@/lib/api";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 import {
   AlertTriangle,
   Camera,
@@ -396,9 +397,12 @@ export function ChatMessageList({
         className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-paper"
       >
         {messages.length === 0 && (
-          <p className="py-8 text-center font-secondary text-xs text-ink/60">
-            No messages yet. Questions about the gadget or delivery go here, so they stay on record.
-          </p>
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <StateFigure kind="no-messages" className="max-w-xs" />
+            <p className="max-w-xs font-secondary text-xs text-ink/60">
+              No messages yet. Questions about the gadget or delivery go here, so they stay on record.
+            </p>
+          </div>
         )}
         {messages.map((msg) => {
           if (msg.isMilestone && msg.milestoneData) {

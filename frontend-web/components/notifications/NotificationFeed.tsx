@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ArrowRight, Bell, Clock, Lock, MessageSquare, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
  * NotificationFeed Component (Phase 5 §2 - Global Notifications Center)
@@ -174,7 +175,8 @@ export function NotificationFeed({
             Loading your notifications…
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="p-8 text-center text-xs font-secondary text-ink/60">
+          <div className="flex flex-col items-center gap-2 p-8 text-center text-xs font-secondary text-ink/60">
+            <StateFigure kind="no-notifications" />
             {filter === "unread" ? "No unread notifications." : "No notifications yet. Updates on your trades, payouts and verification will show here."}
           </div>
         ) : (

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, Plus, ShieldCheck, XCircle } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 import { DashboardUtilityBar } from "@/components/footers";
 import { BalanceCard } from "@/components/seller/BalanceCard";
 import {
@@ -300,9 +301,12 @@ export default function SellerWalletPage({
                 {payouts === null ? (
                   <p className="p-5 text-sm text-ink/60">Loading…</p>
                 ) : payouts.length === 0 ? (
-                  <p className="p-5 text-sm text-ink/60">
-                    No payouts yet. When a buyer accepts an item, its money is sent here automatically.
-                  </p>
+                  <div className="flex flex-col items-center gap-2 p-5 text-center">
+                    <StateFigure kind="no-payouts" className="max-w-xs" />
+                    <p className="max-w-xs text-sm text-ink/60">
+                      No payouts yet. When a buyer accepts an item, its money is sent here automatically.
+                    </p>
+                  </div>
                 ) : (
                   <ul className="divide-y divide-ink-faint">
                     {payouts.map((p) => {

@@ -4,7 +4,21 @@ import { useEffect, useRef } from "react";
 import "@/components/iso/iso.css";
 import "./state-figures.css";
 import { cn } from "@/lib/utils";
-import { GAUGE_SVG, INDEX_SVG, SHELF_SVG, TERMINAL_SVG, VAULT_SVG, jawShift, shelfNeedle, vaultNeedle } from "./figures";
+import {
+  GAUGE_SVG,
+  INDEX_SVG,
+  SCALE_SVG,
+  SHELF_SVG,
+  TALK_SVG,
+  TERMINAL_SVG,
+  TILL_SVG,
+  TRAY_SVG,
+  VAULT_SVG,
+  jawShift,
+  shelfNeedle,
+  tillNeedle,
+  vaultNeedle,
+} from "./figures";
 
 /**
  * Isometric figures for empty and error states.
@@ -14,12 +28,22 @@ import { GAUGE_SVG, INDEX_SVG, SHELF_SVG, TERMINAL_SVG, VAULT_SVG, jawShift, she
  * - "offline": the data couldn't be loaded (a pulled cable).
  * - "empty-vault": no escrow trades yet (an escrow vault with nothing in it).
  * - "not-found": a 404 (a card index with no card at that address).
+ * - "no-orders": a seller has no orders yet (an empty parcel scale).
+ * - "no-payouts": no payouts yet (an empty cash drawer).
+ * - "no-notifications": nothing to read (an empty letter tray and a bell).
+ * - "no-messages": an escrow chat nobody has written in (two quiet intercoms).
  *
  * The art is a static SVG string built once; only a couple of parts move,
  * through attributes on refs, and everything holds still under reduced motion
  * or offscreen.
  */
-export type StateFigureKind = "empty-shelf" | "no-match" | "offline" | "empty-vault" | "not-found";
+export type StateFigureKind = "empty-shelf" | "no-match" | "offline"
+  | "empty-vault"
+  | "not-found"
+  | "no-orders"
+  | "no-payouts"
+  | "no-notifications"
+  | "no-messages";
 
 const ART: Record<StateFigureKind, string> = {
   "empty-shelf": SHELF_SVG,
@@ -27,11 +51,16 @@ const ART: Record<StateFigureKind, string> = {
   offline: TERMINAL_SVG,
   "empty-vault": VAULT_SVG,
   "not-found": INDEX_SVG,
+  "no-orders": SCALE_SVG,
+  "no-payouts": TILL_SVG,
+  "no-notifications": TRAY_SVG,
+  "no-messages": TALK_SVG,
 };
 
 const NEEDLES: Partial<Record<StateFigureKind, (share: number) => string>> = {
   "empty-shelf": shelfNeedle,
   "empty-vault": vaultNeedle,
+  "no-payouts": tillNeedle,
 };
 
 export function StateFigure({ kind, className }: { kind: StateFigureKind; className?: string }) {
