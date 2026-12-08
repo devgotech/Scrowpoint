@@ -16,6 +16,7 @@ import {
 } from "@/components/GadgetListingCard";
 import { GadgetListingSkeleton } from "@/components/GadgetListingSkeleton";
 import { EmptyState } from "@/components/EmptyState";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 import {
   FilterSidebar,
   type FilterState,
@@ -240,9 +241,14 @@ export default function MarketplacePage({
 
                 {/* Loading State Check */}
                 {loadError ? (
-                  <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
-                    {loadError}
-                  </div>
+                  <EmptyState
+                    role="alert"
+                    figure={<StateFigure kind="offline" />}
+                    title="We couldn't reach the marketplace"
+                    description={loadError}
+                    actionLabel="Try again"
+                    onAction={() => window.location.reload()}
+                  />
                 ) : isLoading ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
                     {Array.from({ length: 6 }).map((_, i) => (
@@ -251,6 +257,7 @@ export default function MarketplacePage({
                   </div>
                 ) : catalogListings.length === 0 ? (
                   <EmptyState
+                    figure={<StateFigure kind="empty-shelf" />}
                     title="No Gadgets Listed Yet"
                     description="Nobody has listed a gadget yet. Check back soon, or be the first to sell one."
                     actionLabel="Sell a Gadget"
@@ -258,6 +265,7 @@ export default function MarketplacePage({
                   />
                 ) : filteredListings.length === 0 ? (
                   <EmptyState
+                    figure={<StateFigure kind="no-match" />}
                     title="No Verified Gadgets Found"
                     description="We couldn't find any gadgets matching your filter criteria. Try broadening your price range or clearing manufacturer filters."
                     actionLabel="Reset All Filters"

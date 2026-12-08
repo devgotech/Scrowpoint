@@ -31,6 +31,10 @@ export interface EmptyStateProps {
   onAction?: () => void;
   /** Optional link destination if action should act as a route navigation */
   actionHref?: string;
+  /** Optional illustration shown instead of the icon (see components/empty-states) */
+  figure?: React.ReactNode;
+  /** "alert" for failures, so screen readers announce them at once */
+  role?: "status" | "alert";
   /** Custom wrapper classes */
   className?: string;
 }
@@ -42,6 +46,8 @@ export function EmptyState({
   actionLabel,
   onAction,
   actionHref,
+  figure,
+  role = "status",
   className,
 }: EmptyStateProps) {
   const renderActionButton = () => {
@@ -71,17 +77,21 @@ export function EmptyState({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
+      role={role}
+      aria-live={role === "alert" ? "assertive" : "polite"}
       className={cn(
         "flex flex-col items-center justify-center text-center p-8 sm:p-12 w-full border border-dashed border-ink/20 bg-surface transition-all duration-200 ease-out rounded-card",
         className
       )}
     >
-      {/* 1. Subtle, monochrome Lucide icon with warm circular backdrop */}
-      <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-muted text-ink/65">
-        <Icon className="h-8 w-8 text-ink/65" aria-hidden="true" />
-      </div>
+      {/* 1. An illustration when one is given, else a subtle monochrome Lucide icon */}
+      {figure ? (
+        <div className="mb-2 flex w-full justify-center">{figure}</div>
+      ) : (
+        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-muted text-ink/65">
+          <Icon className="h-8 w-8 text-ink/65" aria-hidden="true" />
+        </div>
+      )}
 
       {/* 2. Heading (Space Grotesk) */}
       <h3 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink">

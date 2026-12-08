@@ -458,7 +458,8 @@ export const listingsApi = {
     const result = await apiFetch<PaginatedDTO<BackendListingDTO>>(
       `/api/listings${query ? `?${query}` : ""}`
     );
-    return { ...result, data: result.data?.items ?? null };
+    // An empty marketplace is still a good answer: older servers send items: null for it.
+    return { ...result, data: result.ok ? (result.data?.items ?? []) : null };
   },
 
   /** The signed-in seller's own listings. */

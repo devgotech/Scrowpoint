@@ -5,6 +5,8 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **An empty marketplace shows its empty state, not "We couldn't load the marketplace"**: with no listings the API sent `"items": null`, which the website read as a failed load. Listing search and saved listings now return `[]`, and the website treats a successful response with no items as an empty list.
+  - **Figures for the marketplace's empty and error states** (`components/empty-states`), drawn as isometric SVGs: an empty display case when nothing is listed, a price-range gauge with the only handset outside its jaws when no listing matches the filters, and a pulled cable with a blinking lamp when the listings can't be loaded. The error is now a card with "Try again" instead of a red box. `EmptyState` takes an optional `figure`.
 - **Fixes from testing on staging: trade chat, payout status and bank name check**:
   - **The trade chat updates by itself.** It loaded messages once, so the other side's replies only showed after a reload; it now checks every 5 seconds while the page is open. Your own message shows "Sending…" until it's saved, and "Not sent" if it wasn't (it said "Delivered" straight away). Times show in your own time zone; they were the server's (UTC).
   - **The other side is told about a new message**: an in-app notice for each message (it opens the escrow room), and an email at most once every 30 minutes per order (`order_message`). The bell checks for new notices every minute, and its notices open what they're about.
