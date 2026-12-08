@@ -283,6 +283,7 @@ func main() {
 	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).
 		WithEmail(authHandler.DeliverEmail).
 		WithEmailLog(emailLog))
+	router.RegisterQueueState(handlers.NewAdminQueueStateHandler(disputeService, kycService, supportService, paymentService, authService))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {

@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, LifeBuoy, ListChecks, Scale } from "lucide-react";
+import { ArrowLeft, BellRing, CheckCircle2, LifeBuoy, ListChecks, Scale } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -22,6 +22,7 @@ import { useAuth } from "@/components/providers/AuthContext";
 import { MediatorInvitationPanel } from "@/components/admin/MediatorInvitationPanel";
 import { StaffManagementPanel } from "@/components/admin/StaffManagementPanel";
 import { AdminIdentityPanel } from "@/components/admin/AdminIdentityPanel";
+import { useQueueWatch, type QueueChanges } from "@/components/admin/useQueueWatch";
 
 /**
  * Screen: Dispute Triage & Pending KYC (Phase 6 §2)
@@ -52,72 +53,102 @@ export default function AdminDashboardPage({
   // Sample rows appear only when the backend is unreachable (offline previews).
   // A real response, even an empty one, always wins: mediators only receive
   // their assigned cases, and admins must never act on placeholder records.
-  useEffect(() => {
-    let mounted = true;
-    adminApi.listDisputes().then((res) => {
-      if (!mounted) return;
-      const items = res.data?.items;
-      if (!res.ok || !Array.isArray(items)) {
-        if (res.status === 0) setDisputeCases(SAMPLE_DISPUTE_QUEUE);
-        return;
-      }
-      const mapped: DisputeQueueRecord[] = items.map((d) => ({
-        id: d.id,
-        orderNumber: d.orderId,
-        gadgetTitle: "Escrow Disputed Device",
-        buyerName: "Verified Buyer",
-        sellerName: "Verified Merchant",
-        lockedAmountNaira: 850000,
-        reason: d.mediatorNotes || d.issueType,
-        slaRemaining: "04h 00m",
-        isUrgent: true,
-        status: "MEDIATION",
-      }));
-      setDisputeCases(mapped);
-    });
-    if (isAdmin) {
-      adminSupportApi.list("open").then((res) => {
-        if (mounted && res.ok && res.data) setOpenSupportTickets(res.data.tickets?.length ?? 0);
-      });
-      adminApi.listPendingKYC().then((res) => {
-        if (!mounted) return;
-        if (!res.ok || !Array.isArray(res.data)) {
-          setPendingKyc(res.status === 0 ? SAMPLE_PENDING_KYC : []);
-          return;
-        }
-        setPendingKyc(
-          res.data.map((review) => ({
-            id: review.id,
-            userName: review.fullName || review.email,
-            userEmail: review.email,
-            docType: review.idType || "Identity document",
-            submittedAt: new Date(review.submittedAt).toLocaleString("en-NG"),
-            status: review.status,
-            source: review.source,
-            flagReason: review.reason,
-            phone: review.phone,
-            location: review.location,
-            accountCreatedAt: review.accountCreatedAt
-              ? new Date(review.accountCreatedAt).toLocaleDateString("en-NG", { dateStyle: "medium" })
-              : undefined,
-            legalName: review.legalName,
-            recoveryCheck: review.recoveryCheck,
-            smileJobId: review.smileJobId,
-            verifiedName: review.verifiedName,
-            dateOfBirth: review.dateOfBirth,
-            idNumberLast4: review.idNumberLast4,
-            documentUrl: review.documentUrl,
-            selfieUrl: review.selfieUrl,
-            previousAttempts: review.previousAttempts,
-            previousRejections: review.previousRejections,
-          }))
-        );
-      });
+  const loadDisputes = useCallback(async () => {
+    const res = await adminApi.listDisputes();
+    const items = res.data?.items;
+    if (!res.ok || !Array.isArray(items)) {
+      if (res.status === 0) setDisputeCases(SAMPLE_DISPUTE_QUEUE);
+      return;
     }
-    return () => {
-      mounted = false;
-    };
-  }, [isAdmin]);
+    const mapped: DisputeQueueRecord[] = items.map((d) => ({
+      id: d.id,
+      orderNumber: d.orderId,
+      gadgetTitle: "Escrow Disputed Device",
+      buyerName: "Verified Buyer",
+      sellerName: "Verified Merchant",
+      lockedAmountNaira: 850000,
+      reason: d.mediatorNotes || d.issueType,
+      slaRemaining: "04h 00m",
+      isUrgent: true,
+      status: "MEDIATION",
+    }));
+    setDisputeCases(mapped);
+  }, []);
+
+  const loadSupportCount = useCallback(async () => {
+    const res = await adminSupportApi.list("open");
+    if (res.ok && res.data) setOpenSupportTickets(res.data.tickets?.length ?? 0);
+  }, []);
+
+  const loadKyc = useCallback(async () => {
+    const res = await adminApi.listPendingKYC();
+    if (!res.ok || !Array.isArray(res.data)) {
+      setPendingKyc(res.status === 0 ? SAMPLE_PENDING_KYC : NO_KYC);
+      return;
+    }
+    setPendingKyc(
+      res.data.map((review) => ({
+        id: review.id,
+        userName: review.fullName || review.email,
+        userEmail: review.email,
+        docType: review.idType || "Identity document",
+        submittedAt: new Date(review.submittedAt).toLocaleString("en-NG"),
+        status: review.status,
+        source: review.source,
+        flagReason: review.reason,
+        phone: review.phone,
+        location: review.location,
+        accountCreatedAt: review.accountCreatedAt
+          ? new Date(review.accountCreatedAt).toLocaleDateString("en-NG", { dateStyle: "medium" })
+          : undefined,
+        legalName: review.legalName,
+        recoveryCheck: review.recoveryCheck,
+        smileJobId: review.smileJobId,
+        verifiedName: review.verifiedName,
+        dateOfBirth: review.dateOfBirth,
+        idNumberLast4: review.idNumberLast4,
+        documentUrl: review.documentUrl,
+        selfieUrl: review.selfieUrl,
+        previousAttempts: review.previousAttempts,
+        previousRejections: review.previousRejections,
+      }))
+    );
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void loadDisputes();
+      if (isAdmin) {
+        void loadSupportCount();
+        void loadKyc();
+      }
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [isAdmin, loadDisputes, loadSupportCount, loadKyc]);
+
+  // Live updates: a cheap check every 15-60 s while the tab is open. Counts
+  // update on their own; changed lists wait for "Show updates" so rows never
+  // move under the admin's cursor.
+  const [identityRefresh, setIdentityRefresh] = useState(0);
+
+  const reloadQueues = useCallback(
+    (names: string[]) => {
+      if (names.includes("disputes")) void loadDisputes();
+      if (names.includes("kyc")) void loadKyc();
+      if (names.includes("support")) void loadSupportCount();
+      if (names.some((n) => IDENTITY_QUEUES.includes(n))) setIdentityRefresh((n) => n + 1);
+    },
+    [loadDisputes, loadKyc, loadSupportCount]
+  );
+
+  // The support count is a number, not a list: it updates without asking.
+  const { changes, paused, accept, resync } = useQueueWatch(isAdmin || isMediator, {
+    quiet: ["support"],
+    onQuietChange: reloadQueues,
+  });
+
+  const pendingUpdates = describeChanges(changes);
+  const showUpdates = () => reloadQueues(accept());
 
   // The queue removes a row only when this resolves ok; errors show on the row.
   const handleReviewKyc = async (id: string, decision: KYCDecision) => {
@@ -127,6 +158,7 @@ export default function AdminDashboardPage({
     if (!result.ok) {
       return { ok: false, error: `Not saved: ${result.error || "request failed"}` };
     }
+    void resync(["kyc"]);
     setKycActionNotice(
       decision.approve
         ? `Approved identity verification for ${who}. They've been emailed.`
@@ -182,12 +214,46 @@ export default function AdminDashboardPage({
             </div>
 
             <div className="flex items-center gap-2">
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink/15 px-3 py-1.5 font-mono text-caption uppercase tracking-wider text-ink/70"
+                title={
+                  paused
+                    ? "Live updates stopped. Reload the page to start them again."
+                    : "New items are checked for every few seconds while this tab is open."
+                }
+              >
+                <span
+                  aria-hidden="true"
+                  className={paused ? "h-2 w-2 rounded-full bg-ink/30" : "h-2 w-2 rounded-full bg-trust animate-pulse"}
+                />
+                {paused ? "Updates paused" : "Live"}
+              </span>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-ink text-white px-4 py-1.5 font-mono text-caption font-bold uppercase tracking-wider">
                 <Scale className="h-3.5 w-3.5 text-trust" />
                 <span>Arbitration Officers Active</span>
               </span>
             </div>
           </div>
+
+          {pendingUpdates.length > 0 && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="sticky top-2 z-20 border border-accent-orange/40 bg-surface shadow-sm p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-card"
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <BellRing className="h-4 w-4 text-accent-orange shrink-0" />
+                {pendingUpdates.join(" · ")}
+              </span>
+              <button
+                type="button"
+                onClick={showUpdates}
+                className="self-start sm:self-auto rounded-full bg-ink text-white px-4 py-1.5 font-mono text-caption font-bold uppercase tracking-wider hover:bg-accent-orange transition-colors"
+              >
+                Show updates
+              </button>
+            </div>
+          )}
 
           {kycActionNotice && (
             <div className="border border-trust-strong/30 bg-trust/10 p-4 flex items-center justify-between text-xs font-mono text-trust-strong font-bold">
@@ -249,12 +315,17 @@ export default function AdminDashboardPage({
           {isAdmin && (
             <KYCManualApprovalQueue
               key={pendingKyc === null ? "loading" : "loaded"}
-              items={pendingKyc ?? []}
+              items={pendingKyc ?? NO_KYC}
               onDecide={handleReviewKyc}
             />
           )}
 
-          {isAdmin && <AdminIdentityPanel />}
+          {isAdmin && (
+            <AdminIdentityPanel
+              refreshKey={identityRefresh}
+              onChanged={() => void resync(IDENTITY_QUEUES)}
+            />
+          )}
         </div>
       </main>
 
@@ -262,4 +333,33 @@ export default function AdminDashboardPage({
       <DashboardUtilityBar />
     </div>
   );
+}
+
+const NO_KYC: PendingKYCRecord[] = [];
+
+/** Queues shown in the identity panel (payout accounts, businesses, recoveries). */
+const IDENTITY_QUEUES = ["payoutAccounts", "businesses", "recoveries"];
+
+const QUEUE_LABELS: Record<string, [string, string]> = {
+  disputes: ["dispute", "disputes"],
+  kyc: ["identity check", "identity checks"],
+  payoutAccounts: ["payout account to review", "payout accounts to review"],
+  businesses: ["business check", "business checks"],
+  recoveries: ["recovery request", "recovery requests"],
+};
+
+/** "2 new disputes", or "Identity checks updated" when items left or changed. */
+function describeChanges(changes: QueueChanges): string[] {
+  const out: string[] = [];
+  for (const [name, [one, many]] of Object.entries(QUEUE_LABELS)) {
+    const change = changes[name];
+    if (!change) continue;
+    const added = change.now - change.before;
+    if (added > 0) {
+      out.push(`${added} new ${added === 1 ? one : many}`);
+    } else {
+      out.push(`${many.charAt(0).toUpperCase()}${many.slice(1)} updated`);
+    }
+  }
+  return out;
 }
