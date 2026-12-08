@@ -15,6 +15,18 @@ updates:
     groups:
       frontend-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # eslint-config-next's plugins only accept eslint 9, and its TypeScript
+      # rules only accept TypeScript below 6.1. Remove these two once a Next
+      # release supports eslint 10 / TypeScript 7.
+      - dependency-name: eslint
+        update-types: ["version-update:semver-major"]
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Keep Node's types on the Node version we run (CI uses Node 22).
+      # Raise this by hand when the runtime moves to a new Node major.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gomod
     directory: /core-backend
