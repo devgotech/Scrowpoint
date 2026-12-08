@@ -101,6 +101,12 @@ func (h *AdminQueueStateHandler) state(r *http.Request, actorID uuid.UUID, role 
 			queues["support"] = stampOf(keys)
 		}
 		if h.payments != nil {
+			// Payouts and refunds: the stamp follows every one not yet
+			// completed; the count is those needing attention.
+			open, attention := h.payments.OpenMoneyItems()
+			money := stampOf(open)
+			money.Count = attention
+			queues["money"] = money
 			queues["payoutAccounts"] = stampOf(h.payments.ListPayoutAccountsForReview(ctx))
 			queues["businesses"] = stampOf(h.payments.ListBusinessesForReview(ctx))
 		}

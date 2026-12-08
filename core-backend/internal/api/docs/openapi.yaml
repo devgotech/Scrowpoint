@@ -2142,7 +2142,7 @@ paths:
       tags:
       - Admin
       summary: Has any staff queue changed?
-      description: For each staff queue (disputes; for admins also identity checks, open support tickets, payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.
+      description: For each staff queue (disputes; for admins also identity checks, open support tickets, payouts and refunds not yet completed (`money`, whose count is those needing attention), payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.
       operationId: adminQueueState
       security:
       - BearerAuth: []
@@ -3932,15 +3932,15 @@ paths:
     get:
       tags:
       - Admin
-      summary: Every order payout and refund
+      summary: Payouts to sellers and refunds to buyers
       operationId: adminMoneyQueue
-      description: "payouts and refunds, newest first, with status, failureReason and attempts. Failed or held ones can be retried."
+      description: "{items, counts}. items: failed and held first (oldest first), then pending and processing, then the 50 most recent completed. Each item has kind (payout or refund), id, orderId, amount, currency, status, reference, account (payouts), failureReason, attempts, includesFee (refunds), personName and personEmail (the seller or buyer), gadget, retriedByName, retriedAt, doneAt, createdAt and updatedAt. counts: needsAttention (failed and held), inFlight (pending and processing) and completed. Failed or held ones can be retried."
       security:
       - BearerAuth: []
       - CookieAuth: []
       responses:
         '200':
-          description: "{payouts: [...], refunds: [...]}"
+          description: "{items: [...], counts: {needsAttention, inFlight, completed}}"
   /api/admin/payouts/{id}/retry:
     post:
       tags:

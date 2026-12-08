@@ -951,6 +951,41 @@ export interface PayoutDTO {
   updatedAt: string;
 }
 
+/** One row of the admin payout queue: a payout to a seller or a refund to a buyer. */
+export interface MoneyQueueItemDTO {
+  kind: "payout" | "refund";
+  id: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  status: MoneyStatus;
+  reference?: string;
+  /** Where a payout goes, e.g. "GTBank •••• 4821". */
+  account?: string;
+  /** Why it's held or failed. */
+  failureReason?: string;
+  attempts: number;
+  /** Refunds only: the buyer's fees are given back too. */
+  includesFee?: boolean;
+  /** The seller (payouts) or buyer (refunds). */
+  personName: string;
+  personEmail?: string;
+  gadget?: string;
+  retriedByName?: string;
+  retriedAt?: string;
+  /** When it was paid or refunded. */
+  doneAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /api/admin/payouts. */
+export interface MoneyQueueDTO {
+  /** Failed and held first, then pending and processing, then the 50 most recent completed. */
+  items: MoneyQueueItemDTO[];
+  counts: { needsAttention: number; inFlight: number; completed: number };
+}
+
 /** A refund of a buyer's payment back to their card or bank, in naira. */
 export interface RefundDTO {
   id: string;
@@ -1382,8 +1417,8 @@ export const adminApi = {
       }
     ),
 
-  /** Admin only: every order payout and refund, newest first. */
-  listMoney: () => apiFetch<{ payouts: PayoutDTO[]; refunds: RefundDTO[] }>("/api/admin/payouts"),
+  /** Admin only: payouts and refunds, those needing attention first. */
+  listMoney: () => apiFetch<MoneyQueueDTO>("/api/admin/payouts", { cache: "no-store" }),
 
   /** Admin only: send a failed payout or refund again. */
   retryMoney: (kind: "payouts" | "refunds", id: string) =>
