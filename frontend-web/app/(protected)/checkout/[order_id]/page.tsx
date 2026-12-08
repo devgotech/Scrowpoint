@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
 import {
@@ -32,13 +32,13 @@ import { useAuth } from "@/components/providers/AuthContext";
 
 export interface CheckoutPageProps {
   orderId?: string;
+  /** Unused: Paystack returns the buyer to the escrow room, which confirms payment. */
   onPaymentSuccess?: (orderId: string) => void;
   onBackToGadget?: () => void;
 }
 
 export default function CheckoutPage({
   orderId: providedOrderId,
-  onPaymentSuccess,
   onBackToGadget,
 }: CheckoutPageProps) {
   const routeParams = useParams<{ order_id?: string }>();
@@ -51,7 +51,6 @@ export default function CheckoutPage({
   const [failedListingId, setFailedListingId] = useState<string | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>("bank");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [quote, setQuote] = useState<{ listingId: string; data: EscrowQuoteDTO | null } | null>(null);
   const gadget = liveGadget?.id === requestedGadgetId ? liveGadget : null;
@@ -97,22 +96,21 @@ export default function CheckoutPage({
     };
   }, [requestedGadgetId]);
 
+  // Paystack used to send buyers back here. It now returns them to the escrow
+  // room, which checks the payment; send anyone on an old link there too.
+  const returnedFromPaystack = searchParams.get("payment") === "complete";
   useEffect(() => {
-    if (searchParams.get("payment") !== "complete") return;
-    let active = true;
-    ordersApi.getById(orderId).then((result) => {
-      if (!active) return;
-      const status = result.data?.status?.toUpperCase();
-      if (result.ok && (status === "FUNDED" || status === "FUNDS_HELD")) {
-        setIsSuccess(true);
-      } else {
-        setPaymentError("Payment is not confirmed yet. Check the order status or try again.");
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, [orderId, searchParams]);
+    if (!returnedFromPaystack) return;
+    router.replace(`/escrow/${encodeURIComponent(orderId)}?payment=complete`);
+  }, [orderId, returnedFromPaystack, router]);
+
+  if (returnedFromPaystack) {
+    return (
+      <div className="min-h-screen bg-paper text-ink flex items-center justify-center font-secondary">
+        <p role="status" className="text-sm text-ink/70">Taking you to your escrow room…</p>
+      </div>
+    );
+  }
 
   if (!gadget) {
     return (
@@ -161,14 +159,6 @@ export default function CheckoutPage({
     status: "PENDING_PAYMENT",
   };
   const savings = (priced?.discount ?? 0) + (priced?.creditUsed ?? 0);
-
-  const handlePaymentSuccess = (resolvedOrderId = orderId) => {
-    if (onPaymentSuccess) {
-      onPaymentSuccess(resolvedOrderId);
-      return;
-    }
-    router.push(`/escrow/${encodeURIComponent(resolvedOrderId)}`);
-  };
 
   const handlePay = async () => {
     setIsProcessing(true);
@@ -234,114 +224,83 @@ export default function CheckoutPage({
             </div>
           </div>
 
-          {isSuccess ? (
-            /* Success State Confirmation */
-            <div className="max-w-md mx-auto border border-ink bg-surface p-8 text-center space-y-5 rounded-card">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-trust-strong/10 border border-trust-strong/25 text-trust-strong">
-                <CheckCircle2 className="h-7 w-7 text-trust-strong" />
-              </div>
-              <div className="space-y-1.5">
-                <span className="inline-flex items-center rounded-full bg-trust-strong/10 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-widest text-trust-strong">
-                  Escrow Vault Funded
-                </span>
-                <h2 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                  ₦{orderData.totalDeposit.toLocaleString("en-NG")} Locked in Escrow<span className="text-accent-orange">.</span>
-                </h2>
-              </div>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 leading-relaxed">
-                Your deposit has cleared into the segregated Paystack vault. The
-                merchant has been notified to dispatch your gadget via insured
-                courier.
-              </p>
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => handlePaymentSuccess()}
-                  className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors"
-                >
-                  Enter Active Escrow Room
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* Two Column Checkout Form */
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-              {/* Left Column: Payment Method Selector */}
-              <div className="lg:col-span-7 space-y-6">
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-6 rounded-card">
-                  <div className="border-b border-ink-faint pb-4">
-                    <span className="label block mb-1">
-                      [01] Custodial Funding Rail
-                    </span>
-                    <h1 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                      Select Payment Method<span className="text-accent-orange">.</span>
-                    </h1>
-                    <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                      Choose how you want to fund the segregated Paystack escrow
-                      holding vault.
-                    </p>
-                  </div>
-
-                  <PaymentMethodSelector
-                    selectedMethodId={selectedMethod}
-                    onSelectMethod={(methodId) => setSelectedMethod(methodId)}
-                  />
-                </div>
-              </div>
-
-              {/* Right Column: Order Summary & Checkout Trigger */}
-              <div className="lg:col-span-5 space-y-6">
-                <OrderSummaryCard order={orderData} defaultExpanded={savings > 0} />
-
-                {/* Checkout Trigger */}
-                <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
-                  <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
-                    <span className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                      Authorize Escrow Hold
-                    </span>
-                    <span className="font-mono text-base font-bold text-ink">
-                      {priced ? `₦${orderData.totalDeposit.toLocaleString("en-NG")}` : "—"}
-                    </span>
-                  </div>
-
-                  {savings > 0 && (
-                    <p className="border border-trust/30 bg-trust/10 p-3 text-xs text-trust-strong">
-                      {priced?.discountKind === "founding"
-                        ? "Founding member perk: "
-                        : priced?.discountKind === "referral"
-                          ? "Friend discount: "
-                          : "Fee credit: "}
-                      you save ₦{savings.toLocaleString("en-NG")} on the escrow fee.
-                    </p>
-                  )}
-
-                  {!priced && !isQuoteLoading && (
-                    <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
-                      We couldn&apos;t work out your total. Refresh the page to try again.
-                    </p>
-                  )}
-
-                  {paymentError && (
-                    <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
-                      {paymentError}
-                    </p>
-                  )}
-
-                  <SecureCheckoutButton
-                    amount={orderData.totalDeposit}
-                    isProcessing={isProcessing}
-                    disabled={!priced}
-                    onPay={handlePay}
-                  />
-
-                  <p className="font-secondary text-meta text-ink/65 text-center leading-relaxed">
-                    By locking funds in escrow, you are protected by the 48-Hour
-                    Diagnostic SLA and Custodial Escrow Agreement.
+          {/* Two Column Checkout Form */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            {/* Left Column: Payment Method Selector */}
+            <div className="lg:col-span-7 space-y-6">
+              <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-6 rounded-card">
+                <div className="border-b border-ink-faint pb-4">
+                  <span className="label block mb-1">
+                    [01] Custodial Funding Rail
+                  </span>
+                  <h1 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
+                    Select Payment Method<span className="text-accent-orange">.</span>
+                  </h1>
+                  <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
+                    Choose how you want to fund the segregated Paystack escrow
+                    holding vault.
                   </p>
                 </div>
+
+                <PaymentMethodSelector
+                  selectedMethodId={selectedMethod}
+                  onSelectMethod={(methodId) => setSelectedMethod(methodId)}
+                />
               </div>
             </div>
-          )}
+
+            {/* Right Column: Order Summary & Checkout Trigger */}
+            <div className="lg:col-span-5 space-y-6">
+              <OrderSummaryCard order={orderData} defaultExpanded={savings > 0} />
+
+              {/* Checkout Trigger */}
+              <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
+                <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
+                  <span className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
+                    Authorize Escrow Hold
+                  </span>
+                  <span className="font-mono text-base font-bold text-ink">
+                    {priced ? `₦${orderData.totalDeposit.toLocaleString("en-NG")}` : "—"}
+                  </span>
+                </div>
+
+                {savings > 0 && (
+                  <p className="border border-trust/30 bg-trust/10 p-3 text-xs text-trust-strong">
+                    {priced?.discountKind === "founding"
+                      ? "Founding member perk: "
+                      : priced?.discountKind === "referral"
+                        ? "Friend discount: "
+                        : "Fee credit: "}
+                    you save ₦{savings.toLocaleString("en-NG")} on the escrow fee.
+                  </p>
+                )}
+
+                {!priced && !isQuoteLoading && (
+                  <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
+                    We couldn&apos;t work out your total. Refresh the page to try again.
+                  </p>
+                )}
+
+                {paymentError && (
+                  <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
+                    {paymentError}
+                  </p>
+                )}
+
+                <SecureCheckoutButton
+                  amount={orderData.totalDeposit}
+                  isProcessing={isProcessing}
+                  disabled={!priced}
+                  onPay={handlePay}
+                />
+
+                <p className="font-secondary text-meta text-ink/65 text-center leading-relaxed">
+                  By locking funds in escrow, you are protected by the 48-Hour
+                  Diagnostic SLA and Custodial Escrow Agreement.
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 

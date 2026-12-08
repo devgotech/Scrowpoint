@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { CheckCircle2, RotateCcw, Scale } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -18,7 +18,14 @@ import { cn } from "@/lib/utils";
 export interface VerdictActionGroupProps {
   orderAmount: number;
   caseId: string;
-  onExecuteVerdict?: (verdictType: "refund_buyer" | "release_seller" | "split") => void;
+  /**
+   * Called with the chosen ruling. refundFee is true when the mediator ticked
+   * "Refund our fee too" (only used for a refund or a split).
+   */
+  onExecuteVerdict?: (
+    verdictType: "refund_buyer" | "release_seller" | "split",
+    options: { refundFee: boolean }
+  ) => void;
   className?: string;
 }
 
@@ -28,6 +35,7 @@ export function VerdictActionGroup({
   onExecuteVerdict,
   className,
 }: VerdictActionGroupProps) {
+  const [refundFee, setRefundFee] = useState(false);
   const formatNaira = (val: number) => {
     return new Intl.NumberFormat("en-NG", {
       style: "currency",
@@ -56,15 +64,30 @@ export function VerdictActionGroup({
       </div>
 
       <p className="font-secondary text-xs text-ink/65 leading-relaxed">
-        Selecting a verdict will execute binding database triggers on the Paystack custodial holding account.
+        A ruling is final. Refunds go back to the buyer&apos;s card or bank through Paystack; the seller&apos;s
+        share is paid to their bank automatically.
       </p>
+
+      <label className="flex items-start gap-2.5 p-3 border border-ink-faint bg-paper rounded-card cursor-pointer">
+        <input
+          type="checkbox"
+          checked={refundFee}
+          onChange={(e) => setRefundFee(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-ink"
+        />
+        <span className="font-secondary text-xs text-ink/80 leading-relaxed">
+          <span className="font-bold text-ink">Refund our fee too.</span> By default the buyer gets the item
+          price back and we keep our fee. Tick this when the buyer did nothing wrong, for example a fake or
+          misdescribed item. Applies to a full refund or a split.
+        </span>
+      </label>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Option 1: Full Refund */}
         <button
           type="button"
           onClick={() => {
-            onExecuteVerdict?.("refund_buyer");
+            onExecuteVerdict?.("refund_buyer", { refundFee });
           }}
           className="p-4 border border-state-error/40 bg-state-error/10 hover:bg-state-error/20 text-left transition-all duration-200 ease-out space-y-1 cursor-pointer"
         >
@@ -86,7 +109,7 @@ export function VerdictActionGroup({
         <button
           type="button"
           onClick={() => {
-            onExecuteVerdict?.("release_seller");
+            onExecuteVerdict?.("release_seller", { refundFee: false });
           }}
           className="p-4 border border-trust/40 bg-trust/10 hover:bg-trust/20 text-left transition-all duration-200 ease-out space-y-1 cursor-pointer"
         >
@@ -108,7 +131,7 @@ export function VerdictActionGroup({
         <button
           type="button"
           onClick={() => {
-            onExecuteVerdict?.("split");
+            onExecuteVerdict?.("split", { refundFee });
           }}
           className="p-4 border border-ink bg-paper hover:bg-surface-muted text-left transition-all duration-200 ease-out space-y-1 cursor-pointer rounded-card"
         >

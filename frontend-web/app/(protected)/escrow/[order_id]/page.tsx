@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  CreditCard,
+  RefreshCw,
   Scale,
   ShieldAlert,
   ShieldCheck,
@@ -28,6 +30,7 @@ import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { DeviceCheckPanel } from "@/components/escrow/DeviceCheckPanel";
 import { useAuth } from "@/components/providers/AuthContext";
+import { paymentsApi } from "@/lib/api";
 import { ordersApi, type BackendOrderDTO } from "@/lib/api";
 
 /**
@@ -80,6 +83,71 @@ export default function EscrowRoomPage({
 
   // Bumped to reload the order after a step elsewhere on the page.
   const [orderVersion, setOrderVersion] = useState(0);
+
+  // Paying: the buyer's way to pay (or pay again) for an unpaid order, and to
+  // ask Paystack about a payment it hasn't told us about yet.
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const returnedFromPaystack = searchParams.get("payment") === "complete";
+  const [paymentStep, setPaymentStep] = useState<"idle" | "checking" | "redirecting">(
+    returnedFromPaystack ? "checking" : "idle"
+  );
+  const [paymentNote, setPaymentNote] = useState<string | null>(null);
+
+  const checkPayment = () => {
+    setPaymentStep("checking");
+    setPaymentNote(null);
+    void verifyPayment(1);
+  };
+
+  // Sets state only after Paystack answers, so the return effect can call it.
+  const verifyPayment = async (attempts: number) => {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const res = await paymentsApi.verifyPaystack({ order_id: orderId });
+      if (res.ok) {
+        setPaymentStep("idle");
+        setOrderVersion((v) => v + 1);
+        return;
+      }
+      if (res.status !== 409) {
+        setPaymentStep("idle");
+        setPaymentNote(res.error || "We couldn't reach Paystack to check your payment. Please try again.");
+        return;
+      }
+      // Card payments confirm in seconds; transfers can take a little longer.
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 4000));
+    }
+    setPaymentStep("idle");
+    setPaymentNote(
+      "Paystack hasn't confirmed a payment for this order yet. If you paid by bank transfer it can take a few minutes; check again shortly. If you didn't finish paying, pay now."
+    );
+  };
+
+  const payNow = async () => {
+    setPaymentStep("redirecting");
+    setPaymentNote(null);
+    const res = await paymentsApi.initializePaystack({ order_id: orderId });
+    if (!res.ok || !res.data?.authorization_url) {
+      setPaymentStep("idle");
+      setPaymentNote(
+        res.status === 409
+          ? "This checkout has expired. Go back to the gadget and start a new checkout."
+          : res.error || "We couldn't open Paystack. Nothing has been charged; please try again."
+      );
+      return;
+    }
+    window.location.assign(res.data.authorization_url);
+  };
+
+  // Paystack sends the buyer back here with ?payment=complete. Ask Paystack
+  // straight away rather than waiting for its webhook, then drop the flag so a
+  // reload doesn't check again.
+  useEffect(() => {
+    if (!orderId || !returnedFromPaystack) return;
+    router.replace(`/escrow/${encodeURIComponent(orderId)}`, { scroll: false });
+    void verifyPayment(4);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId, returnedFromPaystack]);
 
   useEffect(() => {
     if (!orderId) return;
@@ -378,8 +446,46 @@ export default function EscrowRoomPage({
                         : "Contact Support About Case"}
                     </button>
                   </div>
-                ) : currentState === "pending_payment" ||
-                  currentState === "funds_held" ? (
+                ) : currentState === "pending_payment" ? (
+                  <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                      <CreditCard className="h-4 w-4 text-ink" />
+                      <span>
+                        {paymentStep === "checking" ? "Checking your payment with Paystack…" : "Waiting for your payment"}
+                      </span>
+                    </div>
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      Nothing is held for this order yet, and the seller won&apos;t ship until it is.
+                      Pay {order?.totalAmount ? naira(order.totalAmount) : "the total"} with Paystack; we hold it until you&apos;ve
+                      received and inspected the gadget.
+                    </p>
+                    {paymentNote && (
+                      <p role="status" className="font-secondary text-xs text-state-warning-strong leading-relaxed">
+                        {paymentNote}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={payNow}
+                        disabled={paymentStep !== "idle"}
+                        className="btn-primary inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold disabled:opacity-50"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" />
+                        {paymentStep === "redirecting" ? "Opening Paystack…" : "Pay now"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={checkPayment}
+                        disabled={paymentStep !== "idle"}
+                        className="inline-flex items-center gap-2 rounded-full border border-ink px-4 py-2 text-xs font-bold text-ink disabled:opacity-50"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${paymentStep === "checking" ? "animate-spin" : ""}`} />
+                        I&apos;ve paid, check again
+                      </button>
+                    </div>
+                  </div>
+                ) : currentState === "funds_held" ? (
                   <div className="border border-ink-faint bg-paper p-4 space-y-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-ink">
                       <Truck className="h-4 w-4 text-ink" />

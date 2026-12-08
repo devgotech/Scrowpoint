@@ -472,6 +472,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 3 && parts[1] == "listings" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 			rt.listingHandler.HandleSingleListing(w, r, userID)
 
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
+			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":
@@ -500,7 +502,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 
 		// There is deliberately no route that marks an order paid: only a
-		// verified Paystack payment (the webhook) funds escrow.
+		// verified Paystack payment (the webhook, or Paystack's own answer
+		// to /api/payments/paystack/verify) funds escrow.
 		case (len(parts) == 4 && parts[1] == "escrow" && parts[3] == "status") || (len(parts) == 4 && parts[1] == "escrow" && parts[2] == "orders"):
 			rt.escrowHandler.GetStatus(w, r, userID)
 		case len(parts) == 4 && parts[1] == "escrow" && parts[3] == "ledger":
@@ -508,6 +511,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case path == "/api/payments/paystack/initialize" || path == "/api/payments/initialize":
 			rt.paymentHandler.InitializePaystack(w, r, userID)
+		case path == "/api/payments/paystack/verify":
+			rt.paymentHandler.VerifyPaystack(w, r, userID)
 		case path == "/api/payments/paystack/resolve-account":
 			rt.paymentHandler.ResolveBankAccount(w, r, userID)
 		case path == "/api/seller/earnings-summary":
@@ -597,6 +602,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case path == "/api/admin/payouts":
+					rt.paymentHandler.MoneyQueue(w, r)
+				case len(parts) == 5 && (parts[2] == "payouts" || parts[2] == "refunds") && parts[4] == "retry":
+					rt.paymentHandler.RetryMoney(w, r, userID, parts[2], parts[3])
 				case rt.rewardsHandler != nil && path == "/api/admin/rewards/summary":
 					rt.rewardsHandler.Summary(w, r)
 				case rt.rewardsHandler != nil && len(parts) == 5 && parts[2] == "users" && parts[4] == "credits":

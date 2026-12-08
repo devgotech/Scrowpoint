@@ -732,6 +732,14 @@ export const paymentsApi = {
       body: JSON.stringify(payload),
     }),
 
+  /** Asks Paystack whether the order was paid, and funds escrow if it was.
+   *  409 means Paystack hasn't confirmed a payment yet. */
+  verifyPaystack: (payload: { order_id: string }) =>
+    apiFetch<{ orderId: string; status: string }>("/api/payments/paystack/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   resolveBankAccount: (payload: { bank_code: string; account_number: string }) =>
     apiFetch<{
       account_number: string;
@@ -746,23 +754,52 @@ export const paymentsApi = {
 
   getEarningsSummary: () => apiFetch<SellerEarningsSummaryDTO>("/api/seller/earnings-summary"),
 
-  requestPayout: (payload: {
-    amount_kobo: number;
-    bank_code: string;
-    account_number: string;
-    account_name: string;
-  }) =>
-    apiFetch<{
-      id: string;
-      amount_kobo: number;
-      status: string;
-      reference: string;
-      created_at: string;
-    }>("/api/payouts", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
+  /** The seller's payouts, newest first. One per order; sent automatically when the order is released. */
+  listPayouts: () => apiFetch<PayoutDTO[]>("/api/payouts"),
+
+  /** Buyer only: the refund for one of their orders (404 when there is none). */
+  getOrderRefund: (orderId: string) =>
+    apiFetch<RefundDTO>(`/api/orders/${encodeURIComponent(orderId)}/refund`),
 };
+
+/** pending | processing | completed | failed | held */
+export type MoneyStatus = "pending" | "processing" | "completed" | "failed" | "held";
+
+/** A payout of one order's money to the seller's bank account, in naira. */
+export interface PayoutDTO {
+  id: string;
+  sellerId: string;
+  orderId?: string;
+  amount: number;
+  currency: string;
+  status: MoneyStatus;
+  reference: string;
+  /** e.g. "GTBank •••• 4821" */
+  account?: string;
+  /** Why it's held or failed, in words the seller can act on. */
+  failureReason?: string;
+  attempts: number;
+  paidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A refund of a buyer's payment back to their card or bank, in naira. */
+export interface RefundDTO {
+  id: string;
+  orderId: string;
+  buyerId: string;
+  amount: number;
+  currency: string;
+  includesFee: boolean;
+  status: MoneyStatus;
+  transactionReference?: string;
+  failureReason?: string;
+  attempts: number;
+  processedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 // ============================================================================
 // 6. DISPUTES & ARBITRATION EVIDENCE API
@@ -1020,6 +1057,8 @@ export const adminApi = {
     payload: {
       outcome: "refund_buyer" | "release_to_seller" | "split";
       notes: string;
+      /** Refund the buyer our fee as well as the item price (refund_buyer and split only). */
+      refundFee?: boolean;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
@@ -1056,29 +1095,14 @@ export const adminApi = {
       }
     ),
 
-  listPayouts: () =>
-    apiFetch<
-      Array<{
-        id: string;
-        seller_id: string;
-        amount_kobo: number;
-        bank_name: string;
-        account_number: string;
-        status: string;
-        created_at: string;
-      }>
-    >("/api/admin/payouts"),
+  /** Admin only: every order payout and refund, newest first. */
+  listMoney: () => apiFetch<{ payouts: PayoutDTO[]; refunds: RefundDTO[] }>("/api/admin/payouts"),
 
-  reviewPayout: (
-    payoutId: string,
-    payload: { action: "APPROVE" | "HOLD" | "REJECT"; notes?: string }
-  ) =>
-    apiFetch<{ payout_id: string; status: string }>(
-      `/api/admin/payouts/${encodeURIComponent(payoutId)}/review`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }
+  /** Admin only: send a failed payout or refund again. */
+  retryMoney: (kind: "payouts" | "refunds", id: string) =>
+    apiFetch<PayoutDTO | RefundDTO>(
+      `/api/admin/${kind}/${encodeURIComponent(id)}/retry`,
+      { method: "POST" }
     ),
 
   listUsers: () =>
@@ -1162,11 +1186,6 @@ export const payoutAccountsApi = {
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
   add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-  requestPayout: (payload: { amount: number; paymentMethodId: string; twoFactorCode?: string }) =>
-    apiFetch<{ id: string; amount: number; status: string; reference: string }>("/api/payouts", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

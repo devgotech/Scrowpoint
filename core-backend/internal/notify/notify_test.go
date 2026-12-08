@@ -76,7 +76,7 @@ func TestEachEventEmailsTheRightPeople(t *testing.T) {
 		want map[string][]string
 	}{
 		{services.Event{Kind: services.EventOrderPlaced, Order: testOrder(db.EscrowStateCreated)},
-			map[string][]string{"ada@example.com": {"order_placed"}}},
+			map[string][]string{}}, // nothing until Paystack confirms payment
 		{services.Event{Kind: services.EventOrderFunded, Order: testOrder(db.EscrowStateFundsHeld)},
 			map[string][]string{"ada@example.com": {"order_funds_held"}, "tunde@example.com": {"order_ship_now"}}},
 		{services.Event{Kind: services.EventOrderShipped, Order: testOrder(db.EscrowStateInTransit)},

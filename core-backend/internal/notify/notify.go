@@ -106,8 +106,9 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		sellerView := orderView(order, order.ItemPrice)
 		buyer, seller := order.BuyerID, ev.SellerID()
 		switch ev.Kind {
-		case services.EventOrderPlaced:
-			add(buyer, func(name string) emails.Email { return emails.OrderPlaced{BuyerName: name, Order: buyerView} })
+		// Placing an order sends nothing: the buyer is on their way to pay,
+		// and an "order placed" email before payment read as if they had paid.
+		// Their first email is OrderFundsHeld, once Paystack confirms payment.
 		case services.EventOrderFunded:
 			add(buyer, func(name string) emails.Email { return emails.OrderFundsHeld{BuyerName: name, Order: buyerView} })
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
@@ -135,8 +136,13 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				add(buyer, func(name string) emails.Email { return receipt(name, order, buyerView) })
 			}
 		case services.EventOrderRefunded:
+			refund := order.BuyerRefundAmount
+			if refund == 0 {
+				refund = order.ItemPrice
+			}
 			add(buyer, func(name string) emails.Email {
-				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(order.ItemPrice, order.Currency)}
+				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),
+					FeeRefunded: order.RefundIncludesFee, Partial: order.SellerPayoutAmount > 0}
 			})
 		}
 		return out
@@ -166,6 +172,20 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		if payout := ev.Payout; payout != nil {
 			add(payout.SellerID, func(name string) emails.Email {
 				return emails.PayoutSent{UserName: name, Amount: Money(payout.Amount, payout.Currency), Account: accountName(account), Reference: payout.Reference}
+			})
+		}
+	case services.EventPayoutHeld, services.EventPayoutFailed:
+		if payout := ev.Payout; payout != nil {
+			add(payout.SellerID, func(name string) emails.Email {
+				e := emails.PayoutFailed{UserName: name, Amount: Money(payout.Amount, payout.Currency), Reason: ev.Reason,
+					Held: ev.Kind == services.EventPayoutHeld}
+				if ev.Kind == services.EventPayoutFailed {
+					e.Account = accountName(account)
+				}
+				if payout.OrderID != nil {
+					e.Order = OrderRef(*payout.OrderID)
+				}
+				return e
 			})
 		}
 	case services.EventPayoutAccountHeld:
