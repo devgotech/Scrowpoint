@@ -747,17 +747,53 @@ func CalculateEscrowQuote(price float64, currency string) (EscrowQuote, error) {
 	}
 
 	platformFee := roundToCent(price * feeRate)
-	totalDue := roundToCent(price + platformFee)
 
-	return EscrowQuote{
+	return WithPaymentFee(EscrowQuote{
 		ItemPrice:         price,
 		FeeTierRate:       feeRate,
 		PlatformFee:       platformFee,
 		FeeBeforeDiscount: platformFee,
-		GatewayFee:        0.0,
-		TotalDue:          totalDue,
 		Currency:          currency,
-	}, nil
+	}), nil
+}
+
+// Paystack's fee for a local Nigerian payment: 1.5% + ₦100, with the ₦100
+// waived under ₦2,500, capped at ₦2,000. Scrowpoint bears it in Paystack (fees
+// aren't passed to the customer there) and shows it to the buyer as its own
+// line, so the total on our checkout is exactly what Paystack charges.
+const (
+	paystackFeeRate     = 0.015
+	paystackFlatFee     = 100.0
+	paystackFlatWaiver  = 2500.0
+	paystackFeeCap      = 2000.0
+	paystackCurrencyNGN = "NGN"
+)
+
+// PaystackFee is the payment processing fee to add to an amount so that what
+// is left after Paystack takes its fee from the whole charge is the amount:
+// the fee is charged on the fee too. Rounded up to the naira. Only naira
+// payments go through Paystack checkout; other currencies get 0.
+func PaystackFee(amount float64, currency string) float64 {
+	if amount <= 0 || !strings.EqualFold(currency, paystackCurrencyNGN) {
+		return 0
+	}
+	charge := amount / (1 - paystackFeeRate)
+	if charge >= paystackFlatWaiver {
+		charge = (amount + paystackFlatFee) / (1 - paystackFeeRate)
+	}
+	fee := math.Ceil(charge - amount - 1e-9)
+	if fee > paystackFeeCap {
+		fee = paystackFeeCap
+	}
+	return fee
+}
+
+// WithPaymentFee sets a quote's payment processing fee (GatewayFee) for its
+// item price and escrow fee, and its total.
+func WithPaymentFee(q EscrowQuote) EscrowQuote {
+	q.GatewayFee = PaystackFee(roundToCent(q.ItemPrice+q.PlatformFee), q.Currency)
+	q.TotalDue = roundToCent(q.ItemPrice + q.PlatformFee + q.GatewayFee)
+	return q
 }
 
 func GenerateSKU(category, brand, model, storage string, condition DeviceCondition) string {

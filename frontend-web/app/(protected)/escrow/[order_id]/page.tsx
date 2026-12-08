@@ -521,8 +521,11 @@ export default function EscrowRoomPage({
                     </div>
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
                       Nothing is held for this order yet, and the seller won&apos;t ship until it is.
-                      Pay {order?.totalAmount ? naira(order.totalAmount) : "the total"} with Paystack; we hold it until you&apos;ve
-                      received and inspected the gadget.
+                      Pay {order?.totalAmount ? naira(order.totalAmount) : "the total"} with Paystack
+                      {(order?.gatewayFee ?? 0) > 0
+                        ? ` (this includes the ${naira(order?.gatewayFee ?? 0)} Paystack processing fee)`
+                        : ""}
+                      ; we hold it until you&apos;ve received and inspected the gadget.
                     </p>
                     {paymentNote && (
                       <p role="status" className="font-secondary text-xs text-state-warning-strong leading-relaxed">

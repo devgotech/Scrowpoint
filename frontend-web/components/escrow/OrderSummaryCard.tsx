@@ -222,7 +222,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
             )}
             {order.logisticsFee > 0 && (
               <div className="flex justify-between text-ink/65">
-                <span>Payment Processing</span>
+                <span>Payment processing (Paystack)</span>
                 <span className="font-mono text-ink">₦{(order.logisticsFee).toLocaleString()}</span>
               </div>
             )}

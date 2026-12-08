@@ -615,7 +615,7 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 		FeeDiscount:       order.FeeDiscount,
 		FeeDiscountKind:   order.FeeDiscountKind,
 		FeeCreditUsed:     order.FeeCreditUsed,
-		GatewayFee:        0.00,
+		GatewayFee:        order.GatewayFee,
 		TotalPaid:         order.TotalAmount,
 		SellerPayout:      sellerPayout,
 		Currency:          order.Currency,

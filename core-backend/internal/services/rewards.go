@@ -215,8 +215,8 @@ func (r *RewardService) price(buyer db.User, buyerOrders []db.Order, orderID uui
 	if q.PlatformFee < 0 {
 		q.PlatformFee = 0
 	}
-	q.TotalDue = db.RoundToKobo(q.ItemPrice + q.PlatformFee + q.GatewayFee)
-	return q
+	// The processing fee follows the discounted escrow fee.
+	return db.WithPaymentFee(q)
 }
 
 type openLot struct {

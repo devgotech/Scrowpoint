@@ -12,10 +12,11 @@ func TestCalculateEscrowQuoteUsesFeeTiersAndCurrencyDefault(t *testing.T) {
 		wantTotal    float64
 		wantCurrency string
 	}{
-		{name: "entry tier", price: 100000, wantRate: .05, wantFee: 5000, wantTotal: 105000, wantCurrency: "NGN"},
+		// Naira totals include Paystack's processing fee (PaystackFee).
+		{name: "entry tier", price: 100000, wantRate: .05, wantFee: 5000, wantTotal: 106701, wantCurrency: "NGN"},
 		{name: "standard tier", price: 200000, currency: "USD", wantRate: .025, wantFee: 5000, wantTotal: 205000, wantCurrency: "USD"},
-		{name: "high volume tier", price: 1000000, wantRate: .015, wantFee: 15000, wantTotal: 1015000, wantCurrency: "NGN"},
-		{name: "rounds to cents", price: 123.456, wantRate: .05, wantFee: 6.17, wantTotal: 129.63, wantCurrency: "NGN"},
+		{name: "high volume tier", price: 1000000, wantRate: .015, wantFee: 15000, wantTotal: 1017000, wantCurrency: "NGN"},
+		{name: "rounds to cents", price: 123.456, wantRate: .05, wantFee: 6.17, wantTotal: 131.63, wantCurrency: "NGN"},
 	}
 
 	for _, test := range tests {
@@ -30,6 +31,37 @@ func TestCalculateEscrowQuoteUsesFeeTiersAndCurrencyDefault(t *testing.T) {
 					quote, test.wantRate, test.wantFee, test.wantTotal, test.wantCurrency)
 			}
 		})
+	}
+}
+
+func TestPaystackFeeCoversItself(t *testing.T) {
+	// What Paystack keeps from a naira charge.
+	paystackTakes := func(charge float64) float64 {
+		fee := charge * 0.015
+		if charge >= 2500 {
+			fee += 100
+		}
+		if fee > 2000 {
+			fee = 2000
+		}
+		return fee
+	}
+	for _, amount := range []float64{500, 2400, 2463, 2500, 10000, 105000, 125000, 205000, 1015000} {
+		fee := PaystackFee(amount, "NGN")
+		left := amount + fee - paystackTakes(amount+fee)
+		// What's left covers the amount, and the fee is no more than a naira over.
+		if left < amount || left-amount > 1 {
+			t.Errorf("PaystackFee(%v) = %v: after Paystack's fee %v is left", amount, fee, left)
+		}
+	}
+	if got := PaystackFee(205000, "NGN"); got != 2000 {
+		t.Errorf("PaystackFee(205000) = %v, want the ₦2,000 cap", got)
+	}
+	if got := PaystackFee(105000, "NGN"); got != 1701 {
+		t.Errorf("PaystackFee(105000) = %v, want 1701", got)
+	}
+	if got := PaystackFee(205000, "USD"); got != 0 {
+		t.Errorf("PaystackFee for USD = %v, want 0", got)
 	}
 }
 
