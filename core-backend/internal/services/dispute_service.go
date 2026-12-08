@@ -879,7 +879,11 @@ func (s *DisputeService) listDisputes(status string, page, limit int, include fu
 
 	list := []db.Dispute{}
 	for _, d := range s.DisputesByID {
-		if status != "" && string(d.Status) != status {
+		if status == DisputeFilterActive {
+			if d.Status == db.DisputeStatusResolved {
+				continue
+			}
+		} else if status != "" && string(d.Status) != status {
 			continue
 		}
 		if !include(d) {

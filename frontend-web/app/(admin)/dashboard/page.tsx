@@ -54,7 +54,7 @@ export default function AdminDashboardPage({
   // A real response, even an empty one, always wins: mediators only receive
   // their assigned cases, and admins must never act on placeholder records.
   const loadDisputes = useCallback(async () => {
-    const res = await adminApi.listDisputes();
+    const res = await adminApi.listDisputes({ status: "active", limit: 100 });
     const items = res.data?.items;
     if (!res.ok || !Array.isArray(items)) {
       if (res.status === 0) setDisputeCases(SAMPLE_DISPUTE_QUEUE);
@@ -62,15 +62,19 @@ export default function AdminDashboardPage({
     }
     const mapped: DisputeQueueRecord[] = items.map((d) => ({
       id: d.id,
-      orderNumber: d.orderId,
-      gadgetTitle: "Escrow Disputed Device",
-      buyerName: "Verified Buyer",
-      sellerName: "Verified Merchant",
-      lockedAmountNaira: 850000,
-      reason: d.mediatorNotes || d.issueType,
-      slaRemaining: "04h 00m",
-      isUrgent: true,
-      status: "MEDIATION",
+      orderId: d.orderId,
+      gadget: d.summary?.gadget || "Gadget",
+      issue: d.summary?.issue || d.issueType,
+      buyerNotes: d.buyerNotes || undefined,
+      buyerName: d.summary?.buyerName || "Buyer",
+      sellerName: d.summary?.sellerName || "Seller",
+      currency: d.summary?.currency || "NGN",
+      amountHeld: d.summary?.amountHeld ?? 0,
+      stage: d.summary?.stage || d.status,
+      waitingOn: d.summary?.waitingOn,
+      dueAt: d.summary?.dueAt,
+      openedAt: d.createdAt || new Date(0).toISOString(),
+      assigneeName: d.summary?.assigneeName,
     }));
     setDisputeCases(mapped);
   }, []);

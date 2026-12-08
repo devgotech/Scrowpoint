@@ -3439,7 +3439,36 @@
           "Admin"
         ],
         "summary": "List all disputes",
+        "description": "The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any) and assigneeName.",
         "operationId": "adminListDisputes",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A dispute status, or `active` for every case not yet resolved."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "1-100, default 20."
+          }
+        ],
         "security": [
           {
             "BearerAuth": []
