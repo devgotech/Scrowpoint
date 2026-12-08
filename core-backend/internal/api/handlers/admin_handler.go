@@ -51,8 +51,19 @@ func (h *AdminHandler) ListDisputes(w http.ResponseWriter, r *http.Request, acto
 		limit = 20
 	}
 
+	// Each case with what its queue row shows: the gadget, the two sides,
+	// the money held, and the current stage with its deadline.
+	type queueItem struct {
+		db.Dispute
+		Summary services.DisputeQueueSummary `json:"summary"`
+	}
+	items := make([]queueItem, 0, len(disputes))
+	for i := range disputes {
+		items = append(items, queueItem{Dispute: disputes[i], Summary: h.disputeService.QueueSummary(r.Context(), &disputes[i])})
+	}
+
 	JSONSuccess(w, http.StatusOK, PaginatedData{
-		Items: disputes,
+		Items: items,
 		Total: total,
 		Page:  page,
 		Limit: limit,

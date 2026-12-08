@@ -991,7 +991,28 @@ export interface BackendDisputeDTO {
     description?: string;
     createdAt: string;
   }>;
+  buyerNotes?: string;
   createdAt?: string;
+  /** Staff dispute list only: what the queue row shows. */
+  summary?: DisputeQueueSummaryDTO;
+}
+
+/** One row of the staff dispute queue (GET /api/admin/disputes). */
+export interface DisputeQueueSummaryDTO {
+  gadget: string;
+  buyerName: string;
+  sellerName: string;
+  currency: string;
+  /** What the buyer paid, held until the case is decided. */
+  amountHeld: number;
+  /** The reported issue in words ("Doesn't turn on"). */
+  issue: string;
+  /** Where the case is, in words ("Waiting for the seller"). */
+  stage: string;
+  waitingOn?: "buyer" | "seller" | "staff";
+  /** Deadline of the current stage, if it has one. */
+  dueAt?: string;
+  assigneeName?: string;
 }
 
 export const disputesApi = {
@@ -1257,11 +1278,20 @@ export const adminApi = {
       headers: version ? { "If-None-Match": `"${version}"` } : undefined,
     }),
 
-  /** Admins see every case; mediators only the cases assigned to them. */
-  listDisputes: () =>
-    apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
-      "/api/admin/disputes"
-    ),
+  /**
+   * Admins see every case; mediators only the cases assigned to them.
+   * `status: "active"` leaves out resolved cases. At most 100 per page.
+   */
+  listDisputes: (opts: { status?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.status) q.set("status", opts.status);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    return apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
+      `/api/admin/disputes${qs ? `?${qs}` : ""}`,
+      { cache: "no-store" }
+    );
+  },
 
   /** Admin only. Omit assigneeId to take the case yourself. */
   assignDispute: (disputeId: string, assigneeId?: string) =>

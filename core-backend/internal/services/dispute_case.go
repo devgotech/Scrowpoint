@@ -68,39 +68,13 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID)
 		return c, nil
 	}
 
-	order, err := s.orderService.GetOrderByID(ctx, dispute.OrderID, uuid.Nil)
+	o, err := s.orderDetails(ctx, dispute.OrderID)
 	if err != nil {
 		return nil, err
 	}
-	c.EscrowState = order.EscrowState
-	c.Currency = order.Currency
-	if c.Currency == "" {
-		c.Currency = "NGN"
-	}
-	c.ItemPrice = order.ItemPrice
-	c.DeliveryFee = order.DeliveryFee
-	c.TotalAmount = order.TotalAmount
-	if fees := db.RoundToKobo(order.TotalAmount - order.SellerAmount()); fees > 0 {
-		c.Fees = fees
-	}
-	c.BuyerName = order.BuyerName
-	if c.BuyerName == "" {
-		c.BuyerName = "Buyer"
-	}
-	c.SellerName = "Seller"
-	if order.Listing != nil {
-		c.Gadget = gadgetName(order.Listing)
-		if s.authService != nil {
-			if seller, err := s.authService.GetUserByID(ctx, order.Listing.SellerID); err == nil {
-				if pub := db.NewPublicSeller(seller); pub != nil {
-					c.SellerName = pub.DisplayName
-				}
-			}
-		}
-	}
-	if c.Gadget == "" {
-		c.Gadget = "Gadget"
-	}
+	c.EscrowState, c.Currency = o.escrowState, o.currency
+	c.ItemPrice, c.DeliveryFee, c.Fees, c.TotalAmount = o.itemPrice, o.deliveryFee, o.fees, o.total
+	c.BuyerName, c.SellerName, c.Gadget = o.buyerName, o.sellerName, o.gadget
 
 	if chat, err := s.orderService.GetOrderMessages(ctx, dispute.OrderID.String(), actorID); err == nil && chat != nil {
 		c.Chat = chat
