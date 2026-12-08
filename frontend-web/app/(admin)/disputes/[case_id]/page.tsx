@@ -154,8 +154,8 @@ export default function ArbitrationRoomPage({
                 <span className="font-mono font-bold text-ink">
                   SP-ORD-9421
                 </span>{" "}
-                • Buyer: Adeola Fashola • Seller: Chidi Tech Hub • Vault
-                Balance:{" "}
+                • Buyer: Adeola Fashola • Seller: Chidi Tech Hub • Payment
+                held:{" "}
                 <span className="font-mono font-bold text-ink">
                   ₦850,000 NGN
                 </span>
@@ -165,7 +165,7 @@ export default function ArbitrationRoomPage({
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-state-error/15 border border-state-error/30 text-state-error-strong px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider">
                 <ShieldAlert className="h-3.5 w-3.5 text-state-error-strong" />
-                <span>Vault Frozen in Paystack Custody</span>
+                <span>Payment held</span>
               </span>
             </div>
           </div>

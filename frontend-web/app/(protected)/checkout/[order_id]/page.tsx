@@ -7,10 +7,6 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
 import {
-  PaymentMethodSelector,
-  type PaymentMethodId,
-} from "@/components/PaymentMethodSelector";
-import {
   OrderSummaryCard,
   type EscrowOrderData,
 } from "@/components/escrow/OrderSummaryCard";
@@ -58,7 +54,6 @@ export default function CheckoutPage({
   const requestedGadgetId = searchParams.get("gadget") ?? "g-001";
   const [liveGadget, setLiveGadget] = useState<GadgetListingData | null>(null);
   const [failedListingId, setFailedListingId] = useState<string | null>(null);
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethodId>("bank");
   const [isProcessing, setIsProcessing] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [quote, setQuote] = useState<{ key: string; data: EscrowQuoteDTO | null } | null>(null);
@@ -251,7 +246,7 @@ export default function CheckoutPage({
 
             <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
               <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-              <span>Paystack Custody Secured</span>
+              <span>Payment held until you&apos;ve checked it</span>
             </div>
           </div>
 
@@ -262,21 +257,31 @@ export default function CheckoutPage({
               <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-6 rounded-card">
                 <div className="border-b border-ink-faint pb-4">
                   <span className="label block mb-1">
-                    [01] Custodial Funding Rail
+                    [01] Payment
                   </span>
                   <h1 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                    Select Payment Method<span className="text-accent-orange">.</span>
+                    How you&apos;ll pay<span className="text-accent-orange">.</span>
                   </h1>
                   <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                    Choose how you want to fund the segregated Paystack escrow
-                    holding vault.
+                    You pay on Paystack&apos;s secure page, by card, bank transfer or another option Paystack
+                    offers there. Scrowpoint never sees your card details.
                   </p>
                 </div>
 
-                <PaymentMethodSelector
-                  selectedMethodId={selectedMethod}
-                  onSelectMethod={(methodId) => setSelectedMethod(methodId)}
-                />
+                <ul className="space-y-2.5 font-secondary text-xs sm:text-sm text-ink/75">
+                  <li className="flex items-start gap-2">
+                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
+                    <span>Scrowpoint holds your payment for this order. The seller can&apos;t take it while the trade is in progress.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
+                    <span>When it arrives you have 48 hours to check it. Release the payment, or report a problem and it stays held while a mediator decides.</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
+                    <span>If you&apos;re refunded, it goes back to the card or account you paid with.</span>
+                  </li>
+                </ul>
               </div>
 
               {delivery && (
@@ -410,8 +415,11 @@ export default function CheckoutPage({
                 />
 
                 <p className="font-secondary text-meta text-ink/65 text-center leading-relaxed">
-                  By locking funds in escrow, you are protected by the 48-Hour
-                  Diagnostic SLA and Custodial Escrow Agreement.
+                  By paying you agree to the{" "}
+                  <Link href="/legal/escrow-agreement" className="underline">
+                    Escrow Agreement
+                  </Link>
+                  . You have 48 hours after it arrives to check the gadget.
                 </p>
               </div>
             </div>

@@ -114,7 +114,7 @@ export function EscrowTrackerStepper({
         id: "step_payment",
         title: "Escrow Deposit",
         shortLabel: "Funded",
-        description: "Buyer authorized and reserved funds via Paystack vault.",
+        description: "The buyer paid through Paystack.",
         timestamp: currentRank > 0 ? at("Oct 15, 2026 • 10:14 AM") : undefined,
         isCompleted: currentRank > 0,
         isCurrent: currentState === "created" || currentState === "pending_payment",
@@ -122,23 +122,23 @@ export function EscrowTrackerStepper({
       {
         id: "step_funds_held",
         title: "Funds Held Securely",
-        shortLabel: "Vault Lock",
+        shortLabel: "Held",
         description:
-          "Institutional escrow guarantee active. Seller notified to package and dispatch gadget.",
+          "Scrowpoint holds the payment for this order. The seller has been told to send the gadget.",
         timestamp: currentRank >= 1 ? at("Oct 15, 2026 • 10:15 AM") : undefined,
         isCompleted: currentRank > 1,
         isCurrent: currentState === "funds_held",
       },
       {
         id: "step_in_transit",
-        title: "Verified Dispatch",
+        title: "Sent",
         shortLabel: "In Transit",
         description:
           currentRank >= 2
             ? trackingNumber
               ? `${courierName || "Courier"} tracking: ${trackingNumber}`
               : "Shipped by the seller."
-            : "Seller generates return-safe waybill with authorized courier.",
+            : "The seller sends it and records the delivery details.",
         timestamp: currentRank >= 2 ? at("Oct 15, 2026 • 02:30 PM", times?.shipped) : undefined,
         isCompleted: currentRank > 2,
         isCurrent: currentState === "in_transit",
@@ -148,8 +148,8 @@ export function EscrowTrackerStepper({
         title: isDisputed ? "Dispute Raised" : "48-Hour Inspection",
         shortLabel: isDisputed ? "Disputed" : "Inspection",
         description: isDisputed
-          ? "Arbitration hold placed. Payout frozen pending evidence review."
-          : "Buyer tests battery, camera, screen, and carrier lock before funds release.",
+          ? "The payment stays held while a mediator looks at the evidence."
+          : "The buyer checks the battery, cameras, screen and network before the payment is released.",
         timestamp: currentRank >= 3 ? at("Oct 16, 2026 • 09:00 AM", times?.delivered) : undefined,
         isCompleted: currentRank > 3,
         isCurrent: currentState === "inspection_period" || isDisputed,
@@ -199,7 +199,7 @@ export function EscrowTrackerStepper({
               className="gap-1.5 px-3 py-1 text-xs font-semibold animate-pulse"
             >
               <Lock className="h-3.5 w-3.5 text-trust" />
-              <span>FUNDS HELD (ACTIVE VAULT)</span>
+              <span>PAYMENT HELD</span>
             </Badge>
           ) : currentState === "disputed" ? (
             <Badge
@@ -316,12 +316,12 @@ export function EscrowTrackerStepper({
               <h4 className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
                 Current Escrow Status:{" "}
                 <span className="text-trust-strong font-semibold">
-                  {currentState === "funds_held" ? "Funds Held in Institutional Vault" : currentState.replace("_", " ").toUpperCase()}
+                  {currentState === "funds_held" ? "Payment held in escrow" : currentState.replace("_", " ").toUpperCase()}
                 </span>
               </h4>
               <p className="mt-1 font-secondary text-xs text-ink/70 leading-relaxed">
                 {steps.find((s) => s.isCurrent)?.description ||
-                  "Funds are protected by Scrowpoint escrow. Both buyer and seller are shielded from fraudulent chargebacks and counterfeit items."}
+                  "Scrowpoint holds the payment until the trade ends."}
               </p>
             </div>
           </div>

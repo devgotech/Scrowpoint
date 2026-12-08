@@ -4,13 +4,10 @@ import React from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Building2,
-  CheckCircle2,
   Clock,
   CreditCard,
   Fingerprint,
   Lock,
-  Truck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { GadgetVectorPattern } from "@/components/marketing/GadgetVectorPattern";
@@ -28,41 +25,17 @@ import { GadgetVectorPattern } from "@/components/marketing/GadgetVectorPattern"
  * - Infinite Left-to-Right Trusted Partners Strip.
  */
 
+// Services Scrowpoint really uses (see the privacy policy). Not endorsements.
 const TRUSTED_PARTNERS = [
   {
     name: "Paystack",
-    role: "Custodial Escrow",
+    role: "Payments & payouts",
     icon: <CreditCard className="h-3.5 w-3.5 text-ink" />,
   },
   {
-    name: "SmileID",
-    role: "Biometric KYC",
+    name: "Smile ID",
+    role: "Seller ID checks",
     icon: <Fingerprint className="h-3.5 w-3.5 text-accent-orange" />,
-  },
-  {
-    name: "DHL Express",
-    role: "Insured Transit",
-    icon: <Truck className="h-3.5 w-3.5 text-ink" />,
-  },
-  {
-    name: "GIG Logistics",
-    role: "Hub Delivery",
-    icon: <Truck className="h-3.5 w-3.5 text-ink" />,
-  },
-  {
-    name: "NIBSS",
-    role: "Instant Settlement",
-    icon: <Building2 className="h-3.5 w-3.5 text-ink" />,
-  },
-  {
-    name: "Apple GSMA",
-    role: "IMEI Diagnostic",
-    icon: <CheckCircle2 className="h-3.5 w-3.5 text-trust-strong" />,
-  },
-  {
-    name: "Interswitch",
-    role: "Direct Settlement",
-    icon: <CreditCard className="h-3.5 w-3.5 text-ink" />,
   },
 ];
 
@@ -103,12 +76,12 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
           <h1 className="font-primary font-bold tracking-[-0.04em] text-ink text-5xl sm:text-7xl md:text-8xl lg:text-[7.25rem] xl:text-[8rem] leading-[0.9] my-6 uppercase">
             SECURE EXCHANGE.
             <br />
-            VERIFIED TECH<span className="text-accent-orange">.</span>
+            VERIFIED SELLERS<span className="text-accent-orange">.</span>
           </h1>
 
           <p className="font-secondary text-base sm:text-xl text-ink/70 max-w-[600px] mx-auto mb-10 leading-relaxed">
-            Nigeria’s trusted platform for secure gadget exchange. Funds locked in
-            custody until your inspection is complete.
+            Buy and sell used gadgets in Nigeria with the payment held until the
+            buyer has checked the gadget.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
@@ -136,9 +109,9 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
 
         {/* =================================================================
             2. VARIATION 7 THREE CORE BUSINESS MODEL CARDS
-            [01] Vault — Paystack Custody
+            [01] Escrow — payment held through Paystack
             [02] Verification — SmileID KYC
-            [03] Assurance — 48H Audit SLA
+            [03] Assurance — 48 hours to check
             ================================================================= */}
         <div
           aria-label="Core Business Model Metrics"
@@ -148,21 +121,21 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
           <div className="v7-card flex flex-col justify-between transition-colors duration-200 hover:border-ink/40">
             <div>
               <div className="flex items-center justify-between">
-                <span className="label">[01] Vault</span>
+                <span className="label">[01] Escrow</span>
                 <span className="font-mono text-xs font-bold text-ink">
-                  100% CUSTODY
+                  PAYMENT HELD
                 </span>
               </div>
               <h3 className="font-primary text-[1.85rem] sm:text-[2rem] font-bold tracking-[-0.04em] text-ink my-4 leading-none">
-                Paystack Custody
+                Held Until Checked
               </h3>
               <p className="font-secondary text-[0.95rem] text-ink/70 leading-relaxed">
-                Funds are held in secure escrow vaults, ensuring sellers only
-                get paid when you are satisfied.
+                You pay through Paystack and Scrowpoint holds the payment. The
+                seller is paid once you&apos;ve checked the gadget.
               </p>
             </div>
             <div className="mt-8 pt-4 border-t border-ink-faint flex items-center justify-between">
-              <span className="label">Segregated Settlement</span>
+              <span className="label">Paid through Paystack</span>
               <Lock className="h-4 w-4 text-ink/60" />
             </div>
           </div>
@@ -180,12 +153,12 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
                 SmileID KYC
               </h3>
               <p className="font-secondary text-[0.95rem] text-ink/70 leading-relaxed">
-                Every seller must pass biometric government ID verification to
-                prevent anonymous fraud.
+                Every seller verifies their identity with a government ID and a
+                live selfie before they can list a gadget.
               </p>
             </div>
             <div className="mt-8 pt-4 border-t border-ink-faint flex items-center justify-between">
-              <span className="label">NIN / BVN Liveness</span>
+              <span className="label">ID + live selfie</span>
               <Fingerprint className="h-4 w-4 text-accent-orange" />
             </div>
           </div>
@@ -200,15 +173,15 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
                 </span>
               </div>
               <h3 className="font-primary text-[1.85rem] sm:text-[2rem] font-bold tracking-[-0.04em] text-ink my-4 leading-none">
-                48H Audit SLA
+                48 Hours to Check
               </h3>
               <p className="font-secondary text-[0.95rem] text-ink/70 leading-relaxed">
-                You have 48 hours after delivery to perform hardware
-                diagnostics. Failure triggers automatic mediation.
+                You have 48 hours after it arrives to check the gadget. If it
+                isn&apos;t as described, report it and a mediator decides.
               </p>
             </div>
             <div className="mt-8 pt-4 border-t border-ink-faint flex items-center justify-between">
-              <span className="label">Automated Arbitration</span>
+              <span className="label">Disputes go to a mediator</span>
               <Clock className="h-4 w-4 text-ink/60" />
             </div>
           </div>
@@ -219,11 +192,11 @@ export function HeroSection({ className, onExploreClick }: HeroSectionProps) {
             ================================================================= */}
         <div className="mt-12 pt-6 border-t border-ink-faint">
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
-            <span className="label shrink-0">Integrated Infrastructure:</span>
+            <span className="label shrink-0">Built with:</span>
 
-            <div className="relative w-full overflow-hidden [mask-image:_linear-gradient(to_right,transparent_0,_black_32px,_black_calc(100%-32px),transparent_100%)]">
-              <div className="flex w-max items-center gap-10 animate-marquee-ltr py-1">
-                {[...TRUSTED_PARTNERS, ...TRUSTED_PARTNERS].map(
+            <div className="w-full">
+              <div className="flex flex-wrap items-center gap-x-10 gap-y-3 py-1">
+                {TRUSTED_PARTNERS.map(
                   (partner, idx) => (
                     <div
                       key={idx}

@@ -579,12 +579,12 @@ export default function EscrowRoomPage({
                   <div className="border border-state-error/40 bg-state-error/10 p-4 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-state-error-strong">
                       <ShieldAlert className="h-4 w-4 text-state-error-strong" />
-                      <span>Dispute Active — Funds Safely Frozen</span>
+                      <span>Dispute open: the payment stays held</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/80 leading-relaxed">
                       Your <span className="font-mono font-bold">{naira(order?.totalAmount ?? 0)}</span>{" "}
-                      deposit is safely locked in Paystack custody while our
-                      mediation specialist reviews the inspection evidence.
+                      payment stays held by Scrowpoint while a mediator reviews
+                      the evidence. Nothing is released or refunded until they decide.
                     </p>
                     <button
                       type="button"
@@ -760,7 +760,7 @@ export default function EscrowRoomPage({
                         <span>It Hasn&apos;t Arrived</span>
                       </button>
                       <p className="font-secondary text-meta text-ink/60 text-center mt-1.5">
-                        Freezes the payment and asks the seller for proof of
+                        Keeps the payment held and asks the seller for proof of
                         delivery.
                       </p>
                     </div>

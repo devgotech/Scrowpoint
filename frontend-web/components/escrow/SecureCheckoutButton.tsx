@@ -54,7 +54,7 @@ export function SecureCheckoutButton({
           <div className="flex h-6 w-6 items-center justify-center rounded-full bg-trust text-ink">
             <Lock className="h-3.5 w-3.5 fill-current" />
           </div>
-          <span>{isProcessing ? "Connecting to Paystack Vault..." : "Lock in Escrow"}</span>
+          <span>{isProcessing ? "Opening Paystack..." : "Pay into Escrow"}</span>
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs font-bold">
@@ -65,7 +65,7 @@ export function SecureCheckoutButton({
 
       <div className="flex items-center justify-center gap-1.5 text-meta font-mono text-trust-strong">
         <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-        <span>Funds protected in segregated vault until 48H inspection passes</span>
+        <span>Held until you&apos;ve had 48 hours to check it</span>
       </div>
     </div>
   );

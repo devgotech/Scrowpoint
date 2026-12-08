@@ -470,7 +470,7 @@ export default function PostGadgetPage({
                 },
                 {
                   num: 4,
-                  code: "[04] VAULT",
+                  code: "[04] PRICE",
                   title: "Price & delivery",
                   desc: "Fees and delivery",
                 },
@@ -754,11 +754,11 @@ export default function PostGadgetPage({
                         [02] Hardware Condition Disclosure
                       </span>
                       <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Diagnostic Audit &amp; Cosmetic Grade
+                        Condition
                       </h2>
                     </div>
                     <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                      48H SLA Protected
+                      As you describe it
                     </span>
                   </div>
 
@@ -1464,15 +1464,15 @@ export default function PostGadgetPage({
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0 mt-0.5" />
                       <span>
-                        100% of buyer funds lock in segregated Paystack custody
-                        before waybill generation.
+                        The buyer pays first. Send it only when your escrow room
+                        says the payment is held.
                       </span>
                     </div>
                     <div className="flex items-start gap-2">
                       <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0 mt-0.5" />
                       <span>
-                        48-hour post-delivery diagnostic SLA automatically
-                        disburses your net payout if undisputed.
+                        You&apos;re paid when the buyer releases it, or when their
+                        48 hours to check it end with no problem reported.
                       </span>
                     </div>
                   </div>

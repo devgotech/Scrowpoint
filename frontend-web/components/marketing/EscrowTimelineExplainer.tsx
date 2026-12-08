@@ -25,52 +25,52 @@ export interface TimelineStep {
 export const TIMELINE_STEPS: TimelineStep[] = [
   {
     step: "01",
-    title: "Buyer Funds Locked in Escrow",
-    subtitle: "Paystack Segregated Vault",
+    title: "Buyer Pays into Escrow",
+    subtitle: "Through Paystack",
     description:
-      "Buyer initiates purchase and deposits agreed price into a secure custodial account. Seller is notified that 100% of the funds are locked.",
+      "The buyer pays the price, the escrow fee and any delivery fee through Paystack. Scrowpoint holds it for the order, and the seller is told it's held.",
     icon: Lock,
-    statusBadge: "100% Guaranteed",
+    statusBadge: "Payment held",
     badgeVariant: "trust",
   },
   {
     step: "02",
-    title: "Tracked Logistics Dispatch",
-    subtitle: "Insured Waybill & Courier",
+    title: "Seller Sends It",
+    subtitle: "Courier, park or in person",
     description:
-      "Seller dispatches device via registered logistics (GIG, DHL, Fez) with real-time waybill tracking and signature confirmation.",
+      "The seller sends it by courier with a tracking number, through a motor park driver, or hands it over, and records the details in the escrow room.",
     icon: Truck,
-    statusBadge: "Waybill Verified",
+    statusBadge: "Details recorded",
     badgeVariant: "default",
   },
   {
     step: "03",
-    title: "Delivery & 48H Diagnostic Window",
-    subtitle: "Comprehensive Hardware SLA",
+    title: "48 Hours to Check",
+    subtitle: "Starts when it arrives",
     description:
-      "Buyer accepts delivery and begins a strict 48-hour hardware audit covering battery health, display digitizer, FaceID, and clean activation status.",
+      "The buyer taps \"I've received it\" and has 48 hours to check the screen, cameras, battery health, network and that it isn't locked to someone else.",
     icon: Clock,
-    statusBadge: "48H Window Active",
+    statusBadge: "48h to check",
     badgeVariant: "warning",
   },
   {
     step: "04",
-    title: "Buyer Approval or Dispute Report",
-    subtitle: "Dual Resolution Pathway",
+    title: "Release or Report a Problem",
+    subtitle: "The buyer decides",
     description:
-      "Buyer clicks 'Release Funds' upon satisfaction. If device has undisclosed defects, clicking 'Report Issue' freezes the escrow vault for human arbitration.",
+      "If it's as described, the buyer releases the payment. If not, they tap \"Report a problem\": the payment stays held and a mediator decides.",
     icon: Scale,
-    statusBadge: "Dual Safeguard",
+    statusBadge: "Payment stays held",
     badgeVariant: "trust",
   },
   {
     step: "05",
-    title: "Instant Settlement or Full Refund",
-    subtitle: "Direct NIP Bank Rail",
+    title: "Seller Paid or Buyer Refunded",
+    subtitle: "Through Paystack",
     description:
-      "On approval, seller receives payout within 15 minutes. In verified disputes, buyer receives 100% refund upon return courier receipt.",
+      "The seller's payout goes to their bank through Paystack. If the mediator refunds the buyer, it goes back to the card or account they paid with.",
     icon: CheckCircle2,
-    statusBadge: "15-Min Payout",
+    statusBadge: "Paid or refunded",
     badgeVariant: "trust",
   },
 ];
@@ -90,19 +90,19 @@ export function EscrowTimelineExplainer({ className }: EscrowTimelineExplainerPr
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-ink-faint">
         <div>
           <span className="label">
-            Protocol Lifecycle
+            Step by step
           </span>
           <h3 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink mt-1">
             The Scrowpoint Escrow Cycle
           </h3>
           <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-            How funds, goods, and hardware inspections move through our platform.
+            How the payment and the gadget move through a trade.
           </p>
         </div>
 
         <div className="inline-flex items-center gap-2 bg-trust/15 border border-trust/30 px-3 py-1.5 rounded-full text-xs font-mono font-bold text-trust-strong">
           <ShieldCheck className="h-4 w-4 text-trust" />
-          <span>Paystack Custodial Hold</span>
+          <span>Payment held until checked</span>
         </div>
       </div>
 
