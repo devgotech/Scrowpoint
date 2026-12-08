@@ -109,6 +109,7 @@ func (s *DisputeService) OpenDispute(ctx context.Context, buyerID uuid.UUID, in 
 		Status:           db.DisputeStatusEvidenceCollection,
 		EvidenceDeadline: &evidenceDeadline,
 		MediatorNotes:    in.Notes,
+		BuyerNotes:       in.Notes,
 		CreatedAt:        now,
 		UpdatedAt:        now,
 	}
