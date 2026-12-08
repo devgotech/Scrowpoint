@@ -634,7 +634,7 @@ export default function GadgetDetailPage({
                     <div className="flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-trust" />
                       <span className="font-mono text-meta uppercase tracking-[0.15em] font-bold">
-                        Custodial Escrow Desk
+                        Buy with escrow
                       </span>
                     </div>
                     <span className="font-mono text-caption uppercase tracking-wider text-accent-orange font-bold">

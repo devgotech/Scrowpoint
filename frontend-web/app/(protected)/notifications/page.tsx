@@ -123,8 +123,8 @@ export default function NotificationsPage({
               <span className="text-accent-orange">.</span>
             </h1>
             <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-              Live updates on custodial deposit locks, courier transit
-              milestones, and 48-hour hardware diagnostic countdowns.
+              Updates on your trades: payments held, gadgets sent, your
+              48 hours to check, and disputes.
             </p>
           </div>
 

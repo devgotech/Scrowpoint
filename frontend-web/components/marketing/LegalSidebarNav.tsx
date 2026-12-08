@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 export interface LegalDocumentLink {
   slug: string;
   title: string;
-  category: "Trust Shield" | "Financial Custody" | "Policies";
+  category: "Buyers & sellers" | "Payments" | "Policies";
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }
@@ -29,33 +29,33 @@ export const LEGAL_DOCUMENTS: LegalDocumentLink[] = [
   {
     slug: "buyer-protection",
     title: "Buyer Protection",
-    category: "Trust Shield",
+    category: "Buyers & sellers",
     icon: ShieldCheck,
     badge: "48h check",
   },
   {
     slug: "seller-guarantee",
     title: "Getting Paid as a Seller",
-    category: "Trust Shield",
+    category: "Buyers & sellers",
     icon: Lock,
   },
   {
     slug: "dispute-resolution",
     title: "Dispute Rules",
-    category: "Trust Shield",
+    category: "Buyers & sellers",
     icon: Scale,
   },
   {
     slug: "escrow-agreement",
     title: "How Payments Are Held",
-    category: "Financial Custody",
+    category: "Payments",
     icon: FileText,
     badge: "Paystack",
   },
   {
     slug: "escrow-rules",
     title: "Checking Your Gadget",
-    category: "Financial Custody",
+    category: "Payments",
     icon: BookOpen,
   },
   {

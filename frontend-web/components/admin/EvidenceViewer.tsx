@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 export interface EvidenceAsset {
   id: string;
   title: string;
-  source: "buyer" | "seller";
+  source: "buyer" | "seller" | "staff";
   type: "diagnostic" | "photo" | "waybill" | "video";
   url: string;
   notes: string;
@@ -78,11 +78,11 @@ export function EvidenceViewer({
         <div className="flex items-center gap-2">
           <Camera className="h-4 w-4 text-ink" />
           <h4 className="font-primary text-xs font-bold text-ink tracking-[-0.02em]">
-            Submitted Forensic Evidence ({assets.length} Assets)
+            Evidence ({assets.length})
           </h4>
         </div>
         <span className="label">
-          High-Res Cloud Archive
+          Private files
         </span>
       </div>
 

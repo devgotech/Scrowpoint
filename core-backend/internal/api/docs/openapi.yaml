@@ -3215,6 +3215,7 @@ paths:
       - Mediation
       summary: Dispute evidence with private download links (admin or assigned mediator)
       operationId: disputeEvidence
+      description: "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines, the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`."
       security:
       - BearerAuth: []
       - CookieAuth: []

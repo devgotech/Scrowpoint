@@ -32,8 +32,8 @@ export default function NotFound() {
           <div className="border border-trust-strong/30 bg-trust/10 p-3.5 text-xs text-trust-strong font-secondary flex items-center justify-center gap-2">
             <ShieldCheck className="h-4 w-4 text-trust-strong shrink-0" />
             <span>
-              All active escrow funds and balances remain safe in Paystack
-              custody.
+              Payments held for your trades aren&apos;t affected. Find them in
+              your escrow trades.
             </span>
           </div>
 

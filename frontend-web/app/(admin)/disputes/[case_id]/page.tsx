@@ -1,26 +1,143 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, CheckCircle2, ShieldAlert } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Clock, Loader2, ShieldAlert } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
-import { ReadonlyChatTranscript } from "@/components/admin/ReadonlyChatTranscript";
-import { EvidenceViewer } from "@/components/admin/EvidenceViewer";
+import {
+  ReadonlyChatTranscript,
+  type TranscriptMessage,
+} from "@/components/admin/ReadonlyChatTranscript";
+import { EvidenceViewer, type EvidenceAsset } from "@/components/admin/EvidenceViewer";
 import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
-import { VerdictActionGroup } from "@/components/admin/VerdictActionGroup";
+import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
-import { adminApi, type AdminDisputeEvidenceResponseDTO } from "@/lib/api";
+import {
+  adminApi,
+  type AdminDisputeCaseDTO,
+  type AdminDisputeEvidenceResponseDTO,
+} from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 
 /**
- * Screen: The Arbitration Room (Phase 6 §1)
- * Route: app/(admin)/disputes/[case_id]/page.tsx
- *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
+ * The mediator's view of one dispute: the trade (gadget, money held, buyer
+ * and seller), the buyer's complaint, the trade chat, the evidence, the
+ * device check and the ruling. Everything comes from
+ * GET /api/admin/disputes/{id}/evidence.
  */
+
+const ISSUE_LABELS: Record<string, string> = {
+  not_as_described: "Not as described",
+  dead_on_arrival: "Dead on arrival",
+  hardware_defect: "Hardware defect",
+  transit_damage: "Damaged in delivery",
+  counterfeit: "Counterfeit or locked",
+  not_received: "Not received",
+};
+
+const STATUS_LABELS: Record<AdminDisputeCaseDTO["status"], string> = {
+  open: "Open",
+  evidence_collection: "Collecting evidence",
+  seller_review: "Waiting for the seller",
+  admin_mediation: "Ready for a ruling",
+  resolved: "Ruled",
+  appealed: "Appealed",
+};
+
+const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]>, string> = {
+  refund_buyer: "refund the buyer",
+  release_to_seller: "release to the seller",
+  split: "split 50/50",
+};
+
+/** Plain wording for the case history; anything else shows the server's text. */
+const TIMELINE_LABELS: Record<string, string> = {
+  DISPUTE_OPENED: "The buyer opened the dispute. The payment is on hold.",
+  EVIDENCE_FINALIZED: "The buyer finished adding evidence.",
+  ACCEPTED_FAULT: "The seller accepted the claim; the buyer sends the gadget back.",
+  DENIED_FAULT: "The seller disputed the claim; it goes to a mediator.",
+  RETURN_SHIPPED: "The buyer sent the gadget back.",
+  RETURN_ACCEPTED: "The seller confirmed the returned gadget; the buyer is refunded.",
+  RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",
+  CASE_ASSIGNED: "Case assigned to a mediator.",
+  CASE_UNASSIGNED: "Case unassigned.",
+  VERDICT_ISSUED: "Ruling recorded.",
+  VERDICT_ROLLED_BACK: "The ruling's payment failed, so it was undone. The case can be ruled on again.",
+  APPEAL_FILED: "An appeal was filed.",
+  APPEAL_UPHELD: "The appeal was turned down; the ruling stands.",
+  APPEAL_OVERTURNED: "The appeal was accepted; the ruling was overturned.",
+  REFUND_FAILED: "A refund failed and needs attention.",
+};
+
+const formatNaira = (val: number) =>
+  new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    maximumFractionDigits: 0,
+  }).format(val);
+
+const formatWhen = (iso?: string) => {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return "";
+  return new Date(ms).toLocaleString([], {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+};
+
+function transcriptFrom(c: AdminDisputeCaseDTO): TranscriptMessage[] {
+  return c.chat.map((m) => {
+    if (m.isMilestone) {
+      return {
+        id: m.id,
+        sender: "system",
+        senderName: "Scrowpoint",
+        text: [m.milestoneTitle, m.milestoneDescription].filter(Boolean).join(": ") || m.text,
+        timestamp: formatWhen(m.createdAt),
+      };
+    }
+    const side = m.sender === "buyer" || m.sender === "seller" ? m.sender : "system";
+    const who =
+      side === "buyer" ? `${c.buyerName} (buyer)` : side === "seller" ? `${c.sellerName} (seller)` : "Scrowpoint staff";
+    const text = m.attachmentUrl
+      ? `${m.text}${m.text ? "\n" : ""}[Photo${m.attachmentCaption ? `: ${m.attachmentCaption}` : ""}]`
+      : m.text;
+    return {
+      id: m.id,
+      sender: side,
+      senderName: who,
+      text,
+      timestamp: formatWhen(m.createdAt),
+      hasMaskedContent: m.sanitized,
+    };
+  });
+}
+
+interface CaseState {
+  caseId: string;
+  data: AdminDisputeEvidenceResponseDTO | null;
+  error: string | null;
+}
+
+async function fetchCase(caseId: string): Promise<CaseState> {
+  const result = await adminApi.getDisputeEvidence(caseId);
+  if (result.ok && result.data) return { caseId, data: result.data, error: null };
+  return {
+    caseId,
+    data: null,
+    error:
+      result.status === 403
+        ? "This case isn't assigned to you. Mediators can only open their own cases."
+        : result.status === 404
+        ? "There's no dispute with this ID."
+        : result.error || "Could not load this dispute.",
+  };
+}
 
 export interface ArbitrationRoomPageProps {
   caseId?: string;
@@ -30,54 +147,48 @@ export interface ArbitrationRoomPageProps {
 export default function ArbitrationRoomPage({
   caseId: providedCaseId,
   onBackToDashboard,
-}: ArbitrationRoomPageProps) {
+}: ArbitrationRoomPageProps = {}) {
   const routeParams = useParams<{ case_id?: string }>();
-  const caseId = providedCaseId ?? routeParams.case_id ?? "dsp-101";
+  const caseId = providedCaseId ?? routeParams.case_id ?? "";
   const { isAdmin } = useAuth();
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
-  const [evidenceState, setEvidenceState] = useState<{
-    caseId: string;
-    data: AdminDisputeEvidenceResponseDTO | null;
-    error: string | null;
-  }>({ caseId: "", data: null, error: null });
+  const [state, setState] = useState<CaseState>({ caseId: "", data: null, error: null });
+
+  const load = useCallback(async () => {
+    setState(await fetchCase(caseId));
+  }, [caseId]);
 
   useEffect(() => {
     let active = true;
-    adminApi.getDisputeEvidence(caseId).then((result) => {
-      if (!active) return;
-      if (!result.ok || !result.data) {
-        setEvidenceState({
-          caseId,
-          data: null,
-          error: result.error || "Could not load dispute evidence.",
-        });
-      } else {
-        setEvidenceState({ caseId, data: result.data, error: null });
-      }
+    fetchCase(caseId).then((next) => {
+      if (active) setState(next);
     });
     return () => {
       active = false;
     };
   }, [caseId]);
 
-  const isEvidenceLoading = evidenceState.caseId !== caseId;
-  const evidenceError =
-    evidenceState.caseId === caseId ? evidenceState.error : null;
-  const disputeEvidence =
-    evidenceState.caseId === caseId ? evidenceState.data : null;
-  const evidenceAssets = disputeEvidence?.evidence.map((item, index) => ({
-    id: item.id,
-    title: `Submitted ${item.evidenceType} ${index + 1}`,
-    source: "buyer" as const,
-    type: item.evidenceType === "video" ? "video" as const : "photo" as const,
-    url: item.downloadUrl,
-    notes: item.description || "No additional description provided.",
-  }));
+  const isLoading = state.caseId !== caseId;
+  const loadError = state.caseId === caseId ? state.error : null;
+  const dispute = state.caseId === caseId ? state.data : null;
+  const c = dispute?.case;
+
+  const evidenceAssets: EvidenceAsset[] = (dispute?.evidence ?? []).map((item, index) => {
+    const source = item.party === "buyer" || item.party === "seller" ? item.party : "staff";
+    return {
+      id: item.id,
+      title: `${source === "staff" ? "Staff" : source === "buyer" ? "Buyer" : "Seller"} ${item.evidenceType} ${index + 1}`,
+      source,
+      type: item.evidenceType === "video" ? "video" : "photo",
+      url: item.downloadUrl,
+      notes: item.description || "No description.",
+    };
+  });
 
   const handleExecuteVerdict = async (
-    type: "refund_buyer" | "release_seller" | "split",
-    options: { refundFee: boolean }
+    type: VerdictType,
+    options: { refundFee: boolean; notes: string }
   ) => {
     const outcomeMap = {
       refund_buyer: "refund_buyer" as const,
@@ -88,7 +199,7 @@ export default function ArbitrationRoomPage({
     setVerdictError(null);
     const result = await adminApi.resolveDispute(caseId, {
       outcome: outcomeMap[type],
-      notes: `Executed binding arbitration ruling (${outcomeMap[type]}) for ${caseId}`,
+      notes: options.notes,
       refundFee: type !== "release_seller" && options.refundFee,
     });
     if (!result.ok) {
@@ -96,7 +207,7 @@ export default function ArbitrationRoomPage({
       setVerdictError(
         result.status === 403
           ? "You can only rule on cases assigned to you, and never on a trade you are part of."
-          : result.error || "The ruling could not be executed."
+          : result.error || "The ruling could not be recorded."
       );
       return;
     }
@@ -104,21 +215,39 @@ export default function ArbitrationRoomPage({
     if (type === "refund_buyer") {
       setVerdictMessage(
         options.refundFee
-          ? "Ruling recorded: the buyer is being refunded the item price and our fee."
+          ? "Ruling recorded: the buyer is being refunded everything they paid."
           : "Ruling recorded: the buyer is being refunded the item price."
       );
     } else if (type === "release_seller") {
-      setVerdictMessage(
-        "Ruling recorded: the money is being paid to the seller's bank account."
-      );
+      setVerdictMessage("Ruling recorded: the money is being paid to the seller's bank account.");
     } else {
       setVerdictMessage(
         options.refundFee
-          ? "Ruling recorded: half the item price and our fee go back to the buyer; the other half goes to the seller."
-          : "Ruling recorded: half the item price goes back to the buyer; the other half goes to the seller."
+          ? "Ruling recorded: half the item price and our fee go back to the buyer; the rest goes to the seller."
+          : "Ruling recorded: half the item price goes back to the buyer; the rest goes to the seller."
       );
     }
+    await load();
   };
+
+  const ruled = Boolean(c?.mediationOutcome) || c?.status === "resolved";
+  const disabledReason = !c
+    ? "The order behind this dispute couldn't be found, so it can't be ruled on here."
+    : ruled
+    ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}. A ruling can only be made once.`
+    : null;
+
+  // Older disputes kept the buyer's words only in mediatorNotes, which the
+  // ruling replaces.
+  const complaint = dispute?.buyerNotes || (!ruled ? dispute?.mediatorNotes : "");
+
+  const deadlines = c
+    ? [
+        { label: "Evidence due", at: c.evidenceDeadline },
+        { label: "Seller to respond by", at: c.sellerResponseDeadline },
+        { label: "Return due", at: c.returnDeadline },
+      ].filter((d) => d.at)
+    : [];
 
   return (
     <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
@@ -126,9 +255,8 @@ export default function ArbitrationRoomPage({
 
       <main className="flex-1 w-full py-8 sm:py-12">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-8">
-          {/* Top Breadcrumb */}
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-ink-faint">
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-2">
                 <Link
                   href="/admin/dashboard"
@@ -136,41 +264,57 @@ export default function ArbitrationRoomPage({
                   className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Dispute Queue</span>
+                  <span>Dispute queue</span>
                 </Link>
                 <span aria-hidden="true" className="text-ink/25">
                   /
                 </span>
-                <span className="font-bold text-ink">
-                  Arbitration Chamber ({caseId})
-                </span>
+                <span className="font-bold text-ink truncate">Case {caseId.slice(0, 8)}</span>
               </div>
               <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                DISPUTE ADJUDICATION: IPHONE 14 PRO MAX
+                {isLoading ? "Loading dispute" : c ? `Dispute: ${c.gadget}` : "Dispute"}
                 <span className="text-accent-orange">.</span>
               </h1>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                Order:{" "}
-                <span className="font-mono font-bold text-ink">
-                  SP-ORD-9421
-                </span>{" "}
-                • Buyer: Adeola Fashola • Seller: Chidi Tech Hub • Vault
-                Balance:{" "}
-                <span className="font-mono font-bold text-ink">
-                  ₦850,000 NGN
-                </span>
-              </p>
+              {c && dispute && (
+                <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
+                  Order{" "}
+                  <span className="font-mono font-bold text-ink">{dispute.orderId.slice(0, 8)}</span> •
+                  Buyer: {c.buyerName} • Seller: {c.sellerName} • Held:{" "}
+                  <span className="font-mono font-bold text-ink">
+                    {formatNaira(c.itemPrice + c.deliveryFee)}
+                  </span>{" "}
+                  • Opened {formatWhen(c.openedAt)}
+                </p>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-state-error/15 border border-state-error/30 text-state-error-strong px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider">
-                <ShieldAlert className="h-3.5 w-3.5 text-state-error-strong" />
-                <span>Vault Frozen in Paystack Custody</span>
+            {c && (
+              <span
+                className={
+                  ruled
+                    ? "inline-flex items-center gap-1.5 rounded-full bg-trust/15 border border-trust/30 text-trust-strong px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-state-error/15 border border-state-error/30 text-state-error-strong px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider"
+                }
+              >
+                {ruled ? <CheckCircle2 className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+                <span>{STATUS_LABELS[c.status] ?? c.status}</span>
               </span>
-            </div>
+            )}
           </div>
 
-          {/* Verdict Banner Feedback */}
+          {isLoading && (
+            <div className="flex items-center gap-2 text-xs font-mono text-ink/60">
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading the case…
+            </div>
+          )}
+
+          {loadError && (
+            <div role="alert" className="p-4 border border-state-error/40 bg-state-error/10 text-state-error-strong font-mono text-xs font-bold flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-state-error-strong" />
+              <span>{loadError}</span>
+            </div>
+          )}
+
           {verdictMessage && (
             <div className="p-4 border border-trust-strong/40 bg-trust/10 text-trust-strong font-mono text-xs font-bold flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-trust-strong" />
@@ -184,35 +328,99 @@ export default function ArbitrationRoomPage({
             </div>
           )}
 
-          {/* Split Pane: Transcript (Left 6 Cols) & Evidence Viewer (Right 6 Cols) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-6 space-y-6">
-              <ReadonlyChatTranscript />
-              {isAdmin && <CaseAssignmentPanel caseId={caseId} />}
-            </div>
+          {dispute && (
+            <>
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                <div className="lg:col-span-2 border border-ink-faint bg-surface p-5 rounded-card space-y-2">
+                  <h2 className="font-primary text-sm font-bold text-ink">
+                    The buyer&apos;s complaint: {ISSUE_LABELS[dispute.issueType] ?? dispute.issueType}
+                  </h2>
+                  {complaint && (
+                    <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
+                      {complaint}
+                    </p>
+                  )}
+                  {dispute.sellerResponseNotes && (
+                    <div className="pt-2 border-t border-ink-faint">
+                      <h3 className="font-primary text-xs font-bold text-ink">The seller&apos;s response</h3>
+                      <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
+                        {dispute.sellerResponseNotes}
+                      </p>
+                    </div>
+                  )}
+                  {ruled && dispute.mediatorNotes && (
+                    <div className="pt-2 border-t border-ink-faint">
+                      <h3 className="font-primary text-xs font-bold text-ink">Reason for the ruling</h3>
+                      <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
+                        {dispute.mediatorNotes}
+                      </p>
+                    </div>
+                  )}
+                </div>
 
-            <div className="lg:col-span-6 space-y-6">
-              <EvidenceViewer
-                evidence={evidenceAssets ?? []}
-                isLoading={isEvidenceLoading}
-                error={evidenceError}
+                {c && (
+                  <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-2 text-xs">
+                    <h2 className="font-primary text-sm font-bold text-ink">Money</h2>
+                    <dl className="space-y-1 font-mono">
+                      <div className="flex justify-between"><dt className="text-ink/65">Item price</dt><dd>{formatNaira(c.itemPrice)}</dd></div>
+                      {c.deliveryFee > 0 && (
+                        <div className="flex justify-between"><dt className="text-ink/65">Delivery fee</dt><dd>{formatNaira(c.deliveryFee)}</dd></div>
+                      )}
+                      <div className="flex justify-between"><dt className="text-ink/65">Fees paid</dt><dd>{formatNaira(c.fees)}</dd></div>
+                      <div className="flex justify-between font-bold border-t border-ink-faint pt-1"><dt>Buyer paid</dt><dd>{formatNaira(c.totalAmount)}</dd></div>
+                    </dl>
+                    {deadlines.length > 0 && !ruled && (
+                      <ul className="pt-2 border-t border-ink-faint space-y-1">
+                        {deadlines.map((d) => (
+                          <li key={d.label} className="flex items-center gap-1.5 text-ink/75">
+                            <Clock className="h-3.5 w-3.5" />
+                            {d.label}: {formatWhen(d.at)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-6 space-y-6">
+                  <ReadonlyChatTranscript messages={c ? transcriptFrom(c) : []} />
+                  {c && c.timeline.length > 0 && (
+                    <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-2">
+                      <h2 className="font-primary text-sm font-bold text-ink">Case history</h2>
+                      <ol className="space-y-1.5 text-xs">
+                        {c.timeline.map((t, i) => (
+                          <li key={`${t.timestamp}-${i}`} className="flex gap-3">
+                            <span className="font-mono text-ink/55 shrink-0 w-28">{formatWhen(t.timestamp)}</span>
+                            <span className="text-ink/80">{TIMELINE_LABELS[t.action] ?? t.description}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+                  {isAdmin && !ruled && <CaseAssignmentPanel caseId={caseId} />}
+                </div>
+
+                <div className="lg:col-span-6 space-y-6">
+                  <EvidenceViewer evidence={evidenceAssets} />
+                  {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
+                </div>
+              </div>
+
+              <VerdictActionGroup
+                itemPrice={c?.itemPrice ?? 0}
+                deliveryFee={c?.deliveryFee ?? 0}
+                fees={c?.fees ?? 0}
+                caseId={caseId}
+                disabledReason={disabledReason}
+                onExecuteVerdict={handleExecuteVerdict}
               />
-              {disputeEvidence?.deviceCheck && (
-                <DeviceCheckSummary check={disputeEvidence.deviceCheck} />
-              )}
-            </div>
-          </div>
-
-          {/* Verdict Action Console */}
-          <VerdictActionGroup
-            orderAmount={850000}
-            caseId={caseId}
-            onExecuteVerdict={handleExecuteVerdict}
-          />
+            </>
+          )}
         </div>
       </main>
 
-      {/* Strategy 2: Minimalist High-Focus Admin Wizard Footer */}
       <MinimalistAuthFooter />
     </div>
   );

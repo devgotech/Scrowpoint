@@ -1044,6 +1044,8 @@ export interface AdminDisputeEvidenceDTO {
   id: string;
   disputeId: string;
   submittedBy: string;
+  /** Which side sent it: "buyer", "seller", or "" for staff. */
+  party?: "buyer" | "seller" | "";
   evidenceType: "photo" | "video" | "tracking";
   mediaUrl: string;
   downloadUrl: string;
@@ -1057,9 +1059,68 @@ export interface AdminDisputeEvidenceResponseDTO {
   issueType: string;
   evidence: AdminDisputeEvidenceDTO[];
   sellerResponseNotes?: string;
+  /** The buyer's complaint until a ruling, then the mediator's reason for it. */
   mediatorNotes?: string;
+  /** What the buyer wrote when opening the dispute (disputes opened since this was added). */
+  buyerNotes?: string;
   /** IMEI or serial at listing, packing and return, with photos. */
   deviceCheck?: DeviceCheckDTO;
+  /** The trade behind the dispute. Missing only if the order can't be found. */
+  case?: AdminDisputeCaseDTO;
+}
+
+/** One message in an order's trade chat, as the API stores it. */
+export interface OrderChatMessageDTO {
+  id: string;
+  senderId?: string;
+  /** "buyer", "seller" or "admin"; milestones come from the system. */
+  sender: string;
+  senderName: string;
+  text: string;
+  attachmentUrl?: string;
+  attachmentCaption?: string;
+  /** Contact details were hidden from this message. */
+  sanitized: boolean;
+  sanitizedReason?: string;
+  isMilestone: boolean;
+  milestoneTitle?: string;
+  milestoneDescription?: string;
+  createdAt: string;
+}
+
+export interface DisputeTimelineItemDTO {
+  timestamp: string;
+  actor: string;
+  action: string;
+  description: string;
+}
+
+/** What a mediator sees about the trade behind a dispute. */
+export interface AdminDisputeCaseDTO {
+  status: "open" | "evidence_collection" | "seller_review" | "admin_mediation" | "resolved" | "appealed";
+  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  assignedAdminId?: string;
+  openedAt: string;
+  evidenceDeadline?: string;
+  sellerResponseDeadline?: string;
+  returnDeadline?: string;
+  returnStage?: string;
+  /** "Apple iPhone 13 Pro 256GB". */
+  gadget: string;
+  escrowState: string;
+  currency: string;
+  itemPrice: number;
+  /** Delivery fee paid at checkout, held with the item. */
+  deliveryFee: number;
+  /** Escrow and payment processing fees the buyer paid. */
+  fees: number;
+  totalAmount: number;
+  /** The buyer's first name. */
+  buyerName: string;
+  /** The seller's store name, or first name. */
+  sellerName: string;
+  timeline: DisputeTimelineItemDTO[];
+  chat: OrderChatMessageDTO[];
 }
 
 /** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */

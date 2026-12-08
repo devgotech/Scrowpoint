@@ -34,7 +34,7 @@ export default function PricingPage({
 
   const handleSelectTier = (tier: (typeof PRICING_TIERS)[0]) => {
     if (tier.id === "tier-1") setActiveAmount(75000);
-    else if (tier.id === "tier-2") setActiveAmount(350000);
+    else if (tier.id === "tier-2") setActiveAmount(450000);
     else setActiveAmount(850000);
   };
 
@@ -67,17 +67,17 @@ export default function PricingPage({
             <div className="max-w-3xl space-y-3">
               <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.15em] text-trust-strong font-bold">
                 <Lock className="h-3.5 w-3.5 text-trust" />
-                <span>No Hidden Margins • Pure Custodial Settlement</span>
+                <span>Sellers pay nothing • Buyers pay one escrow fee</span>
               </div>
               <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase leading-[0.95]">
                 TRANSPARENT ESCROW FEE STRUCTURE
                 <span className="text-accent-orange">.</span>
               </h1>
               <p className="font-secondary text-sm sm:text-base text-ink/70 leading-relaxed max-w-2xl">
-                We charge a low tiered fee on successful transactions. Sellers
-                always receive 100% of their asking price, while buyer funds
-                lock in segregated Paystack custody with an enforceable 48-hour
-                hardware diagnostic SLA.
+                The buyer pays an escrow fee on the item price: 5% up to
+                ₦150,000, 2.5% up to ₦750,000 and 1.5% above, plus Paystack&apos;s
+                payment fee. Sellers get their full asking price. The payment is
+                held until the buyer has had 48 hours to check the gadget.
               </p>
             </div>
           </div>
@@ -88,22 +88,22 @@ export default function PricingPage({
           <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-6">
             <div>
               <span className="label block mb-1">
-                [01] Custodial Math Simulator
+                [01] Fee calculator
               </span>
               <h2 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-ink uppercase">
-                Instant Protection Simulation
+                Work Out the Fee
                 <span className="text-accent-orange">.</span>
               </h2>
               <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                Adjust the gadget price to calculate buyer deposit and 100%
-                merchant net payout.
+                Enter a gadget price to see what the buyer pays and what the
+                seller gets.
               </p>
             </div>
 
             <EscrowFeeCalculator
               initialAmount={activeAmount}
-              onProceedToTrade={(details) =>
-                onInitiateEscrow?.(details.amount)
+              onProceedToTrade={
+                onInitiateEscrow ? (details) => onInitiateEscrow(details.amount) : undefined
               }
             />
           </div>
@@ -116,7 +116,7 @@ export default function PricingPage({
         >
           <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-10">
             <div className="text-center max-w-2xl mx-auto space-y-2">
-              <span className="label block">[02] Tiered Custodial Rates</span>
+              <span className="label block">[02] Fee tiers</span>
               <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.03em] text-ink uppercase">
                 Every Gadget Category Covered
                 <span className="text-accent-orange">.</span>
@@ -135,14 +135,13 @@ export default function PricingPage({
         <section className="border-t border-ink-faint bg-paper py-14 sm:py-20">
           <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
             <div className="max-w-2xl mx-auto text-center mb-10 space-y-2">
-              <span className="label block">[03] Settlement FAQ</span>
+              <span className="label block">[03] Questions</span>
               <h3 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.03em] text-ink uppercase">
                 Frequently Asked Escrow Questions
                 <span className="text-accent-orange">.</span>
               </h3>
               <p className="font-secondary text-xs sm:text-sm text-ink/70">
-                How custody, payouts, and chargeback protection work on
-                Scrowpoint.
+                How payments, payouts and disputes work on Scrowpoint.
               </p>
             </div>
 
@@ -150,19 +149,19 @@ export default function PricingPage({
               {[
                 {
                   q: "When does the seller get paid?",
-                  a: "The seller receives payout automatically once the buyer completes the 48-hour hardware diagnostic and clicks 'Approve Payout', or if the 48-hour SLA expires with no open dispute.",
+                  a: "When the buyer releases the payment, or their 48 hours to check the gadget end without a problem reported. The payout then goes to the seller's bank account through Paystack automatically.",
                 },
                 {
                   q: "What happens if the gadget is defective?",
-                  a: "The buyer clicks 'Report Issue' before the 48-hour countdown ends. Funds are instantly hard-frozen in Paystack escrow, and an arbitration case is opened with our mediation desk.",
+                  a: "The buyer taps 'Report a problem' before their 48 hours end. The payment stays held, both sides add photos and video, and a Scrowpoint mediator decides: refund, release, or a 50/50 split.",
                 },
                 {
-                  q: "Can a buyer do a bank chargeback?",
-                  a: "No. Buyer funds are settled via direct Paystack NUBAN bank transfer or debit card into an institutional escrow vault. Bank chargebacks are legally preempted by the signed escrow agreement.",
+                  q: "Can the buyer just change their mind?",
+                  a: "No. Returns are for a gadget that isn't as described. If the buyer is unhappy for another reason, they can report a problem, and a mediator decides on the evidence.",
                 },
                 {
                   q: "Who pays for return shipping if disputed?",
-                  a: "If the seller misrepresented device condition (e.g. counterfeit screen, failed FaceID), the seller forfeits return transit fees. If the buyer simply changed their mind on an accurate item, the buyer pays.",
+                  a: "Whoever was at fault: the seller if the gadget wasn't as described, the buyer if their claim fails.",
                 },
               ].map((faq, i) => (
                 <div key={i} className="p-6 space-y-2.5">

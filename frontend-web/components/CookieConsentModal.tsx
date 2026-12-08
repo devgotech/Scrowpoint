@@ -51,7 +51,7 @@ const CATEGORIES: {
     id: "necessary",
     title: "Strictly necessary",
     description:
-      "Keeps you signed in, secures checkout and protects your escrow vault sessions.",
+      "Keeps you signed in, secures checkout and keeps your escrow trades secure.",
     locked: true,
   },
   {

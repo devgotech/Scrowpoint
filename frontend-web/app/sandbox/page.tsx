@@ -791,7 +791,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["Ruling", "Arbitration Decision", "Payout Instruction"],
     render: () => (
       <div className="w-full max-w-md mx-auto">
-        <VerdictActionGroup orderAmount={850000} caseId="dsp-101" onExecuteVerdict={() => {}} />
+        <VerdictActionGroup itemPrice={850000} deliveryFee={3000} fees={14750} caseId="dsp-101" onExecuteVerdict={() => {}} />
       </div>
     ),
   },
