@@ -179,6 +179,24 @@ func (s *EscrowService) FundEscrow(
 		}
 	}
 
+	if order.GatewayFee > 0 {
+		processingRef := fmt.Sprintf("PSF-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
+		_, err = s.AppendLedgerEntry(
+			ctx,
+			order.ID,
+			db.EscrowTxGatewayFee,
+			order.GatewayFee,
+			order.Currency,
+			nil,
+			nil,
+			processingRef,
+			fmt.Sprintf("Payment processing fee (Paystack): %.2f %s", order.GatewayFee, order.Currency),
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	s.orderService.Mu.Lock()
 	storedOrder, exists := s.orderService.OrdersByID[orderID]
 	if !exists || storedOrder.DeletedAt != nil {

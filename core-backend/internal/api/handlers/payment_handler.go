@@ -85,6 +85,8 @@ func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, 
 		switch {
 		case errors.Is(err, services.ErrPaymentNotConfirmed):
 			JSONError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, services.ErrPaymentMismatch):
+			JSONError(w, http.StatusUnprocessableEntity, paymentMismatchMessage)
 		case strings.Contains(err.Error(), "not found"):
 			JSONError(w, http.StatusNotFound, "Order not found")
 		case strings.HasPrefix(err.Error(), "forbidden"):
@@ -96,6 +98,10 @@ func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, 
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"orderId": order.ID, "status": order.EscrowState})
 }
+
+// paymentMismatchMessage is shown when Paystack took a payment that doesn't
+// match the order: it isn't cancelled or charged again, and support sorts it.
+const paymentMismatchMessage = "Paystack took a payment for this order, but the amount doesn't match the order total, so we haven't put it in escrow yet. Your money is safe and this order won't be cancelled. Please contact support so we can sort it out; don't pay again."
 
 // CancelOrder is POST /api/orders/{id}/cancel: the buyer cancels an order
 // they haven't paid for, and its listing goes back on sale.
@@ -114,6 +120,8 @@ func (h *PaymentHandler) CancelOrder(w http.ResponseWriter, r *http.Request, buy
 		switch {
 		case errors.Is(err, services.ErrOrderAlreadyPaid):
 			JSONError(w, http.StatusConflict, "Paystack says this order has been paid, so it can't be cancelled. Your payment is held in escrow.")
+		case errors.Is(err, services.ErrPaymentMismatch):
+			JSONError(w, http.StatusUnprocessableEntity, paymentMismatchMessage)
 		case errors.Is(err, services.ErrOrderNotCancellable):
 			JSONError(w, http.StatusConflict, "This order has been paid or has already ended, so it can't be cancelled.")
 		case strings.Contains(err.Error(), "not found"), strings.HasPrefix(err.Error(), "forbidden"):

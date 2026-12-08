@@ -13,7 +13,7 @@ Example: `PHN-APL-IP14PM-256-MINT`
 
 ## 3. Financial P&L and Escrow Fee Model
 *   **Platform Fee:** Tiered 5% (≤150K), 2.5% (150K-750K), 1.5% (>750K) added to Buyer's total at checkout.
-*   **Payment Gateway Fee:** Absorbed by the platform from the platform fee.
+*   **Payment Gateway Fee:** Paid by the buyer as its own line (`gatewayFee`, `db.PaystackFee`): Paystack's local fee on the item price plus escrow fee, worked out so it covers itself, capped at ₦2,000. It is added after any discount or fee credit, isn't part of escrow (a `gateway_fee` ledger entry takes it out at funding) and, like the escrow fee, is only refunded when a mediator refunds the fee too.
 *   **Seller Payout:** Sellers receive 100% of their listed asking price. Zero seller fees.
 *   **Dispute Refund:** 100% refund of gadget price; platform fee is non-refundable.
 

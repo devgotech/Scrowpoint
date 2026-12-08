@@ -77,10 +77,13 @@ type PaystackWebhookPayload struct {
 	Data  struct {
 		Reference string  `json:"reference"`
 		Amount    float64 `json:"amount"`
-		Currency  string  `json:"currency"`
-		Channel   string  `json:"channel"`
-		Status    string  `json:"status"`
-		Customer  struct {
+		// RequestedAmount is what we asked Paystack to charge; Amount is more
+		// when the buyer was made to pay Paystack's fee on top.
+		RequestedAmount float64 `json:"requested_amount"`
+		Currency        string  `json:"currency"`
+		Channel         string  `json:"channel"`
+		Status          string  `json:"status"`
+		Customer        struct {
 			Email string `json:"email"`
 		} `json:"customer"`
 		Metadata map[string]interface{} `json:"metadata"`
@@ -340,7 +343,7 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 
 	switch event.Event {
 	case "charge.success":
-		return s.confirmChargeLocked(ctx, event.Data.Reference, event.Data.Amount, event.Data.Currency)
+		return s.confirmChargeLocked(ctx, event.Data.Reference, event.Data.Amount, event.Data.RequestedAmount, event.Data.Currency)
 	case "charge.failed":
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -363,12 +366,29 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 	return nil
 }
 
+// ErrPaymentMismatch means Paystack charged an amount or currency that doesn't
+// match the order, so escrow wasn't funded. Support has to look at it.
+var ErrPaymentMismatch = errors.New("payment amount/currency verification failed")
+
+// chargeCoversOrder reports whether a Paystack charge paid for an order total
+// of expectedKobo: the charged amount matches, or the amount we requested
+// matches and the buyer was charged at least that (Paystack adds its fee on
+// top when the account passes fees to the customer).
+func chargeCoversOrder(expectedKobo, amountKobo, requestedKobo float64) bool {
+	if math.Abs(amountKobo-expectedKobo) < 1 {
+		return true
+	}
+	return requestedKobo > 0 && math.Abs(requestedKobo-expectedKobo) < 1 && amountKobo >= requestedKobo
+}
+
 // confirmChargeLocked funds escrow for a successful Paystack charge, once it
-// has checked the amount and currency against the order. It is reached from
+// has checked the amount and currency against the order. requestedKobo is
+// Paystack's requested_amount (0 if the event didn't carry it); without it, a
+// charge above the total is checked with Paystack's verify API, which does. It is reached from
 // the signed webhook and from VerifyOrderPayment, which asks Paystack itself,
 // and does nothing if the payment is already recorded as funded. The caller
 // holds webhookMu, so the two paths can't fund an order twice.
-func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference string, amountKobo float64, currency string) error {
+func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference string, amountKobo, requestedKobo float64, currency string) error {
 	s.mu.RLock()
 	record, exists := s.payments[reference]
 	var payment db.Payment
@@ -388,8 +408,22 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 		return err
 	}
 	expectedAmountKobo := math.Round(order.TotalAmount * 100)
-	if !strings.EqualFold(currency, order.Currency) || math.Abs(amountKobo-expectedAmountKobo) >= 1 {
-		return fmt.Errorf("payment amount/currency verification failed: expected %.0f %s kobo, received %.2f %s", expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency))
+	if requestedKobo == 0 && amountKobo > expectedAmountKobo && s.paystackSecret != "" {
+		// A webhook without requested_amount: ask Paystack what was requested.
+		if result, err := s.fetchPaystackTransaction(ctx, reference); err == nil && result.Data.Reference == reference {
+			requestedKobo = result.Data.RequestedAmount
+		}
+	}
+	if !strings.EqualFold(currency, order.Currency) || !chargeCoversOrder(expectedAmountKobo, amountKobo, requestedKobo) {
+		return fmt.Errorf("%w: expected %.0f %s kobo, received %.2f %s (requested %.0f)", ErrPaymentMismatch, expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency), requestedKobo)
+	}
+	if amountKobo-expectedAmountKobo >= 1 {
+		// The order total already includes Paystack's fee, so the buyer paid
+		// it twice: "Pass fees to customers" is on in the Paystack dashboard.
+		// The charged amount comes from the request, so it isn't logged; the
+		// order ID finds the charge in Paystack.
+		log.Printf("[PAYMENT] Paystack charged more than order %s's total: turn off \"Pass fees to customers\" in Paystack (Settings > Preferences)",
+			order.ID)
 	}
 
 	if order.EscrowState == db.EscrowStateCancelled {
@@ -427,7 +461,10 @@ type paystackVerifyEnvelope struct {
 		Status    string  `json:"status"`
 		Reference string  `json:"reference"`
 		Amount    float64 `json:"amount"`
-		Currency  string  `json:"currency"`
+		// RequestedAmount is the amount we initialized; Amount includes
+		// Paystack's fee when the buyer was made to pay it.
+		RequestedAmount float64 `json:"requested_amount"`
+		Currency        string  `json:"currency"`
 	} `json:"data"`
 }
 
@@ -496,7 +533,7 @@ func (s *PaymentService) fundPaidCheckoutLocked(ctx context.Context, orderID uui
 		if result.Data.Status != "success" || result.Data.Reference != ref {
 			continue
 		}
-		if err := s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.Currency); err != nil {
+		if err := s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.RequestedAmount, result.Data.Currency); err != nil {
 			return false, err
 		}
 		return true, nil

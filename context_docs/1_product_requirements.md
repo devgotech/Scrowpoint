@@ -13,7 +13,7 @@ Our application helps peer-to-peer gadget traders buy and sell safely using escr
 ## 3. Financial & Fee Model (P&L Rules)
 *   **Platform Fee:** 2.5% standard (tiered 5%, 2.5%, 1.5%) charged to the Buyer at checkout.
 *   **Payment Gateway Integration:** Paystack
-*   **Gateway Fee Responsibility:** Absorbed by the platform from the fee margin.
+*   **Gateway Fee Responsibility:** Paid by the buyer, shown before payment. Each naira order adds Paystack's processing fee (1.5% + ₦100, no ₦100 under ₦2,500, capped at ₦2,000, worked out so it covers itself) as its own line, "Payment processing (Paystack)". "Pass fees to customers" is off in the Paystack dashboard, so the total on our checkout is exactly what Paystack charges. Foreign cards cost Scrowpoint more than this; the platform absorbs the difference.
 *   **Seller Payout:** Sellers receive 100% of their listed asking price. Zero seller fees.
 *   **Dispute Refund:** If mediated in favor of the buyer, the buyer receives a 100% refund of the gadget price, but the platform fee is non-refundable.
 
