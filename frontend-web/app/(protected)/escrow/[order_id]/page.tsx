@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Truck,
+  XCircle,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
@@ -129,14 +130,39 @@ export default function EscrowRoomPage({
     const res = await paymentsApi.initializePaystack({ order_id: orderId });
     if (!res.ok || !res.data?.authorization_url) {
       setPaymentStep("idle");
+      if (res.status === 409) setOrderVersion((v) => v + 1);
       setPaymentNote(
-        res.status === 409
-          ? "This checkout has expired. Go back to the gadget and start a new checkout."
-          : res.error || "We couldn't open Paystack. Nothing has been charged; please try again."
+        res.status !== 409
+          ? res.error || "We couldn't open Paystack. Nothing has been charged; please try again."
+          : res.error?.includes("cancelled")
+          ? "This order was cancelled, so it can't be paid. Go back to the gadget to start a new order."
+          : res.error?.includes("already been paid")
+          ? "This order has already been paid."
+          : "This checkout has expired. Go back to the gadget and start a new checkout."
       );
       return;
     }
     window.location.assign(res.data.authorization_url);
+  };
+
+  // Cancelling: the buyer can drop an order they haven't paid for, which puts
+  // the listing back on sale. The server asks Paystack first, so a payment
+  // that's on its way funds the order instead of being lost.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelOrder = async () => {
+    setCancelling(true);
+    setPaymentNote(null);
+    const res = await ordersApi.cancel(orderId);
+    setCancelling(false);
+    setConfirmingCancel(false);
+    if (res.ok && res.data) {
+      applyOrder({ ...order, ...res.data, listing: res.data.listing ?? order?.listing } as BackendOrderDTO);
+      return;
+    }
+    // 409: it was paid after all (now funded) or has already ended.
+    if (res.status === 409) setOrderVersion((v) => v + 1);
+    setPaymentNote(res.error || "We couldn't cancel this order. Please try again.");
   };
 
   // Paystack sends the buyer back here with ?payment=complete. Ask Paystack
@@ -182,9 +208,18 @@ export default function EscrowRoomPage({
       })
     : "";
 
+  // An unpaid order is cancelled 24 hours after it was placed.
+  const createdAt = order?.createdAt ?? order?.created_at;
+  const paymentDeadline = createdAt
+    ? new Date(Date.parse(createdAt) + 24 * 60 * 60 * 1000).toISOString()
+    : null;
+  const cancelledByBuyer = order?.cancelReason === "buyer_cancelled";
+  const lateRefund = order?.buyerRefundAmount ?? 0;
+  const listingId = order?.listingId ?? order?.listing_id ?? "";
+
   const orderData: EscrowOrderData = {
     orderId: orderId.slice(0, 8).toUpperCase(),
-    gadgetId: order?.listing_id ?? "",
+    gadgetId: listingId,
     gadgetTitle:
       [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") ||
       order?.listing_title ||
@@ -212,6 +247,8 @@ export default function EscrowRoomPage({
         ? "FUNDED"
         : currentState === "pending_payment"
         ? "PENDING_PAYMENT"
+        : currentState === "cancelled"
+        ? "CANCELLED"
         : "DELIVERED",
     courierWaybill: liveWaybill || undefined,
     courierPartner: liveCourier || undefined,
@@ -288,9 +325,17 @@ export default function EscrowRoomPage({
             ? "IN_TRANSIT"
             : currentState === "pending_payment"
             ? "PENDING_PAYMENT"
+            : currentState === "cancelled"
+            ? "CANCELLED"
             : "INSPECTION_PERIOD"
         }
-        deadline={currentState === "inspection_period" ? inspectionEnds : null}
+        deadline={
+          currentState === "inspection_period"
+            ? inspectionEnds
+            : currentState === "pending_payment"
+            ? paymentDeadline
+            : null
+        }
         itemTitle={orderData.gadgetTitle}
       />
 
@@ -324,13 +369,15 @@ export default function EscrowRoomPage({
             <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading your trade…</p>
           ) : (
           <>
-          {/* 3. Escrow Tracker Stepper (5-step timeline) */}
+          {/* 3. Escrow Tracker Stepper (5-step timeline); none for a cancelled order */}
+          {currentState !== "cancelled" && (
           <EscrowTrackerStepper
             currentState={currentState}
             trackingNumber={orderData.courierWaybill}
             courierName={orderData.courierPartner}
             orderNumber={orderData.orderId}
           />
+          )}
 
           {/* 4. Active Escrow Room Workspace: Dual Columns */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -366,7 +413,15 @@ export default function EscrowRoomPage({
                   ) : currentState === "pending_payment" ? (
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
                       Wait for the buyer&apos;s payment to be held in escrow before
-                      you send the gadget.
+                      you send the gadget. If they don&apos;t pay within 24 hours of
+                      ordering, the order is cancelled and your listing goes back on sale.
+                    </p>
+                  ) : currentState === "cancelled" ? (
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      {cancelledByBuyer
+                        ? "The buyer cancelled this order before paying."
+                        : "The buyer didn't pay within 24 hours, so this order was cancelled."}{" "}
+                      Nothing was paid and there&apos;s nothing to ship. Your listing is back on sale.
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -484,6 +539,72 @@ export default function EscrowRoomPage({
                         I&apos;ve paid, check again
                       </button>
                     </div>
+                    <div className="border-t border-ink-faint pt-3">
+                      {confirmingCancel ? (
+                        <div className="space-y-2">
+                          <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                            Cancel this order? You won&apos;t be charged, and the gadget goes back on
+                            sale for anyone to buy. We check with Paystack first: if a payment has
+                            already gone through, the order stays and your money is held in escrow.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={cancelOrder}
+                              disabled={cancelling}
+                              className="inline-flex items-center gap-2 rounded-full border border-state-error-strong px-4 py-2 text-xs font-bold text-state-error-strong hover:bg-state-error-strong hover:text-white transition-colors disabled:opacity-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              {cancelling ? "Cancelling…" : "Yes, cancel order"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingCancel(false)}
+                              disabled={cancelling}
+                              className="inline-flex items-center rounded-full px-4 py-2 text-xs font-bold text-ink/75 hover:text-ink disabled:opacity-50"
+                            >
+                              Keep order
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="font-secondary text-xs text-ink/65 leading-relaxed">
+                          Changed your mind?{" "}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingCancel(true)}
+                            disabled={paymentStep !== "idle"}
+                            className="font-bold text-ink underline underline-offset-2 hover:text-state-error-strong disabled:opacity-50"
+                          >
+                            Cancel this order
+                          </button>
+                          . Unpaid orders are cancelled automatically after 24 hours.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : currentState === "cancelled" ? (
+                  <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                      <XCircle className="h-4 w-4 text-ink/70" />
+                      <span>This order was cancelled</span>
+                    </div>
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      {cancelledByBuyer
+                        ? "You cancelled it before paying."
+                        : "We didn't receive a payment within 24 hours, so we cancelled it."}{" "}
+                      {lateRefund > 0
+                        ? `A payment of ${naira(lateRefund)} reached us after it was cancelled, so we're refunding all of it to the card or account you paid with. Card refunds can take 5 to 10 working days to show.`
+                        : "Nothing was charged."}
+                    </p>
+                    {listingId && (
+                      <Link
+                        href={`/gadget/${encodeURIComponent(listingId)}`}
+                        className="inline-flex items-center gap-2 rounded-full border border-ink px-4 py-2 text-xs font-bold text-ink"
+                      >
+                        View the gadget
+                      </Link>
+                    )}
                   </div>
                 ) : currentState === "funds_held" ? (
                   <div className="border border-ink-faint bg-paper p-4 space-y-2">
@@ -722,6 +843,8 @@ function escrowStateOf(raw: string): EscrowState {
       return "completed";
     case "refunded":
       return "refunded";
+    case "cancelled":
+      return "cancelled";
     default:
       return "pending_payment";
   }

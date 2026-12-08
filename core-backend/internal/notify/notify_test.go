@@ -69,6 +69,12 @@ func testOrder(state db.EscrowState) *db.Order {
 	}
 }
 
+func cancelledOrder(reason string) *db.Order {
+	o := testOrder(db.EscrowStateCancelled)
+	o.CancelReason = reason
+	return o
+}
+
 func TestEachEventEmailsTheRightPeople(t *testing.T) {
 	account := &db.SavedPaymentMethod{UserID: sellerID, BankName: "GTBank", AccountNumberLast4: "4821"}
 	cases := []struct {
@@ -90,6 +96,12 @@ func TestEachEventEmailsTheRightPeople(t *testing.T) {
 		// Released by a mediator: the seller hears, the buyer gets no "thanks" receipt.
 		{services.Event{Kind: services.EventOrderReleased, Order: testOrder(db.EscrowStateReleasedManual)},
 			map[string][]string{"tunde@example.com": {"order_funds_released"}}},
+		// The buyer cancelled it themselves: only the seller hears.
+		{services.Event{Kind: services.EventOrderCancelled, Order: cancelledOrder(db.CancelReasonBuyer)},
+			map[string][]string{"tunde@example.com": {"order_cancelled"}}},
+		// Lapsed unpaid after 24 hours: both are told.
+		{services.Event{Kind: services.EventOrderCancelled, Order: cancelledOrder(db.CancelReasonExpired)},
+			map[string][]string{"ada@example.com": {"order_cancelled"}, "tunde@example.com": {"order_cancelled"}}},
 		{services.Event{Kind: services.EventOrderRefunded, Order: testOrder(db.EscrowStateRefunded)},
 			map[string][]string{"ada@example.com": {"refund_issued"}}},
 		{services.Event{Kind: services.EventPayoutSent, Payout: &db.Payout{SellerID: sellerID, Amount: 674725, Currency: "NGN", Reference: "BH-1"}, Account: account},

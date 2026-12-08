@@ -63,7 +63,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P3 | Change password screen + "password changed" / "new sign-in" emails | Partial | API exists, no screen; emails unsent. |
 | P4 | Seller "My listings": edit, unpublish, delete | Partial | API exists, no screens. |
 | P5 | Saved items | Partial | Save button doesn't call the API. |
-| P6 | Cancel an unpaid order | Missing | |
+| P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Partial | Template only. |
 | P8 | Full privacy policy and terms (Nigeria data-protection rules) | Partial | About 14 lines each now. |
 | P9 | Production email check (Resend) | Check | You're testing this on staging. |

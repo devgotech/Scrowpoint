@@ -34,7 +34,7 @@ export interface EscrowOrderData {
   totalDeposit: number;
   buyerName: string;
   sellerName: string;
-  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED";
+  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED" | "CANCELLED";
   courierWaybill?: string;
   courierPartner?: string;
   inspectionRemainingSeconds?: number;
@@ -91,11 +91,17 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               ? "destructive"
               : order.status === "SETTLED"
               ? "trust"
+              : order.status === "CANCELLED"
+              ? "secondary"
               : "outline"
           }
           className="text-caption font-mono tracking-wider"
         >
-          {order.status === "DISPUTED" ? "DISPUTE FROZEN" : `ESCROW ${order.status}`}
+          {order.status === "DISPUTED"
+            ? "DISPUTE FROZEN"
+            : order.status === "CANCELLED"
+            ? "CANCELLED, NOT PAID"
+            : `ESCROW ${order.status}`}
         </Badge>
       </div>
 
@@ -124,6 +130,14 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
       </div>
 
       {/* Primary Vault Balance Callout */}
+      {order.status === "CANCELLED" ? (
+        <div className="border border-ink-faint bg-surface-muted p-3 flex items-center justify-between">
+          <span className="font-primary text-xs font-bold text-ink/75">Cancelled before payment</span>
+          <span className="font-mono text-xs font-extrabold text-ink/60 line-through">
+            ₦{order.totalDeposit.toLocaleString()}
+          </span>
+        </div>
+      ) : (
       <div
         className={cn(
           "border p-3 flex items-center justify-between",
@@ -156,6 +170,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
           ₦{(order.totalDeposit).toLocaleString()}
         </span>
       </div>
+      )}
 
       {/* Logistics Tracking Strip if Shipped */}
       {order.courierWaybill && (

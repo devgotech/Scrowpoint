@@ -135,6 +135,16 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			if order.EscrowState == db.EscrowStateCompleted {
 				add(buyer, func(name string) emails.Email { return receipt(name, order, buyerView) })
 			}
+		case services.EventOrderCancelled:
+			lapsed := order.CancelReason == db.CancelReasonExpired
+			add(seller, func(name string) emails.Email {
+				return emails.OrderCancelled{UserName: name, Role: emails.Seller, Order: sellerView, Lapsed: lapsed}
+			})
+			if lapsed {
+				add(buyer, func(name string) emails.Email {
+					return emails.OrderCancelled{UserName: name, Role: emails.Buyer, Order: buyerView, Lapsed: true}
+				})
+			}
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {

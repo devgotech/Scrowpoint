@@ -73,6 +73,12 @@ const (
 
 type EscrowState string
 
+// Why an unpaid order was cancelled (Order.CancelReason).
+const (
+	CancelReasonBuyer   = "buyer_cancelled"
+	CancelReasonExpired = "payment_window_expired"
+)
+
 const (
 	EscrowStateCreated          EscrowState = "created"
 	EscrowStatePendingPayment   EscrowState = "pending_payment"
@@ -83,6 +89,9 @@ const (
 	EscrowStateDisputed         EscrowState = "disputed"
 	EscrowStateRefunded         EscrowState = "refunded"
 	EscrowStateReleasedManual   EscrowState = "released_manual"
+	// EscrowStateCancelled: the order was never paid. The buyer cancelled it,
+	// or it lapsed after 24 hours, and its listing went back on sale.
+	EscrowStateCancelled EscrowState = "cancelled"
 )
 
 type PaymentMethod string
@@ -399,11 +408,15 @@ type Order struct {
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
-	Listing                  *Listing   `json:"listing,omitempty" db:"-"`
-	Buyer                    *User      `json:"buyer,omitempty" db:"-"`
-	CreatedAt                time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt                time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt                *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	// CancelledAt and CancelReason are set when an unpaid order is cancelled
+	// (CancelReasonBuyer or CancelReasonExpired).
+	CancelledAt  *time.Time `json:"cancelledAt,omitempty" db:"cancelled_at"`
+	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
+	Listing      *Listing   `json:"listing,omitempty" db:"-"`
+	Buyer        *User      `json:"buyer,omitempty" db:"-"`
+	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt    time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt    *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Payment struct {
@@ -785,9 +798,11 @@ var validTransitions = map[EscrowState][]EscrowState{
 	EscrowStateCreated: {
 		EscrowStatePendingPayment,
 		EscrowStateFundsHeld,
+		EscrowStateCancelled,
 	},
 	EscrowStatePendingPayment: {
 		EscrowStateFundsHeld,
+		EscrowStateCancelled,
 	},
 	EscrowStateFundsHeld: {
 		EscrowStateInTransit,
@@ -809,6 +824,7 @@ var validTransitions = map[EscrowState][]EscrowState{
 	EscrowStateCompleted:      {},
 	EscrowStateRefunded:       {},
 	EscrowStateReleasedManual: {},
+	EscrowStateCancelled:      {},
 }
 
 func roundToCent(val float64) float64 {

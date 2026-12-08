@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Unpaid orders can be cancelled, and lapse after 24 hours (P6)**: starting checkout locks the listing, and an order nobody paid for kept it locked forever.
+  - **The buyer can cancel.** The escrow room's "Waiting for your payment" card has "Cancel this order" with a confirm step (`POST /api/orders/{id}/cancel`). The order becomes `cancelled`, the listing is live again, and the seller is emailed that it's back on sale (`order_cancelled`).
+  - **Unpaid orders lapse after 24 hours.** The 30-second payment sweep cancels them the same way and emails the buyer and the seller. The escrow status bar counts down the time left to pay.
+  - **A payment on its way is never lost.** Before cancelling, the API asks Paystack about the order's checkouts: if one was paid, the order is funded instead and the buyer is told. If Paystack can't be reached, nothing is cancelled and the sweep tries again. A charge that still arrives after cancelling (a Paystack tab left open) is refunded in full and never enters escrow.
+  - A cancelled order can't be paid; its fee discount and fee credit are freed for the buyer's next order. The escrow room shows the cancelled order with why, and "View the gadget". The trades list shows "Cancelled", and unpaid `created` orders now count as open.
+  - `openapi.json` is regenerated from `openapi.yaml`; it was missing the payout, refund and admin money endpoints.
 - **Paying works end to end, even when Paystack's webhook is late or missing**:
   - **Back from Paystack to the escrow room.** Paystack returned buyers to `/checkout/{id}?payment=complete`, which lost the gadget and showed "listing unavailable". It now returns them to the escrow room, which asks Paystack about the payment (`POST /api/payments/paystack/verify`) and shows "Funds held" as soon as it's confirmed. Old return links are forwarded there.
   - **The order is funded by Paystack's answer, not only the webhook.** The new check looks up this order's own checkouts with Paystack, and only funds escrow if the amount and currency match; it shares the webhook's code, so a late webhook is a no-op, not a second deposit.

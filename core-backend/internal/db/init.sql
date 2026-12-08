@@ -13,7 +13,7 @@ CREATE TYPE payment_method_type AS ENUM ('card', 'bank', 'wallet');
 CREATE TYPE device_condition AS ENUM ('mint', 'good', 'fair', 'salvage');
 CREATE TYPE listing_status AS ENUM ('draft', 'live', 'locked', 'sold', 'removed');
 CREATE TYPE fulfillment_method AS ENUM ('shipping', 'local_handoff');
-CREATE TYPE escrow_state AS ENUM ('created', 'pending_payment', 'funds_held', 'in_transit', 'inspection_period', 'completed', 'disputed', 'refunded', 'released_manual');
+CREATE TYPE escrow_state AS ENUM ('created', 'pending_payment', 'funds_held', 'in_transit', 'inspection_period', 'completed', 'disputed', 'refunded', 'released_manual', 'cancelled');
 CREATE TYPE payment_method AS ENUM ('card', 'bank', 'crypto', 'wallet');
 CREATE TYPE payment_status AS ENUM ('pending', 'funded', 'failed', 'paid_out');
 CREATE TYPE escrow_tx_type AS ENUM ('deposit', 'platform_fee', 'gateway_fee', 'release', 'refund', 'split');
@@ -129,6 +129,8 @@ CREATE TABLE orders (
     tracking_carrier VARCHAR(100),
     delivered_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
+    cancelled_at TIMESTAMPTZ,
+    cancel_reason VARCHAR(40),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at TIMESTAMPTZ
