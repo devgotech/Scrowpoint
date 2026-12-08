@@ -989,6 +989,7 @@
         ],
         "summary": "Change password",
         "operationId": "changePassword",
+        "description": "Needs the current password. The new one needs at least 8 characters (12 for staff), at most 72, and must differ from the current one. Every other device is signed out; this one stays signed in. The account is emailed (password_changed).",
         "security": [
           {
             "BearerAuth": []
@@ -1013,8 +1014,7 @@
           "400": {
             "description": "Wrong current password, or the new one breaks a rule"
           }
-        },
-        "description": "Needs the current password. The new one needs at least 8 characters (12 for staff), at most 72, and must differ from the current one. Every other device is signed out; this one stays signed in. The account is emailed (password_changed)."
+        }
       }
     },
     "/api/auth/sessions": {
@@ -1099,6 +1099,7 @@
         ],
         "summary": "Set or remove the avatar",
         "operationId": "updateAvatar",
+        "description": "avatarUrl is one of the preset icons (/avatars/{smartphone|laptop|headphones|smartwatch|gamepad|camera}.svg), the fileUrl of a photo this user uploaded with purpose profile_photo, or \"\" to remove it. Anything else is 400.",
         "security": [
           {
             "BearerAuth": []
@@ -1107,15 +1108,6 @@
             "CookieAuth": []
           }
         ],
-        "responses": {
-          "200": {
-            "description": "Avatar updated; returns the user"
-          },
-          "400": {
-            "description": "Not a preset icon or the user's own profile photo"
-          }
-        },
-        "description": "avatarUrl is one of the preset icons (/avatars/{smartphone|laptop|headphones|smartwatch|gamepad|camera}.svg), the fileUrl of a photo this user uploaded with purpose profile_photo, or \"\" to remove it. Anything else is 400.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1132,6 +1124,14 @@
                 ]
               }
             }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Avatar updated; returns the user"
+          },
+          "400": {
+            "description": "Not a preset icon or the user's own profile photo"
           }
         }
       }
@@ -5362,12 +5362,125 @@
         }
       }
     },
+    "/api/admin/users": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Find customer accounts (staff accounts are left out), newest first",
+        "operationId": "listUsersForAdmin",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Words matched against name, email, phone, store name and legal name; or an exact account ID"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "suspended"
+              ]
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "buyer",
+                "seller"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated: items (id, name, email, phone, role, storeName, legalName, kycStatus, isSuspended, suspendedAt, suspensionReason, emailVerified, createdAt), total, page, limit"
+          },
+          "400": {
+            "description": "Unknown status or role"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "One customer account with its activity and suspension history",
+        "description": "Adds twoFactorEnabled, foundingMember, activity (ordersAsBuyer, ordersAsSeller, openOrders, liveListings, openDisputes, openReports) and history (suspensions and reinstatements, newest first, with the admin and reason).",
+        "operationId": "getUserForAdmin",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "404": {
+            "description": "No customer account with that ID"
+          }
+        }
+      }
+    },
     "/api/admin/users/{userId}/suspend": {
       "post": {
         "tags": [
           "Admin"
         ],
-        "summary": "Suspend a user (signs them out everywhere)",
+        "summary": "Suspend a customer account",
+        "description": "The user is signed out everywhere and can't sign in, buy or sell. Their listings leave the marketplace (they stay live and come back on reinstatement) and new orders on them are refused. Paid orders stay as they are for the dispute desk. The user is emailed the reason. Returns the updated account.",
         "operationId": "suspendUser",
         "security": [
           {
@@ -5394,9 +5507,14 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "reason"
+                ],
                 "properties": {
                   "reason": {
-                    "type": "string"
+                    "type": "string",
+                    "minLength": 10,
+                    "description": "Why. At least 10 characters; the user is emailed it."
                   }
                 }
               }
@@ -5405,7 +5523,79 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "The updated account (as GET /api/admin/users/{userId})"
+          },
+          "400": {
+            "description": "Reason too short, a staff account (use the staff panel), or your own account"
+          },
+          "404": {
+            "description": "No customer account with that ID"
+          },
+          "409": {
+            "description": "Already suspended (suspend) or not suspended (reinstate)"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{userId}/reinstate": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Lift a suspension",
+        "description": "The user can sign in again, their live listings return to the marketplace, and they're emailed. Returns the updated account.",
+        "operationId": "reinstateUser",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 10,
+                    "description": "Why. At least 10 characters; the user is emailed it."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated account"
+          },
+          "400": {
+            "description": "Reason too short, a staff account (use the staff panel), or your own account"
+          },
+          "404": {
+            "description": "No customer account with that ID"
+          },
+          "409": {
+            "description": "Already suspended (suspend) or not suspended (reinstate)"
           }
         }
       }

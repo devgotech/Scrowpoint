@@ -36,6 +36,11 @@ type ModerationService struct {
 	disputeService *DisputeService
 	orderService   *OrderService
 	kycService     *KYCService
+	listingService *ListingService
+	events         *Events
+	// accountActions: each customer account's suspensions and
+	// reinstatements, oldest first (see admin_users.go).
+	accountActions map[uuid.UUID][]*db.AccountAction
 }
 
 func NewModerationService(
@@ -46,6 +51,7 @@ func NewModerationService(
 ) *ModerationService {
 	return &ModerationService{
 		reportsByID:    make(map[uuid.UUID]*db.Report),
+		accountActions: make(map[uuid.UUID][]*db.AccountAction),
 		authService:    authService,
 		disputeService: disputeService,
 		orderService:   orderService,
@@ -134,21 +140,6 @@ func (s *ModerationService) DismissReport(ctx context.Context, reportID, adminID
 	report.UpdatedAt = now
 
 	return report, nil
-}
-
-func (s *ModerationService) SuspendUser(ctx context.Context, targetUserID, adminID uuid.UUID, reason string) error {
-	user, err := s.authService.GetUserByID(ctx, targetUserID)
-	if err != nil {
-		return err
-	}
-
-	s.authService.Mu.Lock()
-	user.IsSuspended = true
-	user.UpdatedAt = time.Now()
-	s.authService.revokeAllSessionsLocked(user.ID)
-	s.authService.Mu.Unlock()
-
-	return nil
 }
 
 func (s *ModerationService) GetAdminSummary(ctx context.Context) (*AdminSummaryDTO, error) {

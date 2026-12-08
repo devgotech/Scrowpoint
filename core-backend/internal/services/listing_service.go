@@ -199,6 +199,12 @@ func matchesAllTerms(l *db.Listing, terms []string) bool {
 	return true
 }
 
+// sellerSuspended reports whether a listing's seller is suspended.
+func (s *ListingService) sellerSuspended(ctx context.Context, sellerID uuid.UUID) bool {
+	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
+	return err == nil && seller.IsSuspended
+}
+
 func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
 	item := l.PublicCopy()
 	item.Media = s.getMediaListLocked(l.ID)
@@ -552,6 +558,12 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 		}
 
 		if len(terms) > 0 && !matchesAllTerms(l, terms) {
+			continue
+		}
+
+		// A suspended seller's listings leave the marketplace until an
+		// admin reinstates them; they stay live, so they come back then.
+		if s.sellerSuspended(ctx, l.SellerID) {
 			continue
 		}
 

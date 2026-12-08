@@ -616,8 +616,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.ListReports(w, r)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && parts[4] == "dismiss":
 					rt.adminHandler.DismissReport(w, r, userID)
-				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend":
-					rt.adminHandler.SuspendUser(w, r, userID)
+				case path == "/api/admin/users" && r.Method == http.MethodGet:
+					rt.adminHandler.ListUsers(w, r)
+				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "users" && r.Method == http.MethodGet:
+					rt.adminHandler.GetUser(w, r, parts[3])
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend" && r.Method == http.MethodPost:
+					rt.adminHandler.SuspendUser(w, r, userID, parts[3])
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "reinstate" && r.Method == http.MethodPost:
+					rt.adminHandler.ReinstateUser(w, r, userID, parts[3])
 				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
 					rt.kycHandler.AdminRequestReverification(w, r, userID)
 				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:

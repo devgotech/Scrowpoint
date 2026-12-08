@@ -364,6 +364,9 @@ func (s *OrderService) recordLateChargeRefund(orderID uuid.UUID, amount float64,
 	return &copied
 }
 
+// ErrSellerSuspended: the listing's seller is suspended, so it can't be bought.
+var ErrSellerSuspended = errors.New("this seller can't take orders right now")
+
 func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in CreateOrderInput) (*db.Order, error) {
 	buyer, err := s.authService.GetUserByID(ctx, buyerID)
 	if err != nil {
@@ -376,6 +379,9 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	listing, err := s.listingService.GetListingByID(ctx, in.ListingID)
 	if err != nil {
 		return nil, err
+	}
+	if s.listingService.sellerSuspended(ctx, listing.SellerID) {
+		return nil, ErrSellerSuspended
 	}
 
 	method, deliveryState, deliveryFee, err := resolveDelivery(listing, DeliveryChoice{Method: in.FulfillmentMethod, State: in.DeliveryState}, true)

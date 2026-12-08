@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Admins can find, suspend and reinstate accounts (T5)**. The admin pages called user routes that didn't exist, and suspending had no screen, no record of why, and left the seller's listings on sale.
+  - **A Users page** (`/admin/users`, linked from the admin desk): search buyers and sellers by name, email, phone, store name or account ID, filter by active or suspended and by buyers or sellers. Each account shows its identity status, orders bought and sold, open orders, live listings, open disputes and open reports.
+  - **Suspending needs a reason** (10+ characters). The user is signed out at once, emailed the reason, and can't sign in, buy or sell. Their listings leave the marketplace and can't be ordered; they stay live, so reinstating brings them back. Paid orders aren't touched: the page warns how many are open so an admin settles them from the dispute desk.
+  - **Reinstating** also needs a reason and emails the user. Every suspension and reinstatement is kept with the admin and reason, newest first, and survives restarts.
+  - Staff accounts are left out (they're managed in the staff panel), and an admin can't suspend themselves.
+  - API: `GET /api/admin/users`, `GET /api/admin/users/{id}`, `POST /api/admin/users/{id}/suspend` (now records the reason and returns the account), `POST /api/admin/users/{id}/reinstate`. New emails: `account_suspended`, `account_reinstated`.
 - **The admin dashboard updates without reloading.** New disputes, identity checks, payout accounts and businesses to review, and account recovery requests appear in a banner ("1 new payout account to review", Show updates) within about 15 seconds; the support inbox count updates on its own. Lists only change when the admin clicks Show updates, so rows never move under the cursor, and the admin's own decisions don't show up as new. A "Live" badge shows it's on ("Updates paused" if the session no longer allows it).
   - **Light on the server**: the dashboard asks a small endpoint whether anything changed and reloads a list only when it did. When nothing changed the answer is an empty 304. Checks pause while the tab is hidden, slow from every 15 s to 30 s and then 60 s while nothing changes, back off after errors, and are spread out a little so several admins don't check at the same moment.
   - API: `GET /api/admin/queue-state` (admins and mediators; mediators see only their disputes), with `ETag` / `If-None-Match`.

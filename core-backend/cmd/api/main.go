@@ -124,6 +124,8 @@ func main() {
 	paymentService.SetEvents(events)
 	paymentService.SetSmileID(smileClient)
 	kycService.SetEvents(events)
+	moderationService.SetEvents(events)
+	moderationService.SetListings(listingService)
 	rewardService.SetEvents(events)
 	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
 		WithInApp(notificationService).

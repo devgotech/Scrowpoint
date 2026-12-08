@@ -3384,11 +3384,76 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/users:
+    get:
+      tags:
+      - Admin
+      summary: Find customer accounts (staff accounts are left out), newest first
+      operationId: listUsersForAdmin
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Words matched against name, email, phone, store name and legal name; or an exact account ID
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [active, suspended]
+      - name: role
+        in: query
+        schema:
+          type: string
+          enum: [buyer, seller]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      responses:
+        '200':
+          description: "Paginated: items (id, name, email, phone, role, storeName, legalName, kycStatus, isSuspended, suspendedAt, suspensionReason, emailVerified, createdAt), total, page, limit"
+        '400':
+          description: Unknown status or role
+  /api/admin/users/{userId}:
+    get:
+      tags:
+      - Admin
+      summary: One customer account with its activity and suspension history
+      description: Adds twoFactorEnabled, foundingMember, activity (ordersAsBuyer, ordersAsSeller, openOrders, liveListings, openDisputes, openReports) and history (suspensions and reinstatements, newest first, with the admin and reason).
+      operationId: getUserForAdmin
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: No customer account with that ID
   /api/admin/users/{userId}/suspend:
     post:
       tags:
       - Admin
-      summary: Suspend a user (signs them out everywhere)
+      summary: Suspend a customer account
+      description: The user is signed out everywhere and can't sign in, buy or sell. Their listings leave the marketplace (they stay live and come back on reinstatement) and new orders on them are refused. Paid orders stay as they are for the dispute desk. The user is emailed the reason. Returns the updated account.
       operationId: suspendUser
       security:
       - BearerAuth: []
@@ -3406,12 +3471,61 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+              - reason
               properties:
                 reason:
                   type: string
+                  minLength: 10
+                  description: Why. At least 10 characters; the user is emailed it.
       responses:
         '200':
-          description: OK
+          description: The updated account (as GET /api/admin/users/{userId})
+        '400':
+          description: Reason too short, a staff account (use the staff panel), or your own account
+        '404':
+          description: No customer account with that ID
+        '409':
+          description: Already suspended (suspend) or not suspended (reinstate)
+  /api/admin/users/{userId}/reinstate:
+    post:
+      tags:
+      - Admin
+      summary: Lift a suspension
+      description: The user can sign in again, their live listings return to the marketplace, and they're emailed. Returns the updated account.
+      operationId: reinstateUser
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  description: Why. At least 10 characters; the user is emailed it.
+      responses:
+        '200':
+          description: The updated account
+        '400':
+          description: Reason too short, a staff account (use the staff panel), or your own account
+        '404':
+          description: No customer account with that ID
+        '409':
+          description: Already suspended (suspend) or not suspended (reinstate)
   /api/admin/users/{userId}/kyc/reverify:
     post:
       tags:
