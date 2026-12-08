@@ -1,35 +1,27 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { ArrowRight, Calculator, CheckCircle2, Clock, Copy, Lock, ShieldCheck, Truck } from "lucide-react";
+import { escrowFeeRate, estimateEscrow } from "@/lib/escrowFees";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 /**
- * EscrowFeeCalculator Component (Phase 1 §2)
- *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Pure client-side React component.
- * - Dynamic formula: calculates amount * fee_percentage, instantly rendering:
- *   - Buyer Escrow Protection Fee
- *   - Seller Net Payout
- *   - Gateway Processing (Paystack 1.5% max ₦2,000)
- *   - Optional Tracked Insured Waybill
- * - Split options: Buyer Pays 100%, Seller Pays 100%, 50/50 Shared.
- * - Token Compliance: 8px card radius, 4px controls, Geist headers, Inter body, Inter Tabular currency.
+ * EscrowFeeCalculator: what the buyer pays and the seller gets for a price,
+ * using the server's fee rules (lib/escrowFees.ts). The buyer pays the
+ * escrow fee and Paystack's payment fee; sellers pay nothing.
  */
-
-export type FeePayer = "buyer" | "seller" | "split";
 
 export interface EscrowFeeCalculatorProps {
   initialAmount?: number;
   className?: string;
+  /** Called by the main button; without it the button opens the marketplace. */
   onProceedToTrade?: (details: {
     amount: number;
     escrowFee: number;
-    payer: FeePayer;
     sellerPayout: number;
     buyerDeposit: number;
   }) => void;
@@ -41,113 +33,43 @@ export function EscrowFeeCalculator({
   onProceedToTrade,
 }: EscrowFeeCalculatorProps) {
   const [rawAmount, setRawAmount] = useState<string>(String(initialAmount));
-  const [payer, setPayer] = useState<FeePayer>("buyer");
-  const [includeShipping, setIncludeShipping] = useState<boolean>(true);
-  const shippingFee = 4500;
+  const [rawDelivery, setRawDelivery] = useState<string>("0");
   const [copied, setCopied] = useState<boolean>(false);
 
-  // Parse numerical value safely
-  const amount = useMemo(() => {
-    const cleaned = Number(rawAmount.replace(/[^0-9]/g, ""));
-    return isNaN(cleaned) ? 0 : cleaned;
-  }, [rawAmount]);
+  const amount = useMemo(() => Number(rawAmount.replace(/[^0-9]/g, "")) || 0, [rawAmount]);
+  const deliveryFee = useMemo(() => Math.min(Number(rawDelivery.replace(/[^0-9]/g, "")) || 0, 100000), [rawDelivery]);
+  const estimate = useMemo(() => estimateEscrow(amount, deliveryFee), [amount, deliveryFee]);
+  const ratePercent = Math.round(escrowFeeRate(amount || 1) * 1000) / 10;
+  const tierName =
+    amount <= 150000 ? "Up to ₦150,000: 5%" : amount <= 750000 ? "₦150,001 to ₦750,000: 2.5%" : "Above ₦750,000: 1.5%";
 
-  // Determine active fee tier
-  const tierInfo = useMemo(() => {
-    if (amount <= 100000) {
-      return {
-        tierName: "Tier 1: Entry / Accessories",
-        percentage: 5.0,
-        minFee: 1500,
-        badgeColor: "default" as const,
-      };
-    } else if (amount <= 500000) {
-      return {
-        tierName: "Tier 2: Mid-Range Gadgets",
-        percentage: 3.5,
-        minFee: 2500,
-        badgeColor: "trust" as const,
-      };
-    } else {
-      return {
-        tierName: "Tier 3: Flagships & Laptops",
-        percentage: 2.5,
-        minFee: 5000,
-        badgeColor: "trust" as const,
-      };
-    }
-  }, [amount]);
+  const formatNaira = (val: number) =>
+    new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(val);
 
-  // Calculated Escrow Fee
-  const calculatedFee = useMemo(() => {
-    if (amount <= 0) return 0;
-    const raw = (amount * tierInfo.percentage) / 100;
-    return Math.max(raw, tierInfo.minFee);
-  }, [amount, tierInfo]);
-
-  // Payment Gateway processing fee (Paystack standard: 1.5% capped at ₦2,000; waived on large bank transfer)
-  const gatewayFee = useMemo(() => {
-    if (amount <= 0) return 0;
-    const raw = amount * 0.015;
-    return Math.min(raw, 2000);
-  }, [amount]);
-
-  // Fee distribution according to payer toggle
-  const buyerFeeContribution = useMemo(() => {
-    if (payer === "buyer") return calculatedFee;
-    if (payer === "seller") return 0;
-    return calculatedFee / 2;
-  }, [calculatedFee, payer]);
-
-  const sellerFeeContribution = useMemo(() => {
-    if (payer === "seller") return calculatedFee;
-    if (payer === "buyer") return 0;
-    return calculatedFee / 2;
-  }, [calculatedFee, payer]);
-
-  // Buyer Total Out-of-Pocket
-  const totalBuyerDeposit = useMemo(() => {
-    const base = amount;
-    const fee = buyerFeeContribution;
-    const ship = includeShipping ? shippingFee : 0;
-    const gw = payer === "buyer" ? gatewayFee : gatewayFee / 2;
-    return base + fee + ship + gw;
-  }, [amount, buyerFeeContribution, includeShipping, shippingFee, gatewayFee, payer]);
-
-  // Seller Total Received Payout
-  const totalSellerPayout = useMemo(() => {
-    const base = amount;
-    const fee = sellerFeeContribution;
-    const gw = payer === "seller" ? gatewayFee : 0;
-    return Math.max(0, base - fee - gw);
-  }, [amount, sellerFeeContribution, gatewayFee, payer]);
-
-  const formatNaira = (val: number) => {
-    return new Intl.NumberFormat("en-NG", {
-      style: "currency",
-      currency: "NGN",
-      maximumFractionDigits: 0,
-    }).format(val);
-  };
-
-  const setPreset = (val: number) => {
-    setRawAmount(String(val));
-  };
+  const setPreset = (val: number) => setRawAmount(String(val));
 
   const handleCopySummary = () => {
-    const summary = `Scrowpoint Escrow Breakdown:
-Gadget Price: ${formatNaira(amount)}
-Escrow Rate: ${tierInfo.percentage}% (${formatNaira(calculatedFee)})
-Fee Payer: ${payer.toUpperCase()}
-Tracked Logistics: ${includeShipping ? formatNaira(shippingFee) : "None"}
-Buyer Deposits: ${formatNaira(totalBuyerDeposit)}
-Seller Receives: ${formatNaira(totalSellerPayout)}
-Inspection Window: 48 Hours Guarantee`;
+    const summary = `Scrowpoint escrow estimate:
+Gadget price: ${formatNaira(amount)}
+Escrow fee (${ratePercent}%): ${formatNaira(estimate.escrowFee)}
+Delivery fee: ${deliveryFee ? formatNaira(deliveryFee) : "None"}
+Payment processing (Paystack): ${formatNaira(estimate.paymentFee)}
+Buyer pays: ${formatNaira(estimate.buyerTotal)}
+Seller receives: ${formatNaira(estimate.sellerReceives)}
+The buyer has 48 hours to check the gadget before the payment is released.`;
 
     navigator.clipboard.writeText(summary);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
+
+  const proceed = () =>
+    onProceedToTrade?.({
+      amount,
+      escrowFee: estimate.escrowFee,
+      sellerPayout: estimate.sellerReceives,
+      buyerDeposit: estimate.buyerTotal,
+    });
 
   return (
     <div className={cn("grid grid-cols-1 lg:grid-cols-12 gap-8 items-start", className)}>
@@ -164,15 +86,15 @@ Inspection Window: 48 Hours Guarantee`;
                 </div>
                 <div>
                   <CardTitle className="font-primary text-base font-bold tracking-[-0.03em] text-ink">
-                    Escrow Protection Calculator
+                    Escrow Fee Calculator
                   </CardTitle>
                   <p className="font-secondary text-xs text-ink/65">
-                    Instant client-side mathematical simulation of escrow splits.
+                    An estimate: checkout shows the exact amount before you pay.
                   </p>
                 </div>
               </div>
               <Badge variant="trust" className="text-caption font-mono">
-                Live Formula
+                Sellers pay 0%
               </Badge>
             </div>
           </CardHeader>
@@ -188,7 +110,7 @@ Inspection Window: 48 Hours Guarantee`;
                   Agreed Gadget Price (NGN)
                 </label>
                 <span className="font-mono text-xs text-trust-strong font-semibold">
-                  {tierInfo.tierName}
+                  {tierName}
                 </span>
               </div>
 
@@ -230,82 +152,33 @@ Inspection Window: 48 Hours Guarantee`;
               </div>
             </div>
 
-            {/* 2. Fee Payer Toggle */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="label text-ink! opacity-80!">
-                  Who Pays the Escrow Fee?
-                </label>
-                <span className="text-meta font-secondary text-ink/60">
-                  Customizable prior to locking
-                </span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: "buyer", label: "Buyer Pays (100%)", sub: "Standard for classifieds" },
-                  { id: "seller", label: "Seller Pays (100%)", sub: "Deducted at payout" },
-                  { id: "split", label: "50 / 50 Split", sub: "Shared protection" },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPayer(opt.id as FeePayer)}
-                    className={cn(
-                      "flex flex-col text-left p-3 border transition-all duration-200 ease-out min-h-[56px] justify-center",
-                      payer === opt.id
-                        ? "bg-ink text-white border-ink"
-                        : "bg-surface border-ink-faint text-ink hover:bg-paper"
-                    )}
-                  >
-                    <span className="font-primary text-xs font-bold tracking-[-0.02em] leading-tight">
-                      {opt.label}
-                    </span>
-                    <span
-                      className={cn(
-                        "text-caption mt-0.5",
-                        payer === opt.id ? "text-white/70" : "text-ink/60"
-                      )}
-                    >
-                      {opt.sub}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 3. Tracked Courier Toggle */}
-            <div className="border border-ink-faint bg-paper p-4 flex items-center justify-between rounded-card">
+            {/* 2. Delivery fee, when the seller charges one at checkout */}
+            <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
               <div className="flex items-start gap-3">
                 <div className="flex h-8 w-8 items-center justify-center bg-surface border border-ink-faint text-ink mt-0.5 shrink-0 rounded-ui">
                   <Truck className="h-4 w-4" />
                 </div>
                 <div>
-                  <div className="font-primary text-xs font-bold tracking-[-0.02em] text-ink">
-                    Include Insured Tracked Courier Waybill
-                  </div>
+                  <label htmlFor="delivery-fee-input" className="font-primary text-xs font-bold tracking-[-0.02em] text-ink">
+                    Delivery fee at checkout (optional)
+                  </label>
                   <div className="font-secondary text-meta text-ink/65 leading-relaxed">
-                    Doorstep verification by GIG/DHL with tamper-evident seal and live signature capture.
+                    Sellers can charge delivery with the order. It&apos;s held in escrow with the item and paid to
+                    the seller with it. Leave ₦0 if delivery is paid on collection or you&apos;re meeting in person.
                   </div>
                 </div>
               </div>
-
-              <div className="flex items-center gap-2 pl-4 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setIncludeShipping(!includeShipping)}
-                  className={cn(
-                    "relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
-                    includeShipping ? "bg-trust" : "bg-ink/25"
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface shadow-xs ring-0 transition duration-200 ease-in-out",
-                      includeShipping ? "translate-x-5" : "translate-x-0"
-                    )}
-                  />
-                </button>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-sm text-ink/55">₦</span>
+                <input
+                  id="delivery-fee-input"
+                  type="text"
+                  inputMode="numeric"
+                  value={rawDelivery ? Number(rawDelivery).toLocaleString() : ""}
+                  onChange={(e) => setRawDelivery(e.target.value.replace(/[^0-9]/g, ""))}
+                  placeholder="0"
+                  className="h-11 w-full border border-ink/15 bg-surface pl-8 pr-4 font-mono text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink outline-none transition-colors rounded-ui"
+                />
               </div>
             </div>
           </CardContent>
@@ -320,131 +193,77 @@ Inspection Window: 48 Hours Guarantee`;
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-ink-faint">
             <div>
-              <span className="label">
-                Estimated Payout & Deposit
-              </span>
+              <span className="label">Estimate</span>
               <h3 className="font-primary text-base font-bold tracking-[-0.03em] text-ink mt-0.5">
-                Escrow Settlement Ledger
+                What each side pays and gets
               </h3>
             </div>
             <div className="flex items-center gap-1.5 font-mono text-xs font-bold text-trust-strong bg-trust/15 px-2.5 py-1 border border-trust/30">
               <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-              <span>{tierInfo.percentage.toFixed(1)}% Rate</span>
+              <span>{ratePercent.toFixed(1)}% fee</span>
             </div>
           </div>
 
           {/* Breakdown Rows */}
           <div className="space-y-3 font-secondary text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-ink/65">Gadget Agreed Price</span>
-              <span className="font-mono font-bold text-ink">
-                {formatNaira(amount)}
-              </span>
+              <span className="text-ink/65">Gadget price</span>
+              <span className="font-mono font-bold text-ink">{formatNaira(amount)}</span>
             </div>
-
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1 text-ink/65">
-                <span>Escrow Protection Fee</span>
-                <span className="font-mono text-caption text-ink">
-                  ({tierInfo.percentage}%)
-                </span>
-              </div>
-              <span className="font-mono font-medium text-ink">
-                {formatNaira(calculatedFee)}
+              <span className="text-ink/65">
+                Escrow fee <span className="font-mono text-caption text-ink">({ratePercent}%, paid by the buyer)</span>
               </span>
+              <span className="font-mono font-medium text-ink">+{formatNaira(estimate.escrowFee)}</span>
             </div>
-
-            <div className="flex items-center justify-between pl-3 border-l-2 border-ink/15 text-meta text-ink/65">
-              <span>Buyer Contribution</span>
-              <span className="font-mono text-ink">
-                {formatNaira(buyerFeeContribution)}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between pl-3 border-l-2 border-ink/15 text-meta text-ink/65">
-              <span>Seller Contribution</span>
-              <span className="font-mono text-ink">
-                {formatNaira(sellerFeeContribution)}
-              </span>
-            </div>
-
-            {includeShipping && (
+            {deliveryFee > 0 && (
               <div className="flex items-center justify-between">
-                <span className="text-ink/65">Tracked Insured Courier</span>
-                <span className="font-mono font-medium text-ink">
-                  +{formatNaira(shippingFee)}
-                </span>
+                <span className="text-ink/65">Delivery fee</span>
+                <span className="font-mono font-medium text-ink">+{formatNaira(deliveryFee)}</span>
               </div>
             )}
-
             <div className="flex items-center justify-between text-meta">
-              <span className="text-ink/65">Paystack Custody Fee (Capped)</span>
-              <span className="font-mono text-ink">
-                +{formatNaira(gatewayFee)}
-              </span>
+              <span className="text-ink/65">Payment processing (Paystack, max ₦2,000)</span>
+              <span className="font-mono text-ink">+{formatNaira(estimate.paymentFee)}</span>
             </div>
           </div>
 
           {/* Dual Big Result Cards */}
           <div className="pt-4 border-t border-ink-faint space-y-3">
-            {/* Buyer Total Card */}
             <div className="border border-ink-faint bg-paper p-3.5 rounded-card">
-              <div className="flex items-center justify-between">
-                <span className="font-secondary text-xs text-ink/65">
-                  Buyer Total Locked Deposit:
-                </span>
-                <span className="font-mono text-xs text-ink font-semibold">
-                  (In Escrow)
-                </span>
-              </div>
-              <div className="font-mono text-2xl font-bold text-ink mt-1">
-                {formatNaira(totalBuyerDeposit)}
-              </div>
+              <span className="font-secondary text-xs text-ink/65">The buyer pays</span>
+              <div className="font-mono text-2xl font-bold text-ink mt-1">{formatNaira(estimate.buyerTotal)}</div>
               <div className="font-secondary text-meta text-trust-strong flex items-center gap-1 mt-1">
                 <Lock className="h-3 w-3 text-trust" />
-                <span>Protected until 48H hardware inspection passes</span>
+                <span>Held until they&apos;ve had 48 hours to check the gadget</span>
               </div>
             </div>
 
-            {/* Seller Net Payout Card */}
             <div className="border border-trust/30 bg-trust/10 p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="font-secondary text-xs text-trust-strong">
-                  Seller Net Payout:
-                </span>
-                <span className="font-mono text-xs text-trust-strong font-bold">
-                  (To Bank Account)
-                </span>
-              </div>
-              <div className="font-mono text-2xl font-bold text-trust-strong mt-1">
-                {formatNaira(totalSellerPayout)}
-              </div>
+              <span className="font-secondary text-xs text-trust-strong">The seller receives</span>
+              <div className="font-mono text-2xl font-bold text-trust-strong mt-1">{formatNaira(estimate.sellerReceives)}</div>
               <div className="font-secondary text-meta text-ink/65 flex items-center gap-1 mt-1">
                 <Clock className="h-3 w-3 text-ink/60" />
-                <span>Direct payout within 15 mins of buyer approval</span>
+                <span>Sent to their bank through Paystack when the payment is released</span>
               </div>
             </div>
           </div>
 
           {/* Action CTAs */}
           <div className="space-y-2 pt-2">
-            <Button
-              variant="default"
-              size="lg"
-              onClick={() =>
-                onProceedToTrade?.({
-                  amount,
-                  escrowFee: calculatedFee,
-                  payer,
-                  sellerPayout: totalSellerPayout,
-                  buyerDeposit: totalBuyerDeposit,
-                })
-              }
-              className="w-full h-11 text-xs font-semibold gap-2"
-            >
-              <span>Initiate Protected Escrow Order</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
+            {onProceedToTrade ? (
+              <Button variant="default" size="lg" onClick={proceed} className="w-full h-11 text-xs font-semibold gap-2">
+                <span>Find a gadget</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            ) : (
+              <Link href="/marketplace" className="block">
+                <Button variant="default" size="lg" className="w-full h-11 text-xs font-semibold gap-2">
+                  <span>Find a gadget</span>
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              </Link>
+            )}
 
             <button
               type="button"
@@ -454,12 +273,12 @@ Inspection Window: 48 Hours Guarantee`;
               {copied ? (
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5 text-trust" />
-                  <span className="text-trust-strong">Breakdown Copied to Clipboard!</span>
+                  <span className="text-trust-strong">Copied</span>
                 </>
               ) : (
                 <>
                   <Copy className="h-3.5 w-3.5 text-ink/60" />
-                  <span>Copy Settlement Summary</span>
+                  <span>Copy this estimate</span>
                 </>
               )}
             </button>

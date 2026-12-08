@@ -233,7 +233,7 @@ function ForgotPasswordForm({
                   step === "completed" && "text-trust-strong font-bold"
                 )}
               >
-                03. Vault Unlocked
+                03. Password reset
               </span>
             </div>
             <div className="grid grid-cols-3 gap-1.5 h-1">
@@ -419,7 +419,7 @@ function ForgotPasswordForm({
                 {/* New Password Input */}
                 <div>
                   <label htmlFor="new-password" className="label block mb-1.5">
-                    New Vault Password
+                    New password
                   </label>
                   <div className="relative">
                     <input
@@ -550,7 +550,7 @@ function ForgotPasswordForm({
                   PASSWORD_HASH_ROTATED // 200 OK
                 </span>
                 <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
-                  Vault Password Updated
+                  Password updated
                 </h1>
                 <p className="font-secondary text-sm text-ink/70">
                   Your password for{" "}

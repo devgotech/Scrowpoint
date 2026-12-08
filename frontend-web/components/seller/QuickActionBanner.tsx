@@ -34,13 +34,13 @@ export function QuickActionBanner({
       <div className="space-y-1.5 z-10 max-w-xl">
         <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.12em] font-bold text-accent-orange">
           <Sparkles className="h-3.5 w-3.5" />
-          <span>ZERO CHARGEBACK PLATFORM</span>
+          <span>SELLERS PAY NO FEE</span>
         </div>
         <h3 className="font-primary text-xl font-bold tracking-[-0.04em] text-white">
           List Another Verified Gadget in Seconds
         </h3>
         <p className="font-secondary text-xs sm:text-sm text-white/75 leading-relaxed">
-          Upload device photos, IMEI check, and set your 48-hour escrow terms. 100% payout guarantee on every confirmed trade.
+          Add photos, the IMEI and your price and delivery. The buyer pays before you send it, and you get your full asking price.
         </p>
       </div>
 

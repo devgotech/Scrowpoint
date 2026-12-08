@@ -100,7 +100,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
           className="text-caption font-mono tracking-wider"
         >
           {order.status === "DISPUTED"
-            ? "DISPUTE FROZEN"
+            ? "DISPUTE: PAYMENT HELD"
             : order.status === "CANCELLED"
             ? "CANCELLED, NOT PAID"
             : `ESCROW ${order.status}`}
@@ -160,7 +160,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               order.status === "PENDING_PAYMENT" ? "text-state-warning-strong" : "text-trust-strong"
             )}
           >
-            {order.status === "PENDING_PAYMENT" ? "Awaiting Payment" : "Locked in Escrow Vault"}
+            {order.status === "PENDING_PAYMENT" ? "Awaiting Payment" : "Held in Escrow"}
           </span>
         </div>
         <span

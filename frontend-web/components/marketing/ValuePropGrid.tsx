@@ -31,11 +31,11 @@ export const VALUE_PROPS: ValuePropItem[] = [
     id: "escrow-vault",
     index: "01",
     icon: Lock,
-    title: "Segregated Escrow Vault",
-    subtitle: "Paystack Custodial Hold",
+    title: "Payment Held for the Order",
+    subtitle: "Paid through Paystack",
     description:
-      "Buyer funds are locked in dedicated escrow vaults prior to seller shipping. Sellers never risk fraudulent reversals, and buyers never lose money to vanishing sellers.",
-    highlightText: "Zero Chargeback Risk",
+      "The buyer pays before the seller sends anything, and Scrowpoint holds the payment for that order. The seller can see it's held, and it isn't paid out until the trade ends.",
+    highlightText: "No fake payment alerts",
     badgeColor: "trust",
   },
   {
@@ -43,20 +43,20 @@ export const VALUE_PROPS: ValuePropItem[] = [
     index: "02",
     icon: Clock,
     title: "48-Hour Inspection Window",
-    subtitle: "Hardware Diagnostic SLA",
+    subtitle: "Checked by the buyer",
     description:
-      "Once delivered, the buyer has a strict 48-hour inspection countdown to test battery health, TrueTone, carrier status, and cosmetic condition before payout releases.",
-    highlightText: "48H Return Right",
+      "Once it arrives, the buyer has 48 hours to check the screen, battery health, network and condition. The payment is released when they confirm, or when the 48 hours end without a problem reported.",
+    highlightText: "Report problems within 48h",
     badgeColor: "trust",
   },
   {
     id: "smileid-kyc",
     index: "03",
     icon: UserCheck,
-    title: "SmileID Biometric KYC",
-    subtitle: "Government ID Checked",
+    title: "Sellers Verify Their Identity",
+    subtitle: "Through Smile ID",
     description:
-      "Sellers must pass live selfie liveness checks and verify against national identity databases (NIN / BVN) before listing or withdrawing funds.",
+      "Before listing, sellers check a government ID (such as their NIN) and take a live selfie that Smile ID compares with the ID photo. Payouts only go to a bank account in the verified name.",
     highlightText: "No Anonymous Sellers",
     badgeColor: "trust",
   },
@@ -64,33 +64,33 @@ export const VALUE_PROPS: ValuePropItem[] = [
     id: "tracked-shipping",
     index: "04",
     icon: Truck,
-    title: "Tracked Courier Dispatch",
-    subtitle: "Doorstep Signature Required",
+    title: "Delivery Details on Record",
+    subtitle: "Courier, park or in person",
     description:
-      "All packages ship through verified logistics partners (GIG, DHL, Fez) with real-time tracking webhooks and tamper-evident courier handoff.",
-    highlightText: "Waybill Verified",
+      "The seller records how it was sent: a courier and tracking number, or the parks and the driver's name and number for park delivery. The buyer sees them in the escrow room.",
+    highlightText: "Seller picks a reliable courier",
     badgeColor: "default",
   },
   {
     id: "immutable-ledger",
     index: "05",
     icon: Database,
-    title: "Append-Only Escrow Ledger",
-    subtitle: "Postgres Immutability",
+    title: "Every Step in One Place",
+    subtitle: "The escrow room",
     description:
-      "Every deposit, fee deduction, and release triggers an immutable financial record. Database-level triggers block historical tampering or duplicate withdrawals.",
-    highlightText: "Audit-Grade Accounting",
+      "Each trade has an escrow room with its status, delivery details and a chat between buyer and seller. You get an email when the payment is held, when the gadget is sent and when the payment is released.",
+    highlightText: "Emails at each step",
     badgeColor: "default",
   },
   {
     id: "dispute-mediation",
     index: "06",
     icon: Scale,
-    title: "Human Dispute Arbitration",
-    subtitle: "Sub-Case Support",
+    title: "Disputes Decided by People",
+    subtitle: "Scrowpoint mediators",
     description:
-      "If a device fails hardware audit, funds are hard-frozen instantly. Human mediation officers inspect photographic/video proof within an enforced 24-hour SLA.",
-    highlightText: "24h Mediation SLA",
+      "If the buyer reports a problem, the payment stays held. Both sides add photos and video, and a Scrowpoint mediator decides: refund, release, or a split if both agree.",
+    highlightText: "Payment held while it's decided",
     badgeColor: "warning",
   },
 ];
@@ -109,13 +109,13 @@ export function ValuePropGrid({ className }: ValuePropGridProps) {
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-14 gap-6">
           <div>
-            <span className="label block mb-3">Architectural Guarantees</span>
+            <span className="label block mb-3">How it protects you</span>
             <h2 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink leading-none">
-              BUILT FOR ABSOLUTE TRUST.
+              BUILT SO NEITHER SIDE GETS SCAMMED.
             </h2>
           </div>
           <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-md leading-relaxed">
-            Standard classifieds leave buyers and sellers exposed to scams. Scrowpoint engineers every trade with bank-grade custodial rules.
+            On ordinary classifieds one side has to trust the other first. On Scrowpoint the payment is held, so neither has to.
           </p>
         </div>
 

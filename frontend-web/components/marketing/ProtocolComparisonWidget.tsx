@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
  * ProtocolComparisonWidget
  *
  * Intuitive, low-cognitive-load interactive comparison between
- * "Unprotected P2P Channels" and "Scrowpoint Custodial Protocol".
+ * paying someone directly and paying through Scrowpoint escrow.
  *
  * Shows ONE scenario at a time via a clean 4-tab switcher so the user's eye
  * only scans 2 short, high-contrast cards side-by-side at any moment.
@@ -50,10 +50,10 @@ const SCENARIOS: ComparisonScenario[] = [
     unprotectedSummary:
       "You hand over an ₦850,000 iPhone or MacBook on a doctored SMS alert or an unconfirmed bank screenshot.",
     unprotectedConsequence: "100% Loss of Device & Cash",
-    protectedTitle: "Segregated Paystack Vault Lock",
+    protectedTitle: "Payment Held Before You Send",
     protectedSummary:
-      "100% of the buyer's deposit is verified and locked in custody before you ever dispatch the package.",
-    protectedGuarantee: "₦0 Fake Alert Exposure",
+      "The buyer pays through Paystack first and Scrowpoint holds it. Your escrow room shows the payment is held before you send anything, so a fake alert gets you nothing.",
+    protectedGuarantee: "Check the escrow room, not an SMS",
   },
   {
     id: "hardware",
@@ -65,10 +65,10 @@ const SCENARIOS: ComparisonScenario[] = [
     unprotectedSummary:
       "You pay upfront on WhatsApp or classifieds only to discover boosted battery health, swapped screens, or iCloud locks.",
     unprotectedConsequence: "No Refund After Transfer",
-    protectedTitle: "48-Hour Hardware Inspection SLA",
+    protectedTitle: "48 Hours to Check It",
     protectedSummary:
-      "Funds remain frozen for 48 hours after courier delivery while you test FaceID, TrueTone, battery cycles, and IMEI.",
-    protectedGuarantee: "48H Full Diagnostic Window",
+      "The payment stays held after it arrives while you check the screen, cameras, battery health, network and that it isn't locked to someone else.",
+    protectedGuarantee: "Report a problem within 48 hours",
   },
   {
     id: "identity",
@@ -80,25 +80,25 @@ const SCENARIOS: ComparisonScenario[] = [
     unprotectedSummary:
       "Anonymous social media vendors or buyers vanish immediately after payment with zero legal or banking trail.",
     unprotectedConsequence: "Untraceable Counterparty",
-    protectedTitle: "SmileID Biometric NIN/BVN KYC",
+    protectedTitle: "Sellers Verified by Smile ID",
     protectedSummary:
-      "Every buyer and merchant passes 3D liveness + government ID verification before entering an escrow room.",
-    protectedGuarantee: "100% Biometric Verified",
+      "Every seller checks a government ID and takes a live selfie before they can list. Payouts only go to a bank account in their verified name.",
+    protectedGuarantee: "No anonymous sellers",
   },
   {
     id: "dispute",
     index: "04",
     shortLabel: "Dispute Resolution",
-    roleFocus: "Enforceable Recourse",
+    roleFocus: "Someone to decide",
     icon: <Scale className="h-4 w-4" />,
     unprotectedTitle: "Unmoderated Standoffs",
     unprotectedSummary:
       "When a device arrives damaged or differs from the listing, you are stuck with police reports or social media callouts.",
     unprotectedConsequence: "Weeks of Deadlock",
-    protectedTitle: "1-Click Freeze & Engineering Audit",
+    protectedTitle: "Report It, a Mediator Decides",
     protectedSummary:
-      "Tap 'Raise Dispute' within 48 hours to freeze the vault. Hardware engineers arbitrate using unboxing video & 3uTools logs.",
-    protectedGuarantee: "Automated Vault Freeze",
+      "Tap 'Report a problem' within your 48 hours and the payment stays held. Both sides add photos and video, and a Scrowpoint mediator decides.",
+    protectedGuarantee: "Payment held while it's decided",
   },
 ];
 
@@ -172,7 +172,7 @@ export function ProtocolComparisonWidget({
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-mono text-meta uppercase tracking-[0.14em] font-bold text-state-error-strong">
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                <span>Unprotected P2P Channels</span>
+                <span>Paying someone directly</span>
               </span>
               <span className="label">WhatsApp • Jiji • IG</span>
             </div>
@@ -198,13 +198,13 @@ export function ProtocolComparisonWidget({
           </div>
         </div>
 
-        {/* Right Card: With Scrowpoint Custody */}
+        {/* Right Card: With Scrowpoint escrow */}
         <div className="p-6 sm:p-10 bg-surface flex flex-col justify-between space-y-6">
           <div className="space-y-4">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-mono text-meta uppercase tracking-[0.14em] font-bold text-trust-strong">
                 <ShieldCheck className="h-4 w-4 text-trust shrink-0" />
-                <span>Scrowpoint Custodial Protocol</span>
+                <span>Paying through Scrowpoint</span>
               </span>
               <span className="label !opacity-100 text-ink">
                 {current.roleFocus}

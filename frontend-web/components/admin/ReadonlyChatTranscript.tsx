@@ -27,7 +27,7 @@ export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
     id: "tr-1",
     sender: "system",
     senderName: "SYSTEM LEDGER",
-    text: "🟢 ₦850,000 locked in Paystack Escrow Vault by Buyer Adeola Fashola.",
+    text: "🟢 ₦850,000 paid by Adeola Fashola and held in escrow.",
     timestamp: "10:14 AM",
   },
   {
@@ -49,7 +49,7 @@ export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
     id: "tr-4",
     sender: "system",
     senderName: "SYSTEM LEDGER",
-    text: "🚚 GIG Logistics Waybill #GIG-948102-LOS Dispatched with tamper-evident seal.",
+    text: "🚚 Sent with GIG Logistics, tracking #GIG-948102-LOS.",
     timestamp: "11:45 AM",
   },
   {

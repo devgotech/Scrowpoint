@@ -145,10 +145,10 @@ export function EvidenceUploadForm({
             </div>
             <div>
               <span className="font-mono text-caption font-bold uppercase tracking-wider text-state-warning-strong">
-                {notReceived ? "Delivery Safeguard" : "48-Hour Inspection Safeguard"}
+                {notReceived ? "Not arrived" : "Report a problem"}
               </span>
               <h2 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink">
-                {notReceived ? "Report Item Not Received" : "Open Dispute & Freeze Escrow"}
+                {notReceived ? "Report Item Not Received" : "Open a Dispute"}
               </h2>
             </div>
           </div>
@@ -162,12 +162,12 @@ export function EvidenceUploadForm({
           </button>
         </div>
 
-        {/* Legal Freeze Warning Banner */}
+        {/* What happens next */}
         <div className="border border-state-error/40 bg-state-error/10 p-3.5 flex items-start gap-2.5 text-xs text-state-error-strong">
           <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" />
           <div>
-            <strong className="block mb-0.5">Automated Escrow Lock:</strong>
-            Submitting this report immediately hard-freezes ₦{orderAmount.toLocaleString()} in Paystack custody and transitions this trade to formal arbitration.
+            <strong className="block mb-0.5">The payment stays held:</strong>
+            Once you submit this, the ₦{orderAmount.toLocaleString()} isn&apos;t released or refunded until a Scrowpoint mediator decides.
             {notReceived && " The seller then has 24 hours to show proof the item was delivered to you."}
           </div>
         </div>
@@ -285,7 +285,7 @@ export function EvidenceUploadForm({
               className="h-10 px-5 text-xs font-semibold gap-2 bg-state-error hover:bg-state-error-hover text-white"
             >
               <Scale className="h-4 w-4" />
-              <span>{isSubmitting ? "Submitting Evidence..." : "Confirm & Freeze Escrow"}</span>
+              <span>{isSubmitting ? "Submitting Evidence..." : "Submit and Open Dispute"}</span>
             </Button>
           </div>
         </form>

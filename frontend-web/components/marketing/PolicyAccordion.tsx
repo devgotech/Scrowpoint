@@ -23,52 +23,52 @@ export interface PolicyItem {
 export const POLICIES: PolicyItem[] = [
   {
     id: "pol-inspection",
-    title: "48-Hour Hardware Diagnostic SLA Protocol",
-    category: "Inspection",
+    title: "Your 48 hours to check the gadget",
+    category: "Checking",
     summary:
-      "When the courier delivers your package, you have exactly 48 hours to inspect and test all internal components before funds release.",
+      "Your 48 hours start when you tap \"I've received it\". The payment isn't released to the seller until you confirm, or the 48 hours end without a problem reported.",
     details: [
-      "Check FaceID / TouchID biometric sensor authenticity.",
-      "Inspect battery maximum health percentage against listing statement.",
-      "Confirm device has zero iCloud / Google activation lock or enterprise MDM profile.",
-      "Test touch digitizer uniformity, TrueTone, and cellular calling on Nigerian carrier SIMs.",
-      "If any defect is found, clicking 'Report Issue' halts the countdown and freezes funds immediately.",
+      "Check Face ID / Touch ID, the cameras and the buttons.",
+      "Compare the battery health with what the listing says.",
+      "Make sure it isn't locked to someone else's iCloud or Google account, or managed by a company (MDM).",
+      "Test the whole screen to the touch, and make a call with your SIM.",
+      "Found a problem? Tap \"Report a problem\" before your 48 hours end. That stops the timer and the payment stays held.",
     ],
   },
   {
     id: "pol-fraud",
-    title: "Anti-Fraud & Contact Information Masking Shield",
+    title: "Keep the trade on Scrowpoint",
     category: "Protection",
     summary:
-      "Our Trust Shield automatically scans and masks phone numbers, WhatsApp links, and personal emails inside the P2P chat.",
+      "The trade chat hides phone numbers, bank account numbers, emails and outside links, because moving a trade off the platform is how most scams start.",
     details: [
-      "Off-platform trades completely void Scrowpoint escrow coverage.",
-      "Scammers often request buyers to 'send a WhatsApp message' or 'pay directly to account' to bypass protections.",
-      "By masking off-platform contact details, Scrowpoint guarantees full legal recourse and reimbursement if goods fail inspection.",
+      "We can only hold and refund money paid through Scrowpoint. A payment made straight to the seller isn't covered.",
+      "Be wary of anyone who asks you to move to WhatsApp or pay into their account directly.",
+      "Keep everything about the trade in the escrow room chat, so a mediator can see it if there's a dispute.",
     ],
   },
   {
     id: "pol-blacklist",
-    title: "Stolen & Blacklisted Device Zero Tolerance",
-    category: "Compliance",
+    title: "Counterfeit, stolen and locked devices",
+    category: "Rules",
     summary:
-      "Scrowpoint maintains zero tolerance for stolen goods, blacklisted IMEIs, or iCloud-locked hardware.",
+      "Listing a counterfeit, stolen or account-locked device isn't allowed.",
     details: [
-      "All devices must be verified clean before shipment.",
-      "Sellers listing stolen phones face immediate law enforcement handover, police report filing, and permanent biometric account freeze.",
-      "Buyer receives 100% immediate escrow refund if a phone is identified as carrier-blacklisted or MDM locked.",
+      "Each listing records the device's IMEI or serial number.",
+      "A seller who sends a counterfeit, stolen or account-locked device loses the dispute, and their account can be suspended.",
+      "We may share information with the police when the law requires or allows it.",
     ],
   },
   {
     id: "pol-payout",
-    title: "Seller Payout Guarantee & Anti-Reversal Rule",
+    title: "How sellers get paid",
     category: "Sellers",
     summary:
-      "Legitimate merchants are protected against fraudulent chargebacks, fake alerts, or abusive returns.",
+      "The buyer pays before you send anything, so you never have to trust a payment alert.",
     details: [
-      "Funds are verified in advance into our segregated Paystack vault prior to seller dispatching.",
-      "Buyer cannot issue a fraudulent debit card chargeback once goods are handed over to tracked logistics.",
-      "On buyer approval or 48-hour SLA completion, payouts disburse to your NUBAN account in under 15 minutes.",
+      "Send the gadget only when your escrow room says the payment is held.",
+      "When the buyer releases the payment, or their 48 hours end with no problem reported, your payout goes to your bank account through Paystack automatically.",
+      "Payouts only go to a bank account in your verified name, and can be held for safety reasons, for example for 72 hours after your account is recovered.",
     ],
   },
 ];

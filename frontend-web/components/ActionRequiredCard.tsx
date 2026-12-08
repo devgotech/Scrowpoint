@@ -79,8 +79,8 @@ export function ActionRequiredCard({
           title: title || "Action Required: Package & Ship Gadget",
           description:
             description ||
-            `Buyer has deposited funds into escrow. Funds are 100% secured in vault. Please dispatch the package via courier and upload your tracking number.`,
-          primaryLabel: primaryActionLabel || "Upload Tracking Waybill",
+            `The buyer's payment is held in escrow. Send the gadget and add the delivery details.`,
+          primaryLabel: primaryActionLabel || "Add Delivery Details",
           secondaryLabel: secondaryActionLabel || "View Shipping Label",
           variant: "trust" as const,
           icon: PackageCheck,
@@ -91,7 +91,7 @@ export function ActionRequiredCard({
           title: title || "Action Required: Submit Dispute Evidence",
           description:
             description ||
-            `A dispute was initiated on ${orderNumber}. Please submit photos, video, or courier waybill receipts to our mediation officer within 24 hours.`,
+            `A dispute was opened on ${orderNumber}. Add your photos, video or delivery receipts within 24 hours so the mediator can decide.`,
           primaryLabel: primaryActionLabel || "Upload Dispute Evidence",
           secondaryLabel: secondaryActionLabel || "View Case Details",
           variant: "destructive" as const,

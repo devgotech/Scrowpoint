@@ -5,6 +5,10 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Fix: the website promised protections that don't exist.** The home, pricing and Trust & Safety pages, checkout and the escrow room said payments sat in a "Paystack Custody" vault or a "CBN-regulated" account, were insured, paid out "in 15 minutes", came with SLAs and guarantees, and that a "Secure Escrow Protocol" checked phones. The copy now says what happens: the buyer pays through Paystack, Scrowpoint holds the payment, the buyer has 48 hours after the gadget arrives to check it, and a mediator decides disputes (refund, release or 50/50). Sellers verify with Smile ID and payouts only go to an account in their verified name.
+  - **The fee calculator uses the real fees** (`lib/escrowFees.ts`, same sums as the server): 5% up to ₦150,000, 2.5% up to ₦750,000, 1.5% above, on the item price only; Paystack's fee (1.5% + ₦100, capped at ₦2,000) on the whole payment; sellers pay nothing. Gone: the "who pays" toggle, a made-up ₦4,500 courier fee, minimum fees and the old tiers. There's an optional delivery fee box. The pricing cards and FAQ match.
+  - **Checkout no longer offers crypto or a "Scrowpoint Wallet".** The payment picker changed nothing (every payment goes through Paystack); it's replaced by a short "How you'll pay" note linking to the escrow agreement. The unused `PaymentMethodSelector` and `EscrowFeeReceipt` components are deleted.
+  - The hero's partner row now lists only Paystack and Smile ID.
 - **Marketplace search and filters use the API (M8)**. They ran in the browser on the first 20 listings only, so a phone listed later could never be found.
   - Search, category, brand, condition, maximum price and "verified sellers only" are now sent to `GET /api/listings` (new: `brand`, `verified`). Search matches every word against brand, model, storage, colour, SKU and category, so "apple 256" finds a 256GB iPhone.
   - The page loads 24 listings at a time with "Show more (N left)" and shows the real total ("Showing 24 of 45 gadgets"). Typing waits 0.3 s before searching; the old results stay dimmed until the new ones arrive.

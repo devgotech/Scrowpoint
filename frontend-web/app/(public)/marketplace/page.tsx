@@ -180,12 +180,12 @@ export default function MarketplacePage({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div>
                 <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase leading-[0.95]">
-                  VERIFIED SECONDHAND GADGETS
+                  USED GADGETS, PAID THROUGH ESCROW
                   <span className="text-accent-orange">.</span>
                 </h1>
                 <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-2">
-                  100% Paystack Escrow Custody • 48-Hour Hardware Diagnostic SLA
-                  • SmileID Biometric Merchants
+                  Payment held until you&apos;ve checked it • 48 hours to check •
+                  Sellers verified by Smile ID
                 </p>
               </div>
 
@@ -262,7 +262,7 @@ export default function MarketplacePage({
 
                   <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
                     <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                    <span>Vault Protection Active</span>
+                    <span>Escrow on every order</span>
                   </div>
                 </div>
 
