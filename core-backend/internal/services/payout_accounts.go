@@ -266,7 +266,7 @@ func (s *PaymentService) lookupAccountName(ctx context.Context, accountNumber, b
 			return name, "paystack", nil
 		}
 		// Say what really went wrong: "not found" only when Paystack says so.
-		log.Printf("[PAYOUT] bank resolve for bank %s failed: HTTP %d: %s", bankCode, res.StatusCode, body.Message)
+		log.Printf("[PAYOUT] bank resolve for bank %s failed: HTTP %d: %s", sanitizeForLog(bankCode), res.StatusCode, sanitizeForLog(body.Message))
 		return "", "", resolveError(res.StatusCode, body.Message)
 	}
 	if strings.EqualFold(os.Getenv("ENV"), "production") {
