@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -74,6 +75,8 @@ type paymentState struct {
 	// from JSON on the records themselves.
 	RecipientCodes   map[uuid.UUID]string
 	PayoutRecipients map[uuid.UUID]string
+	// Businesses are sellers' CAC-verified businesses, by user.
+	Businesses map[uuid.UUID]*db.BusinessVerification `json:",omitempty"`
 }
 
 type disputeState struct {
@@ -182,7 +185,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		}
 	}
 	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts,
-		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients})
+		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses})
 	s.Payments.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -364,6 +367,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if payments.RecipientCodes != nil {
 		s.Payments.recipientCodes = payments.RecipientCodes
 	}
+	if payments.Businesses != nil {
+		s.Payments.businesses = payments.Businesses
+	}
 	if payments.Payouts != nil {
 		s.Payments.payouts = payments.Payouts
 		for _, list := range s.Payments.payouts {
@@ -498,12 +504,23 @@ func (w *persistErrorResponseWriter) Write(data []byte) (int, error) {
 
 func PersistingHandler(next http.Handler, persist func(context.Context) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Health probes change nothing, and must answer even while saves
+		// fail: a failing probe gets the server restarted, losing whatever
+		// is in memory and not yet saved. /health reports the saves instead.
+		if IsHealthPath(r.URL.Path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		captured := newPersistErrorResponseWriter()
 		next.ServeHTTP(captured, r)
 
 		if err := persist(r.Context()); err != nil {
 			for key := range w.Header() {
 				w.Header().Del(key)
+			}
+			if errors.Is(err, db.ErrWriterReplaced) {
+				writeUpdating(w)
+				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)

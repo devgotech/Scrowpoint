@@ -44,7 +44,7 @@ export const SAMPLE_LEDGER: LedgerEntry[] = [
   {
     id: "tx-3",
     type: "ESCROW_HOLD",
-    title: "MacBook Air M2 (SP-ORD-9104) Vault Hold",
+    title: "MacBook Air M2 (SP-ORD-9104) Held in escrow",
     ref: "HLD-SEC-9104-PST",
     amountNaira: 680000,
     date: "2 days ago",

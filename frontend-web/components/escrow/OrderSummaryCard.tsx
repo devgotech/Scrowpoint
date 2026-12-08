@@ -31,10 +31,12 @@ export interface EscrowOrderData {
   feeCreditUsed?: number;
   /** The card or transfer processing fee (0 when none). */
   logisticsFee: number;
+  /** Delivery fee paid with the order and held in escrow (0 or unset when none). */
+  deliveryFee?: number;
   totalDeposit: number;
   buyerName: string;
   sellerName: string;
-  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED";
+  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED" | "CANCELLED";
   courierWaybill?: string;
   courierPartner?: string;
   inspectionRemainingSeconds?: number;
@@ -91,11 +93,17 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               ? "destructive"
               : order.status === "SETTLED"
               ? "trust"
+              : order.status === "CANCELLED"
+              ? "secondary"
               : "outline"
           }
           className="text-caption font-mono tracking-wider"
         >
-          {order.status === "DISPUTED" ? "DISPUTE FROZEN" : `ESCROW ${order.status}`}
+          {order.status === "DISPUTED"
+            ? "DISPUTE: PAYMENT HELD"
+            : order.status === "CANCELLED"
+            ? "CANCELLED, NOT PAID"
+            : `ESCROW ${order.status}`}
         </Badge>
       </div>
 
@@ -124,6 +132,14 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
       </div>
 
       {/* Primary Vault Balance Callout */}
+      {order.status === "CANCELLED" ? (
+        <div className="border border-ink-faint bg-surface-muted p-3 flex items-center justify-between">
+          <span className="font-primary text-xs font-bold text-ink/75">Cancelled before payment</span>
+          <span className="font-mono text-xs font-extrabold text-ink/60 line-through">
+            ₦{order.totalDeposit.toLocaleString()}
+          </span>
+        </div>
+      ) : (
       <div
         className={cn(
           "border p-3 flex items-center justify-between",
@@ -144,7 +160,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               order.status === "PENDING_PAYMENT" ? "text-state-warning-strong" : "text-trust-strong"
             )}
           >
-            {order.status === "PENDING_PAYMENT" ? "Awaiting Payment" : "Locked in Escrow Vault"}
+            {order.status === "PENDING_PAYMENT" ? "Awaiting Payment" : "Held in Escrow"}
           </span>
         </div>
         <span
@@ -156,6 +172,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
           ₦{(order.totalDeposit).toLocaleString()}
         </span>
       </div>
+      )}
 
       {/* Logistics Tracking Strip if Shipped */}
       {order.courierWaybill && (
@@ -205,9 +222,15 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
                 <span className="font-mono">−₦{(order.feeCreditUsed ?? 0).toLocaleString()}</span>
               </div>
             )}
+            {(order.deliveryFee ?? 0) > 0 && (
+              <div className="flex justify-between text-ink/65">
+                <span>Delivery (held in escrow)</span>
+                <span className="font-mono text-ink">₦{(order.deliveryFee ?? 0).toLocaleString()}</span>
+              </div>
+            )}
             {order.logisticsFee > 0 && (
               <div className="flex justify-between text-ink/65">
-                <span>Payment Processing</span>
+                <span>Payment processing (Paystack)</span>
                 <span className="font-mono text-ink">₦{(order.logisticsFee).toLocaleString()}</span>
               </div>
             )}

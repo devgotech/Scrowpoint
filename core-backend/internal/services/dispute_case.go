@@ -1,0 +1,126 @@
+package services
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+)
+
+// DisputeCase is what a mediator sees about the trade behind a dispute: the
+// gadget, the money held, who the two sides are, where the case stands, and
+// the trade chat. Names follow the rest of the product: the buyer's first
+// name and the seller's public name, never their accounts.
+type DisputeCase struct {
+	Status           db.DisputeStatus     `json:"status"`
+	MediationOutcome *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	AssignedAdminID  *uuid.UUID           `json:"assignedAdminId,omitempty"`
+	OpenedAt         time.Time            `json:"openedAt"`
+
+	EvidenceDeadline       *time.Time `json:"evidenceDeadline,omitempty"`
+	SellerResponseDeadline *time.Time `json:"sellerResponseDeadline,omitempty"`
+	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty"`
+	ReturnStage            string     `json:"returnStage,omitempty"`
+
+	Gadget      string         `json:"gadget"`
+	EscrowState db.EscrowState `json:"escrowState"`
+	Currency    string         `json:"currency"`
+	ItemPrice   float64        `json:"itemPrice"`
+	DeliveryFee float64        `json:"deliveryFee"`
+	// Fees is the escrow and payment processing fees the buyer paid:
+	// TotalAmount less the item price and delivery fee.
+	Fees        float64 `json:"fees"`
+	TotalAmount float64 `json:"totalAmount"`
+
+	BuyerName  string `json:"buyerName"`
+	SellerName string `json:"sellerName"`
+
+	Timeline []DisputeTimelineItem `json:"timeline"`
+	Chat     []db.OrderChatMessage `json:"chat"`
+}
+
+// Case builds the DisputeCase for staff member actorID. The caller checks
+// CanStaffAccessDispute first.
+func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID) (*DisputeCase, error) {
+	dispute, err := s.GetDisputeByID(ctx, disputeID)
+	if err != nil {
+		return nil, err
+	}
+	c := &DisputeCase{
+		Status:                 dispute.Status,
+		MediationOutcome:       dispute.MediationOutcome,
+		AssignedAdminID:        dispute.AssignedAdminID,
+		OpenedAt:               dispute.CreatedAt,
+		EvidenceDeadline:       dispute.EvidenceDeadline,
+		SellerResponseDeadline: dispute.SellerResponseDeadline,
+		ReturnDeadline:         dispute.ReturnDeadline,
+		ReturnStage:            string(dispute.ReturnStage),
+		Timeline:               []DisputeTimelineItem{},
+		Chat:                   []db.OrderChatMessage{},
+	}
+	if timeline, err := s.GetTimeline(ctx, disputeID); err == nil {
+		c.Timeline = timeline
+	}
+	if s.orderService == nil {
+		return c, nil
+	}
+
+	order, err := s.orderService.GetOrderByID(ctx, dispute.OrderID, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	c.EscrowState = order.EscrowState
+	c.Currency = order.Currency
+	if c.Currency == "" {
+		c.Currency = "NGN"
+	}
+	c.ItemPrice = order.ItemPrice
+	c.DeliveryFee = order.DeliveryFee
+	c.TotalAmount = order.TotalAmount
+	if fees := db.RoundToKobo(order.TotalAmount - order.SellerAmount()); fees > 0 {
+		c.Fees = fees
+	}
+	c.BuyerName = order.BuyerName
+	if c.BuyerName == "" {
+		c.BuyerName = "Buyer"
+	}
+	c.SellerName = "Seller"
+	if order.Listing != nil {
+		c.Gadget = gadgetName(order.Listing)
+		if s.authService != nil {
+			if seller, err := s.authService.GetUserByID(ctx, order.Listing.SellerID); err == nil {
+				if pub := db.NewPublicSeller(seller); pub != nil {
+					c.SellerName = pub.DisplayName
+				}
+			}
+		}
+	}
+	if c.Gadget == "" {
+		c.Gadget = "Gadget"
+	}
+
+	if chat, err := s.orderService.GetOrderMessages(ctx, dispute.OrderID.String(), actorID); err == nil && chat != nil {
+		c.Chat = chat
+	}
+	return c, nil
+}
+
+// EvidenceParty is "buyer" or "seller" for the side that submitted a piece
+// of evidence, or "" when the submitter is neither (staff).
+func (s *DisputeService) EvidenceParty(orderID, submittedBy uuid.UUID) string {
+	return s.orderParty(orderID, submittedBy)
+}
+
+// gadgetName is "Apple iPhone 13 Pro 256GB": brand, model and storage.
+func gadgetName(l *db.Listing) string {
+	parts := make([]string, 0, 3)
+	for _, p := range []string{l.Brand, l.Model, l.Storage} {
+		if p = strings.TrimSpace(p); p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, " ")
+}

@@ -6,7 +6,45 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
-import { NotificationFeed } from "@/components/notifications/NotificationFeed";
+import {
+  NotificationFeed,
+  type NotificationItem,
+} from "@/components/notifications/NotificationFeed";
+import { activityApi, notificationLink, type ActivityNotificationDTO } from "@/lib/api";
+import { announceActivityChanged } from "@/components/providers/useAccountActivity";
+
+/** The feed's icon for a notification's trigger event. */
+function feedType(trigger = ""): NotificationItem["type"] {
+  if (trigger === "order_message") return "MESSAGE";
+  if (trigger.startsWith("payout") || trigger === "order_released" || trigger === "order_refunded") return "PAYOUT";
+  if (trigger.includes("dispute")) return "DISPUTE";
+  if (trigger === "order_shipped") return "SHIPPED";
+  if (trigger === "order_delivered" || trigger === "order_inspection_ending") return "INSPECTION_ALERT";
+  if (trigger === "order_funded") return "ESCROW_LOCKED";
+  return "GENERAL";
+}
+
+/** "5m ago" style label. */
+function timeAgo(iso: string): string {
+  const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (!Number.isFinite(seconds)) return "";
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
+}
+
+function toFeedItem(n: ActivityNotificationDTO): NotificationItem {
+  return {
+    id: n.id,
+    type: feedType(n.triggerEvent),
+    title: n.title,
+    message: n.message,
+    timestamp: timeAgo(n.createdAt),
+    isRead: n.isRead,
+    linkHref: notificationLink(n),
+  };
+}
 
 /**
  * Screen: Global Notifications Center (Phase 5 §2)
@@ -26,10 +64,27 @@ export default function NotificationsPage({
   onNavigateOrder,
 }: NotificationsPageProps) {
   const router = useRouter();
-  const handleSelectNotification = (notification: {
-    orderNumber?: string;
-    linkHref?: string;
-  }) => {
+  const [items, setItems] = React.useState<NotificationItem[]>([]);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    let mounted = true;
+    activityApi.notifications().then((res) => {
+      if (!mounted) return;
+      setItems(((res.ok && res.data) || []).map(toFeedItem));
+      setLoading(false);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const handleSelectNotification = (notification: NotificationItem) => {
+    if (!notification.isRead) {
+      setItems((prev) => prev.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n)));
+      // The bell's count drops once the server has it.
+      void activityApi.markNotificationRead(notification.id).then(announceActivityChanged);
+    }
     if (notification.orderNumber && onNavigateOrder) {
       onNavigateOrder(notification.orderNumber);
       return;
@@ -70,13 +125,19 @@ export default function NotificationsPage({
               <span className="text-accent-orange">.</span>
             </h1>
             <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-              Live updates on custodial deposit locks, courier transit
-              milestones, and 48-hour hardware diagnostic countdowns.
+              Updates on your trades: payments held, gadgets sent, your
+              48 hours to check, and disputes.
             </p>
           </div>
 
           <NotificationFeed
+            notifications={items}
+            loading={loading}
             onSelectNotification={handleSelectNotification}
+            onMarkAllRead={() => {
+              setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+              void activityApi.markAllNotificationsRead().then(announceActivityChanged);
+            }}
           />
         </div>
       </main>

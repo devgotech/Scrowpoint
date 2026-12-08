@@ -5,6 +5,9 @@ import { Camera, Check, ChevronDown, RefreshCw, Trash2, Upload, User } from "luc
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/components/providers/AuthContext";
+import { authApi } from "@/lib/api";
+import { ListingPhotoError, prepareProfilePhoto } from "@/lib/listingPhotos";
+import { uploadToPresignedUrl } from "@/lib/s3";
 import { cn } from "@/lib/utils";
 
 /**
@@ -33,6 +36,7 @@ export function AvatarChangeCard({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [isUploading, setIsUploading] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Icons are a secondary option: collapsed unless one is already in use.
@@ -41,7 +45,7 @@ export function AvatarChangeCard({
   );
 
   const currentAvatarUrl = user?.avatarUrl || null;
-  const displayName = user?.name || "Merchant";
+  const displayName = user?.name || "Your account";
 
   const triggerSuccessFeedback = (msg: string) => {
     setSuccessMessage(msg);
@@ -51,60 +55,70 @@ export function AvatarChangeCard({
     }, 3500);
   };
 
-  const updateAvatar = (newUrl: string | null, message: string) => {
-    if (user) {
-      setUser({
-        ...user,
-        avatarUrl: newUrl || undefined,
-      });
+  // Saves on the server first, so the picture only changes here once it has
+  // changed everywhere (listings, escrow rooms, chats).
+  const saveAvatar = async (newUrl: string, message: string) => {
+    setErrorMessage(null);
+    const res = await authApi.updateAvatar(newUrl);
+    if (!res.ok) {
+      setErrorMessage(res.error || "Your picture couldn't be saved. Please try again.");
+      return false;
     }
-    onAvatarUpdated?.(newUrl);
+    if (user) {
+      setUser({ ...user, avatarUrl: res.data?.avatarUrl || undefined });
+    }
+    onAvatarUpdated?.(newUrl || null);
     triggerSuccessFeedback(message);
+    return true;
   };
 
-  // Handle native file selection (from camera or gallery)
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // A photo from the camera or gallery: cropped square, cleaned of location
+  // data, uploaded, then saved.
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-
-    // Validate size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMessage("File exceeds 5MB limit. Please choose a smaller photo.");
-      return;
-    }
-
-    // Validate image MIME type
-    if (!file.type.startsWith("image/")) {
-      setErrorMessage("Invalid format. Please select an image (JPG, PNG, WEBP).");
-      return;
-    }
+    // Reset so choosing the same file again still triggers onChange.
+    e.target.value = "";
+    if (!file || !user) return;
 
     setIsUploading(true);
+    setProgress(0);
     setErrorMessage(null);
-
-    const reader = new FileReader();
-    reader.onload = (uploadEvent) => {
-      const dataUrl = uploadEvent.target?.result as string;
+    try {
+      const prepared = await prepareProfilePhoto(file);
+      const uploaded = await uploadToPresignedUrl(prepared, user.id, {
+        purpose: "profile_photo",
+        onProgress: setProgress,
+      });
+      if (!uploaded.fileUrl) {
+        throw new Error("The photo was uploaded but couldn't be shown. Please try again.");
+      }
+      await saveAvatar(uploaded.fileUrl, "Your photo is saved.");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof ListingPhotoError
+          ? err.message
+          : err instanceof Error
+          ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
+          : "The photo couldn't be uploaded. Please try again."
+      );
+    } finally {
       setIsUploading(false);
-      updateAvatar(dataUrl, "Avatar updated successfully from your device.");
-    };
-    reader.onerror = () => {
-      setIsUploading(false);
-      setErrorMessage("Could not read image file. Please try another.");
-    };
-
-    reader.readAsDataURL(file);
-
-    // Reset input value so re-uploading the same file still triggers onChange
-    e.target.value = "";
+      setProgress(null);
+    }
   };
 
-  const handleSelectPreset = (presetUrl: string) => {
-    updateAvatar(presetUrl, "Avatar icon selected.");
+  const handleSelectPreset = async (presetUrl: string) => {
+    if (isUploading) return;
+    setIsUploading(true);
+    await saveAvatar(presetUrl, "Icon saved.");
+    setIsUploading(false);
   };
 
-  const handleRemovePhoto = () => {
-    updateAvatar(null, "Avatar photo removed. Reverted to cryptographic initials.");
+  const handleRemovePhoto = async () => {
+    if (isUploading) return;
+    setIsUploading(true);
+    await saveAvatar("", "Picture removed. Your initials show instead.");
+    setIsUploading(false);
   };
 
   return (
@@ -129,7 +143,7 @@ export function AvatarChangeCard({
         {isKYCVerified && (
           <span className="self-start sm:self-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-trust/10 text-trust-strong text-xs font-mono font-medium">
             <Check className="h-3 w-3 text-trust" />
-            <span>Verified Merchant Photo</span>
+            <span>ID verified</span>
           </span>
         )}
       </div>
@@ -174,8 +188,8 @@ export function AvatarChangeCard({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            onChange={handleFileChange}
+            accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
+            onChange={(e) => void handleFileChange(e)}
             className="hidden"
             id="avatar-file-upload-input"
           />
@@ -188,7 +202,8 @@ export function AvatarChangeCard({
               {displayName}
             </h4>
             <p className="font-secondary text-xs text-ink/65 leading-relaxed mt-0.5">
-              PNG, JPG, or WEBP. Max file size: 5MB. Recommended dimension: 400×400px.
+              A JPEG or PNG photo, at least 200×200 pixels. We crop it square and remove its
+              location data before anyone sees it.
             </p>
           </div>
 
@@ -203,7 +218,9 @@ export function AvatarChangeCard({
               className="gap-2 text-xs font-semibold h-9 px-4 rounded-full"
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>{isUploading ? "Reading Image..." : "Upload New Photo"}</span>
+              <span>
+                {progress !== null ? `Uploading… ${progress}%` : isUploading ? "Saving…" : "Upload New Photo"}
+              </span>
             </Button>
 
             {currentAvatarUrl && (
@@ -211,7 +228,8 @@ export function AvatarChangeCard({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleRemovePhoto}
+                onClick={() => void handleRemovePhoto()}
+                disabled={isUploading}
                 className="gap-1.5 text-xs text-state-error-strong hover:text-state-error-dark hover:bg-state-error/10 border-ink/15 h-9 px-3.5 rounded-full"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -257,7 +275,8 @@ export function AvatarChangeCard({
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => handleSelectPreset(preset.url)}
+                onClick={() => void handleSelectPreset(preset.url)}
+                disabled={isUploading}
                 title={preset.label}
                 aria-label={`Select ${preset.label}`}
                 className={cn(

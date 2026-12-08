@@ -50,13 +50,15 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
 	filter := services.ListingFilter{
-		Category:  q.Get("category"),
-		Condition: db.DeviceCondition(q.Get("condition")),
-		MinPrice:  minPrice,
-		MaxPrice:  maxPrice,
-		Search:    q.Get("search"),
-		Page:      page,
-		Limit:     limit,
+		Category:     q.Get("category"),
+		Brand:        q.Get("brand"),
+		Condition:    db.DeviceCondition(q.Get("condition")),
+		MinPrice:     minPrice,
+		MaxPrice:     maxPrice,
+		Search:       q.Get("search"),
+		VerifiedOnly: q.Get("verified") == "true" || q.Get("verified") == "1",
+		Page:         page,
+		Limit:        limit,
 	}
 
 	items, total, err := h.listingService.SearchListings(r.Context(), filter)
@@ -221,14 +223,56 @@ func (h *ListingHandler) HandleSingleListing(w http.ResponseWriter, r *http.Requ
 		JSONSuccess(w, http.StatusOK, updated)
 
 	case http.MethodDelete:
+		if err := h.listingService.DeleteListing(r.Context(), userID, listingID); err != nil {
+			JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Listing deleted"})
+
+	default:
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+// HandleListingVisibility takes one of the seller's listings off the
+// marketplace (POST /api/listings/{id}/unpublish) or puts it back
+// (POST /api/listings/{id}/relist).
+func (h *ListingHandler) HandleListingVisibility(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 4 {
+		JSONError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	listingID, err := uuid.Parse(parts[2])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid listing UUID")
+		return
+	}
+
+	switch parts[3] {
+	case "unpublish":
 		if err := h.listingService.DelistListing(r.Context(), userID, listingID); err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Listing delisted successfully"})
-
+		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Listing unpublished"})
+	case "relist":
+		listing, err := h.listingService.RelistListing(r.Context(), userID, listingID)
+		if err != nil {
+			status := http.StatusBadRequest
+			if errors.Is(err, services.ErrSellerNotVerified) {
+				status = http.StatusForbidden
+			}
+			JSONError(w, status, err.Error())
+			return
+		}
+		JSONSuccess(w, http.StatusOK, listing)
 	default:
-		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		JSONError(w, http.StatusNotFound, "Not found")
 	}
 }
 

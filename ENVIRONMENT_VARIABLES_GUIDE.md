@@ -60,12 +60,15 @@ Listing photos are resized and re-saved as JPEG in the browser (which removes GP
 | :--- | :--- | :--- | :--- | :--- |
 | `JWT_SECRET` | HMAC-SHA256 signing secret for session tokens | Any local random string (e.g. `dev-jwt-secret-key`) | Distinct 32-byte staging secret | Cryptographically generated on Render (`generateValue: true`) |
 | `JWT_EXPIRATION_HOURS` | Token lifespan before re-authentication is required | `168` (7 days) | `24` (1 day — shorter to test token expiry flows) | `168` (7 days) |
-| `GOOGLE_OAUTH_CLIENT_ID` | Server-side verification of Google ID tokens on `POST /api/auth/oauth/google` | Local Google Client ID | Staging Google Client ID | Production Google Client ID |
-| `GOOGLE_OAUTH_CLIENT_SECRET` | Google OAuth Client Secret for authorization code exchange | Local/Dev Google Client Secret | Staging Google Client Secret | Production Google Client Secret |
+| `GOOGLE_OAUTH_CLIENT_ID` | The Google web client ID. The website fetches it from `GET /api/auth/oauth/google/config` to show the "Sign in with Google" button, and the backend checks Google ID tokens against it on `POST /api/auth/oauth/google`. Public, not a secret. | The staging client's ID (its JavaScript origins include `http://localhost:3000`) | The staging client's ID | The production client's ID |
 | `FACEBOOK_APP_ID` | Server-side verification of Facebook tokens on `POST /api/auth/oauth/facebook` | Facebook Test App ID | Facebook Test App ID | Production Facebook App ID |
 | `FACEBOOK_APP_SECRET` | Meta App Secret used to validate `input_token` against Facebook Graph API | Facebook Test App Secret | Facebook Test App Secret | Production Facebook App Secret |
 | `BOOTSTRAP_ADMIN_EMAIL` | Email for one-time creation of the initial staging/production administrator, only when no admin exists | Not set | Set temporarily with `BOOTSTRAP_ADMIN_PASSWORD` only when first provisioning staging | Set temporarily with `BOOTSTRAP_ADMIN_PASSWORD` only when first provisioning production |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Initial administrator password; at least 12 characters and never logged | Not set | Set as a backend secret only for first staging admin provisioning | Set as a backend secret only for first production admin provisioning |
+
+**Google sign-in needs no client secret.** Scrowpoint uses Google's "Sign in with Google" button: Google hands the website a signed ID token, and the backend verifies it with the client ID alone. The secret is only for exchanging an authorisation code on a server, which this app doesn't do, so don't set `GOOGLE_OAUTH_CLIENT_SECRET` anywhere; nothing reads it. The website (Vercel) needs no Google variable either.
+
+Use two OAuth clients in Google Cloud: one for staging, with the staging site and `http://localhost:3000` as **Authorised JavaScript origins**, and one for production with the production site. Origins are exact (scheme, host and port, no trailing slash), so add both `www` and the bare domain if the site answers on both. Redirect URIs aren't used by this flow.
 
 #### Initial production administrator and mediator invitations
 
@@ -111,6 +114,10 @@ this flow, so do not post invitation links publicly.
 | `SMILE_ID_API_KEY` | Secret API key for signing SmileID biometric KYC requests | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
 | `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
+
+**Business payout accounts** use the same Smile ID keys for **Business Verification** (a CAC lookup, job type 7). It's a separate product: ask Smile ID to activate it for your account, and keep the wallet funded. Until it's active, Smile ID answers "Need to Activate Product" (code 1016) and every business goes to the admin review queue instead, so nothing breaks. Without Smile ID keys, local and staging servers verify businesses as entered (`RC 0000001` tests the review path); production sends them all to admin review.
+
+**Paystack test keys can look up only 3 real bank accounts a day.** After that, adding a payout account says "this test server has used up today's bank name checks". Paystack's test bank (code `001`) has no limit. A name looked up once is reused for 30 minutes, so the preview and saving share one lookup. Live keys don't have this limit.
 
 ---
 

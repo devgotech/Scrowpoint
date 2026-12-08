@@ -55,25 +55,25 @@ export default function LegalDocumentPage({
                 /
               </span>
               <span className="font-bold text-ink">
-                {currentSlug.replace("-", " ")}
+                {currentSlug.replaceAll("-", " ")}
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
                 <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                  SCROWPOINT TRUST &amp; LEGAL REGISTRY
+                  TRUST &amp; LEGAL
                   <span className="text-accent-orange">.</span>
                 </h1>
                 <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1.5">
-                  Enforceable statutory guidelines, custodial escrow
-                  protections, and diagnostic rules.
+                  How Scrowpoint protects buyers and sellers, how we use your
+                  data, and the rules for using the marketplace.
                 </p>
               </div>
 
               <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3.5 py-1.5 text-caption font-mono uppercase tracking-wider font-bold text-trust-strong">
                 <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                <span>Paystack Custodial Hold</span>
+                <span>Payments by Paystack</span>
               </div>
             </div>
           </div>

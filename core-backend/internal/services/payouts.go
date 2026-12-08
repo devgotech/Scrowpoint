@@ -214,11 +214,14 @@ func orderSeller(o db.Order) uuid.UUID {
 	return uuid.Nil
 }
 
-// SweepMoney queues payouts and refunds for settled orders, sends what can be
-// sent, and checks on anything Paystack hasn't answered. It reports whether
-// anything changed.
+// SweepMoney cancels checkouts left unpaid for 24 hours, queues payouts and
+// refunds for settled orders, sends what can be sent, and checks on anything
+// Paystack hasn't answered. It reports whether anything changed.
 func (s *PaymentService) SweepMoney(ctx context.Context, now time.Time) bool {
-	changed := s.queueSettlements(now)
+	changed := s.cancelLapsedCheckouts(ctx, now)
+	if s.queueSettlements(now) {
+		changed = true
+	}
 	if s.sendPayouts(ctx, now) {
 		changed = true
 	}
@@ -397,6 +400,7 @@ func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.T
 		s.mu.Unlock()
 		return false
 	}
+	before := *stored
 	stored.Attempts++
 	stored.Reference = fmt.Sprintf("SP-PO-%s-%d", shortRef(*stored.OrderID), stored.Attempts)
 	stored.Status = db.PayoutStatusProcessing
@@ -412,6 +416,16 @@ func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.T
 	if s.devMockMoney() {
 		s.finishPayout(claimed.Reference, "success", "TEST_TRF_"+shortRef(claimed.ID), "", now)
 		return true
+	}
+
+	if err := s.saveBeforeSending(ctx); err != nil {
+		s.mu.Lock()
+		if stored := s.payoutByIDLocked(claimed.ID); stored != nil && stored.Reference == claimed.Reference && stored.Status == db.PayoutStatusProcessing {
+			*stored = before
+		}
+		s.mu.Unlock()
+		log.Printf("[PAYOUT] not sending %s: couldn't save it first: %v", claimed.Reference, err)
+		return false
 	}
 
 	var data struct {
@@ -627,8 +641,10 @@ func (s *PaymentService) sendRefund(ctx context.Context, r db.Refund, now time.T
 		s.mu.Unlock()
 		return true
 	}
+	before := *stored
 	stored.Status = db.RefundStatusProcessing
 	stored.Attempts++
+	stored.Reference = refundReference(stored.ID, stored.Attempts)
 	stored.FailureReason = ""
 	stored.UpdatedAt = now
 	if payment != nil {
@@ -641,27 +657,68 @@ func (s *PaymentService) sendRefund(ctx context.Context, r db.Refund, now time.T
 		s.finishRefund(claimed.ID, "processed", "TEST_RFD_"+shortRef(claimed.ID), "", now)
 		return true
 	}
+	if err := s.saveBeforeSending(ctx); err != nil {
+		s.setRefund(claimed.ID, func(stored *db.Refund) {
+			if stored.Reference == claimed.Reference && stored.Status == db.RefundStatusProcessing {
+				*stored = before
+			}
+		})
+		log.Printf("[REFUND] not sending %s: couldn't save it first: %v", claimed.Reference, err)
+		return false
+	}
+	s.postRefund(ctx, claimed, now)
+	return true
+}
+
+// refundReference is our Paystack reference for a refund attempt.
+func refundReference(id uuid.UUID, attempt int) string {
+	return fmt.Sprintf("SP-RF-%s-%d", shortRef(id), attempt)
+}
+
+// postRefund asks Paystack for the refund under its reference. Sending the
+// same reference again is safe: Paystack answers 409 and we look it up.
+func (s *PaymentService) postRefund(ctx context.Context, claimed db.Refund, now time.Time) {
 	var data struct {
 		ID     json.Number `json:"id"`
 		Status string      `json:"status"`
 	}
 	err := s.paystackCall(ctx, http.MethodPost, "/refund", map[string]any{
 		"transaction": claimed.TransactionReference, "amount": koboOf(claimed.Amount), "currency": "NGN",
+		"reference":     claimed.Reference,
 		"merchant_note": "Scrowpoint order #" + shortRef(claimed.OrderID),
 	}, &data)
 	var refused *paystackError
 	switch {
+	case errors.As(err, &refused) && refused.status == http.StatusConflict:
+		// Already created under this reference (an earlier try we never heard back from).
+		s.lookUpRefund(ctx, claimed, now)
 	case errors.As(err, &refused):
-		log.Printf("[REFUND] Paystack refused refund %s: %s", claimed.ID, sanitizeForLog(refused.message))
+		log.Printf("[REFUND] Paystack refused refund %s: %s", claimed.Reference, sanitizeForLog(refused.message))
 		s.finishRefund(claimed.ID, "failed", "", "Paystack refused the refund: "+refused.message, now)
 	case err != nil:
-		// Can't tell whether it went. Paystack won't refund more than was
-		// paid, so an admin retry can't refund twice.
-		log.Printf("[REFUND] refund %s: %v", claimed.ID, err)
-		s.finishRefund(claimed.ID, "failed", "", "Couldn't reach Paystack. Check the Paystack dashboard before retrying.", now)
+		// Unknown whether it went: stay "sending" and look it up by reference later.
+		log.Printf("[REFUND] refund %s: %v (will check with Paystack)", claimed.Reference, err)
 	default:
 		s.finishRefund(claimed.ID, data.Status, data.ID.String(), "", now)
 	}
+}
+
+// lookUpRefund finds a refund at Paystack by our reference and applies its
+// status. It reports whether Paystack has it.
+func (s *PaymentService) lookUpRefund(ctx context.Context, r db.Refund, now time.Time) (found bool) {
+	var list []struct {
+		ID     json.Number `json:"id"`
+		Status string      `json:"status"`
+	}
+	if err := s.paystackCall(ctx, http.MethodGet, "/refund?reference="+url.QueryEscape(r.Reference), nil, &list); err != nil {
+		log.Printf("[REFUND] look up refund %s: %v", r.Reference, err)
+		s.setRefund(r.ID, func(stored *db.Refund) { stored.UpdatedAt = now })
+		return true // unknown: don't resend, ask again later
+	}
+	if len(list) == 0 {
+		return false
+	}
+	s.finishRefund(r.ID, list[0].Status, list[0].ID.String(), "", now)
 	return true
 }
 
@@ -700,8 +757,29 @@ func (s *PaymentService) finishRefund(id uuid.UUID, status, gatewayID, reason st
 }
 
 func (s *PaymentService) checkRefund(ctx context.Context, r db.Refund, now time.Time) bool {
-	if s.devMockMoney() || !s.hasLivePaystackKey() || r.GatewayRefundID == "" {
+	if s.devMockMoney() || !s.hasLivePaystackKey() {
 		return false
+	}
+	if r.GatewayRefundID == "" {
+		if r.Reference == "" {
+			return false
+		}
+		// We never heard back about this attempt. If Paystack has it, take its
+		// status; if not, it never arrived, so send it again under the same
+		// reference (Paystack won't create it twice).
+		if s.lookUpRefund(ctx, r, now) {
+			return true
+		}
+		if err := s.saveBeforeSending(ctx); err != nil {
+			return false
+		}
+		s.postRefund(ctx, r, now)
+		s.setRefund(r.ID, func(stored *db.Refund) {
+			if stored.Status == db.RefundStatusProcessing && stored.UpdatedAt.Before(now) {
+				stored.UpdatedAt = now
+			}
+		})
+		return true
 	}
 	var data struct {
 		Status string `json:"status"`

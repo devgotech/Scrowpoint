@@ -85,10 +85,9 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID uuid.UUID, in Up
 	return user, nil
 }
 
+// UpdateAvatar sets the user's avatar, or removes it when avatarURL is "".
+// The handler checks the URL with ValidAvatarURL.
 func (s *UserService) UpdateAvatar(ctx context.Context, userID uuid.UUID, avatarURL string) (*db.User, error) {
-	if avatarURL == "" {
-		return nil, errors.New("avatar URL cannot be empty")
-	}
 
 	s.authService.Mu.Lock()
 	defer s.authService.Mu.Unlock()
@@ -122,4 +121,39 @@ func (s *UserService) GetPublicProfile(ctx context.Context, targetUserID uuid.UU
 		CompletedOrdersCount: 14,
 		ActiveListingsCount:  3,
 	}, nil
+}
+
+// ProfilePhotoFolder is where profile photos go in the public bucket.
+const ProfilePhotoFolder = "profile_photos"
+
+// PresetAvatars are the gadget icons a user can pick instead of a photo
+// (frontend-web/public/avatars).
+var PresetAvatars = []string{"smartphone", "laptop", "headphones", "smartwatch", "gamepad", "camera"}
+
+// ErrInvalidAvatar means the avatar is neither a preset icon nor a profile
+// photo the user uploaded.
+var ErrInvalidAvatar = errors.New("choose one of the icons or upload a photo")
+
+// ValidAvatarURL reports whether url may be userID's avatar: one of the
+// preset icons, or a profile photo userID uploaded, served from mediaBaseURL.
+func ValidAvatarURL(url string, userID uuid.UUID, mediaBaseURL string) bool {
+	for _, name := range PresetAvatars {
+		if url == "/avatars/"+name+".svg" {
+			return true
+		}
+	}
+	mediaBaseURL = strings.TrimRight(mediaBaseURL, "/")
+	if mediaBaseURL == "" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(url, mediaBaseURL+"/"+ProfilePhotoFolder+"/"+userID.String()+"/")
+	if !ok {
+		return false
+	}
+	name, ok := strings.CutSuffix(rest, ".jpg")
+	if !ok {
+		return false
+	}
+	_, err := uuid.Parse(name)
+	return err == nil
 }

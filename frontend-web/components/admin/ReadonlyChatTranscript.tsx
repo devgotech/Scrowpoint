@@ -27,7 +27,7 @@ export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
     id: "tr-1",
     sender: "system",
     senderName: "SYSTEM LEDGER",
-    text: "🟢 ₦850,000 locked in Paystack Escrow Vault by Buyer Adeola Fashola.",
+    text: "🟢 ₦850,000 paid by Adeola Fashola and held in escrow.",
     timestamp: "10:14 AM",
   },
   {
@@ -49,7 +49,7 @@ export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
     id: "tr-4",
     sender: "system",
     senderName: "SYSTEM LEDGER",
-    text: "🚚 GIG Logistics Waybill #GIG-948102-LOS Dispatched with tamper-evident seal.",
+    text: "🚚 Sent with GIG Logistics, tracking #GIG-948102-LOS.",
     timestamp: "11:45 AM",
   },
   {
@@ -70,11 +70,14 @@ export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
 
 export interface ReadonlyChatTranscriptProps {
   messages?: TranscriptMessage[];
+  /** Shown when there are no messages. */
+  emptyText?: string;
   className?: string;
 }
 
 export function ReadonlyChatTranscript({
   messages = SAMPLE_TRANSCRIPT,
+  emptyText = "The buyer and seller didn't send any messages.",
   className,
 }: ReadonlyChatTranscriptProps) {
   return (
@@ -89,16 +92,21 @@ export function ReadonlyChatTranscript({
         <div className="flex items-center gap-2">
           <MessageSquare className="h-4 w-4 text-ink" />
           <h4 className="font-primary text-xs font-bold text-ink tracking-[-0.02em]">
-            Forensic P2P Chat Transcript
+            Trade chat
           </h4>
         </div>
         <span className="font-mono text-caption uppercase tracking-wider bg-ink text-white px-2 py-0.5 font-bold">
-          Immutable Evidence Record
+          Read only
         </span>
       </div>
 
       {/* Stream */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/60">
+        {messages.length === 0 && (
+          <p className="font-secondary text-xs text-ink/60 text-center py-10">
+            {emptyText}
+          </p>
+        )}
         {messages.map((m) => {
           const isSystem = m.sender === "system";
           const isBuyer = m.sender === "buyer";
@@ -120,11 +128,11 @@ export function ReadonlyChatTranscript({
                 <span className="opacity-75 font-mono">{m.timestamp}</span>
               </div>
 
-              <div className="leading-relaxed">{m.text}</div>
+              <div className="leading-relaxed whitespace-pre-wrap break-words">{m.text}</div>
 
               {m.hasMaskedContent && (
                 <div className="mt-1 font-mono text-micro text-state-error font-bold">
-                  [Trust Shield Flag: Off-Platform Contact Attempt Detected]
+                  Contact details were hidden from this message
                 </div>
               )}
             </div>

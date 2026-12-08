@@ -186,7 +186,7 @@ export function FilterSidebar({
         </label>
         <div className="flex items-center justify-between font-mono text-xs font-bold text-ink mb-1">
           <span>₦50,000</span>
-          <span>₦{(filters.maxPrice).toLocaleString()}</span>
+          <span>{filters.maxPrice >= 1500000 ? "Any price" : `₦${filters.maxPrice.toLocaleString()}`}</span>
         </div>
         <input
           type="range"

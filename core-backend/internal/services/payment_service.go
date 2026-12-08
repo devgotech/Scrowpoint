@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -59,16 +60,21 @@ type NUBANResolutionInput struct {
 	AccountNumber string `json:"accountNumber"`
 	BankCode      string `json:"bankCode"`
 	BankName      string `json:"bankName,omitempty"`
+	// AccountType "business" also checks the name against the seller's
+	// verified business.
+	AccountType string `json:"accountType,omitempty"`
 }
 
 type NUBANResolutionResponse struct {
-	AccountNumber string    `json:"accountNumber"`
-	BankCode      string    `json:"bankCode"`
-	BankName      string    `json:"bankName"`
-	AccountName   string    `json:"accountName"`
-	KYCNameMatch  bool      `json:"kycNameMatch"`
-	Provider      string    `json:"provider"`
-	VerifiedAt    time.Time `json:"verifiedAt"`
+	AccountNumber string `json:"accountNumber"`
+	BankCode      string `json:"bankCode"`
+	BankName      string `json:"bankName"`
+	AccountName   string `json:"accountName"`
+	KYCNameMatch  bool   `json:"kycNameMatch"`
+	// BusinessNameMatch: the name matches the seller's verified business.
+	BusinessNameMatch bool      `json:"businessNameMatch"`
+	Provider          string    `json:"provider"`
+	VerifiedAt        time.Time `json:"verifiedAt"`
 }
 
 type PaystackWebhookPayload struct {
@@ -76,10 +82,13 @@ type PaystackWebhookPayload struct {
 	Data  struct {
 		Reference string  `json:"reference"`
 		Amount    float64 `json:"amount"`
-		Currency  string  `json:"currency"`
-		Channel   string  `json:"channel"`
-		Status    string  `json:"status"`
-		Customer  struct {
+		// RequestedAmount is what we asked Paystack to charge; Amount is more
+		// when the buyer was made to pay Paystack's fee on top.
+		RequestedAmount float64 `json:"requested_amount"`
+		Currency        string  `json:"currency"`
+		Channel         string  `json:"channel"`
+		Status          string  `json:"status"`
+		Customer        struct {
 			Email string `json:"email"`
 		} `json:"customer"`
 		Metadata map[string]interface{} `json:"metadata"`
@@ -127,10 +136,35 @@ type PaymentService struct {
 	orderService   *OrderService
 	authService    *AuthService
 	events         *Events
+	// checkpoint saves application state. Payouts and refunds are saved as
+	// "sending" with their reference before Paystack is called, so a restart
+	// or a second server can never send them again under a new reference.
+	checkpoint func(context.Context) error
+	// resolved caches Paystack account-name lookups briefly, so the name
+	// preview and saving the account cost one lookup, not two.
+	resolved resolveCache
+	// businesses are sellers' CAC-verified businesses, by user.
+	businesses map[uuid.UUID]*db.BusinessVerification
+	// smileID checks businesses with CAC; nil or unconfigured means review.
+	smileID *SmileIDClient
 }
 
 // SetEvents makes the service report payout events (for customer emails).
 func (s *PaymentService) SetEvents(events *Events) { s.events = events }
+
+// SetCheckpoint sets how state is saved before money is sent. Without one
+// (tests), nothing is saved first.
+func (s *PaymentService) SetCheckpoint(save func(context.Context) error) { s.checkpoint = save }
+
+// saveBeforeSending saves the claim on a payout or refund. An error means it
+// must not be sent: the database is unreachable, or another server now owns
+// the data.
+func (s *PaymentService) saveBeforeSending(ctx context.Context) error {
+	if s.checkpoint == nil {
+		return nil
+	}
+	return s.checkpoint(ctx)
+}
 
 func NewPaymentService(
 	paystackSecret string,
@@ -162,6 +196,7 @@ func NewPaymentService(
 		payouts:         make(map[uuid.UUID][]*db.Payout),
 		refunds:         make(map[uuid.UUID]*db.Refund),
 		recipientCodes:  make(map[uuid.UUID]string),
+		businesses:      make(map[uuid.UUID]*db.BusinessVerification),
 		escrowService:   escrowService,
 		orderService:    orderService,
 		authService:     authService,
@@ -176,6 +211,12 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 
 	if order.BuyerID != buyerID {
 		return nil, errors.New("forbidden: buyer ID mismatch")
+	}
+	if order.EscrowState == db.EscrowStateCancelled {
+		return nil, ErrOrderCancelled
+	}
+	if !orderUnpaid(*order) {
+		return nil, ErrOrderAlreadyPaid
 	}
 	// Its discount or credit has been released for other orders.
 	if OrderCheckoutExpired(*order, time.Now()) {
@@ -315,7 +356,7 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 
 	switch event.Event {
 	case "charge.success":
-		return s.confirmChargeLocked(ctx, event.Data.Reference, event.Data.Amount, event.Data.Currency)
+		return s.confirmChargeLocked(ctx, event.Data.Reference, event.Data.Amount, event.Data.RequestedAmount, event.Data.Currency)
 	case "charge.failed":
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -338,12 +379,29 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 	return nil
 }
 
+// ErrPaymentMismatch means Paystack charged an amount or currency that doesn't
+// match the order, so escrow wasn't funded. Support has to look at it.
+var ErrPaymentMismatch = errors.New("payment amount/currency verification failed")
+
+// chargeCoversOrder reports whether a Paystack charge paid for an order total
+// of expectedKobo: the charged amount matches, or the amount we requested
+// matches and the buyer was charged at least that (Paystack adds its fee on
+// top when the account passes fees to the customer).
+func chargeCoversOrder(expectedKobo, amountKobo, requestedKobo float64) bool {
+	if math.Abs(amountKobo-expectedKobo) < 1 {
+		return true
+	}
+	return requestedKobo > 0 && math.Abs(requestedKobo-expectedKobo) < 1 && amountKobo >= requestedKobo
+}
+
 // confirmChargeLocked funds escrow for a successful Paystack charge, once it
-// has checked the amount and currency against the order. It is reached from
+// has checked the amount and currency against the order. requestedKobo is
+// Paystack's requested_amount (0 if the event didn't carry it); without it, a
+// charge above the total is checked with Paystack's verify API, which does. It is reached from
 // the signed webhook and from VerifyOrderPayment, which asks Paystack itself,
 // and does nothing if the payment is already recorded as funded. The caller
 // holds webhookMu, so the two paths can't fund an order twice.
-func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference string, amountKobo float64, currency string) error {
+func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference string, amountKobo, requestedKobo float64, currency string) error {
 	s.mu.RLock()
 	record, exists := s.payments[reference]
 	var payment db.Payment
@@ -363,8 +421,27 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 		return err
 	}
 	expectedAmountKobo := math.Round(order.TotalAmount * 100)
-	if !strings.EqualFold(currency, order.Currency) || math.Abs(amountKobo-expectedAmountKobo) >= 1 {
-		return fmt.Errorf("payment amount/currency verification failed: expected %.0f %s kobo, received %.2f %s", expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency))
+	if requestedKobo == 0 && amountKobo > expectedAmountKobo && s.paystackSecret != "" {
+		// A webhook without requested_amount: ask Paystack what was requested.
+		if result, err := s.fetchPaystackTransaction(ctx, reference); err == nil && result.Data.Reference == reference {
+			requestedKobo = result.Data.RequestedAmount
+		}
+	}
+	if !strings.EqualFold(currency, order.Currency) || !chargeCoversOrder(expectedAmountKobo, amountKobo, requestedKobo) {
+		return fmt.Errorf("%w: expected %.0f %s kobo, received %.2f %s (requested %.0f)", ErrPaymentMismatch, expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency), requestedKobo)
+	}
+	if amountKobo-expectedAmountKobo >= 1 {
+		// The order total already includes Paystack's fee, so the buyer paid
+		// it twice: "Pass fees to customers" is on in the Paystack dashboard.
+		// The charged amount comes from the request, so it isn't logged; the
+		// order ID finds the charge in Paystack.
+		log.Printf("[PAYMENT] Paystack charged more than order %s's total: turn off \"Pass fees to customers\" in Paystack (Settings > Preferences)",
+			order.ID)
+	}
+
+	if order.EscrowState == db.EscrowStateCancelled {
+		s.refundLateChargeLocked(order, reference, time.Now())
+		return nil
 	}
 
 	gatewayRef := reference
@@ -397,7 +474,10 @@ type paystackVerifyEnvelope struct {
 		Status    string  `json:"status"`
 		Reference string  `json:"reference"`
 		Amount    float64 `json:"amount"`
-		Currency  string  `json:"currency"`
+		// RequestedAmount is the amount we initialized; Amount includes
+		// Paystack's fee when the buyer was made to pay it.
+		RequestedAmount float64 `json:"requested_amount"`
+		Currency        string  `json:"currency"`
 	} `json:"data"`
 }
 
@@ -422,6 +502,23 @@ func (s *PaymentService) VerifyOrderPayment(ctx context.Context, orderID, buyerI
 		return nil, errors.New("Paystack is not configured")
 	}
 
+	s.webhookMu.Lock()
+	paid, err := s.fundPaidCheckoutLocked(ctx, orderID)
+	s.webhookMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if !paid {
+		return nil, ErrPaymentNotConfirmed
+	}
+	return s.orderService.GetOrderByID(ctx, orderID, buyerID)
+}
+
+// fundPaidCheckoutLocked asks Paystack about each of the order's unfunded
+// checkouts and funds escrow from the first one that was paid. It reports
+// whether one was. An order with no checkouts needs no call. The caller holds
+// webhookMu.
+func (s *PaymentService) fundPaidCheckoutLocked(ctx context.Context, orderID uuid.UUID) (bool, error) {
 	// Newest checkout first: that's the one the buyer most likely paid.
 	s.mu.RLock()
 	var references []string
@@ -433,25 +530,129 @@ func (s *PaymentService) VerifyOrderPayment(ctx context.Context, orderID, buyerI
 		}
 	}
 	s.mu.RUnlock()
+	if len(references) == 0 {
+		return false, nil
+	}
+	if s.paystackSecret == "" {
+		return false, errors.New("Paystack is not configured")
+	}
 	sort.Sort(byNewest{references, created})
 
 	for _, ref := range references {
 		result, err := s.fetchPaystackTransaction(ctx, ref)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if result.Data.Status != "success" || result.Data.Reference != ref {
 			continue
 		}
-		s.webhookMu.Lock()
-		err = s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.Currency)
-		s.webhookMu.Unlock()
-		if err != nil {
-			return nil, err
+		if err := s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.RequestedAmount, result.Data.Currency); err != nil {
+			return false, err
 		}
-		return s.orderService.GetOrderByID(ctx, orderID, buyerID)
+		return true, nil
 	}
-	return nil, ErrPaymentNotConfirmed
+	return false, nil
+}
+
+// ErrOrderAlreadyPaid means the order has been paid, so it can't be cancelled
+// or paid again.
+var ErrOrderAlreadyPaid = errors.New("this order has already been paid")
+
+// ErrOrderCancelled means the order was cancelled, so it can't be paid.
+var ErrOrderCancelled = errors.New("this order was cancelled")
+
+// CancelUnpaidOrder lets the buyer cancel an order they haven't paid for. It
+// first asks Paystack about the order's checkouts: if one was paid after all,
+// the order is funded instead and ErrOrderAlreadyPaid is returned, so a
+// payment that is still on its way is never lost. If Paystack can't be
+// reached, nothing is cancelled.
+func (s *PaymentService) CancelUnpaidOrder(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	if order.BuyerID != buyerID {
+		return nil, errors.New("forbidden: only the buyer can cancel this order")
+	}
+	s.webhookMu.Lock()
+	defer s.webhookMu.Unlock()
+	return s.cancelIfUnpaidLocked(ctx, orderID, db.CancelReasonBuyer, time.Now())
+}
+
+// cancelIfUnpaidLocked cancels an order once Paystack confirms none of its
+// checkouts was paid. The caller holds webhookMu, so a charge can't be
+// confirmed between the check and the cancel.
+func (s *PaymentService) cancelIfUnpaidLocked(ctx context.Context, orderID uuid.UUID, reason string, now time.Time) (*db.Order, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	if !orderUnpaid(*order) {
+		return nil, ErrOrderNotCancellable
+	}
+	paid, err := s.fundPaidCheckoutLocked(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't check the payment with Paystack: %w", err)
+	}
+	if paid {
+		return nil, ErrOrderAlreadyPaid
+	}
+	return s.orderService.cancelUnpaid(ctx, orderID, reason, now)
+}
+
+// cancelLapsedCheckouts cancels orders left unpaid for UnpaidCheckoutHold, so
+// their listings go back on sale. An order Paystack says was paid is funded
+// instead, and one Paystack can't be asked about waits for the next sweep.
+func (s *PaymentService) cancelLapsedCheckouts(ctx context.Context, now time.Time) bool {
+	changed := false
+	for _, o := range s.orderService.snapshotOrders() {
+		if !orderUnpaid(o) || now.Sub(o.CreatedAt) < UnpaidCheckoutHold {
+			continue
+		}
+		s.webhookMu.Lock()
+		_, err := s.cancelIfUnpaidLocked(ctx, o.ID, db.CancelReasonExpired, now)
+		s.webhookMu.Unlock()
+		switch {
+		case err == nil, errors.Is(err, ErrOrderAlreadyPaid):
+			changed = true
+		case errors.Is(err, ErrOrderNotCancellable):
+		default:
+			log.Printf("[ORDER] cancel lapsed order %s: %v", o.ID, err)
+		}
+	}
+	return changed
+}
+
+// refundLateChargeLocked handles a charge that arrives for an order that was
+// already cancelled (the buyer paid in a Paystack tab left open). The money
+// never enters escrow: the whole charge is queued as a refund, which the
+// money sweeper sends. The caller holds webhookMu.
+func (s *PaymentService) refundLateChargeLocked(order *db.Order, reference string, now time.Time) {
+	s.mu.Lock()
+	queued := false
+	if stored, ok := s.payments[reference]; ok {
+		stored.Status = db.PaymentStatusFunded
+		stored.PaidAt = &now
+		stored.UpdatedAt = now
+	}
+	if s.refundForOrderLocked(order.ID) == nil {
+		r := &db.Refund{
+			ID: uuid.New(), OrderID: order.ID, BuyerID: order.BuyerID, Amount: order.TotalAmount,
+			Currency: strings.ToUpper(order.Currency), IncludesFee: true,
+			Status: db.RefundStatusPending, CreatedAt: now, UpdatedAt: now,
+		}
+		s.refunds[r.ID] = r
+		queued = true
+	}
+	s.mu.Unlock()
+	if !queued {
+		return
+	}
+	log.Printf("[REFUND] Order %s was paid after it was cancelled; refunding the whole charge", order.ID)
+	refunded := s.orderService.recordLateChargeRefund(order.ID, order.TotalAmount, now)
+	if refunded != nil {
+		s.events.emit(orderEvent(EventOrderRefunded, refunded))
+	}
 }
 
 type byNewest struct {
@@ -600,7 +801,7 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 	for _, o := range orders {
 		switch o.EscrowState {
 		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod, db.EscrowStateDisputed:
-			pending += o.ItemPrice
+			pending += o.SellerAmount()
 		}
 		if o.SellerPayoutAmount > 0 && !paid[o.ID] {
 			owed += o.SellerPayoutAmount
@@ -684,72 +885,44 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 		}
 	}
 
-	// Attempt live Paystack Bank Resolution if configured with a real key
-	if strings.HasPrefix(s.paystackSecret, "sk_live_") || (strings.HasPrefix(s.paystackSecret, "sk_test_") && !strings.Contains(s.paystackSecret, "mock")) {
-		endpoint := fmt.Sprintf(
-			"https://api.paystack.co/bank/resolve?account_number=%s&bank_code=%s",
-			url.QueryEscape(accNum),
-			url.QueryEscape(bankCode),
-		)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+s.paystackSecret)
-			client := &http.Client{Timeout: 5 * time.Second}
-			if resp, rErr := client.Do(req); rErr == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					var pRes struct {
-						Status bool `json:"status"`
-						Data   struct {
-							AccountNumber string `json:"account_number"`
-							AccountName   string `json:"account_name"`
-						} `json:"data"`
-					}
-					if json.NewDecoder(resp.Body).Decode(&pRes) == nil && pRes.Status && pRes.Data.AccountName != "" {
-						return &NUBANResolutionResponse{
-							AccountNumber: pRes.Data.AccountNumber,
-							BankCode:      bankCode,
-							BankName:      bankName,
-							AccountName:   strings.ToUpper(pRes.Data.AccountName),
-							KYCNameMatch:  s.kycNameMatches(ctx, userID, pRes.Data.AccountName),
-							Provider:      "paystack_nip_live",
-							VerifiedAt:    time.Now(),
-						}, nil
-					}
-				}
-			}
-		}
-	}
-
-	// Test mode (no live Paystack key): same rules as payout accounts, so the
-	// preview and the saved result agree. Refused in production.
-	if strings.EqualFold(os.Getenv("ENV"), "production") {
-		return nil, ErrBankLookupUnavailable
-	}
-	resolvedName := "CHIDI TECH ENTERPRISES"
+	// The same lookup that saving an account uses, so the preview and the
+	// saved result always agree. An account Paystack can't find is an error,
+	// never a made-up name.
+	user := &db.User{}
 	if userID != uuid.Nil {
 		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil {
-			if name, _, err := s.lookupAccountName(ctx, accNum, bankCode, u); err == nil {
-				resolvedName = name
-			}
+			user = u
 		}
-	} else {
-		switch accNum {
-		case "0238491029", "2194810291":
-			resolvedName = "CHIDI TECH ENTERPRISES"
-		case "0123456789":
-			resolvedName = "ADEOLA GADGET VAULT LTD"
-		}
+	}
+	resolvedName, source, err := s.lookupAccountName(ctx, accNum, bankCode, user)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedName == "" {
+		resolvedName = "TEST ACCOUNT HOLDER"
+	}
+	business := s.BusinessForUser(userID)
+	if business != nil && business.Status != db.BusinessVerified {
+		business = nil
+	}
+	// Test mode names a business account after the business, as saving does.
+	if source == "test" && business != nil && strings.EqualFold(in.AccountType, PayoutAccountBusiness) && accNum != testMismatchAccount {
+		resolvedName = business.BusinessName
+	}
+	provider := "paystack_nip"
+	if source == "paystack" {
+		provider = "paystack_nip_live"
 	}
 
 	return &NUBANResolutionResponse{
-		AccountNumber: accNum,
-		BankCode:      bankCode,
-		BankName:      bankName,
-		AccountName:   resolvedName,
-		KYCNameMatch:  s.kycNameMatches(ctx, userID, resolvedName),
-		Provider:      "paystack_nip",
-		VerifiedAt:    time.Now(),
+		AccountNumber:     accNum,
+		BankCode:          bankCode,
+		BankName:          bankName,
+		AccountName:       resolvedName,
+		KYCNameMatch:      s.kycNameMatches(ctx, userID, resolvedName),
+		BusinessNameMatch: business != nil && BusinessNamesMatch(business.BusinessName, resolvedName),
+		Provider:          provider,
+		VerifiedAt:        time.Now(),
 	}, nil
 }
 

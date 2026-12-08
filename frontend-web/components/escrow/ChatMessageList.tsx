@@ -2,12 +2,12 @@
 
 import React, { useId, useRef, useState } from "react";
 import { CLIENT_HEADERS } from "@/lib/api";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 import {
   AlertTriangle,
   Camera,
   CheckCheck,
   CheckCircle2,
-  Image as ImageIcon,
   MessageSquareHeart,
   Send,
   Shield,
@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
   id: string;
+  /** The user who wrote it; empty for system milestones. */
+  senderId?: string;
   sender: "buyer" | "seller" | "admin";
   senderName: string;
   text: string;
@@ -42,131 +44,192 @@ export interface ChatMessage {
   attachmentCaption?: string;
   isMilestone?: boolean;
   milestoneData?: SystemMilestone;
+  /** Your own message on its way to the server, or one that didn't get there. */
+  status?: "sending" | "failed";
+}
+
+/** How often the chat checks for new messages while the page is visible. */
+const CHAT_REFRESH_MS = 5000;
+
+/** A message's time in the reader's own time zone. */
+function chatTime(createdAt: unknown, fallback?: unknown): string {
+  const ms = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
+  if (!Number.isNaN(ms) && ms > 0) {
+    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return fallback ? String(fallback) : "";
 }
 
 export interface ChatMessageListProps {
+  /** The order's full id, used to load and send messages. */
   orderId: string;
+  /** Short code shown in the header; defaults to the start of orderId. */
+  orderLabel?: string;
   isDisputed?: boolean;
   buyerName?: string;
   sellerName?: string;
+  /** Which side of the trade is looking: decides "You" and the quick replies. */
+  viewerRole?: "buyer" | "seller";
+  /** The signed-in user, to mark their own messages. */
+  viewerId?: string | null;
+  /** What's held for this trade, shown while a dispute pauses the chat. */
+  heldAmountLabel?: string;
   className?: string;
   onOpenEvidenceModal?: () => void;
 }
 
-const QUICK_REPLIES = [
-  "Package just arrived! Unboxing now 📦",
-  "Battery health & FaceID match 100% ✅",
-  "What time will the GIG rider arrive?",
-  "Everything works great — releasing payout now!",
-];
+const QUICK_REPLIES: Record<"buyer" | "seller", string[]> = {
+  buyer: [
+    "When will you ship it?",
+    "It's arrived, I'm checking it now.",
+    "Could you share the tracking number?",
+  ],
+  seller: [
+    "Thanks for your order! I'll ship it soon.",
+    "It's shipped; the tracking number is above.",
+    "Let me know if you have any questions.",
+  ],
+};
+
+function initialsOf(name: string): string {
+  const parts = name.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("");
+}
 
 export function ChatMessageList({
   orderId,
+  orderLabel,
   isDisputed = false,
-  buyerName = "Adeola (Buyer)",
-  sellerName = "Chidi Gadgets (Seller)",
+  buyerName = "Buyer",
+  sellerName = "Seller",
+  viewerRole = "buyer",
+  viewerId,
+  heldAmountLabel,
   className,
   onOpenEvidenceModal,
 }: ChatMessageListProps) {
   const messageIdPrefix = useId();
   const messageSequence = useRef(0);
-  // Starts empty: a new trade has no messages, and the escrow room shows the
-  // order's real state. (It used to start with a demo conversation that
-  // claimed ₦850,000 was already held, even on unpaid orders.)
+  // Starts empty: a new trade has no messages.
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [inputText, setInputText] = useState("");
+  const counterpartName = viewerRole === "seller" ? buyerName : sellerName;
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Sync order conversation & milestones with GET /api/orders/{id}/messages
+  // GET /api/orders/{id}/messages, on open and then every few seconds while
+  // the page is visible, so the other side's messages show without a reload.
+  // Your own messages still sending, or not sent, stay below the saved ones;
+  // dropId is a sent message whose saved copy is now in the list.
+  const loadOrderMessages = React.useCallback(async (dropId?: string) => {
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(orderId)}/messages`,
+        { headers: { ...CLIENT_HEADERS }, cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const payload = await res.json();
+      const items = payload?.data || payload;
+      if (!Array.isArray(items)) return;
+      const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => {
+        const time = chatTime(m.createdAt, m.timestamp);
+        return {
+          id: String(m.id || `srv-m-${idx}`),
+          senderId: m.senderId ? String(m.senderId) : undefined,
+          sender:
+            m.sender === "seller" || m.sender === "admin"
+              ? (m.sender as "seller" | "admin")
+              : "buyer",
+          senderName: String(
+            m.senderName || (m.sender === "seller" ? sellerName : buyerName)
+          ),
+          text: String(m.text || ""),
+          timestamp: time,
+          attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
+          attachmentCaption: m.attachmentCaption
+            ? String(m.attachmentCaption)
+            : undefined,
+          isMilestone: Boolean(m.isMilestone),
+          milestoneData: m.isMilestone
+            ? {
+                id: String(m.id || `ms-${idx}`),
+                type: (m.milestoneType as SystemMilestone["type"]) || "FUNDED",
+                title: String(m.milestoneTitle || "Escrow Milestone"),
+                description: String(m.milestoneDescription || ""),
+                nextStepHint: m.milestoneNextStepHint
+                  ? String(m.milestoneNextStepHint)
+                  : undefined,
+                timestamp: time,
+              }
+            : undefined,
+        };
+      });
+      setMessages((prev) => [
+        ...mapped,
+        ...prev.filter((m) => m.status && m.id !== dropId),
+      ]);
+    } catch {
+      // Keep what is shown if the server can't be reached.
+    }
+  }, [orderId, buyerName, sellerName]);
+
   React.useEffect(() => {
-    let isMounted = true;
-    const loadOrderMessages = async () => {
-      try {
-        const headers: Record<string, string> = { ...CLIENT_HEADERS };
-
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderId)}/messages`,
-          { headers }
-        );
-        if (!res.ok || !isMounted) return;
-        const payload = await res.json();
-        const items = payload?.data || payload;
-        if (Array.isArray(items) && items.length > 0) {
-          const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => ({
-            id: String(m.id || `srv-m-${idx}`),
-            sender:
-              m.sender === "seller" || m.sender === "admin"
-                ? (m.sender as "seller" | "admin")
-                : "buyer",
-            senderName: String(m.senderName || buyerName),
-            text: String(m.text || ""),
-            timestamp: String(m.timestamp || "Just now"),
-            attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
-            attachmentCaption: m.attachmentCaption
-              ? String(m.attachmentCaption)
-              : undefined,
-            isMilestone: Boolean(m.isMilestone),
-            milestoneData: m.isMilestone
-              ? {
-                  id: String(m.id || `ms-${idx}`),
-                  type: (m.milestoneType as SystemMilestone["type"]) || "FUNDED",
-                  title: String(m.milestoneTitle || "Escrow Milestone"),
-                  description: String(m.milestoneDescription || ""),
-                  nextStepHint: m.milestoneNextStepHint
-                    ? String(m.milestoneNextStepHint)
-                    : undefined,
-                  timestamp: String(m.timestamp || "Just now"),
-                }
-              : undefined,
-          }));
-          setMessages(mapped);
-        }
-      } catch {
-        // Keep what is shown if the server can't be reached.
-      }
+    queueMicrotask(() => void loadOrderMessages());
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadOrderMessages();
+    }, CHAT_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadOrderMessages();
     };
-
-    loadOrderMessages();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
-      isMounted = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [orderId, buyerName]);
+  }, [loadOrderMessages]);
 
-  // Regex patterns to protect both parties from off-platform diversion
-  const PHONE_REGEX = /(?:(?:\+?234)|0)[789][01]\d{8}/g;
+  // Mirrors the server's check (SanitizeTradeChatMessage) so the message
+  // shows as it will be saved: phone and account numbers on their own, not
+  // digits inside a longer code such as a tracking number.
+  const PHONE_REGEX = /(?<![0-9A-Za-z+-])(?:\+?234|0)[789][01]\d{8}(?![0-9A-Za-z-])/g;
   const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-  const LINK_REGEX = /(?:https?:\/\/|www\.|wa\.me\/|whatsapp\.com\/)[^\s]+/gi;
+  const LINK_REGEX = /(?:https?:\/\/|www\.|wa\.me\/|whatsapp\.com\/|t\.me\/)[^\s]+/gi;
+  const ACCOUNT_REGEX = /(?<![0-9A-Za-z-])\d{10}(?![0-9A-Za-z-])/g;
 
   const maskForbiddenData = (content: string) => {
     let masked = content;
-    let foundViolation = false;
-
-    if (PHONE_REGEX.test(masked)) {
-      masked = masked.replace(PHONE_REGEX, "[PHONE HIDDEN FOR SAFETY]");
-      foundViolation = true;
-    }
-    if (EMAIL_REGEX.test(masked)) {
-      masked = masked.replace(EMAIL_REGEX, "[EMAIL HIDDEN FOR SAFETY]");
-      foundViolation = true;
-    }
-    if (LINK_REGEX.test(masked)) {
-      masked = masked.replace(LINK_REGEX, "[EXTERNAL LINK HIDDEN]");
-      foundViolation = true;
-    }
-
-    return { masked, foundViolation };
+    const hidden: string[] = [];
+    const hide = (re: RegExp, label: string, what: string) => {
+      const next = masked.replace(re, label);
+      if (next !== masked) {
+        masked = next;
+        hidden.push(what);
+      }
+    };
+    hide(PHONE_REGEX, "[PHONE HIDDEN FOR SAFETY]", "a phone number");
+    hide(EMAIL_REGEX, "[EMAIL HIDDEN FOR SAFETY]", "an email address");
+    hide(LINK_REGEX, "[EXTERNAL LINK HIDDEN]", "a link");
+    hide(ACCOUNT_REGEX, "[BANK ACCOUNT HIDDEN FOR SAFETY]", "a bank account number");
+    return { masked, hidden };
   };
 
   const pushMessage = async (rawText: string, attachmentUrl?: string) => {
     if ((!rawText.trim() && !attachmentUrl) || isDisputed) return;
 
-    const { masked, foundViolation } = maskForbiddenData(rawText);
+    const { masked, hidden } = maskForbiddenData(rawText);
 
-    if (foundViolation) {
+    if (hidden.length > 0) {
+      const what =
+        hidden.length === 1
+          ? hidden[0]
+          : `${hidden.slice(0, -1).join(", ")} and ${hidden[hidden.length - 1]}`;
       setRegexWarning(
-        "Friendly heads-up: We hid a phone number, email, or external link in your message. Keeping all chat inside Scrowpoint ensures your 48-hour money-back guarantee stays 100% valid!"
+        `We hid ${what} in your message. Keeping the conversation and payment inside Scrowpoint keeps your trade protected.`
       );
     } else {
       setRegexWarning(null);
@@ -176,17 +239,17 @@ export function ChatMessageList({
       ? "Unboxing & Settings > About verification photo"
       : undefined;
 
+    const optimisticId = `m-${messageIdPrefix}-${messageSequence.current++}`;
     const optimisticMessage: ChatMessage = {
-      id: `m-${messageIdPrefix}-${messageSequence.current++}`,
-      sender: "buyer",
-      senderName: buyerName,
+      id: optimisticId,
+      senderId: viewerId ?? undefined,
+      sender: viewerRole,
+      senderName: viewerRole === "seller" ? sellerName : buyerName,
       text: masked,
       attachmentUrl,
       attachmentCaption,
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      timestamp: chatTime(new Date().toISOString()),
+      status: "sending",
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
@@ -198,35 +261,36 @@ export function ChatMessageList({
       }
     }, 80);
 
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        ...CLIENT_HEADERS,
-      };
+    const markFailed = () =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === optimisticId ? { ...m, status: "failed" } : m))
+      );
 
+    try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/messages`,
         {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json", ...CLIENT_HEADERS },
           body: JSON.stringify({
-            sender: "buyer",
-            senderName: buyerName,
             text: rawText,
             attachmentUrl,
             attachmentCaption,
           }),
         }
       );
-      if (res.ok) {
-        const payload = await res.json();
-        const saved = payload?.data || payload;
-        if (saved?.sanitized && saved?.sanitizedReason) {
-          setRegexWarning(String(saved.sanitizedReason));
-        }
+      if (!res.ok) {
+        markFailed();
+        return;
       }
+      const payload = await res.json();
+      const saved = payload?.data || payload;
+      // The server's own check is the one that counts.
+      setRegexWarning(saved?.sanitized && saved?.sanitizedReason ? String(saved.sanitizedReason) : null);
+      // Replace the optimistic copy with the saved message.
+      await loadOrderMessages(optimisticId);
     } catch {
-      // Optimistic message already rendered in chat stream
+      markFailed();
     }
   };
 
@@ -235,12 +299,6 @@ export function ChatMessageList({
     pushMessage(inputText);
   };
 
-  const handleShareUnboxingPhoto = () => {
-    pushMessage(
-      "Just unboxed it! Here is a quick photo of the Settings screen — IMEI and 97% battery health match your listing.",
-      "https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80"
-    );
-  };
 
   return (
     <div
@@ -258,32 +316,25 @@ export function ChatMessageList({
               className="h-9 w-9 rounded-full bg-ink text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
               title={sellerName}
             >
-              CG
+              {initialsOf(sellerName)}
             </div>
             <div
               className="h-9 w-9 rounded-full bg-accent-orange text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
               title={buyerName}
             >
-              AD
+              {initialsOf(buyerName)}
             </div>
           </div>
 
           <div>
             <div className="flex items-center gap-2">
               <h3 className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                Trade Chat &amp; Live Milestones
+                Trade Chat
               </h3>
-              <span className="inline-flex items-center gap-1 text-caption font-mono uppercase tracking-wider text-trust-strong font-bold">
-                <span className="h-1.5 w-1.5 rounded-full bg-trust" />
-                <span>Seller Online</span>
-              </span>
             </div>
             <p className="font-secondary text-xs text-ink/65">
               Chat directly with{" "}
-              <strong className="font-semibold text-ink">
-                {sellerName.replace(" (Seller)", "")}
-              </strong>{" "}
-              • Typically replies in 2 mins
+              <strong className="font-semibold text-ink">{counterpartName}</strong>
             </p>
           </div>
         </div>
@@ -291,7 +342,7 @@ export function ChatMessageList({
         {/* Friendly Protection Pill */}
         <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
           <Shield className="h-3 w-3 text-trust" />
-          <span>Protected Chat • {orderId}</span>
+          <span>Protected Chat • {orderLabel ?? orderId.slice(0, 8).toUpperCase()}</span>
         </div>
       </div>
 
@@ -313,7 +364,7 @@ export function ChatMessageList({
             <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>
               <strong>Mediation Specialist Joined:</strong> Chat is paused while
-              our team reviews your hardware report. Your ₦850,000 remains safe.
+              our team reviews the report.{heldAmountLabel ? ` The ${heldAmountLabel} stays held until it's resolved.` : " The payment stays held until it's resolved."}
             </span>
           </div>
           <span className="font-mono text-caption uppercase tracking-wider bg-black/25 px-2.5 py-0.5 shrink-0">
@@ -346,9 +397,12 @@ export function ChatMessageList({
         className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-paper"
       >
         {messages.length === 0 && (
-          <p className="py-8 text-center font-secondary text-xs text-ink/60">
-            No messages yet. Questions about the gadget or delivery go here, so they stay on record.
-          </p>
+          <div className="flex flex-col items-center gap-2 py-6 text-center">
+            <StateFigure kind="no-messages" className="max-w-xs" />
+            <p className="max-w-xs font-secondary text-xs text-ink/60">
+              No messages yet. Questions about the gadget or delivery go here, so they stay on record.
+            </p>
+          </div>
         )}
         {messages.map((msg) => {
           if (msg.isMilestone && msg.milestoneData) {
@@ -360,8 +414,10 @@ export function ChatMessageList({
             );
           }
 
-          const isMe = msg.sender === "buyer";
-          const initials = isMe ? "AD" : "CG";
+          const isMe = msg.senderId
+            ? Boolean(viewerId) && msg.senderId === viewerId
+            : msg.sender === viewerRole;
+          const initials = initialsOf(msg.senderName);
 
           return (
             <div
@@ -391,7 +447,7 @@ export function ChatMessageList({
               >
                 <div className="flex items-center gap-2 mb-1 px-0.5">
                   <span className="font-primary text-meta font-bold text-ink/75">
-                    {isMe ? "You (Adeola)" : msg.senderName}
+                    {isMe ? "You" : msg.senderName}
                   </span>
                   <span className="font-mono text-caption text-ink/50">
                     {msg.timestamp}
@@ -425,7 +481,15 @@ export function ChatMessageList({
                   )}
                 </div>
 
-                {isMe && (
+                {isMe && msg.status === "sending" && (
+                  <div className="mt-1 px-0.5 text-caption font-mono text-ink/50">Sending…</div>
+                )}
+                {isMe && msg.status === "failed" && (
+                  <div className="mt-1 px-0.5 text-caption font-mono text-destructive">
+                    Not sent. Check your connection and send it again.
+                  </div>
+                )}
+                {isMe && !msg.status && (
                   <div className="flex items-center gap-1 mt-1 px-0.5 text-caption font-mono text-trust-strong">
                     <CheckCheck className="h-3 w-3" />
                     <span>Delivered • Saved to Trade Record</span>
@@ -452,7 +516,7 @@ export function ChatMessageList({
                 <Sparkles className="h-3 w-3 text-accent-orange" />
                 <span>Quick reply:</span>
               </span>
-              {QUICK_REPLIES.map((suggestion) => (
+              {QUICK_REPLIES[viewerRole].map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -469,17 +533,7 @@ export function ChatMessageList({
               onSubmit={handleSendMessage}
               className="flex items-center gap-2"
             >
-              <button
-                type="button"
-                onClick={handleShareUnboxingPhoto}
-                title="Share a quick unboxing photo in chat"
-                className="h-11 px-3 border border-ink/15 bg-paper text-ink hover:border-ink transition-colors inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider font-bold shrink-0 rounded-ui"
-              >
-                <ImageIcon className="h-4 w-4 text-accent-orange" />
-                <span className="hidden sm:inline">Share Photo</span>
-              </button>
-
-              {onOpenEvidenceModal && (
+              {onOpenEvidenceModal && viewerRole === "buyer" && (
                 <button
                   type="button"
                   onClick={onOpenEvidenceModal}
@@ -494,7 +548,7 @@ export function ChatMessageList({
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Write a message to Chidi Gadgets..."
+                placeholder={`Write a message to ${counterpartName}…`}
                 className="flex-1 h-11 px-3.5 rounded-ui border border-ink/15 bg-surface text-xs sm:text-sm font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink"
               />
 

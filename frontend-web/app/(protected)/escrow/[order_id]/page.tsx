@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Truck,
+  XCircle,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
@@ -31,7 +32,7 @@ import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { DeviceCheckPanel } from "@/components/escrow/DeviceCheckPanel";
 import { useAuth } from "@/components/providers/AuthContext";
 import { paymentsApi } from "@/lib/api";
-import { ordersApi, type BackendOrderDTO } from "@/lib/api";
+import { ordersApi, type BackendOrderDTO, type DeliveryMethod, type ParkDeliveryDTO } from "@/lib/api";
 
 /**
  * Screen 7: The Active Escrow Room & P2P Ledger (Phase 3 §1, §2, §3)
@@ -68,6 +69,8 @@ export default function EscrowRoomPage({
   const [actionError, setActionError] = useState<string | null>(null);
   const [liveWaybill, setLiveWaybill] = useState<string>("");
   const [liveCourier, setLiveCourier] = useState<string>("");
+  const [livePark, setLivePark] = useState<ParkDeliveryDTO | null>(null);
+  const deliveryMethod: DeliveryMethod = order?.fulfillmentMethod ?? "shipping";
   const { userId } = useAuth();
   const sellerId = order?.listing?.sellerId ?? order?.seller_id ?? null;
   // Only the listing's seller ships; everyone else sees the buyer's desk.
@@ -78,6 +81,7 @@ export default function EscrowRoomPage({
     // A loaded order shows only its own tracking (none until it ships).
     setLiveWaybill(next.trackingNumber || next.tracking_number || "");
     setLiveCourier(next.trackingCarrier || next.courier_name || "");
+    setLivePark(next.park ?? null);
     setCurrentState(escrowStateOf(next.escrowState || next.status || ""));
   };
 
@@ -129,14 +133,39 @@ export default function EscrowRoomPage({
     const res = await paymentsApi.initializePaystack({ order_id: orderId });
     if (!res.ok || !res.data?.authorization_url) {
       setPaymentStep("idle");
+      if (res.status === 409) setOrderVersion((v) => v + 1);
       setPaymentNote(
-        res.status === 409
-          ? "This checkout has expired. Go back to the gadget and start a new checkout."
-          : res.error || "We couldn't open Paystack. Nothing has been charged; please try again."
+        res.status !== 409
+          ? res.error || "We couldn't open Paystack. Nothing has been charged; please try again."
+          : res.error?.includes("cancelled")
+          ? "This order was cancelled, so it can't be paid. Go back to the gadget to start a new order."
+          : res.error?.includes("already been paid")
+          ? "This order has already been paid."
+          : "This checkout has expired. Go back to the gadget and start a new checkout."
       );
       return;
     }
     window.location.assign(res.data.authorization_url);
+  };
+
+  // Cancelling: the buyer can drop an order they haven't paid for, which puts
+  // the listing back on sale. The server asks Paystack first, so a payment
+  // that's on its way funds the order instead of being lost.
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const cancelOrder = async () => {
+    setCancelling(true);
+    setPaymentNote(null);
+    const res = await ordersApi.cancel(orderId);
+    setCancelling(false);
+    setConfirmingCancel(false);
+    if (res.ok && res.data) {
+      applyOrder({ ...order, ...res.data, listing: res.data.listing ?? order?.listing } as BackendOrderDTO);
+      return;
+    }
+    // 409: it was paid after all (now funded) or has already ended.
+    if (res.status === 409) setOrderVersion((v) => v + 1);
+    setPaymentNote(res.error || "We couldn't cancel this order. Please try again.");
   };
 
   // Paystack sends the buyer back here with ?payment=complete. Ask Paystack
@@ -182,9 +211,72 @@ export default function EscrowRoomPage({
       })
     : "";
 
+  // Paid steps have no recorded time of their own, so they show none.
+  const stepTimes = useMemo(
+    () => ({
+      shipped: order?.shippedAt,
+      delivered: order?.deliveredAt,
+      completed: order?.completedAt,
+    }),
+    [order?.shippedAt, order?.deliveredAt, order?.completedAt]
+  );
+  // Once settled, say what really happened to the seller's money: the payout
+  // may still be waiting for a bank account, or on its way. Only the seller
+  // sees their own payout; the buyer is told it's the seller's to receive.
+  const settled = currentState === "completed" || currentState === "released_manual";
+  const [payoutNote, setPayoutNote] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!settled || !isSeller || !orderId) return;
+    let mounted = true;
+    paymentsApi.listPayouts().then((res) => {
+      if (!mounted || !res.ok || !Array.isArray(res.data)) return;
+      const payout = res.data.find((p) => p.orderId === orderId);
+      if (!payout) {
+        setPayoutNote("The order is complete. Your payout is being prepared.");
+        return;
+      }
+      const to = payout.account ? ` to ${payout.account}` : " to your bank account";
+      switch (payout.status) {
+        case "completed":
+          setPayoutNote(`The order is complete. Your payout was sent${to}.`);
+          break;
+        case "processing":
+          setPayoutNote(`The order is complete. Your payout is on its way${to}.`);
+          break;
+        case "held":
+        case "failed":
+          setPayoutNote(
+            `The order is complete, but your payout hasn't been sent. ${
+              payout.failureReason || "See your wallet for what to do."
+            }`
+          );
+          break;
+        default:
+          setPayoutNote(`The order is complete. Your payout will be sent${to} shortly.`);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [settled, isSeller, orderId, orderVersion]);
+  const settledNote = settled
+    ? isSeller
+      ? payoutNote
+      : "You confirmed receipt. The seller is paid from escrow."
+    : undefined;
+
+  // An unpaid order is cancelled 24 hours after it was placed.
+  const createdAt = order?.createdAt ?? order?.created_at;
+  const paymentDeadline = createdAt
+    ? new Date(Date.parse(createdAt) + 24 * 60 * 60 * 1000).toISOString()
+    : null;
+  const cancelledByBuyer = order?.cancelReason === "buyer_cancelled";
+  const lateRefund = order?.buyerRefundAmount ?? 0;
+  const listingId = order?.listingId ?? order?.listing_id ?? "";
+
   const orderData: EscrowOrderData = {
     orderId: orderId.slice(0, 8).toUpperCase(),
-    gadgetId: order?.listing_id ?? "",
+    gadgetId: listingId,
     gadgetTitle:
       [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") ||
       order?.listing_title ||
@@ -198,8 +290,9 @@ export default function EscrowRoomPage({
     feeDiscountKind: order?.feeDiscountKind,
     feeCreditUsed: order?.feeCreditUsed,
     logisticsFee: order?.gatewayFee ?? 0,
+    deliveryFee: order?.deliveryFee ?? 0,
     totalDeposit: order?.totalAmount ?? 0,
-    buyerName: "Buyer",
+    buyerName: order?.buyerName || "Buyer",
     sellerName: listing?.seller?.displayName || "Seller",
     status:
       currentState === "disputed"
@@ -212,6 +305,8 @@ export default function EscrowRoomPage({
         ? "FUNDED"
         : currentState === "pending_payment"
         ? "PENDING_PAYMENT"
+        : currentState === "cancelled"
+        ? "CANCELLED"
         : "DELIVERED",
     courierWaybill: liveWaybill || undefined,
     courierPartner: liveCourier || undefined,
@@ -251,13 +346,53 @@ export default function EscrowRoomPage({
     setCurrentState("disputed");
   };
 
-  const handleShipped = (shipment: { carrier: string; trackingNumber: string }) => {
+  const handleShipped = (shipment: { carrier: string; trackingNumber: string; park?: ParkDeliveryDTO }) => {
     setLiveCourier(shipment.carrier);
     setLiveWaybill(shipment.trackingNumber);
+    setLivePark(shipment.park ?? null);
     setCurrentState("in_transit");
   };
 
-  const shipmentDetails = liveWaybill ? (
+  const payOnCollection = order?.deliveryFeeMode === "on_collection";
+  const shipmentDetails = livePark ? (
+    <div className="border border-ink-faint bg-paper p-3 space-y-1.5 rounded-card">
+      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+        <Truck className="h-4 w-4 text-ink" />
+        <span>Sent through a park</span>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-secondary text-xs text-ink/75">
+        <dt>From</dt>
+        <dd className="font-bold text-ink">{livePark.departPark}</dd>
+        <dt>Collect at</dt>
+        <dd className="font-bold text-ink">{livePark.arrivalPark}</dd>
+        <dt>Driver</dt>
+        <dd className="font-bold text-ink">{livePark.driverName}</dd>
+        <dt>Driver&apos;s phone</dt>
+        <dd>
+          <a href={`tel:${livePark.driverPhone}`} className="font-mono font-bold text-ink underline underline-offset-2">
+            {livePark.driverPhone}
+          </a>
+        </dd>
+        {liveWaybill && (
+          <>
+            <dt>Waybill</dt>
+            <dd className="font-mono font-bold text-ink break-all">{liveWaybill}</dd>
+          </>
+        )}
+      </dl>
+      {payOnCollection && !isSeller && (
+        <p className="font-secondary text-meta text-ink/65">Pay the driver or park for delivery when you collect it.</p>
+      )}
+    </div>
+  ) : deliveryMethod === "local_handoff" && currentState !== "funds_held" && currentState !== "pending_payment" ? (
+    <div className="border border-ink-faint bg-paper p-3 space-y-1 rounded-card">
+      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+        <Truck className="h-4 w-4 text-ink" />
+        <span>The seller says they&apos;ve handed it over in person</span>
+      </div>
+      <p className="font-secondary text-xs text-ink/75">Only confirm below if you&apos;re holding the phone.</p>
+    </div>
+  ) : liveWaybill ? (
     <div className="border border-ink-faint bg-paper p-3 space-y-1 rounded-card">
       <div className="flex items-center gap-2 text-xs font-bold text-ink">
         <Truck className="h-4 w-4 text-ink" />
@@ -288,9 +423,17 @@ export default function EscrowRoomPage({
             ? "IN_TRANSIT"
             : currentState === "pending_payment"
             ? "PENDING_PAYMENT"
+            : currentState === "cancelled"
+            ? "CANCELLED"
             : "INSPECTION_PERIOD"
         }
-        deadline={currentState === "inspection_period" ? inspectionEnds : null}
+        deadline={
+          currentState === "inspection_period"
+            ? inspectionEnds
+            : currentState === "pending_payment"
+            ? paymentDeadline
+            : null
+        }
         itemTitle={orderData.gadgetTitle}
       />
 
@@ -324,13 +467,17 @@ export default function EscrowRoomPage({
             <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading your trade…</p>
           ) : (
           <>
-          {/* 3. Escrow Tracker Stepper (5-step timeline) */}
+          {/* 3. Escrow Tracker Stepper (5-step timeline); none for a cancelled order */}
+          {currentState !== "cancelled" && (
           <EscrowTrackerStepper
             currentState={currentState}
             trackingNumber={orderData.courierWaybill}
             courierName={orderData.courierPartner}
             orderNumber={orderData.orderId}
+            times={stepTimes}
+            settledNote={settledNote}
           />
+          )}
 
           {/* 4. Active Escrow Room Workspace: Dual Columns */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -360,13 +507,22 @@ export default function EscrowRoomPage({
                   {currentState === "funds_held" ? (
                     <ShipOrderForm
                       orderId={orderId}
+                      method={deliveryMethod}
                       listingImeiLast4={listing?.imeiLast4}
                       onShipped={handleShipped}
                     />
                   ) : currentState === "pending_payment" ? (
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
                       Wait for the buyer&apos;s payment to be held in escrow before
-                      you send the gadget.
+                      you send the gadget. If they don&apos;t pay within 24 hours of
+                      ordering, the order is cancelled and your listing goes back on sale.
+                    </p>
+                  ) : currentState === "cancelled" ? (
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      {cancelledByBuyer
+                        ? "The buyer cancelled this order before paying."
+                        : "The buyer didn't pay within 24 hours, so this order was cancelled."}{" "}
+                      Nothing was paid and there&apos;s nothing to ship. Your listing is back on sale.
                     </p>
                   ) : (
                     <div className="space-y-3">
@@ -375,7 +531,7 @@ export default function EscrowRoomPage({
                         {currentState === "in_transit"
                           ? "The buyer has the tracking. Your payout is released once they confirm the gadget arrived and passes inspection."
                           : currentState === "completed"
-                          ? `This trade is settled. ${naira(amount)} is in your Scrowpoint balance.`
+                          ? `This trade is settled. Your payout is sent to your bank automatically; follow it on your wallet.`
                           : currentState === "disputed"
                           ? "The buyer reported a problem. Respond and follow the return under Device Check below."
                           : `The buyer has the gadget and is checking it. If they don't report a problem by ${inspectionEndsLabel}, you're paid automatically.`}
@@ -423,12 +579,12 @@ export default function EscrowRoomPage({
                   <div className="border border-state-error/40 bg-state-error/10 p-4 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-state-error-strong">
                       <ShieldAlert className="h-4 w-4 text-state-error-strong" />
-                      <span>Dispute Active — Funds Safely Frozen</span>
+                      <span>Dispute open: the payment stays held</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/80 leading-relaxed">
                       Your <span className="font-mono font-bold">{naira(order?.totalAmount ?? 0)}</span>{" "}
-                      deposit is safely locked in Paystack custody while our
-                      mediation specialist reviews the inspection evidence.
+                      payment stays held by Scrowpoint while a mediator reviews
+                      the evidence. Nothing is released or refunded until they decide.
                     </p>
                     <button
                       type="button"
@@ -456,8 +612,11 @@ export default function EscrowRoomPage({
                     </div>
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
                       Nothing is held for this order yet, and the seller won&apos;t ship until it is.
-                      Pay {order?.totalAmount ? naira(order.totalAmount) : "the total"} with Paystack; we hold it until you&apos;ve
-                      received and inspected the gadget.
+                      Pay {order?.totalAmount ? naira(order.totalAmount) : "the total"} with Paystack
+                      {(order?.gatewayFee ?? 0) > 0
+                        ? ` (this includes the ${naira(order?.gatewayFee ?? 0)} Paystack processing fee)`
+                        : ""}
+                      ; we hold it until you&apos;ve received and inspected the gadget.
                     </p>
                     {paymentNote && (
                       <p role="status" className="font-secondary text-xs text-state-warning-strong leading-relaxed">
@@ -484,6 +643,72 @@ export default function EscrowRoomPage({
                         I&apos;ve paid, check again
                       </button>
                     </div>
+                    <div className="border-t border-ink-faint pt-3">
+                      {confirmingCancel ? (
+                        <div className="space-y-2">
+                          <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                            Cancel this order? You won&apos;t be charged, and the gadget goes back on
+                            sale for anyone to buy. We check with Paystack first: if a payment has
+                            already gone through, the order stays and your money is held in escrow.
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={cancelOrder}
+                              disabled={cancelling}
+                              className="inline-flex items-center gap-2 rounded-full border border-state-error-strong px-4 py-2 text-xs font-bold text-state-error-strong hover:bg-state-error-strong hover:text-white transition-colors disabled:opacity-50"
+                            >
+                              <XCircle className="h-3.5 w-3.5" />
+                              {cancelling ? "Cancelling…" : "Yes, cancel order"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingCancel(false)}
+                              disabled={cancelling}
+                              className="inline-flex items-center rounded-full px-4 py-2 text-xs font-bold text-ink/75 hover:text-ink disabled:opacity-50"
+                            >
+                              Keep order
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="font-secondary text-xs text-ink/65 leading-relaxed">
+                          Changed your mind?{" "}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingCancel(true)}
+                            disabled={paymentStep !== "idle"}
+                            className="font-bold text-ink underline underline-offset-2 hover:text-state-error-strong disabled:opacity-50"
+                          >
+                            Cancel this order
+                          </button>
+                          . Unpaid orders are cancelled automatically after 24 hours.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ) : currentState === "cancelled" ? (
+                  <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
+                    <div className="flex items-center gap-2 text-xs font-bold text-ink">
+                      <XCircle className="h-4 w-4 text-ink/70" />
+                      <span>This order was cancelled</span>
+                    </div>
+                    <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                      {cancelledByBuyer
+                        ? "You cancelled it before paying."
+                        : "We didn't receive a payment within 24 hours, so we cancelled it."}{" "}
+                      {lateRefund > 0
+                        ? `A payment of ${naira(lateRefund)} reached us after it was cancelled, so we're refunding all of it to the card or account you paid with. Card refunds can take 5 to 10 working days to show.`
+                        : "Nothing was charged."}
+                    </p>
+                    {listingId && (
+                      <Link
+                        href={`/gadget/${encodeURIComponent(listingId)}`}
+                        className="inline-flex items-center gap-2 rounded-full border border-ink px-4 py-2 text-xs font-bold text-ink"
+                      >
+                        View the gadget
+                      </Link>
+                    )}
                   </div>
                 ) : currentState === "funds_held" ? (
                   <div className="border border-ink-faint bg-paper p-4 space-y-2">
@@ -492,9 +717,11 @@ export default function EscrowRoomPage({
                       <span>Waiting for the seller to ship</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
-                      Your payment is held safely in escrow. You&apos;ll see the
-                      courier and tracking number here, and by email, as soon as
-                      the seller ships.
+                      {deliveryMethod === "park"
+                        ? "Your payment is held safely in escrow. You'll see the arrival park and the driver's name and phone number here, and by email, as soon as the seller sends it."
+                        : deliveryMethod === "local_handoff"
+                        ? "Your payment is held safely in escrow. Arrange where to meet in the trade chat, and only confirm you have it once you're holding the phone."
+                        : "Your payment is held safely in escrow. You'll see the courier and tracking number here, and by email, as soon as the seller ships."}
                     </p>
                   </div>
                 ) : currentState === "in_transit" ? (
@@ -508,7 +735,15 @@ export default function EscrowRoomPage({
                         className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
                       >
                         <CheckCircle2 className="h-4 w-4 text-trust" />
-                        <span>{busy ? "Saving…" : "I've Received It"}</span>
+                        <span>
+                          {busy
+                            ? "Saving…"
+                            : deliveryMethod === "park"
+                            ? "I've Collected It"
+                            : deliveryMethod === "local_handoff"
+                            ? "I Have It"
+                            : "I've Received It"}
+                        </span>
                       </button>
                       <p className="font-secondary text-meta text-ink/65 text-center mt-2">
                         Starts your 48 hours to check it. Your money stays
@@ -525,7 +760,7 @@ export default function EscrowRoomPage({
                         <span>It Hasn&apos;t Arrived</span>
                       </button>
                       <p className="font-secondary text-meta text-ink/60 text-center mt-1.5">
-                        Freezes the payment and asks the seller for proof of
+                        Keeps the payment held and asks the seller for proof of
                         delivery.
                       </p>
                     </div>
@@ -635,11 +870,15 @@ export default function EscrowRoomPage({
                 =============================================================== */}
             <div className="lg:col-span-7">
               <ChatMessageList
-                orderId={orderData.orderId}
+                orderId={orderId}
+                orderLabel={orderData.orderId}
                 isDisputed={currentState === "disputed"}
                 buyerName={orderData.buyerName}
                 sellerName={orderData.sellerName}
-                onOpenEvidenceModal={() => setIsDisputeModalOpen(true)}
+                viewerRole={isSeller ? "seller" : "buyer"}
+                viewerId={userId}
+                heldAmountLabel={order?.totalAmount ? naira(order.totalAmount) : undefined}
+                onOpenEvidenceModal={() => openDispute("problem")}
               />
             </div>
           </div>
@@ -722,6 +961,8 @@ function escrowStateOf(raw: string): EscrowState {
       return "completed";
     case "refunded":
       return "refunded";
+    case "cancelled":
+      return "cancelled";
     default:
       return "pending_payment";
   }

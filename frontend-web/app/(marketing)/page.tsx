@@ -47,7 +47,7 @@ export default function LandingPage({
                 </h2>
               </div>
               <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-md">
-                Three deterministic stages ensure you never pay for a faulty device or ship to an unverified buyer.
+                Three steps, so a buyer doesn&apos;t pay for a phone that isn&apos;t as described, and a seller doesn&apos;t send one that hasn&apos;t been paid for.
               </p>
             </div>
 
@@ -57,18 +57,18 @@ export default function LandingPage({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="label">[STEP 01]</span>
-                    <span className="label !opacity-100 text-accent-orange">Paystack Vault</span>
+                    <span className="label !opacity-100 text-accent-orange">Paid through Paystack</span>
                   </div>
                   <h3 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                    Lock Funds in Custody
+                    Pay into Escrow
                   </h3>
                   <p className="font-secondary text-sm text-ink/70 leading-relaxed">
-                    You transfer funds to an isolated escrow vault. The seller is notified that 100% of the payment is locked, eliminating fake bank alert scams.
+                    You pay by card or bank through Paystack and Scrowpoint holds the payment for the order. The seller sees it&apos;s held before they send anything, so fake payment alerts don&apos;t work.
                   </p>
                 </div>
                 <div className="mt-8 pt-4 border-t border-ink-faint font-mono text-xs text-trust-strong flex items-center gap-2 font-semibold">
                   <CheckCircle2 className="h-4 w-4 text-trust shrink-0" />
-                  <span>Zero chargeback risk for seller</span>
+                  <span>Seller sees the payment is held</span>
                 </div>
               </div>
 
@@ -77,18 +77,18 @@ export default function LandingPage({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="label">[STEP 02]</span>
-                    <span className="label !opacity-100">Tracked Courier</span>
+                    <span className="label !opacity-100">Courier, park or in person</span>
                   </div>
                   <h3 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-                    Insured Dispatch
+                    Seller Sends It
                   </h3>
                   <p className="font-secondary text-sm text-ink/70 leading-relaxed">
-                    Seller ships via registered logistics partner (DHL, GIG, or Fez) with waybill verification and mandatory pre-shipment video proof.
+                    The seller sends it by courier with a tracking number, through a motor park driver, or hands it over in person, and records the details in your escrow room.
                   </p>
                 </div>
                 <div className="mt-8 pt-4 border-t border-ink-faint font-mono text-xs text-ink/75 flex items-center gap-2 font-semibold">
                   <Truck className="h-4 w-4 text-ink shrink-0" />
-                  <span>Waybill tracked end-to-end</span>
+                  <span>Delivery details in your escrow room</span>
                 </div>
               </div>
 
@@ -97,18 +97,18 @@ export default function LandingPage({
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="label">[STEP 03]</span>
-                    <span className="label !opacity-100 text-trust-strong">48-Hour SLA</span>
+                    <span className="label !opacity-100 text-trust-strong">48 hours to check</span>
                   </div>
                   <h3 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
                     Inspect &amp; Release
                   </h3>
                   <p className="font-secondary text-sm text-ink/70 leading-relaxed">
-                    Buyer receives the gadget and has 48 hours to verify screen, battery health, and iCloud status. Once approved, payout releases automatically.
+                    You get the gadget and have 48 hours to check the screen, battery health and that it isn&apos;t locked to someone else. Release the payment, or it&apos;s released when the 48 hours end.
                   </p>
                 </div>
                 <div className="mt-8 pt-4 border-t border-ink-faint font-mono text-xs text-trust-strong flex items-center gap-2 font-semibold">
                   <ShieldCheck className="h-4 w-4 text-trust shrink-0" />
-                  <span>Instant freeze if device fails audit</span>
+                  <span>Report a problem and the payment stays held</span>
                 </div>
               </div>
             </div>
@@ -131,7 +131,7 @@ export default function LandingPage({
                   CALCULATE YOUR PROTECTION FEE IN SECONDS.
                 </h3>
                 <p className="font-secondary text-sm sm:text-base text-ink/70 leading-relaxed">
-                  No hidden margins. Dynamic tiered pricing starting at 2.5% for high-value smartphones and laptops. Test real gadget values before you start a trade.
+                  The buyer pays the escrow fee: 5% up to ₦150,000, 2.5% up to ₦750,000 and 1.5% above. Sellers pay nothing. Try real prices before you start a trade.
                 </p>
               </div>
 

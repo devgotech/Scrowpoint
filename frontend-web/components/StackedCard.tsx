@@ -115,7 +115,7 @@ export function StackedCard({
       <div className="grid grid-cols-2 gap-2 pt-2 border-t border-ink/10 text-xs">
         <div>
           <span className="label block">
-            Locked in Vault
+            Held in escrow
           </span>
           <span className="font-mono text-sm font-bold text-ink flex items-center gap-1 mt-0.5">
             <Lock className="h-3 w-3 text-trust" />

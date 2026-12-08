@@ -43,8 +43,9 @@ func TestCreateOrderLocksListingAndCalculatesQuote(t *testing.T) {
 	if order.BuyerID != buyer.ID || order.ListingID != listing.ID || order.EscrowState != db.EscrowStateCreated {
 		t.Errorf("created order has incorrect relationships or state: %+v", order)
 	}
-	if order.PlatformFee != 5000 || order.TotalAmount != 205000 {
-		t.Errorf("order amounts = fee %.2f total %.2f, want 5000 and 205000", order.PlatformFee, order.TotalAmount)
+	// ₦200,000 + ₦5,000 escrow fee + ₦2,000 Paystack processing fee (capped).
+	if order.PlatformFee != 5000 || order.GatewayFee != 2000 || order.TotalAmount != 207000 {
+		t.Errorf("order amounts = fee %.2f processing %.2f total %.2f, want 5000, 2000 and 207000", order.PlatformFee, order.GatewayFee, order.TotalAmount)
 	}
 	if listing.Status != db.ListingLocked {
 		t.Errorf("listing status = %q, want locked", listing.Status)

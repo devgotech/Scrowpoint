@@ -1,6 +1,7 @@
 package emails
 
 import (
+	"strings"
 	"time"
 
 	"core-backend/internal/services"
@@ -31,6 +32,45 @@ func (e OrderPlaced) Build(links Links) (string, Content) {
 		Paragraphs: []string{"We've opened an escrow room for " + e.Order.itemOr("your order") + ". When you pay, the money is held by Scrowpoint, not the seller, and it's only released after you've received and inspected the gadget."},
 		Details:    e.Order.details(),
 		Action:     e.Order.room(links),
+	}
+}
+
+// OrderCancelled tells the seller an unpaid order was cancelled and their
+// listing is on sale again, and tells the buyer when their unpaid order lapsed
+// (a buyer who cancels it themselves isn't emailed).
+type OrderCancelled struct {
+	orders
+	UserName string
+	Role     Role
+	Order    Order
+	// Lapsed: nobody paid within 24 hours, so Scrowpoint cancelled it.
+	Lapsed bool
+}
+
+func (OrderCancelled) Name() string { return "order_cancelled" }
+
+func (e OrderCancelled) Build(links Links) (string, Content) {
+	if e.Role == Seller {
+		why := "The buyer cancelled order " + e.Order.ref() + " before paying."
+		if e.Lapsed {
+			why = "The buyer didn't pay for order " + e.Order.ref() + " within 24 hours, so we cancelled it."
+		}
+		return "Order " + e.Order.ref() + " was cancelled: your listing is back on sale", Content{
+			Preheader:  "No payment was made. Buyers can order " + e.Order.itemOr("your gadget") + " again.",
+			Heading:    "Your listing is back on sale",
+			Greeting:   greet(e.UserName),
+			Paragraphs: []string{why + " No money was paid, so there's nothing to ship.", e.Order.itemOr("Your gadget") + " is live on the marketplace again."},
+			Details:    e.Order.details(),
+			Action:     &Action{Label: "Go to my dashboard", URL: links.URL("/seller/dashboard")},
+		}
+	}
+	return "Your unpaid order " + e.Order.ref() + " was cancelled", Content{
+		Preheader:  "We didn't receive a payment within 24 hours. Nothing was charged.",
+		Heading:    "Your unpaid order was cancelled",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"We didn't receive a payment for " + e.Order.itemOr("your order") + " within 24 hours, so we cancelled the order and let the seller sell it again. Nothing was charged.", "If you still want it and it's available, you can start a new order from the listing."},
+		Details:    e.Order.details(),
+		Action:     &Action{Label: "Browse the marketplace", URL: links.URL("/marketplace")},
 	}
 }
 
@@ -96,22 +136,47 @@ type OrderShipped struct {
 	// IMEILast4 is the last 4 digits of the IMEI or serial the seller
 	// recorded when packing the device ("" when none was recorded).
 	IMEILast4 string
+	// Park delivery: where to collect it and who is carrying it. Empty for
+	// a courier.
+	DepartPark, ArrivalPark, DriverName, DriverPhone string
+	// InPerson is set when the seller handed it over in person.
+	InPerson bool
 }
 
 func (OrderShipped) Name() string { return "order_shipped" }
 
 func (e OrderShipped) Build(links Links) (string, Content) {
-	rows := append(e.Order.details(), Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
-	after := []string{"When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."}
+	rows := e.Order.details()
+	confirm := "When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."
+	subject, heading, preheader := "Your order "+e.Order.ref()+" has shipped", "Your gadget is on its way", "Tracking: "+e.Tracking+" with "+e.Courier+"."
+	paragraph := "The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."
+	switch {
+	case e.ArrivalPark != "":
+		rows = append(rows, Detail{Label: "From", Value: e.DepartPark}, Detail{Label: "Collect at", Value: e.ArrivalPark},
+			Detail{Label: "Driver", Value: e.DriverName}, Detail{Label: "Driver's phone", Value: e.DriverPhone})
+		if e.Tracking != "" {
+			rows = append(rows, Detail{Label: "Waybill", Value: e.Tracking})
+		}
+		confirm = "When you collect it, tap \"I've collected it\" in the escrow room. That starts your 48-hour inspection."
+		preheader = "Collect it at " + e.ArrivalPark + ". Driver: " + e.DriverName + "."
+		paragraph = "The seller has sent " + e.Order.itemOr("your order") + " through a park. Your payment stays in escrow until you've collected and checked it."
+	case e.InPerson:
+		subject, heading, preheader = "The seller says they've handed over order "+e.Order.ref(), "Did you get your gadget?", "Confirm in the escrow room once you have it."
+		paragraph = "The seller says they've handed " + e.Order.itemOr("your order") + " to you in person. Your payment stays in escrow."
+		confirm = "If you have it, confirm in the escrow room. That starts your 48-hour inspection. If you don't, report it there."
+	default:
+		rows = append(rows, Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
+	}
+	after := []string{confirm}
 	if e.IMEILast4 != "" {
 		rows = append(rows, Detail{Label: "IMEI or serial ends", Value: e.IMEILast4})
-		after = append([]string{"The seller photographed the device as they packed it. When it arrives, dial *#06# (or check the label) and make sure the IMEI or serial ends in " + e.IMEILast4 + "."}, after...)
+		after = append([]string{"The seller photographed the device as they packed it. When you get it, dial *#06# (or check the label) and make sure the IMEI or serial ends in " + e.IMEILast4 + "."}, after...)
 	}
-	return "Your order " + e.Order.ref() + " has shipped", Content{
-		Preheader:  "Tracking: " + e.Tracking + " with " + e.Courier + ".",
-		Heading:    "Your gadget is on its way",
+	return subject, Content{
+		Preheader:  preheader,
+		Heading:    heading,
 		Greeting:   greet(e.BuyerName),
-		Paragraphs: []string{"The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."},
+		Paragraphs: []string{paragraph},
 		Details:    rows,
 		Action:     e.Order.room(links),
 		After:      after,
@@ -180,13 +245,13 @@ func (OrderFundsReleased) Name() string { return "order_funds_released" }
 
 func (e OrderFundsReleased) Build(links Links) (string, Content) {
 	return "Funds released for order " + e.Order.ref(), Content{
-		Preheader:  e.Order.Amount + " is now in your Scrowpoint balance.",
+		Preheader:  e.Order.Amount + " is on its way to your bank account.",
 		Heading:    "Your funds are released",
 		Greeting:   greet(e.SellerName),
-		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to your Scrowpoint balance. You can withdraw it whenever you like."},
+		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to you. We send it to your payout bank account automatically, and email you when the transfer goes out."},
 		Details:    e.Order.details(),
-		Action:     &Action{Label: "Go to my wallet", URL: links.URL("/seller/wallet")},
-		Note:       "Withdrawals go to the bank account in your verified legal name.",
+		Action:     &Action{Label: "See my payouts", URL: links.URL("/seller/wallet")},
+		Note:       "Payouts go to the bank account in your verified legal name. If you haven't added one yet, add it so we can pay you.",
 	}
 }
 
@@ -195,16 +260,16 @@ type OrderReceipt struct {
 	orders
 	BuyerName string
 	Order     Order
-	Price      string
-	EscrowFee  string // the fee before any discount or credit
+	Price     string
+	EscrowFee string // the fee before any discount or credit
 	// Discount is the founding or friend discount (e.g. "₦1,500"), with
 	// DiscountLabel naming it; Credit is the fee credit used. Both optional.
 	Discount      string
 	DiscountLabel string
 	Credit        string
-	PaymentFee    string // optional: the card or transfer fee, when charged
-	Total      string
-	PaidAt     time.Time // optional
+	PaymentFee    string // optional: Paystack's processing fee, when charged
+	Total         string
+	PaidAt        time.Time // optional
 }
 
 func (OrderReceipt) Name() string { return "order_receipt" }
@@ -226,7 +291,7 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		rows = append(rows, Detail{Label: "Fee credit", Value: "−" + e.Credit})
 	}
 	if e.PaymentFee != "" {
-		rows = append(rows, Detail{Label: "Payment fee", Value: e.PaymentFee})
+		rows = append(rows, Detail{Label: "Payment processing (Paystack)", Value: e.PaymentFee})
 	}
 	rows = append(rows, Detail{Label: "Total paid", Value: e.Total})
 	if !e.PaidAt.IsZero() {
@@ -240,5 +305,37 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		Details:    rows,
 		Action:     e.Order.room(links),
 		Note:       "Keep this email for your records.",
+	}
+}
+
+// OrderMessage tells one side of a trade the other sent a chat message. It's
+// sent at most once every 30 minutes per order and person, so a conversation
+// doesn't become a stream of emails.
+type OrderMessage struct {
+	orders
+	UserName   string
+	SenderName string
+	Text       string
+	Order      Order
+}
+
+func (OrderMessage) Name() string { return "order_message" }
+
+func (e OrderMessage) Build(links Links) (string, Content) {
+	sender := strings.TrimSpace(e.SenderName)
+	if sender == "" {
+		sender = "The other side of your trade"
+	}
+	text := strings.TrimSpace(e.Text)
+	if r := []rune(text); len(r) > 280 {
+		text = string(r[:280]) + "…"
+	}
+	return sender + " sent you a message about order " + e.Order.ref(), Content{
+		Preheader:  text,
+		Heading:    "New message in your escrow room",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{sender + " wrote about " + e.Order.itemOr("your order") + ":", "“" + text + "”", "Reply in the escrow room. Keeping the conversation there keeps a record that protects you both."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
 	}
 }

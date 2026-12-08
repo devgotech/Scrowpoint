@@ -154,6 +154,8 @@ export interface AuthUserDTO {
   legalNameVerifiedAt?: string;
   /** Public merchant name shown on listings. */
   storeName?: string;
+  /** A preset icon ("/avatars/laptop.svg") or an uploaded profile photo. */
+  avatarUrl?: string;
 }
 
 export interface AuthResponseDTO {
@@ -263,6 +265,16 @@ export const authApi = {
       method: "POST",
       headers: { Authorization: `Bearer ${mfaToken}` },
       body: JSON.stringify({ code }),
+    }),
+
+  /**
+   * Saves the avatar: a preset icon path, the fileUrl of a photo uploaded with
+   * purpose "profile_photo", or "" to remove it.
+   */
+  updateAvatar: (avatarUrl: string) =>
+    apiFetch<AuthUserDTO>("/api/users/me/avatar", {
+      method: "PUT",
+      body: JSON.stringify({ avatarUrl }),
     }),
 
   /** Saves profile fields. The backend refuses name changes once verified. */
@@ -406,12 +418,56 @@ export interface BackendListingDTO {
   imeiVerified?: boolean;
   locationCity?: string;
   locationState?: string;
-  status: "draft" | "live" | "locked" | "sold" | "delisted" | string;
+  /** "locked": a buyer has an open order on it. "removed": the seller unpublished it. */
+  status: "draft" | "live" | "locked" | "sold" | "removed" | string;
   fulfillmentMethod?: string;
+  /** Delivery methods the seller accepts (empty on older listings: courier only). */
+  deliveryMethods?: DeliveryMethod[];
+  /** How the buyer pays for delivery; unset on older listings. */
+  deliveryFeeMode?: DeliveryFeeMode;
+  /** Delivery fees in naira when paid at checkout: within the seller's state, and to other states. */
+  deliveryFeeSameState?: number;
+  deliveryFeeOtherState?: number;
   media?: ListingMediaDTO[];
   seller?: PublicSellerDTO;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** "shipping" is a courier with tracking; "park" is a driver through a motor park. */
+export type DeliveryMethod = "shipping" | "park" | "local_handoff";
+/** "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park. */
+export type DeliveryFeeMode = "checkout" | "on_collection";
+
+export const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
+  shipping: "Courier",
+  park: "Park / driver",
+  local_handoff: "Meet in person",
+};
+
+/** The methods a listing accepts, falling back to its single older field. */
+export function listingDeliveryMethods(listing: Pick<BackendListingDTO, "deliveryMethods" | "fulfillmentMethod">): DeliveryMethod[] {
+  if (listing.deliveryMethods && listing.deliveryMethods.length > 0) return listing.deliveryMethods;
+  const single = listing.fulfillmentMethod as DeliveryMethod | undefined;
+  return single === "park" || single === "local_handoff" || single === "shipping" ? [single] : ["shipping"];
+}
+
+/** The 36 states and the FCT, for delivery fees. */
+export const NIGERIAN_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River",
+  "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano",
+  "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo",
+  "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+] as const;
+
+/** Matches the server's state comparison: case and a trailing "State" are ignored. */
+export function sameState(a?: string, b?: string): boolean {
+  const norm = (s?: string) => {
+    const v = (s ?? "").trim().toLowerCase().replace(/\s*state$/, "").trim();
+    return ["fct", "abuja", "federal capital territory", "fct abuja", "abuja fct"].includes(v) ? "fct" : v;
+  };
+  const na = norm(a);
+  return na !== "" && na === norm(b);
 }
 
 /** Fields a seller sets on their draft (`POST /api/listings/draft`). */
@@ -421,7 +477,7 @@ export interface ListingDraftInput {
   model?: string;
   storage?: string;
   color?: string;
-  condition?: "mint" | "good" | "fair";
+  condition?: "mint" | "good" | "fair" | "salvage";
   /** Asking price in naira. */
   price?: number;
   currency?: string;
@@ -430,6 +486,11 @@ export interface ListingDraftInput {
   imei?: string;
   locationCity?: string;
   locationState?: string;
+  deliveryMethods?: DeliveryMethod[];
+  deliveryFeeMode?: DeliveryFeeMode;
+  /** Naira, used when deliveryFeeMode is "checkout". */
+  deliveryFeeSameState?: number;
+  deliveryFeeOtherState?: number;
 }
 
 interface PaginatedDTO<T> {
@@ -440,31 +501,70 @@ interface PaginatedDTO<T> {
 }
 
 export const listingsApi = {
-  /** Live listings, newest first. */
+  /**
+   * Live listings, newest first, filtered on the server across every listing.
+   * `total` counts all matches, for paging. Prices are in naira.
+   */
   list: async (params?: {
     category?: string;
+    brand?: string;
     condition?: string;
     search?: string;
+    maxPrice?: number;
+    verifiedOnly?: boolean;
     page?: number;
     limit?: number;
   }) => {
     const qs = new URLSearchParams();
     if (params?.category && params.category !== "all") qs.set("category", params.category);
+    if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
-    if (params?.search) qs.set("search", params.search);
+    if (params?.search?.trim()) qs.set("search", params.search.trim());
+    if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
+    if (params?.verifiedOnly) qs.set("verified", "true");
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
     const result = await apiFetch<PaginatedDTO<BackendListingDTO>>(
       `/api/listings${query ? `?${query}` : ""}`
     );
-    return { ...result, data: result.data?.items ?? null };
+    // An empty marketplace is still a good answer: older servers send items: null for it.
+    return { ...result, data: result.ok ? (result.data?.items ?? []) : null, total: result.data?.total ?? 0 };
   },
 
   /** The signed-in seller's own listings. */
   mine: () => apiFetch<BackendListingDTO[]>("/api/listings/my-listings"),
 
   getById: (id: string) => apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}`),
+
+  /**
+   * Edit one of the seller's published listings. The device (brand, model,
+   * IMEI) and photos can't change; new orders use the new price and delivery.
+   */
+  update: (id: string, input: ListingDraftInput) =>
+    apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  /** Take a live listing off the marketplace; `relist` puts it back. */
+  unpublish: (id: string) =>
+    apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}/unpublish`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  relist: (id: string) =>
+    apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}/relist`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  /** Delete a listing for good. Not allowed while a buyer has an open order on it, or once sold. */
+  remove: (id: string) =>
+    apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 
   /** The seller's draft, created on first use; it keeps its photos between visits. */
   getDraft: () => apiFetch<BackendListingDTO>("/api/listings/draft"),
@@ -532,10 +632,19 @@ export interface BackendOrderDTO {
   inspection_expires_at?: string;
   created_at?: string;
   // Fields as the Go API sends them (camelCase).
+  listingId?: string;
   buyerId?: string;
+  /** The buyer's first name: all the seller is shown of them. */
+  buyerName?: string;
   escrowState?: string;
-  fulfillmentMethod?: "shipping" | "local_handoff";
+  fulfillmentMethod?: DeliveryMethod;
   itemPrice?: number;
+  /** Delivery fee paid at checkout and held in escrow (0 when paid on collection). */
+  deliveryFee?: number;
+  deliveryFeeMode?: DeliveryFeeMode;
+  deliveryState?: string;
+  /** Park delivery details: shown only to the buyer and seller. */
+  park?: ParkDeliveryDTO;
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
@@ -550,6 +659,12 @@ export interface BackendOrderDTO {
   deliveredAt?: string;
   inspectionExpiresAt?: string;
   completedAt?: string;
+  createdAt?: string;
+  /** Set when an unpaid order was cancelled: "buyer_cancelled" or "payment_window_expired". */
+  cancelledAt?: string;
+  cancelReason?: "buyer_cancelled" | "payment_window_expired";
+  /** What the buyer is being refunded, e.g. a charge that arrived after cancelling. */
+  buyerRefundAmount?: number;
   /** When the seller marked it shipped, with photos of it packed. */
   shippedAt?: string;
   packingPhotoKeys?: string[];
@@ -567,6 +682,13 @@ export interface BackendOrderDTO {
     media?: { mediaUrl: string; mediaType?: string }[];
     seller?: { displayName?: string };
   };
+}
+
+export interface ParkDeliveryDTO {
+  departPark: string;
+  arrivalPark: string;
+  driverName: string;
+  driverPhone: string;
 }
 
 /** A shipping-proof photo with a short-lived link to view it. */
@@ -610,7 +732,23 @@ export interface DeviceCheckDTO {
     returnShippedAt?: string;
     returnCheck?: ReturnCheckDTO;
     mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+    /** What the buyer wrote when opening the dispute. */
+    buyerNotes?: string;
+    /** Set when the seller let the 24 hours pass and a mediator took over. */
+    sellerResponseMissedAt?: string;
   };
+  /** What the buyer and seller added to the dispute, oldest first. */
+  evidence?: DisputeEvidenceItemDTO[];
+}
+
+/** A piece of dispute evidence, with a 5-minute link to it. */
+export interface DisputeEvidenceItemDTO {
+  party: "buyer" | "seller" | "";
+  evidenceType: "photo" | "video" | "tracking";
+  description?: string;
+  createdAt: string;
+  /** Empty when storage couldn't be reached. */
+  url?: string;
 }
 
 /** Limits enforced by POST /api/orders/{id}/ship. */
@@ -634,6 +772,10 @@ export type FeeDiscountKind = "founding" | "referral";
 /** What a buyer pays, in naira (GET /api/orders/{listingId or orderId}/quote). */
 export interface EscrowQuoteDTO {
   itemPrice: number;
+  /** Paid at checkout and held in escrow; 0 when paid on collection, in person, or the buyer's state isn't known yet. */
+  deliveryFee: number;
+  deliveryFeeMode?: DeliveryFeeMode;
+  fulfillmentMethod?: DeliveryMethod;
   feeTierRate: number;
   /** The escrow fee after any discount and fee credit. */
   platformFee: number;
@@ -648,20 +790,33 @@ export interface EscrowQuoteDTO {
 
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
-  quote: (listingOrOrderId: string) =>
-    apiFetch<EscrowQuoteDTO>(`/api/orders/${encodeURIComponent(listingOrOrderId)}/quote`, { cache: "no-store" }),
+  quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
+    const params = new URLSearchParams();
+    if (delivery?.method) params.set("delivery", delivery.method);
+    if (delivery?.state) params.set("state", delivery.state);
+    const qs = params.toString();
+    return apiFetch<EscrowQuoteDTO>(
+      `/api/orders/${encodeURIComponent(listingOrOrderId)}/quote${qs ? `?${qs}` : ""}`,
+      { cache: "no-store" }
+    );
+  },
 
   create: (payload: {
     listingId: string;
-    fulfillmentMethod: "shipping" | "local_handoff";
+    fulfillmentMethod: DeliveryMethod;
+    /** The buyer's state, when the delivery fee depends on it. */
+    deliveryState?: string;
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  list: (role?: "buyer" | "seller") =>
-    apiFetch<BackendOrderDTO[]>(`/api/orders${role ? `?role=${role}` : ""}`),
+  /** GET /api/orders: one page of the user's orders, newest first. */
+  list: (role?: "buyer" | "seller", limit = 50) =>
+    apiFetch<{ items: BackendOrderDTO[] | null; total: number; page: number; limit: number }>(
+      `/api/orders?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(limit) })}`
+    ),
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 
@@ -672,7 +827,15 @@ export const ordersApi = {
    */
   ship: (
     id: string,
-    payload: { carrier: string; trackingNumber: string; packingPhotoKeys: string[]; imeiLast4: string }
+    payload: {
+      /** Courier name and tracking number: required for courier delivery, optional otherwise (a waybill number for a park). */
+      carrier: string;
+      trackingNumber: string;
+      packingPhotoKeys: string[];
+      imeiLast4: string;
+      /** Required for park delivery. */
+      park?: ParkDeliveryDTO;
+    }
   ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",
@@ -691,10 +854,14 @@ export const ordersApi = {
       method: "POST",
     }),
 
-  cancel: (id: string, reason?: string) =>
+  /**
+   * Buyer only: cancel an order that hasn't been paid; its listing goes back
+   * on sale. 409 when Paystack says it was paid after all (the order is then
+   * funded) or it has already ended; 502 when Paystack couldn't be asked.
+   */
+  cancel: (id: string) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
-      body: JSON.stringify({ reason: reason || "Buyer requested cancellation" }),
     }),
 
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
@@ -857,8 +1024,15 @@ export const disputesApi = {
       method: "POST",
     }),
 
-  /** Seller only: accept a return ("accept_fault") or contest the claim. */
-  respond: (id: string, payload: { decision: "accept_fault" | "contest"; notes: string }) =>
+  /**
+   * Seller only: accept a return ("accept_fault") or contest the claim.
+   * Contesting needs a reason (10+ characters). photoKeys are the seller's
+   * own photos, uploaded with purpose "shipping_proof".
+   */
+  respond: (
+    id: string,
+    payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
+  ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -892,6 +1066,18 @@ export const disputesApi = {
 // ============================================================================
 // 7. ADMIN COMMAND CENTER API
 // ============================================================================
+/** One staff queue: how many items and a stamp that changes with it. */
+export interface QueueStateDTO {
+  count: number;
+  stamp: string;
+}
+
+/** GET /api/admin/queue-state. `version` changes whenever any queue does. */
+export interface AdminQueueStateDTO {
+  version: string;
+  queues: Partial<Record<string, QueueStateDTO>>;
+}
+
 export interface AdminSummaryDTO {
   total_escrow_locked_kobo: number;
   active_orders_count: number;
@@ -905,6 +1091,8 @@ export interface AdminDisputeEvidenceDTO {
   id: string;
   disputeId: string;
   submittedBy: string;
+  /** Which side sent it: "buyer", "seller", or "" for staff. */
+  party?: "buyer" | "seller" | "";
   evidenceType: "photo" | "video" | "tracking";
   mediaUrl: string;
   downloadUrl: string;
@@ -918,9 +1106,68 @@ export interface AdminDisputeEvidenceResponseDTO {
   issueType: string;
   evidence: AdminDisputeEvidenceDTO[];
   sellerResponseNotes?: string;
+  /** The buyer's complaint until a ruling, then the mediator's reason for it. */
   mediatorNotes?: string;
+  /** What the buyer wrote when opening the dispute (disputes opened since this was added). */
+  buyerNotes?: string;
   /** IMEI or serial at listing, packing and return, with photos. */
   deviceCheck?: DeviceCheckDTO;
+  /** The trade behind the dispute. Missing only if the order can't be found. */
+  case?: AdminDisputeCaseDTO;
+}
+
+/** One message in an order's trade chat, as the API stores it. */
+export interface OrderChatMessageDTO {
+  id: string;
+  senderId?: string;
+  /** "buyer", "seller" or "admin"; milestones come from the system. */
+  sender: string;
+  senderName: string;
+  text: string;
+  attachmentUrl?: string;
+  attachmentCaption?: string;
+  /** Contact details were hidden from this message. */
+  sanitized: boolean;
+  sanitizedReason?: string;
+  isMilestone: boolean;
+  milestoneTitle?: string;
+  milestoneDescription?: string;
+  createdAt: string;
+}
+
+export interface DisputeTimelineItemDTO {
+  timestamp: string;
+  actor: string;
+  action: string;
+  description: string;
+}
+
+/** What a mediator sees about the trade behind a dispute. */
+export interface AdminDisputeCaseDTO {
+  status: "open" | "evidence_collection" | "seller_review" | "admin_mediation" | "resolved" | "appealed";
+  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  assignedAdminId?: string;
+  openedAt: string;
+  evidenceDeadline?: string;
+  sellerResponseDeadline?: string;
+  returnDeadline?: string;
+  returnStage?: string;
+  /** "Apple iPhone 13 Pro 256GB". */
+  gadget: string;
+  escrowState: string;
+  currency: string;
+  itemPrice: number;
+  /** Delivery fee paid at checkout, held with the item. */
+  deliveryFee: number;
+  /** Escrow and payment processing fees the buyer paid. */
+  fees: number;
+  totalAmount: number;
+  /** The buyer's first name. */
+  buyerName: string;
+  /** The seller's store name, or first name. */
+  sellerName: string;
+  timeline: DisputeTimelineItemDTO[];
+  chat: OrderChatMessageDTO[];
 }
 
 /** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */
@@ -999,6 +1246,16 @@ export interface PendingKYCReviewDTO {
 
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
+
+  /**
+   * Cheap "did any queue change?" check. Pass the last version: when nothing
+   * changed the server answers 304 with no body (status 304, ok false).
+   */
+  queueState: (version?: string) =>
+    apiFetch<AdminQueueStateDTO>("/api/admin/queue-state", {
+      cache: "no-store",
+      headers: version ? { "If-None-Match": `"${version}"` } : undefined,
+    }),
 
   /** Admins see every case; mediators only the cases assigned to them. */
   listDisputes: () =>
@@ -1132,6 +1389,15 @@ export const adminApi = {
 // ACCOUNT SECURITY: two-factor sign-in, inactivity lock, email change
 // ============================================================================
 export const securityApi = {
+  /**
+   * Needs the current password. Signs out every other device and emails the
+   * account. New password: 8+ characters (12+ for staff), at most 72.
+   */
+  changePassword: (oldPassword: string, newPassword: string) =>
+    apiFetch<{ message: string }>("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({ oldPassword, newPassword }),
+    }),
   beginTwoFactorSetup: () =>
     apiFetch<{ secret: string; otpauthUrl: string }>("/api/auth/2fa/setup", { method: "POST" }),
   enableTwoFactor: (code: string) =>
@@ -1178,14 +1444,51 @@ export interface PayoutAccountDTO {
   nameMatchStatus?: string;
   nameMatchNote?: string;
   resolvedBy?: string;
+  /** personal (in the seller's own name) or business (their verified business). */
+  accountType?: PayoutAccountType;
   isDefault: boolean;
   createdAt: string;
 }
 
+export type PayoutAccountType = "personal" | "business";
+
+/** CAC business types: business name, limited company, incorporated trustees. */
+export type BusinessType = "bn" | "co" | "it";
+
+/** A seller's CAC-registered business, checked so payouts can go to its account. */
+export interface BusinessVerificationDTO {
+  id: string;
+  userId: string;
+  businessType: BusinessType;
+  registrationNumber: string;
+  /** CAC's registered name when checked automatically, otherwise as entered. */
+  businessName: string;
+  /** verified | review | rejected */
+  status: "verified" | "review" | "rejected";
+  /** smile_id | admin | test */
+  source?: string;
+  people?: string[];
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export const payoutAccountsApi = {
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
-  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
+  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean; accountType?: PayoutAccountType }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Preview the bank's account name and whether it matches the seller (or their business). */
+  resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>
+    apiFetch<{ accountName: string; kycNameMatch: boolean; businessNameMatch: boolean }>(
+      "/api/payments/paystack/resolve-account",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  business: () => apiFetch<{ business: BusinessVerificationDTO | null }>("/api/users/me/business"),
+  verifyBusiness: (payload: { businessType: BusinessType; registrationNumber: string; businessName: string }) =>
+    apiFetch<{ business: BusinessVerificationDTO }>("/api/users/me/business", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1209,6 +1512,13 @@ export interface AdminIdentityLookupDTO {
 
 export interface PayoutAccountReviewDTO {
   account: PayoutAccountDTO & { userId: string };
+  userEmail: string;
+  legalName: string;
+  business?: BusinessVerificationDTO;
+}
+
+export interface BusinessReviewDTO {
+  business: BusinessVerificationDTO;
   userEmail: string;
   legalName: string;
 }
@@ -1274,6 +1584,12 @@ export const adminIdentityApi = {
       method: "POST",
       body: JSON.stringify({ approve, reason }),
     }),
+  businessReviews: () => apiFetch<BusinessReviewDTO[]>("/api/admin/business-verifications/review"),
+  reviewBusiness: (id: string, approve: boolean, reason: string, businessName?: string) =>
+    apiFetch<BusinessVerificationDTO>(`/api/admin/business-verifications/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, reason, businessName }),
+    }),
 };
 
 // ============================================================================
@@ -1299,10 +1615,27 @@ export interface ActivityNotificationDTO {
   message: string;
   isRead: boolean;
   createdAt: string;
+  /** What it's about, e.g. "order_message", "identity_approved". */
+  triggerEvent?: string;
+  /** Extra details as base64-encoded JSON (Go []byte); see notificationLink. */
+  data?: string;
+}
+
+/** The page a notification points to (its data.link), if it's one of ours. */
+export function notificationLink(n: Pick<ActivityNotificationDTO, "data">): string | undefined {
+  if (!n.data) return undefined;
+  try {
+    const decoded = JSON.parse(atob(n.data)) as { link?: unknown };
+    const link = typeof decoded.link === "string" ? decoded.link : "";
+    return link.startsWith("/") && !link.startsWith("//") ? link : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Escrow states where a trade is still open (money held or awaited). */
 export const OPEN_ESCROW_STATES = [
+  "created",
   "pending_payment",
   "funds_held",
   "in_transit",
@@ -1316,6 +1649,9 @@ export const activityApi = {
       `/api/orders?role=${role}&limit=50`
     ),
   notifications: () => apiFetch<ActivityNotificationDTO[] | null>("/api/notifications"),
+  markNotificationRead: (id: string) =>
+    apiFetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PUT" }),
+  markAllNotificationsRead: () => apiFetch("/api/notifications/mark-all-read", { method: "PUT" }),
 };
 
 // ---------------------------------------------------------------------------

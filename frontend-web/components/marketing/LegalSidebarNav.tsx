@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 export interface LegalDocumentLink {
   slug: string;
   title: string;
-  category: "Trust Shield" | "Financial Custody" | "Policies";
+  category: "Buyers & sellers" | "Payments" | "Policies";
   icon: React.ComponentType<{ className?: string }>;
   badge?: string;
 }
@@ -28,59 +28,58 @@ export interface LegalDocumentLink {
 export const LEGAL_DOCUMENTS: LegalDocumentLink[] = [
   {
     slug: "buyer-protection",
-    title: "Buyer Protection Policy",
-    category: "Trust Shield",
+    title: "Buyer Protection",
+    category: "Buyers & sellers",
     icon: ShieldCheck,
-    badge: "48h SLA",
+    badge: "48h check",
   },
   {
     slug: "seller-guarantee",
-    title: "Seller Payout Guarantee",
-    category: "Trust Shield",
+    title: "Getting Paid as a Seller",
+    category: "Buyers & sellers",
     icon: Lock,
-    badge: "Anti-Fraud",
   },
   {
     slug: "dispute-resolution",
-    title: "Dispute Arbitration Rules",
-    category: "Trust Shield",
+    title: "Dispute Rules",
+    category: "Buyers & sellers",
     icon: Scale,
   },
   {
     slug: "escrow-agreement",
-    title: "Custodial Escrow Agreement",
-    category: "Financial Custody",
+    title: "How Payments Are Held",
+    category: "Payments",
     icon: FileText,
     badge: "Paystack",
   },
   {
     slug: "escrow-rules",
-    title: "48-Hour Inspection Protocol",
-    category: "Financial Custody",
+    title: "Checking Your Gadget",
+    category: "Payments",
     icon: BookOpen,
   },
   {
     slug: "kyc-policy",
-    title: "Biometric Identity (KYC)",
+    title: "Identity Verification",
     category: "Policies",
     icon: UserCheck,
-    badge: "SmileID",
+    badge: "Smile ID",
   },
   {
     slug: "prohibited-items",
-    title: "Blacklisted & Stolen Devices",
+    title: "What You Can't Sell",
     category: "Policies",
     icon: ShieldAlert,
   },
   {
     slug: "privacy",
-    title: "Data Masking & Privacy",
+    title: "Privacy Policy",
     category: "Policies",
     icon: Shield,
   },
   {
     slug: "terms",
-    title: "General Terms of Service",
+    title: "Terms of Service",
     category: "Policies",
     icon: FileText,
   },

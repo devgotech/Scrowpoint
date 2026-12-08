@@ -1,19 +1,23 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Search, ShieldCheck, Landmark, LifeBuoy } from "lucide-react";
+import { Briefcase, Search, ShieldCheck, Landmark, LifeBuoy } from "lucide-react";
 import {
   adminIdentityApi,
   type AccountRecoveryReviewDTO,
   type AdminIdentityLookupDTO,
+  type BusinessReviewDTO,
   type PayoutAccountReviewDTO,
 } from "@/lib/api";
 
 /**
  * Admin: identity lookup with re-verification, lost-authenticator account
- * recovery requests, and the queue of payout bank accounts whose name didn't
- * match the owner's verified legal name.
+ * recovery requests, businesses that couldn't be checked with CAC
+ * automatically, and the queue of payout bank accounts whose name didn't
+ * match the owner's verified legal name (or verified business).
  */
+
+const BUSINESS_PREFIX: Record<string, string> = { bn: "BN", co: "RC", it: "IT" };
 
 const field = "h-10 px-3 border border-ink/15 bg-surface text-xs text-ink focus:border-ink outline-none rounded-ui";
 const pill = "h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-40";
@@ -36,7 +40,14 @@ function historyNote(metadata?: string): string {
   }
 }
 
-export function AdminIdentityPanel() {
+export interface AdminIdentityPanelProps {
+  /** Bump to reload the review lists (live dashboard updates). */
+  refreshKey?: number;
+  /** Called after the admin decides a review, so the page can note it. */
+  onChanged?: () => void;
+}
+
+export function AdminIdentityPanel({ refreshKey = 0, onChanged }: AdminIdentityPanelProps = {}) {
   const [email, setEmail] = useState("");
   const [result, setResult] = useState<AdminIdentityLookupDTO | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -48,16 +59,23 @@ export function AdminIdentityPanel() {
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [businesses, setBusinesses] = useState<BusinessReviewDTO[]>([]);
+  const [businessNotes, setBusinessNotes] = useState<Record<string, string>>({});
+  const [businessNames, setBusinessNames] = useState<Record<string, string>>({});
+  const [businessError, setBusinessError] = useState<string | null>(null);
+
   const [recoveries, setRecoveries] = useState<AccountRecoveryReviewDTO[]>([]);
   const [recoveryNotes, setRecoveryNotes] = useState<Record<string, string>>({});
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
 
   const loadReviews = useCallback(async () => {
-    const [payouts, recovery] = await Promise.all([
+    const [payouts, recovery, biz] = await Promise.all([
       adminIdentityApi.payoutReviews(),
       adminIdentityApi.recoveryRequests(),
+      adminIdentityApi.businessReviews(),
     ]);
     if (payouts.ok && Array.isArray(payouts.data)) setReviews(payouts.data);
+    if (biz.ok && Array.isArray(biz.data)) setBusinesses(biz.data);
     if (recovery.ok && Array.isArray(recovery.data)) setRecoveries(recovery.data);
   }, []);
 
@@ -76,12 +94,13 @@ export function AdminIdentityPanel() {
         : "Declined. Two-step sign-in stays on and the user was emailed."
     );
     await loadReviews();
+    onChanged?.();
   };
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadReviews(), 0);
     return () => window.clearTimeout(t);
-  }, [loadReviews]);
+  }, [loadReviews, refreshKey]);
 
   const lookup = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -122,6 +141,23 @@ export function AdminIdentityPanel() {
       return;
     }
     await loadReviews();
+    onChanged?.();
+  };
+
+  const decideBusiness = async (id: string, approve: boolean) => {
+    setBusinessError(null);
+    const res = await adminIdentityApi.reviewBusiness(
+      id,
+      approve,
+      (businessNotes[id] || "").trim(),
+      (businessNames[id] || "").trim() || undefined
+    );
+    if (!res.ok) {
+      setBusinessError(res.error || "Couldn't save the decision.");
+      return;
+    }
+    await loadReviews();
+    onChanged?.();
   };
 
   const user = result?.user;
@@ -193,6 +229,7 @@ export function AdminIdentityPanel() {
                   {result.payoutAccounts.map((a) => (
                     <li key={a.id}>
                       <span className="font-mono font-bold">{a.maskedDetails}</span> · {a.accountName} ·{" "}
+                      {a.accountType === "business" ? "business · " : ""}
                       <span className="font-semibold">{a.nameMatchStatus}</span>
                     </li>
                   ))}
@@ -297,6 +334,84 @@ export function AdminIdentityPanel() {
         {recoveryMessage && <p className="text-sm text-ink/80">{recoveryMessage}</p>}
       </div>
 
+      {/* Businesses that couldn't be checked with CAC automatically */}
+      <div className="space-y-3 border-t border-ink-faint pt-6">
+        <div className="flex items-center gap-2">
+          <Briefcase className="h-4 w-4 text-ink" />
+          <h2 className="font-primary text-base font-bold text-ink">
+            Businesses awaiting review <span className="text-ink/50">({businesses.length})</span>
+          </h2>
+        </div>
+        <p className="text-xs text-ink/60">
+          Look the number up on the CAC public search (search.cac.gov.ng). Approve only if the business is active and
+          the seller&apos;s verified name is its proprietor, a director or a trustee. Correct the name to CAC&apos;s if it
+          differs: business bank accounts are matched against it.
+        </p>
+        {businesses.length === 0 ? (
+          <p className="text-xs text-ink/60">Nothing to review.</p>
+        ) : (
+          <ul className="space-y-3">
+            {businesses.map(({ business: b, userEmail, legalName }) => (
+              <li key={b.id} className="border border-ink-faint p-4 space-y-2 rounded-card">
+                <div className="text-xs grid grid-cols-1 sm:grid-cols-2 gap-1">
+                  <span><span className="text-ink/55">User:</span> {userEmail}</span>
+                  <span><span className="text-ink/55">Verified name:</span> <strong>{legalName}</strong></span>
+                  <span><span className="text-ink/55">Business:</span> <strong>{b.businessName}</strong></span>
+                  <span>
+                    <span className="text-ink/55">CAC number:</span>{" "}
+                    <span className="font-mono">{BUSINESS_PREFIX[b.businessType] ?? ""} {b.registrationNumber}</span>
+                  </span>
+                  {b.people && b.people.length > 0 && (
+                    <span className="sm:col-span-2">
+                      <span className="text-ink/55">CAC lists:</span> {b.people.join(", ")}
+                    </span>
+                  )}
+                  <span><span className="text-ink/55">Submitted:</span> {fmtDate(b.createdAt)}</span>
+                </div>
+                {b.note && (
+                  <p className="text-xs bg-paper border border-ink-faint p-2.5 rounded-card">
+                    <span className="text-ink/55">Why it&apos;s here:</span> {b.note}
+                  </p>
+                )}
+                <input
+                  value={businessNames[b.id] ?? ""}
+                  onChange={(e) => setBusinessNames((prev) => ({ ...prev, [b.id]: e.target.value }))}
+                  placeholder={`Registered name on CAC, if not "${b.businessName}"`}
+                  aria-label="Registered business name"
+                  className={`${field} w-full`}
+                />
+                <input
+                  value={businessNotes[b.id] || ""}
+                  onChange={(e) => setBusinessNotes((prev) => ({ ...prev, [b.id]: e.target.value }))}
+                  placeholder="Reason (e.g. CAC search shows them as proprietor, status active)"
+                  aria-label="Business review reason"
+                  className={`${field} w-full`}
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={(businessNotes[b.id] || "").trim().length < 5}
+                    onClick={() => void decideBusiness(b.id, true)}
+                    className={`${pill} bg-ink text-white`}
+                  >
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    disabled={(businessNotes[b.id] || "").trim().length < 5}
+                    onClick={() => void decideBusiness(b.id, false)}
+                    className={`${pill} border border-state-error-strong text-state-error-strong`}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {businessError && <p className="text-sm text-state-error-strong">{businessError}</p>}
+      </div>
+
       {/* Payout account review */}
       <div className="space-y-3 border-t border-ink-faint pt-6">
         <div className="flex items-center gap-2">
@@ -316,6 +431,16 @@ export function AdminIdentityPanel() {
                   <span><span className="text-ink/55">Verified name:</span> <strong>{r.legalName}</strong></span>
                   <span><span className="text-ink/55">Account:</span> {r.account.maskedDetails}</span>
                   <span><span className="text-ink/55">Bank&apos;s account name:</span> <strong>{r.account.accountName}</strong></span>
+                  <span>
+                    <span className="text-ink/55">Type:</span>{" "}
+                    {r.account.accountType === "business" ? "Business" : "Personal"}
+                  </span>
+                  {r.business && (
+                    <span>
+                      <span className="text-ink/55">Their business:</span> <strong>{r.business.businessName}</strong> (
+                      {r.business.status})
+                    </span>
+                  )}
                 </div>
                 <input
                   value={reviewReasons[r.account.id] || ""}

@@ -27,10 +27,13 @@ type Router struct {
 	waitlistHandler     *handlers.WaitlistHandler
 	supportHandler      *handlers.SupportHandler
 	identityAdmin       *handlers.AdminIdentityHandler
+	queueState          *handlers.AdminQueueStateHandler
 	mediaHandler        *handlers.MediaHandler
-	staffHandler        *handlers.StaffHandler
-	rewardsHandler      *handlers.RewardsHandler
-	jwtMw               *middleware.AuthMiddleware
+	// healthDetails adds to /health, such as how saving is going.
+	healthDetails  func() map[string]interface{}
+	staffHandler   *handlers.StaffHandler
+	rewardsHandler *handlers.RewardsHandler
+	jwtMw          *middleware.AuthMiddleware
 }
 
 func NewRouter(
@@ -72,6 +75,11 @@ func NewRouter(
 }
 
 // SetStaffHandler enables the admin-only staff management routes.
+// SetHealthDetails adds the returned fields to /health.
+func (rt *Router) SetHealthDetails(details func() map[string]interface{}) {
+	rt.healthDetails = details
+}
+
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
 	rt.staffHandler = h
 }
@@ -94,6 +102,12 @@ func (rt *Router) RegisterRewards(h *handlers.RewardsHandler) {
 
 func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
 	rt.identityAdmin = h
+}
+
+// RegisterQueueState adds the cheap "did any staff queue change?" check the
+// admin dashboard uses to update without reloading.
+func (rt *Router) RegisterQueueState(h *handlers.AdminQueueStateHandler) {
+	rt.queueState = h
 }
 
 func (rt *Router) RegisterExtendedHandlers(
@@ -178,7 +192,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			paystackMode = "configured"
 		}
 
-		handlers.JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		health := map[string]interface{}{
 			"status":  "healthy",
 			"service": "scrowpoint-core-backend",
 			"version": "1.0.0",
@@ -186,7 +200,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"configured": paystackSecret != "" && paystackMode != "mock",
 				"mode":       paystackMode,
 			},
-		})
+		}
+		if rt.healthDetails != nil {
+			for key, value := range rt.healthDetails() {
+				health[key] = value
+			}
+		}
+		// Always 200: a failing probe gets the server restarted, losing
+		// unsaved state. Monitoring reads the details instead.
+		handlers.JSONSuccess(w, http.StatusOK, health)
 		return
 	}
 
@@ -383,7 +405,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/verify-email":
 			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
-			rt.authHandler.ChangePassword(w, r, userID)
+			rt.authHandler.ChangePassword(w, r, userID, claims.SessionID)
 		case path == "/api/auth/login/2fa":
 			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
 		case path == "/api/auth/recovery":
@@ -406,6 +428,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.ConfirmEmailChange(w, r, userID)
 		case path == "/api/users/me/payout-accounts":
 			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+		case path == "/api/users/me/business":
+			rt.paymentHandler.Business(w, r, userID)
 		case path == "/api/auth/link/google":
 			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
@@ -469,9 +493,13 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				rt.listingHandler.HandleSaveListing(w, r, userID)
 			}
+		case len(parts) == 4 && parts[1] == "listings" && (parts[3] == "unpublish" || parts[3] == "relist"):
+			rt.listingHandler.HandleListingVisibility(w, r, userID)
 		case len(parts) == 3 && parts[1] == "listings" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 			rt.listingHandler.HandleSingleListing(w, r, userID)
 
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "cancel":
+			rt.paymentHandler.CancelOrder(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
@@ -558,6 +586,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, false)
 				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "reactivate":
 					rt.staffHandler.SetActive(w, r, userID, true)
+				case rt.queueState != nil && path == "/api/admin/queue-state":
+					rt.queueState.Get(w, r, userID, claims.Role, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
 				case path == "/api/admin/support/tickets":
@@ -596,6 +626,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.PayoutReviews(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
 					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/business-verifications/review" && r.Method == http.MethodGet:
+					rt.identityAdmin.BusinessReviews(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "business-verifications" && parts[4] == "review":
+					rt.identityAdmin.ReviewBusiness(w, r, userID)
 				case rt.identityAdmin != nil && path == "/api/admin/email-stats" && r.Method == http.MethodGet:
 					rt.identityAdmin.EmailStats(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
@@ -666,6 +700,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
 		return middleware.PermSupport
 	case path == "/api/admin/disputes" && method == http.MethodGet,
+		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost:

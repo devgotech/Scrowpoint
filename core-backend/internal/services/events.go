@@ -21,6 +21,8 @@ const (
 	EventOrderInspectionEnding EventKind = "order_inspection_ending" // 12 hours or less of inspection left
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
+	EventOrderCancelled        EventKind = "order_cancelled"         // an unpaid order was cancelled; its listing is on sale again
+	EventOrderMessage          EventKind = "order_message"           // a trade chat message for UserID, from SenderName
 	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
 	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
 	EventPayoutFailed          EventKind = "payout_failed"           // the bank didn't accept an order's payout
@@ -34,6 +36,11 @@ const (
 	EventIdentityApproved  EventKind = "identity_approved"  // verified
 	EventIdentityRejected  EventKind = "identity_rejected"  // failed; the user can try again
 	EventIdentityReverify  EventKind = "identity_reverify"  // an admin asked the user to verify again
+
+	// Disputes. Each goes to one side of the order (UserID); Reason is the
+	// reported issue and ExpiresAt the seller's response deadline.
+	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
+	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
 
 	// EventReferralRewarded: a referred friend's first purchase completed and
 	// earned UserID fee credit.
@@ -58,6 +65,10 @@ type Event struct {
 	FriendName string
 	Amount     float64
 	ExpiresAt  *time.Time
+	// EventOrderMessage: who sent it (first name) and its text, with contact
+	// details already hidden.
+	SenderName string
+	Text       string
 }
 
 // IsIdentity reports whether ev is about an identity check.

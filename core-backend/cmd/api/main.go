@@ -122,6 +122,7 @@ func main() {
 	orderService.SetEvents(events)
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
+	paymentService.SetSmileID(smileClient)
 	kycService.SetEvents(events)
 	rewardService.SetEvents(events)
 	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).
@@ -143,6 +144,14 @@ func main() {
 		Waitlist:      waitlistService,
 		Support:       supportService,
 	}
+	// Take over saving before loading: from here on, saves from an older
+	// server (still running during a deploy) are refused, so everything it
+	// saved is in what this one loads and nothing it saves later overwrites ours.
+	generation, err := postgres.ClaimWriter(context.Background())
+	if err != nil {
+		log.Fatalf("[FATAL] PostgreSQL application state claim failed: %v", err)
+	}
+	log.Printf("[PERSIST] Saving application state as writer #%d", generation)
 	states, err := postgres.LoadServiceStates(context.Background())
 	if err != nil {
 		log.Fatalf("[FATAL] PostgreSQL application state load failed: %v", err)
@@ -150,10 +159,17 @@ func main() {
 	if err := persistentServices.Restore(states); err != nil {
 		log.Fatalf("[FATAL] PostgreSQL application state restore failed: %v", err)
 	}
-	persistState := services.NewStatePersistFunc(postgres, persistentServices)
+	saveMonitor := services.NewSaveMonitor()
+	persistState := saveMonitor.Wrap(services.NewStatePersistFunc(postgres, persistentServices))
+	// Refunds and payouts are saved before they go to Paystack, so a restart
+	// can never send the same money twice.
+	paymentService.SetCheckpoint(persistState)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Once a newer server has taken over, stop the background jobs (money
+	// included); requests are turned away until Render stops this server.
+	saveMonitor.OnReplaced(cancel)
 
 	// Development may seed a demo admin; production uses an explicit one-time secret bootstrap.
 	if env == "development" && os.Getenv("SEED_DEV_ADMIN") != "false" {
@@ -267,9 +283,13 @@ func main() {
 	router.RegisterIdentityAdmin(handlers.NewAdminIdentityHandler(authService, kycService, paymentService).
 		WithEmail(authHandler.DeliverEmail).
 		WithEmailLog(emailLog))
+	router.RegisterQueueState(handlers.NewAdminQueueStateHandler(disputeService, kycService, supportService, paymentService, authService))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
-	persistingRouter := services.PersistingHandler(router, persistState)
+	router.SetHealthDetails(func() map[string]interface{} {
+		return map[string]interface{}{"persistence": saveMonitor.Status()}
+	})
+	persistingRouter := saveMonitor.Guard(services.PersistingHandler(router, persistState))
 
 	cronInterval := 30 * time.Second
 	escrowWorker := workers.NewEscrowWorker(
@@ -281,6 +301,7 @@ func main() {
 	)
 	escrowWorker.SetPersistenceHook(persistState)
 	escrowWorker.Start(ctx)
+	saveMonitor.OnReplaced(escrowWorker.Stop)
 
 	// Fallback for Smile ID results whose callback never arrived: ask Smile ID
 	// directly for submitted jobs still waiting after a couple of minutes.
@@ -290,6 +311,8 @@ func main() {
 	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
 	// Pays sellers and refunds buyers through Paystack for settled orders.
 	go paymentService.RunMoneySweeper(ctx, 30*time.Second, persistState)
+	// Sends a dispute to a mediator once the seller's 24 hours to respond run out.
+	go disputeService.RunDisputeSweeper(ctx, time.Minute, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
 	srv := &http.Server{

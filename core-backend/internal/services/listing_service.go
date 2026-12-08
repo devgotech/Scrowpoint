@@ -15,14 +15,21 @@ import (
 	"core-backend/internal/db"
 )
 
+// ListingFilter narrows the public marketplace. Empty fields don't filter.
 type ListingFilter struct {
 	Category  string
+	Brand     string
 	Condition db.DeviceCondition
 	MinPrice  float64
 	MaxPrice  float64
-	Search    string
-	Page      int
-	Limit     int
+	// Search matches listings containing every word, in any of brand, model,
+	// storage, colour, SKU or category ("apple 256" finds an Apple 256GB).
+	Search string
+	// VerifiedOnly keeps listings whose seller is ID-verified and not
+	// suspended, the same rule as the seller's "verified" badge.
+	VerifiedOnly bool
+	Page         int
+	Limit        int
 }
 
 type DraftListingInput struct {
@@ -42,6 +49,85 @@ type DraftListingInput struct {
 	IMEI          string `json:"imei,omitempty"`
 	LocationCity  string `json:"locationCity,omitempty"`
 	LocationState string `json:"locationState,omitempty"`
+	// Delivery: the methods the seller accepts, how the buyer pays for
+	// delivery, and the fees (naira) when paid at checkout. Nil or empty
+	// leaves each unchanged.
+	DeliveryMethods       []db.FulfillmentMethod `json:"deliveryMethods,omitempty"`
+	DeliveryFeeMode       db.DeliveryFeeMode     `json:"deliveryFeeMode,omitempty"`
+	DeliveryFeeSameState  *float64               `json:"deliveryFeeSameState,omitempty"`
+	DeliveryFeeOtherState *float64               `json:"deliveryFeeOtherState,omitempty"`
+}
+
+// applyDelivery copies the delivery settings in `in` onto listing, checking
+// each. The caller holds s.Mu.
+func applyDelivery(listing *db.Listing, in DraftListingInput) error {
+	if in.DeliveryMethods != nil {
+		seen := map[db.FulfillmentMethod]bool{}
+		var methods []db.FulfillmentMethod
+		for _, m := range in.DeliveryMethods {
+			if !db.ValidFulfillment(m) {
+				return errors.New("delivery methods are courier, park delivery and meeting in person")
+			}
+			if !seen[m] {
+				seen[m] = true
+				methods = append(methods, m)
+			}
+		}
+		if len(methods) == 0 {
+			return errors.New("choose at least one way to deliver the phone")
+		}
+		listing.DeliveryMethods = methods
+		listing.FulfillmentMethod = methods[0]
+	}
+	if in.DeliveryFeeMode != "" {
+		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection {
+			return errors.New("choose whether the buyer pays for delivery at checkout or on collection")
+		}
+		listing.DeliveryFeeMode = in.DeliveryFeeMode
+	}
+	for _, f := range []struct {
+		in  *float64
+		out *float64
+	}{{in.DeliveryFeeSameState, &listing.DeliveryFeeSameState}, {in.DeliveryFeeOtherState, &listing.DeliveryFeeOtherState}} {
+		if f.in == nil {
+			continue
+		}
+		if *f.in < 0 || *f.in > db.MaxDeliveryFee {
+			return fmt.Errorf("a delivery fee must be between ₦0 and ₦%s", formatNaira(db.MaxDeliveryFee))
+		}
+		*f.out = db.RoundToKobo(*f.in)
+	}
+	return nil
+}
+
+// checkDeliveryReady is what a listing needs about delivery before it can go
+// live: at least one method, and how delivery is paid unless the only method
+// is meeting in person.
+func checkDeliveryReady(listing *db.Listing) error {
+	methods := listing.Methods()
+	if len(methods) == 1 && methods[0] == db.FulfillmentLocalHandoff {
+		return nil
+	}
+	if listing.DeliveryFeeMode == "" {
+		return errors.New("choose whether the buyer pays for delivery at checkout or when collecting it")
+	}
+	if listing.NeedsBuyerState(db.FulfillmentShipping) && listing.LocationState == "" {
+		return errors.New("add the state the phone ships from, so buyers get the right delivery fee")
+	}
+	return nil
+}
+
+// formatNaira writes a whole naira amount with thousands separators.
+func formatNaira(v float64) string {
+	n := fmt.Sprintf("%.0f", v)
+	var out []byte
+	for i := range n {
+		if i > 0 && (len(n)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, n[i])
+	}
+	return string(out)
 }
 
 // MaxListingPhotos caps the photos on one listing.
@@ -101,6 +187,18 @@ func normalizeIMEI(raw string) string {
 
 // publicListing is a listing as buyers see it: no full IMEI, and only the
 // seller's public profile.
+// matchesAllTerms reports whether every search word appears somewhere in the
+// listing's searchable text.
+func matchesAllTerms(l *db.Listing, terms []string) bool {
+	text := strings.ToLower(strings.Join([]string{l.Brand, l.Model, l.Storage, l.Color, l.SKU, l.Category}, " "))
+	for _, term := range terms {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
 	item := l.PublicCopy()
 	item.Media = s.getMediaListLocked(l.ID)
@@ -210,6 +308,9 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
+	}
+	if err := applyDelivery(draft, in); err != nil {
+		return nil, err
 	}
 
 	storage := draft.Storage
@@ -387,6 +488,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	if seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
 	}
+	if err := checkDeliveryReady(draft); err != nil {
+		return nil, err
+	}
 
 	if draft.SKU == "" || strings.HasPrefix(draft.SKU, "--") {
 		draft.SKU = db.GenerateSKU(draft.Category, draft.Brand, draft.Model, "STD", draft.Condition)
@@ -419,7 +523,8 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 
-	var results []db.Listing
+	results := []db.Listing{}
+	terms := strings.Fields(strings.ToLower(filter.Search))
 
 	for _, l := range s.ListingsByID {
 		if l.Status != db.ListingLive || l.DeletedAt != nil {
@@ -427,6 +532,10 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 		}
 
 		if filter.Category != "" && !strings.EqualFold(l.Category, filter.Category) {
+			continue
+		}
+
+		if filter.Brand != "" && !strings.EqualFold(strings.TrimSpace(l.Brand), strings.TrimSpace(filter.Brand)) {
 			continue
 		}
 
@@ -442,17 +551,15 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 			continue
 		}
 
-		if filter.Search != "" {
-			term := strings.ToLower(filter.Search)
-			brandMatch := strings.Contains(strings.ToLower(l.Brand), term)
-			modelMatch := strings.Contains(strings.ToLower(l.Model), term)
-			skuMatch := strings.Contains(strings.ToLower(l.SKU), term)
-			if !brandMatch && !modelMatch && !skuMatch {
-				continue
-			}
+		if len(terms) > 0 && !matchesAllTerms(l, terms) {
+			continue
 		}
 
-		results = append(results, s.publicListing(ctx, l))
+		item := s.publicListing(ctx, l)
+		if filter.VerifiedOnly && (item.Seller == nil || !item.Seller.Verified) {
+			continue
+		}
+		results = append(results, item)
 	}
 
 	sort.Slice(results, func(i, j int) bool {
@@ -496,64 +603,211 @@ func (s *ListingService) GetSellerListings(ctx context.Context, sellerID uuid.UU
 	}
 
 	sort.Slice(sellerListings, func(i, j int) bool {
-		return sellerListings[i].CreatedAt.After(sellerListings[j].CreatedAt)
+		a, b := sellerListings[i], sellerListings[j]
+		if !a.CreatedAt.Equal(b.CreatedAt) {
+			return a.CreatedAt.After(b.CreatedAt)
+		}
+		return a.ID.String() < b.ID.String()
 	})
 
 	return sellerListings, nil
 }
 
+// sellerListingLocked finds one of the seller's listings for a change.
+// The caller holds s.Mu.
+func (s *ListingService) sellerListingLocked(sellerID, listingID uuid.UUID) (*db.Listing, error) {
+	listing, exists := s.ListingsByID[listingID]
+	if !exists || listing.DeletedAt != nil || listing.Status == db.ListingDraft {
+		return nil, errors.New("listing not found")
+	}
+	if listing.SellerID != sellerID {
+		return nil, errors.New("forbidden: you do not own this listing")
+	}
+	return listing, nil
+}
+
+// ErrListingInEscrow is returned for a change to a listing a buyer has an
+// open order on.
+var ErrListingInEscrow = errors.New("a buyer has an open order on this listing; it can't be changed until that order is cancelled or completed")
+
+// ErrListingSold is returned for a change to a sold listing.
+var ErrListingSold = errors.New("this gadget has been sold; sold listings stay in your history")
+
+func validCondition(c db.DeviceCondition) bool {
+	switch c {
+	case db.ConditionMint, db.ConditionGood, db.ConditionFair, db.ConditionSalvage:
+		return true
+	}
+	return false
+}
+
+// UpdateListing edits a published listing, live or unpublished. The device
+// itself (category, brand, model, IMEI) and its photos stay as published, so
+// a buyer's saved listing still describes the same phone. Changes apply to
+// new orders; an order keeps the price and delivery fee it was made at.
 func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID uuid.UUID, in DraftListingInput) (*db.Listing, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	listing, exists := s.ListingsByID[listingID]
-	if !exists || listing.DeletedAt != nil {
-		return nil, errors.New("listing not found")
+	listing, err := s.sellerListingLocked(sellerID, listingID)
+	if err != nil {
+		return nil, err
+	}
+	switch listing.Status {
+	case db.ListingLocked:
+		return nil, ErrListingInEscrow
+	case db.ListingSold:
+		return nil, ErrListingSold
 	}
 
-	if listing.SellerID != sellerID {
-		return nil, errors.New("forbidden: you do not own this listing")
+	updated := *listing
+	if in.Price < 0 {
+		return nil, errors.New("price must be greater than zero")
 	}
-
-	if listing.Status == db.ListingLocked || listing.Status == db.ListingSold {
-		return nil, fmt.Errorf("cannot modify listing in %s status", listing.Status)
-	}
-
 	if in.Price > 0 {
-		listing.Price = in.Price
+		updated.Price = in.Price
+	}
+	if in.Condition != "" {
+		if !validCondition(in.Condition) {
+			return nil, errors.New("condition must be mint, good, fair or salvage")
+		}
+		updated.Condition = in.Condition
 	}
 	if in.EscrowTerms != "" {
-		listing.EscrowTerms = in.EscrowTerms
+		updated.EscrowTerms = in.EscrowTerms
 	}
-	if in.Description != "" {
-		listing.Description = in.Description
+	if v := strings.TrimSpace(in.Description); v != "" {
+		updated.Description = v
 	}
-	listing.UpdatedAt = time.Now()
+	if v := strings.TrimSpace(in.Storage); v != "" {
+		updated.Storage = v
+	}
+	if v := strings.TrimSpace(in.Color); v != "" {
+		updated.Color = v
+	}
+	if in.BatteryHealth != nil {
+		if *in.BatteryHealth < 0 || *in.BatteryHealth > 100 {
+			return nil, errors.New("battery health must be between 0 and 100")
+		}
+		updated.BatteryHealth = *in.BatteryHealth
+	}
+	if v := strings.TrimSpace(in.LocationCity); v != "" {
+		updated.LocationCity = v
+	}
+	if v := strings.TrimSpace(in.LocationState); v != "" {
+		updated.LocationState = v
+	}
+	if err := applyDelivery(&updated, in); err != nil {
+		return nil, err
+	}
+	// A live listing must stay buyable. Listings published before delivery
+	// settings existed are let through until the seller sets them.
+	if updated.Status == db.ListingLive && (in.DeliveryMethods != nil || in.DeliveryFeeMode != "") {
+		if err := checkDeliveryReady(&updated); err != nil {
+			return nil, err
+		}
+	}
+
+	storage := updated.Storage
+	if storage == "" {
+		storage = "STD"
+	}
+	updated.SKU = db.GenerateSKU(updated.Category, updated.Brand, updated.Model, storage, updated.Condition)
+	updated.UpdatedAt = time.Now()
+	*listing = updated
 
 	listingCopy := *listing
 	listingCopy.Media = s.getMediaListLocked(listing.ID)
 	return &listingCopy, nil
 }
 
+// DelistListing takes a live listing off the marketplace. The seller can
+// put it back with RelistListing.
 func (s *ListingService) DelistListing(ctx context.Context, sellerID, listingID uuid.UUID) error {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	listing, exists := s.ListingsByID[listingID]
-	if !exists || listing.DeletedAt != nil {
-		return errors.New("listing not found")
+	listing, err := s.sellerListingLocked(sellerID, listingID)
+	if err != nil {
+		return err
 	}
-
-	if listing.SellerID != sellerID {
-		return errors.New("forbidden: you do not own this listing")
-	}
-
-	if listing.Status == db.ListingLocked {
+	switch listing.Status {
+	case db.ListingLocked:
 		return errors.New("cannot delist an item currently locked in escrow")
+	case db.ListingSold:
+		return ErrListingSold
+	case db.ListingRemoved:
+		return nil
 	}
 
 	listing.Status = db.ListingRemoved
 	listing.UpdatedAt = time.Now()
+	return nil
+}
+
+// RelistListing puts an unpublished listing back on the marketplace, with
+// the same checks as publishing.
+func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID uuid.UUID) (*db.Listing, error) {
+	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
+	if err != nil {
+		return nil, err
+	}
+	if seller.IsSuspended || seller.KYCStatus != db.KYCApproved {
+		return nil, ErrSellerNotVerified
+	}
+
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	listing, err := s.sellerListingLocked(sellerID, listingID)
+	if err != nil {
+		return nil, err
+	}
+	switch listing.Status {
+	case db.ListingSold:
+		return nil, ErrListingSold
+	case db.ListingLive, db.ListingLocked:
+		listingCopy := *listing
+		listingCopy.Media = s.getMediaListLocked(listing.ID)
+		return &listingCopy, nil
+	}
+	if listing.Price <= 0 {
+		return nil, errors.New("price must be greater than zero")
+	}
+	if err := checkDeliveryReady(listing); err != nil {
+		return nil, err
+	}
+
+	listing.Status = db.ListingLive
+	listing.Seller = db.NewPublicSeller(seller)
+	listing.UpdatedAt = time.Now()
+	listingCopy := *listing
+	listingCopy.Media = s.getMediaListLocked(listing.ID)
+	return &listingCopy, nil
+}
+
+// DeleteListing removes a listing for good: it leaves the marketplace and
+// the seller's list. A listing with an open order, or a sold one, stays,
+// because its orders point at it.
+func (s *ListingService) DeleteListing(ctx context.Context, sellerID, listingID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	listing, err := s.sellerListingLocked(sellerID, listingID)
+	if err != nil {
+		return err
+	}
+	switch listing.Status {
+	case db.ListingLocked:
+		return ErrListingInEscrow
+	case db.ListingSold:
+		return ErrListingSold
+	}
+
+	now := time.Now()
+	listing.Status = db.ListingRemoved
+	listing.DeletedAt = &now
+	listing.UpdatedAt = now
 	return nil
 }
 
@@ -621,7 +875,7 @@ func (s *ListingService) GetSavedListings(ctx context.Context, userID uuid.UUID)
 	defer s.Mu.RUnlock()
 
 	savedMap := s.SavedListings[userID]
-	var items []db.Listing
+	items := []db.Listing{}
 
 	for lid := range savedMap {
 		if l, exists := s.ListingsByID[lid]; exists && l.DeletedAt == nil {
@@ -797,6 +1051,23 @@ func (s *ListingService) lookup(id uuid.UUID) (*db.Listing, bool) {
 	defer s.Mu.RUnlock()
 	listing, ok := s.ListingsByID[id]
 	return listing, ok
+}
+
+// listingForOrder is the listing an order was made on, for showing with the
+// order. Unlike GetListingByID it includes a listing the seller has since
+// deleted, so the order still says what was bought.
+func (s *ListingService) listingForOrder(ctx context.Context, id uuid.UUID) (*db.Listing, error) {
+	if s == nil {
+		return nil, errors.New("listing not found")
+	}
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	listing, exists := s.ListingsByID[id]
+	if !exists {
+		return nil, errors.New("listing not found")
+	}
+	listingCopy := s.publicListing(ctx, listing)
+	return &listingCopy, nil
 }
 
 // markSold marks a listing sold once its order completes. Safe on a nil service.

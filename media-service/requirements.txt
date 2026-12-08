@@ -1,8 +1,8 @@
-fastapi>=0.110.0
+fastapi>=0.165.1
 uvicorn>=0.55.0
 pillow>=13.0.0
 python-multipart>=0.0.34
-pydantic>=2.6.0
+pydantic>=2.14.4
 python-dotenv>=1.2.4
-boto3>=1.34.0
+boto3>=1.44.19
 PyJWT>=2.15.1

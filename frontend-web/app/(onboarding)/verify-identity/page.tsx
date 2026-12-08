@@ -623,7 +623,7 @@ export default function VerifyIdentityPage({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-ink/65">48H Inspection SLA:</span>
+                  <span className="text-ink/65">Buyers get 48 hours to check:</span>
                   <span className="font-bold text-ink">
                     Active on All Sales
                   </span>

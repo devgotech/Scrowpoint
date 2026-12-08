@@ -142,9 +142,9 @@ func refundLead(e RefundIssued) string {
 
 func refundNote(e RefundIssued) string {
 	if e.FeeRefunded {
-		return "The escrow fee is included."
+		return "The escrow fee and the payment processing fee are included."
 	}
-	return "The escrow fee isn't refunded."
+	return "The escrow fee and the payment processing fee aren't refunded."
 }
 
 // PayoutAccountHeld says a new payout account needs checking.

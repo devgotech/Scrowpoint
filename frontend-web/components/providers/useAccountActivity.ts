@@ -17,6 +17,8 @@ export interface EscrowTrade extends EscrowTradeDTO {
 export interface AccountActivity {
   /** False until the first fetch finishes (or when signed out). */
   loaded: boolean;
+  /** True when the last fetch couldn't load the trades (as buyer or seller). */
+  tradesFailed: boolean;
   trades: EscrowTrade[];
   openTrades: EscrowTrade[];
   notifications: ActivityNotificationDTO[];
@@ -24,10 +26,18 @@ export interface AccountActivity {
   refresh: () => void;
 }
 
+/** Fired after notifications are marked read, so every badge updates at once. */
+const ACTIVITY_CHANGED = "sp:activity-changed";
+
+/** Tells every useAccountActivity to fetch again (e.g. after marking read). */
+export function announceActivityChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ACTIVITY_CHANGED));
+}
+
 /**
  * The signed-in user's escrow trades (as buyer and seller) and notifications.
  * Signed out, everything is empty, so badges never show for guests. Refreshes
- * on navigation and when the window regains focus.
+ * on navigation, when the window regains focus, and on announceActivityChanged().
  */
 export function useAccountActivity(): AccountActivity {
   const { isAuthenticated, user } = useAuth();
@@ -35,6 +45,7 @@ export function useAccountActivity(): AccountActivity {
   const [trades, setTrades] = useState<EscrowTrade[]>([]);
   const [notifications, setNotifications] = useState<ActivityNotificationDTO[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [tradesFailed, setTradesFailed] = useState(false);
   const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -64,6 +75,7 @@ export function useAccountActivity(): AccountActivity {
       }
       merged.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
       setTrades(merged);
+      setTradesFailed(!buying.ok || !selling.ok);
       setNotifications((notes.ok && notes.data) || []);
       setLoaded(true);
     })();
@@ -72,17 +84,28 @@ export function useAccountActivity(): AccountActivity {
     };
   }, [userId, pathname, tick]);
 
+  // Also every minute while the page is open, so a new message or update
+  // shows on the bell without moving around.
   useEffect(() => {
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    window.addEventListener(ACTIVITY_CHANGED, refresh);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 60_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener(ACTIVITY_CHANGED, refresh);
+      window.clearInterval(timer);
+    };
   }, [refresh]);
 
   if (!userId) {
-    return { loaded: false, trades: [], openTrades: [], notifications: [], unreadCount: 0, refresh };
+    return { loaded: false, tradesFailed: false, trades: [], openTrades: [], notifications: [], unreadCount: 0, refresh };
   }
   const openTrades = trades.filter((t) => OPEN_ESCROW_STATES.includes(t.escrowState));
   return {
     loaded,
+    tradesFailed,
     trades,
     openTrades,
     notifications,

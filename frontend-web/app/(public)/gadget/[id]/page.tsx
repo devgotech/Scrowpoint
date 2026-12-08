@@ -13,7 +13,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Cpu,
   HardDrive,
   Heart,
   Lock,
@@ -30,8 +29,8 @@ import {
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
-import { INITIAL_GADGETS } from "../../marketplace/page";
-import { listingsApi } from "@/lib/api";
+import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
+import { DeliveryOptionsSummary } from "@/components/delivery/DeliveryOptionsSummary";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +51,13 @@ export interface GadgetDetailPageProps {
   onLockEscrow?: (gadgetId: string) => void;
 }
 
+const CONDITION_LABELS: Record<GadgetListingData["condition"], string> = {
+  mint: "Mint",
+  good: "Good",
+  fair: "Fair",
+  salvage: "For parts",
+};
+
 function formatKoboToNgn(kobo: number): string {
   const naira = Math.round(kobo / 100);
   return `₦${naira.toLocaleString("en-NG")}`;
@@ -64,16 +70,15 @@ export default function GadgetDetailPage({
 }: GadgetDetailPageProps) {
   const routeParams = useParams<{ id?: string }>();
   const router = useRouter();
-  const gadgetId = providedGadgetId ?? routeParams.id ?? "g-001";
-  const fallbackGadget =
-    INITIAL_GADGETS.find((g) => g.id === gadgetId) || INITIAL_GADGETS[0];
+  const gadgetId = providedGadgetId ?? routeParams.id ?? "";
   const [liveGadget, setLiveGadget] = useState<GadgetListingData | null>(null);
   const [listingStatus, setListingStatus] = useState<{
     listingId: string;
     status: "available" | "unavailable";
   } | null>(null);
-  const gadget =
-    liveGadget?.id === gadgetId ? liveGadget : fallbackGadget;
+  // Only a real, live listing is shown: no stand-in gadget while loading or
+  // for an id that doesn't exist.
+  const gadget = liveGadget?.id === gadgetId ? liveGadget : null;
   const isRegisteredListing =
     liveGadget?.id === gadgetId &&
     listingStatus?.listingId === gadgetId &&
@@ -113,11 +118,59 @@ export default function GadgetDetailPage({
   const videoRef = useRef<HTMLVideoElement>(null);
   const thumbnailStripRef = useRef<HTMLDivElement>(null);
 
-  // Integer kobo calculations (250 bps = 2.5% escrow fee)
+  // What this buyer would pay, from the server (fee tier, rewards, Paystack's
+  // charge). Needs a signed-in buyer; otherwise the totals show at checkout.
+  const [quote, setQuote] = useState<{ listingId: string; data: EscrowQuoteDTO } | null>(null);
+  useEffect(() => {
+    if (!isRegisteredListing) return;
+    let mounted = true;
+    ordersApi.quote(gadgetId).then((res) => {
+      if (mounted && res.ok && res.data) setQuote({ listingId: gadgetId, data: res.data });
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [gadgetId, isRegisteredListing]);
+  const buyerQuote = quote?.listingId === gadgetId ? quote.data : null;
+
+  if (!gadget) {
+    return (
+      <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased">
+        <Navbar />
+        <main className="flex-1 w-full">
+          <div className="mx-auto max-w-[720px] px-4 sm:px-8 py-16 text-center space-y-4">
+            {currentListingStatus === "loading" ? (
+              <p role="status" className="font-mono text-xs uppercase tracking-wider text-ink/55">
+                Loading this gadget…
+              </p>
+            ) : (
+              <>
+                <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
+                  This gadget isn&apos;t available
+                </h1>
+                <p className="font-secondary text-sm text-ink/70">
+                  It may have sold, been taken down by the seller, or the link may be wrong.
+                </p>
+                <Link
+                  href="/marketplace"
+                  onClick={onBackToMarketplace}
+                  className="btn-primary inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Browse the marketplace
+                </Link>
+              </>
+            )}
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  // Integer kobo; the quote is in naira.
   const priceKobo = gadget.price;
-  const escrowFeeKobo = Math.round((priceKobo * 250) / 10000);
-  const shippingFeeKobo = 450000; // ₦4,500 in kobo
-  const totalDepositKobo = priceKobo + escrowFeeKobo + shippingFeeKobo;
+  const toKobo = (naira: number) => Math.round(naira * 100);
 
   const totalImages = gadget.images.length;
 
@@ -304,7 +357,7 @@ export default function GadgetDetailPage({
 
                         {/* Top Left: Condition Label */}
                         <div className="absolute top-3 left-3 bg-ink text-white px-3 py-1 font-mono text-xs font-bold uppercase tracking-wider">
-                          {gadget.condition} Grade
+                          {CONDITION_LABELS[gadget.condition]}
                         </div>
 
                         {/* Top Right: SmileID Verified Pill */}
@@ -340,8 +393,8 @@ export default function GadgetDetailPage({
                               0{activeImageIndex + 1} / 0{totalImages}
                             </span>
                             <span className="text-white/30">•</span>
-                            <span className="text-trust text-caption uppercase tracking-wider font-bold">
-                              Authentic Inspection Photos
+                            <span className="text-white/80 text-caption uppercase tracking-wider font-bold">
+                              Seller&apos;s photos
                             </span>
                           </div>
                         </div>
@@ -350,9 +403,9 @@ export default function GadgetDetailPage({
                       {/* Scrollable Thumbnail Carousel Strip */}
                       <div className="space-y-1.5">
                         <div className="text-meta font-mono uppercase tracking-wider text-ink/60 flex items-center justify-between">
-                          <span>Inspect Hardware Angles:</span>
+                          <span>All photos</span>
                           <span className="text-caption">
-                            Click thumbnail or video proof
+                            {gadget.videoUrl ? "Tap a photo or the video" : "Tap a photo"}
                           </span>
                         </div>
                         <div
@@ -433,9 +486,8 @@ export default function GadgetDetailPage({
                             <div className="bg-ink/90 text-white font-mono text-meta uppercase tracking-wider px-3 py-1 flex items-center gap-2 border border-white/15">
                               <span className="h-2 w-2 rounded-full bg-accent-orange animate-pulse" />
                               <span className="font-bold">
-                                VERIFIED SELLER SWEEP
+                                SELLER&apos;S VIDEO
                               </span>
-                              <span className="text-white/60">• 0:30</span>
                             </div>
 
                             <button
@@ -475,165 +527,100 @@ export default function GadgetDetailPage({
                         </div>
                       </div>
 
-                      {/* Video Diagnostic Checkpoints Banner */}
+                      {/* What to look for: Scrowpoint doesn't review videos */}
                       <div className="p-5 border border-ink-faint bg-surface-muted space-y-3 rounded-card">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2 font-primary text-xs font-bold uppercase tracking-wider text-ink">
-                            <ShieldCheck className="h-4 w-4 text-trust-strong" />
-                            <span>Pre-Escrow Video Inspection Checkpoints</span>
-                          </div>
-                          <span className="font-mono text-caption uppercase tracking-wider font-bold text-trust-strong">
-                            Mandatory Proof
-                          </span>
+                        <div className="flex items-center gap-2 font-primary text-xs font-bold uppercase tracking-wider text-ink">
+                          <Video className="h-4 w-4 text-accent-orange" />
+                          <span>What to look for in the video</span>
                         </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-secondary">
-                          <div className="flex items-center gap-2 text-trust-strong font-medium">
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              IMEI on screen matches listing registry
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-trust-strong font-medium">
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              Full screen digitizer touch sweep verified
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-trust-strong font-medium">
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              Front &amp; Rear cameras autofocus active
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 text-trust-strong font-medium">
-                            <Check className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              iCloud / Activation Lock clean &amp; signed out
-                            </span>
-                          </div>
-                        </div>
+                        <p className="text-xs text-ink/65 leading-relaxed">
+                          The seller recorded this video; Scrowpoint doesn&apos;t review it. Check it shows:
+                        </p>
+                        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-secondary text-ink/80">
+                          {[
+                            "The IMEI on screen (dial *#06#)",
+                            "The whole screen working to the touch",
+                            "Front and rear cameras focusing",
+                            "iCloud / Google account signed out",
+                          ].map((item) => (
+                            <li key={item} className="flex items-center gap-2">
+                              <Check className="h-3.5 w-3.5 shrink-0 text-ink/50" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Hardware Diagnostic Report Card */}
+                {/* Device details: only what the seller entered and what Scrowpoint checks */}
                 <div className="border border-ink-faint bg-surface p-6 space-y-5 rounded-card">
-                  <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
+                  <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-ink-faint">
                     <div className="flex items-center gap-2">
-                      <Cpu className="h-4 w-4 text-accent-orange" />
+                      <Smartphone className="h-4 w-4 text-accent-orange" />
                       <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-                        Hardware Diagnostic Audit
+                        Device details
                       </h3>
                     </div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-trust-strong/10 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-                      <CheckCircle2 className="h-3 w-3 text-trust" />
-                      <span>Pre-Inspected</span>
+                    <span className="font-mono text-caption uppercase tracking-wider text-ink/55">
+                      As described by the seller
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 border border-ink-faint bg-surface divide-y divide-x divide-ink-faint rounded-card overflow-hidden">
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <BatteryCharging className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>Battery Health</span>
+                  <dl className="grid grid-cols-2 sm:grid-cols-3 border border-ink-faint bg-surface divide-y divide-x divide-ink-faint rounded-card overflow-hidden">
+                    {(
+                      [
+                        { icon: CheckCircle2, label: "Condition", value: CONDITION_LABELS[gadget.condition] },
+                        { icon: HardDrive, label: "Storage", value: gadget.storage },
+                        { icon: Smartphone, label: "Colour", value: gadget.color },
+                        {
+                          icon: BatteryCharging,
+                          label: "Battery health",
+                          value: gadget.batteryHealth ? `${gadget.batteryHealth}%` : undefined,
+                        },
+                        {
+                          icon: Lock,
+                          label: "IMEI / serial",
+                          value: gadget.imeiLast4 ? `Ends in ${gadget.imeiLast4}` : undefined,
+                          note: gadget.imeiVerified ? "Valid IMEI number" : undefined,
+                        },
+                        { icon: MapPin, label: "Ships from", value: gadget.location },
+                      ] as { icon: typeof Lock; label: string; value?: string; note?: string }[]
+                    ).map((item) => (
+                      <div key={item.label} className="p-4 bg-paper/60">
+                        <dt className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
+                          <item.icon className="h-3.5 w-3.5 text-ink/60" />
+                          <span>{item.label}</span>
+                        </dt>
+                        <dd className={cn("font-mono text-base font-bold", item.value ? "text-ink" : "text-ink/40")}>
+                          {item.value || "Not given"}
+                        </dd>
+                        {item.note && (
+                          <dd className="text-caption font-mono uppercase tracking-wider text-trust-strong font-bold mt-0.5">
+                            {item.note}
+                          </dd>
+                        )}
                       </div>
-                      <div className="font-mono text-lg font-bold text-ink">
-                        {gadget.batteryHealth
-                          ? `${gadget.batteryHealth}% Max`
-                          : "Tested 95%+"}
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-trust-strong font-bold mt-0.5">
-                        OEM Original Cell
-                      </div>
-                    </div>
+                    ))}
+                  </dl>
 
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <HardDrive className="h-3.5 w-3.5 text-ink" />
-                        <span>Storage &amp; RAM</span>
-                      </div>
-                      <div className="font-mono text-lg font-bold text-ink">
-                        {gadget.storage || "256GB NVMe"}
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-ink/55 mt-0.5">
-                        Factory Partition
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <Lock className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>Activation Lock</span>
-                      </div>
-                      <div className="font-mono text-lg font-bold text-trust-strong">
-                        Clean / Off
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-ink/55 mt-0.5">
-                        No MDM / No iCloud
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>FaceID / Biometrics</span>
-                      </div>
-                      <div className="font-mono text-lg font-bold text-ink">
-                        Passed 100%
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-ink/55 mt-0.5">
-                        Sensor Clean
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <Smartphone className="h-3.5 w-3.5 text-ink" />
-                        <span>Display / TrueTone</span>
-                      </div>
-                      <div className="font-mono text-lg font-bold text-ink">
-                        Active OEM
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-ink/55 mt-0.5">
-                        No Dead Pixels
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-paper/60">
-                      <div className="flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-ink/60 mb-1">
-                        <ShieldCheck className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>Carrier Status</span>
-                      </div>
-                      <div className="font-mono text-lg font-bold text-ink">
-                        Unlocked
-                      </div>
-                      <div className="text-caption font-mono uppercase tracking-wider text-ink/55 mt-0.5">
-                        All Physical / eSIMs
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-xs text-ink/65 leading-relaxed">
+                    Scrowpoint hasn&apos;t inspected this phone. Your payment stays in escrow until it reaches you,
+                    and you have 48 hours to check it. If it isn&apos;t as described, open a dispute before then and
+                    the seller isn&apos;t paid.
+                  </p>
                 </div>
 
                 {/* Seller Description */}
                 <div className="border border-ink-faint bg-surface p-6 space-y-3 rounded-card">
                   <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-                    Merchant Condition Notes
+                    Seller&apos;s notes
                   </h3>
                   <p className="font-secondary text-sm text-ink/75 leading-relaxed whitespace-pre-line">
-                    {gadget.description === undefined
-                      ? "Device was bought brand new from an authorized reseller and kept inside a protective case with a tempered glass screen protector since day one. Flawless front display, comes with original fast charging brick and braided USB-C cable."
-                      : gadget.description || "The seller hasn't added notes about this device."}
+                    {gadget.description || "The seller hasn't added notes about this device."}
                   </p>
 
-                  <div className="pt-3 border-t border-ink-faint flex items-center gap-2 text-xs font-mono text-ink/65">
-                    <MapPin className="h-3.5 w-3.5 text-accent-orange" />
-                    <span>
-                      Dispatches from: {gadget.location} (Insured Tracked
-                      Courier)
-                    </span>
-                  </div>
                 </div>
               </div>
 
@@ -647,18 +634,18 @@ export default function GadgetDetailPage({
                     <div className="flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-trust" />
                       <span className="font-mono text-meta uppercase tracking-[0.15em] font-bold">
-                        Custodial Escrow Desk
+                        Buy with escrow
                       </span>
                     </div>
                     <span className="font-mono text-caption uppercase tracking-wider text-accent-orange font-bold">
-                      100% Fraud Shield
+                      Escrow protected
                     </span>
                   </div>
 
                   <div className="p-6 space-y-5">
                     <div>
                       <span className="label block mb-1">
-                        Verified Hardware Listing
+                        {gadget.sellerVerified ? "From an ID-verified seller" : "Listing"}
                       </span>
                       <h1 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
                         {gadget.title}
@@ -676,39 +663,67 @@ export default function GadgetDetailPage({
                       <div className="font-mono text-meta text-trust-strong flex items-center gap-1.5 mt-1.5 font-bold">
                         <CheckCircle2 className="h-3.5 w-3.5 text-trust-strong" />
                         <span>
-                          Locked in Paystack Custody until 48H inspection passes
+                          Held in escrow until you&apos;ve checked the phone
                         </span>
                       </div>
                     </div>
 
-                    {/* Escrow Fee Breakdown (Integer Kobo) */}
+                    {gadget.delivery && <DeliveryOptionsSummary delivery={gadget.delivery} className="border-t border-ink-faint pt-4" />}
+
+                    {/* Escrow Fee Breakdown: the server's quote for this buyer */}
                     <div className="space-y-2.5 font-secondary text-xs border-y border-ink-faint py-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-ink/65">
-                          Custodial Escrow Fee (2.5%)
-                        </span>
-                        <span className="font-mono font-semibold text-ink">
-                          +{formatKoboToNgn(escrowFeeKobo)}
-                        </span>
-                      </div>
+                      {buyerQuote ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-ink/65">
+                              Escrow fee ({Math.round(buyerQuote.feeTierRate * 1000) / 10}%)
+                            </span>
+                            <span className="font-mono font-semibold text-ink">
+                              {buyerQuote.platformFee < buyerQuote.feeBeforeDiscount && (
+                                <span className="mr-1.5 text-ink/45 line-through">
+                                  {formatKoboToNgn(toKobo(buyerQuote.feeBeforeDiscount))}
+                                </span>
+                              )}
+                              +{formatKoboToNgn(toKobo(buyerQuote.platformFee))}
+                            </span>
+                          </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-ink/65">
-                          Tracked &amp; Insured Courier Waybill
-                        </span>
-                        <span className="font-mono font-semibold text-ink">
-                          +{formatKoboToNgn(shippingFeeKobo)}
-                        </span>
-                      </div>
+                          {buyerQuote.gatewayFee > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink/65">Payment processing</span>
+                              <span className="font-mono font-semibold text-ink">
+                                +{formatKoboToNgn(toKobo(buyerQuote.gatewayFee))}
+                              </span>
+                            </div>
+                          )}
 
-                      <div className="flex items-center justify-between pt-2.5 border-t border-ink-faint font-bold">
-                        <span className="text-ink">
-                          Total Locked in Escrow Vault
-                        </span>
-                        <span className="font-mono text-base text-ink">
-                          {formatKoboToNgn(totalDepositKobo)}
-                        </span>
-                      </div>
+                          {buyerQuote.deliveryFee > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink/65">Delivery</span>
+                              <span className="font-mono font-semibold text-ink">
+                                +{formatKoboToNgn(toKobo(buyerQuote.deliveryFee))}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between pt-2.5 border-t border-ink-faint font-bold">
+                            <span className="text-ink">
+                              {gadget.delivery?.feeMode === "checkout" && buyerQuote.deliveryFee === 0 &&
+                              (gadget.delivery.feeSameStateKobo > 0 || gadget.delivery.feeOtherStateKobo > 0)
+                                ? "You pay, before delivery"
+                                : "You pay"}
+                            </span>
+                            <span className="font-mono text-base text-ink">
+                              {formatKoboToNgn(toKobo(buyerQuote.totalDue))}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-ink/65 leading-relaxed">
+                          The escrow fee and your total are worked out for you at checkout,
+                          before you pay anything.
+                        </p>
+                      )}
                     </div>
 
                     {/* Primary Pill CTA */}
@@ -716,7 +731,7 @@ export default function GadgetDetailPage({
                       <p role={currentListingStatus === "loading" ? "status" : "alert"} className="text-xs text-state-warning-strong">
                         {currentListingStatus === "loading"
                           ? "Confirming this listing with the marketplace..."
-                          : "This is a preview item, not a registered listing, so it cannot be purchased."}
+                          : "This gadget can't be bought right now."}
                       </p>
                     )}
                     <button
@@ -734,9 +749,9 @@ export default function GadgetDetailPage({
                     <div className="border border-state-warning/60 bg-state-warning/15 p-3.5 flex items-start gap-2.5 text-xs text-state-warning-strong">
                       <Clock className="h-4 w-4 shrink-0 mt-0.5" />
                       <span>
-                        <strong>48-Hour Guarantee:</strong> The merchant does
-                        NOT receive payout until your courier delivers, you test
-                        the hardware, and you approve release.
+                        <strong>48-hour check:</strong> the seller isn&apos;t paid until the
+                        phone reaches you and you confirm it, or 48 hours pass without
+                        you opening a dispute.
                       </span>
                     </div>
                   </div>
@@ -747,45 +762,29 @@ export default function GadgetDetailPage({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-full bg-ink text-white flex items-center justify-center font-mono font-bold text-xs">
-                        {(gadget.sellerName || "AT").slice(0, 2).toUpperCase()}
+                        {(gadget.sellerName || "?").slice(0, 2).toUpperCase()}
                       </div>
                       <div>
                         <div className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
                           {gadget.sellerName}
                         </div>
-                        <div className="flex items-center gap-1 font-secondary text-xs text-ink/65">
-                          <MapPin className="h-3 w-3 text-accent-orange" />
-                          <span>{gadget.location}</span>
-                        </div>
+                        {gadget.location && (
+                          <div className="flex items-center gap-1 font-secondary text-xs text-ink/65">
+                            <MapPin className="h-3 w-3 text-accent-orange" />
+                            <span>{gadget.location}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <span className="inline-flex items-center gap-1 rounded-full bg-trust-strong/10 px-2.5 py-0.5 text-caption font-mono font-bold uppercase tracking-wider text-trust-strong">
-                      <ShieldCheck className="h-3 w-3 text-trust" />
-                      <span>SmileID NIN</span>
-                    </span>
+                    {gadget.sellerVerified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-trust-strong/10 px-2.5 py-0.5 text-caption font-mono font-bold uppercase tracking-wider text-trust-strong">
+                        <ShieldCheck className="h-3 w-3 text-trust" />
+                        <span>ID Verified</span>
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-3 border border-ink-faint bg-paper divide-x divide-ink-faint text-center font-mono text-xs rounded-card">
-                    <div className="p-2.5">
-                      <div className="font-bold text-ink">4.95 ★</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Rating
-                      </div>
-                    </div>
-                    <div className="p-2.5">
-                      <div className="font-bold text-ink">42</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Escrows
-                      </div>
-                    </div>
-                    <div className="p-2.5">
-                      <div className="font-bold text-trust-strong">100%</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Settled
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>

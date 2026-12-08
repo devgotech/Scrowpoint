@@ -31,11 +31,11 @@ func TestUpdateProfileAndAvatar(t *testing.T) {
 	if updated.Name != "Updated Name" || updated.Phone != "+2348000000000" || updated.Location != "Lagos" {
 		t.Errorf("profile fields were not normalized: %+v", updated)
 	}
-	if _, err := service.UpdateAvatar(ctx, user.ID, ""); err == nil {
-		t.Fatal("UpdateAvatar accepted an empty URL")
+	if got, err := service.UpdateAvatar(ctx, user.ID, "/avatars/laptop.svg"); err != nil || got.AvatarURL != "/avatars/laptop.svg" {
+		t.Fatalf("UpdateAvatar = %+v, %v", got, err)
 	}
-	if _, err := service.UpdateAvatar(ctx, user.ID, "https://cdn.example.test/avatar.webp"); err != nil {
-		t.Fatalf("UpdateAvatar returned error: %v", err)
+	if got, err := service.UpdateAvatar(ctx, user.ID, ""); err != nil || got.AvatarURL != "" {
+		t.Fatalf("removing the avatar = %+v, %v", got, err)
 	}
 
 	user.KYCStatus = db.KYCApproved
@@ -48,5 +48,34 @@ func TestUpdateProfileAndAvatar(t *testing.T) {
 	}
 	if _, err := service.GetPublicProfile(ctx, uuid.New()); err == nil {
 		t.Fatal("GetPublicProfile returned an unknown user")
+	}
+}
+
+func TestOnlyPresetIconsAndOwnPhotosCanBeAvatars(t *testing.T) {
+	owner, other := uuid.New(), uuid.New()
+	const cdn = "https://media.scrowpoint.test"
+	photo := cdn + "/" + ProfilePhotoFolder + "/" + owner.String() + "/" + uuid.NewString() + ".jpg"
+	cases := []struct {
+		url  string
+		base string
+		want bool
+	}{
+		{"/avatars/smartphone.svg", cdn, true},
+		{"/avatars/camera.svg", "", true},
+		{photo, cdn, true},
+		{photo, cdn + "/", true},
+		{photo, "", false}, // no media server configured
+		{cdn + "/" + ProfilePhotoFolder + "/" + other.String() + "/" + uuid.NewString() + ".jpg", cdn, false},
+		{cdn + "/" + ListingPhotoFolder + "/" + owner.String() + "/" + uuid.NewString() + ".jpg", cdn, false},
+		{cdn + "/" + ProfilePhotoFolder + "/" + owner.String() + "/../x.jpg", cdn, false},
+		{"/avatars/face.svg", cdn, false},
+		{"data:image/png;base64,AAAA", cdn, false},
+		{"https://evil.test/" + ProfilePhotoFolder + "/" + owner.String() + "/" + uuid.NewString() + ".jpg", cdn, false},
+		{"javascript:alert(1)", cdn, false},
+	}
+	for _, tc := range cases {
+		if got := ValidAvatarURL(tc.url, owner, tc.base); got != tc.want {
+			t.Errorf("ValidAvatarURL(%q, base %q) = %v, want %v", tc.url, tc.base, got, tc.want)
+		}
 	}
 }

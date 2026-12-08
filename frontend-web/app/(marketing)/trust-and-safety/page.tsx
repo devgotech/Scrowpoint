@@ -56,33 +56,33 @@ export default function TrustAndSafetyPage({
             <div className="max-w-3xl space-y-4">
               <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.15em] text-trust-strong font-bold">
                 <ShieldCheck className="h-4 w-4 text-trust" />
-                <span>Institutional Fraud Prevention Protocol</span>
+                <span>How Scrowpoint protects a trade</span>
               </div>
               <h1 className="font-primary text-4xl sm:text-6xl font-bold tracking-[-0.04em] text-ink leading-[0.95] uppercase">
                 TRUST &amp; SAFETY AT SCROWPOINT<span className="text-accent-orange">.</span>
               </h1>
               <p className="font-secondary text-base sm:text-lg text-ink/70 leading-relaxed max-w-2xl">
-                We engineered Nigeria&apos;s custodial escrow framework for high-value secondhand gadgets. Every trade is fortified with SmileID biometric KYC, segregated Paystack holding vaults, and an enforceable 48-hour hardware diagnostic SLA.
+                Scrowpoint holds the buyer&apos;s payment until they&apos;ve received the gadget and had 48 hours to check it. Sellers verify their identity with Smile ID before they can list, and if something goes wrong, a mediator decides.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Section 1: Interactive Single-Focus Comparison (Unprotected P2P vs. Scrowpoint Custody) */}
+        {/* Section 1: Interactive comparison (paying a stranger directly vs. Scrowpoint escrow) */}
         <section
-          aria-label="Unprotected P2P vs Scrowpoint Custody"
+          aria-label="Paying directly vs Scrowpoint escrow"
           className="py-14 sm:py-20 border-b border-ink-faint bg-paper"
         >
           <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div>
-                <span className="label block mb-2">Interactive Risk Comparison</span>
+                <span className="label block mb-2">Compare</span>
                 <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                  UNPROTECTED P2P CHANNELS VS. SCROWPOINT CUSTODY<span className="text-accent-orange">.</span>
+                  PAYING A STRANGER VS. PAYING THROUGH SCROWPOINT<span className="text-accent-orange">.</span>
                 </h2>
               </div>
               <p className="font-secondary text-xs sm:text-sm text-ink/70 max-w-md">
-                Select any of the 4 trade stages below to see how Scrowpoint eliminates counterparty fraud compared to direct WhatsApp or classified transfers.
+                Pick a stage of the trade to see what changes when the payment is held, compared with paying someone directly from WhatsApp or a classifieds site.
               </p>
             </div>
 
@@ -97,9 +97,9 @@ export default function TrustAndSafetyPage({
         >
           <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
             <div className="max-w-xl space-y-2">
-              <span className="label block">Pillars of Integrity</span>
+              <span className="label block">The four protections</span>
               <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                HOW WE ELIMINATE COUNTERPARTY FRAUD<span className="text-accent-orange">.</span>
+                HOW WE CUT THE RISK OF BEING SCAMMED<span className="text-accent-orange">.</span>
               </h2>
             </div>
 
@@ -121,9 +121,9 @@ export default function TrustAndSafetyPage({
         <section aria-label="Policy Details" className="py-14 sm:py-20 bg-paper">
           <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
             <div className="max-w-2xl">
-              <span className="label block mb-2">Statutory Guidelines</span>
+              <span className="label block mb-2">The rules</span>
               <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                FREQUENTLY CLARIFIED TRUST POLICIES<span className="text-accent-orange">.</span>
+                COMMON QUESTIONS<span className="text-accent-orange">.</span>
               </h2>
               <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-2">
                 Transparent rules governing inspection claims, counterfeit devices, and payment releases.
@@ -135,12 +135,12 @@ export default function TrustAndSafetyPage({
             {/* Bottom CTA Banner */}
             <div className="mt-12 v7-card flex flex-col sm:flex-row items-center justify-between gap-6">
               <div>
-                <span className="label block mb-1">Zero Counterparty Exposure</span>
+                <span className="label block mb-1">Payment held until checked</span>
                 <h3 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
-                  Ready to trade with 100% escrow protection?
+                  Ready to buy or sell with escrow?
                 </h3>
                 <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                  Browse verified gadgets in the marketplace or calculate your escrow fee in seconds.
+                  Browse gadgets from ID-verified sellers, or work out the escrow fee for a price.
                 </p>
               </div>
 

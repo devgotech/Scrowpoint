@@ -50,8 +50,8 @@ const FAT_FOOTER_COLUMNS: FooterColumn[] = [
     links: [
       { label: "How Escrow Works", href: "/trust-and-safety" },
       { label: "48-Hour Inspection Rules", href: "/legal/buyer-protection" },
-      { label: "Buyer 100% Fraud Shield", href: "/legal/buyer-protection" },
-      { label: "Seller Payout Guarantee", href: "/pricing" },
+      { label: "Buyer protection", href: "/legal/buyer-protection" },
+      { label: "Fees", href: "/pricing" },
       { label: "SmileID Biometric Verification", href: "/verify-identity", badge: "NIN/BVN" },
       { label: "Dispute Arbitration Engine", href: "/trust-and-safety" },
     ],
@@ -124,7 +124,7 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
             </Link>
 
             <p className="font-secondary text-sm text-ink/70 leading-relaxed max-w-sm">
-              Nigeria’s trusted platform for secure gadget exchange. Funds locked in custody until your 48-hour hardware inspection is complete.
+              Buy and sell used gadgets with the payment held until the buyer has checked the gadget.
             </p>
 
             {/* Newsletter */}

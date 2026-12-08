@@ -76,6 +76,7 @@ func (h *AuthHandler) CompleteMFALogin(w http.ResponseWriter, r *http.Request, s
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	h.alertNewSignIn(user, session)
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")

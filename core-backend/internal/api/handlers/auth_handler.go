@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +28,8 @@ type AuthHandler struct {
 	tokenGen    TokenGenerator
 	emailSender services.EmailSender
 	emailLog    *services.EmailLog
+	// background tracks security alerts still being sent after a response.
+	background sync.WaitGroup
 }
 
 func NewAuthHandler(
@@ -267,6 +271,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if h.holdForSecondFactor(w, user, sess) {
 		return
 	}
+	h.alertNewSignIn(user, sess)
 
 	ttl := 7 * 24 * time.Hour
 	token, err := h.tokenGen.GenerateToken(user, sess.ID, ttl)
@@ -538,6 +543,7 @@ func (h *AuthHandler) PreviewOAuth(w http.ResponseWriter, r *http.Request) {
 	if h.holdForSecondFactor(w, user, sess) {
 		return
 	}
+	h.alertNewSignIn(user, sess)
 
 	token, err := h.tokenGen.GenerateToken(user, sess.ID, 7*24*time.Hour)
 	if err != nil {
@@ -659,6 +665,10 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 // development without SMTP it returns preview=true instead of sending, so the
 // caller can show the code in the API response.
 func (h *AuthHandler) deliverEmail(r *http.Request, msg services.EmailMessage) (bool, error) {
+	return h.deliverEmailCtx(r.Context(), msg)
+}
+
+func (h *AuthHandler) deliverEmailCtx(ctx context.Context, msg services.EmailMessage) (bool, error) {
 	if h.emailSender == nil || !h.emailSender.Configured() {
 		if os.Getenv("ENV") == "development" {
 			h.emailLog.Record(msg, services.EmailResultPreview, nil)
@@ -668,7 +678,7 @@ func (h *AuthHandler) deliverEmail(r *http.Request, msg services.EmailMessage) (
 		h.emailLog.Record(msg, services.EmailResultFailed, err)
 		return false, err
 	}
-	if err := h.emailSender.SendMessage(r.Context(), msg); err != nil {
+	if err := h.emailSender.SendMessage(ctx, msg); err != nil {
 		h.emailLog.Record(msg, services.EmailResultFailed, err)
 		return false, fmt.Errorf("email delivery failed: %w", err)
 	}
@@ -711,19 +721,28 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password has been successfully updated"})
 }
 
-func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+// ChangePassword is POST /api/auth/change-password {oldPassword, newPassword}.
+// Every other device is signed out and the account is emailed.
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
 	var req ChangePasswordRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
-	if err := h.authService.ChangePassword(r.Context(), userID, req.OldPassword, req.NewPassword); err != nil {
+	if err := h.authService.ChangePassword(r.Context(), userID, sessionID, req.OldPassword, req.NewPassword); err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil {
+		h.sendLater(user.Email, emails.PasswordChanged{At: time.Now()})
+	}
 
-	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password changed successfully"})
+	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password changed. Other devices were signed out."})
 }
 
 func (h *AuthHandler) ListSessions(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {

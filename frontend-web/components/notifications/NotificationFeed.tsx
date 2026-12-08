@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowRight, Bell, Clock, Lock, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, Bell, Clock, Lock, MessageSquare, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
  * NotificationFeed Component (Phase 5 §2 - Global Notifications Center)
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
 
 export interface NotificationItem {
   id: string;
-  type: "ESCROW_LOCKED" | "SHIPPED" | "INSPECTION_ALERT" | "DISPUTE" | "PAYOUT";
+  type: "ESCROW_LOCKED" | "SHIPPED" | "INSPECTION_ALERT" | "DISPUTE" | "PAYOUT" | "MESSAGE" | "GENERAL";
   title: string;
   message: string;
   orderNumber?: string;
@@ -23,12 +24,13 @@ export interface NotificationItem {
   linkHref?: string;
 }
 
+/** Example notifications for the component sandbox only. */
 export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
   {
     id: "notif-1",
     type: "INSPECTION_ALERT",
     title: "48-Hour Hardware Inspection Active",
-    message: "GIG Logistics confirmed delivery of iPhone 14 Pro Max. You have 14h 20m remaining to audit hardware.",
+    message: "Your iPhone 14 Pro Max has arrived. You have 14h 20m left to check it.",
     orderNumber: "SP-ORD-9421",
     timestamp: "2h ago",
     isRead: false,
@@ -37,8 +39,8 @@ export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
   {
     id: "notif-2",
     type: "ESCROW_LOCKED",
-    title: "₦850,000 Locked in Paystack Vault",
-    message: "Buyer funded the custodial escrow vault for your iPhone 14 Pro Max. You may now dispatch package.",
+    title: "₦850,000 held in escrow",
+    message: "The buyer's payment for your iPhone 14 Pro Max is held in escrow. You can send it now.",
     orderNumber: "SP-ORD-9421",
     timestamp: "Yesterday",
     isRead: true,
@@ -48,7 +50,7 @@ export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
     id: "notif-3",
     type: "SHIPPED",
     title: "Waybill Generated & Tracked",
-    message: "Package shipped via GIG Logistics tracking #GIG-948102-LOS with tamper-evident seal.",
+    message: "Sent with GIG Logistics, tracking #GIG-948102-LOS.",
     orderNumber: "SP-ORD-9421",
     timestamp: "Yesterday",
     isRead: true,
@@ -69,21 +71,34 @@ export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
 export interface NotificationFeedProps {
   notifications?: NotificationItem[];
   onSelectNotification?: (item: NotificationItem) => void;
+  /** Called after "Mark all read" marks them read here. */
+  onMarkAllRead?: () => void;
+  /** Shown instead of the list while the first load is under way. */
+  loading?: boolean;
   className?: string;
 }
 
 export function NotificationFeed({
-  notifications = SAMPLE_NOTIFICATIONS,
+  notifications = [],
   onSelectNotification,
+  onMarkAllRead,
+  loading = false,
   className,
 }: NotificationFeedProps) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
-  const [items, setItems] = useState<NotificationItem[]>(notifications);
+  // Read here: "Mark all read" until new notifications arrive.
+  const [allReadAt, setAllReadAt] = useState<NotificationItem[] | null>(null);
+  const items =
+    allReadAt === notifications
+      ? notifications.map((item) => ({ ...item, isRead: true }))
+      : notifications;
 
   const filteredItems = items.filter((item) => (filter === "unread" ? !item.isRead : true));
+  const unreadCount = items.filter((item) => !item.isRead).length;
 
   const markAllRead = () => {
-    setItems((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    setAllReadAt(notifications);
+    onMarkAllRead?.();
   };
 
   const getIcon = (type: NotificationItem["type"]) => {
@@ -98,6 +113,10 @@ export function NotificationFeed({
         return <ShieldCheck className="h-4 w-4 text-trust" />;
       case "DISPUTE":
         return <ShieldAlert className="h-4 w-4 text-state-error" />;
+      case "MESSAGE":
+        return <MessageSquare className="h-4 w-4 text-accent-orange" />;
+      default:
+        return <Bell className="h-4 w-4 text-ink/70" />;
     }
   };
 
@@ -115,6 +134,11 @@ export function NotificationFeed({
           <h3 className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">
             Notification Activity
           </h3>
+          {!loading && unreadCount > 0 && (
+            <span className="font-mono text-caption font-bold text-white bg-accent-orange px-1.5 py-0.5 rounded-ui">
+              {unreadCount} unread
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -144,7 +168,8 @@ export function NotificationFeed({
           <button
             type="button"
             onClick={markAllRead}
-            className="text-meta font-mono text-ink/60 hover:text-accent-orange transition-colors cursor-pointer"
+            disabled={loading || unreadCount === 0}
+            className="text-meta font-mono text-ink/60 hover:text-accent-orange disabled:opacity-40 disabled:hover:text-ink/60 disabled:cursor-default transition-colors cursor-pointer"
           >
             Mark all read
           </button>
@@ -153,17 +178,24 @@ export function NotificationFeed({
 
       {/* Feed List */}
       <div className="divide-y divide-ink-faint">
-        {filteredItems.length === 0 ? (
+        {loading ? (
           <div className="p-8 text-center text-xs font-secondary text-ink/60">
-            No unread notifications.
+            Loading your notifications…
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 p-8 text-center text-xs font-secondary text-ink/60">
+            <StateFigure kind="no-notifications" />
+            {filter === "unread" ? "No unread notifications." : "No notifications yet. Updates on your trades, payouts and verification will show here."}
           </div>
         ) : (
           filteredItems.map((n) => (
-            <div
+            <button
+              type="button"
               key={n.id}
               onClick={() => onSelectNotification?.(n)}
+              aria-label={`${n.isRead ? "" : "Unread: "}${n.title}`}
               className={cn(
-                "p-4 flex items-start gap-3 transition-colors cursor-pointer",
+                "w-full text-left p-4 flex items-start gap-3 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset",
                 !n.isRead ? "bg-paper hover:bg-surface-muted" : "bg-surface hover:bg-paper"
               )}
             >
@@ -195,7 +227,7 @@ export function NotificationFeed({
                   </div>
                 )}
               </div>
-            </div>
+            </button>
           ))
         )}
       </div>

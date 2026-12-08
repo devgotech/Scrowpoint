@@ -107,3 +107,62 @@ export async function prepareListingPhoto(file: File): Promise<File> {
   const baseName = file.name.replace(/\.[^.]+$/, "") || "photo";
   return new File([blob], `${baseName}.jpg`, { type: "image/jpeg", lastModified: Date.now() });
 }
+
+/** Side of a prepared profile photo, in pixels. */
+export const PROFILE_PHOTO_SIDE = 512;
+/** Smallest photo the API takes as a profile photo (per side). */
+export const MIN_PROFILE_PHOTO_SIDE = 200;
+
+/**
+ * A profile photo: the centre square of the photo, 512×512 (smaller photos
+ * keep their size), re-encoded as JPEG so camera metadata such as location is
+ * dropped. Throws ListingPhotoError with a message for the user.
+ */
+export async function prepareProfilePhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") && !isHeic(file)) {
+    throw new ListingPhotoError("That file isn't a photo.");
+  }
+  if (file.size > MAX_ORIGINAL_PHOTO_BYTES) {
+    throw new ListingPhotoError("That photo is over 40 MB. Choose a smaller one.");
+  }
+
+  let source: ImageBitmap | HTMLImageElement;
+  try {
+    source = await decode(file);
+  } catch {
+    throw new ListingPhotoError(
+      isHeic(file)
+        ? "This browser can't open iPhone HEIC photos. Open this page in Safari, or choose a JPEG or PNG."
+        : "That photo couldn't be opened. Use a JPEG or PNG."
+    );
+  }
+
+  const width = "naturalWidth" in source ? source.naturalWidth : source.width;
+  const height = "naturalHeight" in source ? source.naturalHeight : source.height;
+  const crop = Math.min(width, height);
+  if (crop < MIN_PROFILE_PHOTO_SIDE) {
+    if ("close" in source) source.close();
+    throw new ListingPhotoError(
+      `That photo is too small (${width}×${height}). Use one at least ${MIN_PROFILE_PHOTO_SIDE} pixels on each side.`
+    );
+  }
+
+  const side = Math.min(PROFILE_PHOTO_SIDE, crop);
+  const canvas = document.createElement("canvas");
+  canvas.width = side;
+  canvas.height = side;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    if ("close" in source) source.close();
+    throw new ListingPhotoError("This browser can't process photos. Try another browser.");
+  }
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, side, side);
+  context.imageSmoothingQuality = "high";
+  // The centre square of the photo, scaled to fit.
+  context.drawImage(source, (width - crop) / 2, (height - crop) / 2, crop, crop, 0, 0, side, side);
+  if ("close" in source) source.close();
+
+  const blob = await canvasToJpeg(canvas);
+  return new File([blob], "profile.jpg", { type: "image/jpeg", lastModified: Date.now() });
+}

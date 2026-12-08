@@ -46,7 +46,7 @@ func (h *PaymentHandler) InitializePaystack(w http.ResponseWriter, r *http.Reque
 
 	res, err := h.paymentService.InitializePaystackTransaction(r.Context(), req.OrderID, buyerID)
 	if err != nil {
-		if errors.Is(err, services.ErrCheckoutExpired) {
+		if errors.Is(err, services.ErrCheckoutExpired) || errors.Is(err, services.ErrOrderCancelled) || errors.Is(err, services.ErrOrderAlreadyPaid) {
 			JSONError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -85,6 +85,8 @@ func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, 
 		switch {
 		case errors.Is(err, services.ErrPaymentNotConfirmed):
 			JSONError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, services.ErrPaymentMismatch):
+			JSONError(w, http.StatusUnprocessableEntity, paymentMismatchMessage)
 		case strings.Contains(err.Error(), "not found"):
 			JSONError(w, http.StatusNotFound, "Order not found")
 		case strings.HasPrefix(err.Error(), "forbidden"):
@@ -95,6 +97,41 @@ func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"orderId": order.ID, "status": order.EscrowState})
+}
+
+// paymentMismatchMessage is shown when Paystack took a payment that doesn't
+// match the order: it isn't cancelled or charged again, and support sorts it.
+const paymentMismatchMessage = "Paystack took a payment for this order, but the amount doesn't match the order total, so we haven't put it in escrow yet. Your money is safe and this order won't be cancelled. Please contact support so we can sort it out; don't pay again."
+
+// CancelOrder is POST /api/orders/{id}/cancel: the buyer cancels an order
+// they haven't paid for, and its listing goes back on sale.
+func (h *PaymentHandler) CancelOrder(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID, rawOrderID string) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	orderID, err := uuid.Parse(rawOrderID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order ID")
+		return
+	}
+	order, err := h.paymentService.CancelUnpaidOrder(r.Context(), orderID, buyerID)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrOrderAlreadyPaid):
+			JSONError(w, http.StatusConflict, "Paystack says this order has been paid, so it can't be cancelled. Your payment is held in escrow.")
+		case errors.Is(err, services.ErrPaymentMismatch):
+			JSONError(w, http.StatusUnprocessableEntity, paymentMismatchMessage)
+		case errors.Is(err, services.ErrOrderNotCancellable):
+			JSONError(w, http.StatusConflict, "This order has been paid or has already ended, so it can't be cancelled.")
+		case strings.Contains(err.Error(), "not found"), strings.HasPrefix(err.Error(), "forbidden"):
+			JSONError(w, http.StatusNotFound, "Order not found")
+		default:
+			JSONError(w, http.StatusBadGateway, "We couldn't check with Paystack whether this order was paid, so it wasn't cancelled. Try again in a minute.")
+		}
+		return
+	}
+	JSONSuccess(w, http.StatusOK, order)
 }
 
 func (h *PaymentHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request) {
@@ -308,6 +345,34 @@ func (h *PaymentHandler) ResolveBankAccount(w http.ResponseWriter, r *http.Reque
 
 // AddPayoutAccount handles POST /api/users/me/payout-accounts. The server
 // resolves the account name and checks it against the verified legal name.
+// Business handles GET and POST /api/users/me/business: the seller's
+// CAC-verified business, and checking one.
+func (h *PaymentHandler) Business(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	switch r.Method {
+	case http.MethodGet:
+		JSONSuccess(w, http.StatusOK, map[string]any{"business": h.paymentService.BusinessForUser(userID)})
+	case http.MethodPost:
+		var in services.VerifyBusinessInput
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			JSONError(w, http.StatusBadRequest, "Invalid request payload")
+			return
+		}
+		business, err := h.paymentService.VerifyBusiness(r.Context(), userID, in)
+		switch {
+		case errors.Is(err, services.ErrPayoutKYCRequired):
+			JSONError(w, http.StatusForbidden, err.Error())
+		case errors.Is(err, services.ErrBusinessAlreadyDone), errors.Is(err, services.ErrBusinessInReview):
+			JSONError(w, http.StatusConflict, err.Error())
+		case err != nil:
+			JSONError(w, http.StatusBadRequest, err.Error())
+		default:
+			JSONSuccess(w, http.StatusCreated, map[string]any{"business": business})
+		}
+	default:
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
 func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

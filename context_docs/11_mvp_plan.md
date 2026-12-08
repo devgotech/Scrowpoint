@@ -34,11 +34,16 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 | M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and 50/50 splits go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
 
 Paystack setup before M3 and M4 go live: settle payments to the Paystack balance (not straight to our bank), so there is money to transfer from; ask Paystack to enable transfers through the API; turn off the OTP for transfers (Settings > Preferences), or every payout waits for a code; point the live webhook at `/api/webhooks/paystack` (it now also handles `transfer.*` and `refund.*`). Sellers who added a bank account before this change must add it again so Paystack has a transfer recipient for it.
-| M5 | Escrow room shows the real order | Partial | Title, photo, price, names and the countdown are hard-coded. |
-| M6 | Seller dashboard shows real orders | Broken | Response-shape mismatch, so it always shows sample orders. |
-| M7 | Marketplace and listing page show only real listings | Partial | Mock gadgets are mixed in; unknown listing ids show a fake iPhone. |
+| M5 | Escrow room shows the real order | Built | Real order, names, timeline times and chat (demo chat removed on the server too; the buyer's account no longer reaches the seller). |
+| M6 | Seller dashboard shows real orders | Built | Real orders and money in escrow, on its way and paid out; no sample orders or figures. |
+| M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
 | M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
-| M9 | Check production data storage | Check | Data is kept in memory and saved as a snapshot to Neon; confirm it's safe under real load and restarts. |
+| M9 | Check production data storage | Built | One server saves at a time (deploys can't overwrite newer data); money is saved before it's sent; hourly copies kept 7 days; `/health` reports saving. See `15_data_storage.md`. |
+| D1 | Remove the made-up delivery fee and courier picker from the listing form | Done | The form adds a fixed ₦4,500 "Insured Waybill" line and a GIG / DHL / Kwik picker; neither is saved or charged. See `16_delivery_methods.md`. |
+| D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
+| D3 | Park / driver delivery | Built | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
+| D4 | Return costs | Missing | The side at fault pays; the mediator records it and it comes out of the seller's next payouts. |
+| D5 | Damage in delivery | To discuss | 50/50 split if both agree, otherwise mediation. Open questions in `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin
 
@@ -52,29 +57,29 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | T6 | Handle user reports | Partial | API exists, no screens. |
 | T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Current results are guesses from number patterns. Needs a provider, or hide it for MVP. |
 | T8 | Payout queue for admins | Missing | Website calls `/api/admin/payouts`, which doesn't exist. |
-| T9 | Seller can respond to a dispute | Partial | API exists, no screen. |
+| T9 | Seller can respond to a dispute | Built | Seller is emailed and notified, sees the claim and evidence in the escrow room, accepts a return or contests with photos; no answer in 24 hours sends it to a mediator. |
 
 ## Milestone 3: Account basics and polish
 
 | # | Item | Status | Why |
 |---|---|---|---|
-| P1 | Notifications page uses real data, read state updates | Partial | Page shows sample notifications; unread count never drops. |
-| P2 | Avatar change saves | Partial | Only changes the picture in the browser. |
-| P3 | Change password screen + "password changed" / "new sign-in" emails | Partial | API exists, no screen; emails unsent. |
-| P4 | Seller "My listings": edit, unpublish, delete | Partial | API exists, no screens. |
+| P1 | Notifications page uses real data, read state updates | Built | Every trade and payout update shows; reading one lowers the bell count at once. |
+| P2 | Avatar change saves | Built | Photo (cropped, location data removed) or icon saved to the account. |
+| P3 | Change password screen + "password changed" / "new sign-in" emails | Built | Settings → Security; other devices signed out; both emails sent. |
+| P4 | Seller "My listings": edit, unpublish, delete | Built | `/seller/listings`: edit (price, condition, details, location, delivery), unpublish / relist, delete. Photos and the device itself can't be edited. |
 | P5 | Saved items | Partial | Save button doesn't call the API. |
-| P6 | Cancel an unpaid order | Missing | |
+| P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Partial | Template only. |
-| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Partial | About 14 lines each now. |
+| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer, the company's legal name and address, and an account-deletion process. |
 | P9 | Production email check (Resend) | Check | You're testing this on staging. |
 
 ## Launch checklist
 
 | # | Item | Status |
 |---|---|---|
-| L1 | Paystack live keys and webhook on production | Check |
-| L2 | Smile ID production keys, callback URL, `SMILE_ID_ENVIRONMENT=production` | Check |
-| L3 | Photo variables on `scrowpoint-api` (production) | Check |
+| L1 | Paystack live keys and webhook on production | Done |
+| L2 | Smile ID production keys, callback URL, `SMILE_ID_ENVIRONMENT=production` | Done |
+| L3 | Photo variables on `scrowpoint-api` (production) | Done |
 | L4 | One real end-to-end trade on production (pay → ship → confirm → payout) | Missing |
 
 ## After launch (not MVP)
@@ -87,6 +92,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)
+- Courier partner: delivery quotes at checkout and automatic tracking (D6 in `16_delivery_methods.md`)
 
 ## Already done (for the record)
 

@@ -47,6 +47,35 @@ type Notifier struct {
 	wg          sync.WaitGroup
 	inApp       InApp
 	reviewInbox string
+
+	// chatEmailed: when each person was last emailed about each order's
+	// chat, so they get at most one such email every chatEmailEvery.
+	chatMu      sync.Mutex
+	chatEmailed map[string]time.Time
+	now         func() time.Time
+}
+
+// chatEmailEvery is how often a person may be emailed about one order's chat.
+const chatEmailEvery = 30 * time.Minute
+
+// chatEmailDue reports whether userID may be emailed about orderID's chat
+// now, and if so records it.
+func (n *Notifier) chatEmailDue(orderID, userID uuid.UUID) bool {
+	n.chatMu.Lock()
+	defer n.chatMu.Unlock()
+	now := time.Now()
+	if n.now != nil {
+		now = n.now()
+	}
+	if n.chatEmailed == nil {
+		n.chatEmailed = make(map[string]time.Time)
+	}
+	key := orderID.String() + "/" + userID.String()
+	if last, ok := n.chatEmailed[key]; ok && now.Sub(last) < chatEmailEvery {
+		return false
+	}
+	n.chatEmailed[key] = now
+	return true
 }
 
 // WithInApp also posts identity results as in-app notices.
@@ -103,7 +132,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 
 	if order := ev.Order; order != nil {
 		buyerView := orderView(order, order.TotalAmount)
-		sellerView := orderView(order, order.ItemPrice)
+		sellerView := orderView(order, order.SellerAmount())
 		buyer, seller := order.BuyerID, ev.SellerID()
 		switch ev.Kind {
 		// Placing an order sends nothing: the buyer is on their way to pay,
@@ -114,7 +143,12 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
-				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4}
+				e := emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4,
+					InPerson: order.FulfillmentMethod == db.FulfillmentLocalHandoff}
+				if p := order.Park; p != nil {
+					e.DepartPark, e.ArrivalPark, e.DriverName, e.DriverPhone = p.DepartPark, p.ArrivalPark, p.DriverName, p.DriverPhone
+				}
+				return e
 			})
 		case services.EventOrderDelivered:
 			if order.InspectionExpiresAt != nil {
@@ -135,10 +169,36 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			if order.EscrowState == db.EscrowStateCompleted {
 				add(buyer, func(name string) emails.Email { return receipt(name, order, buyerView) })
 			}
+		case services.EventOrderMessage:
+			if ev.UserID != uuid.Nil && n.chatEmailDue(order.ID, ev.UserID) {
+				view := sellerView
+				if ev.UserID == buyer {
+					view = buyerView
+				}
+				add(ev.UserID, func(name string) emails.Email {
+					return emails.OrderMessage{UserName: name, SenderName: ev.SenderName, Text: ev.Text, Order: view}
+				})
+			}
+		case services.EventOrderCancelled:
+			lapsed := order.CancelReason == db.CancelReasonExpired
+			add(seller, func(name string) emails.Email {
+				return emails.OrderCancelled{UserName: name, Role: emails.Seller, Order: sellerView, Lapsed: lapsed}
+			})
+			if lapsed {
+				add(buyer, func(name string) emails.Email {
+					return emails.OrderCancelled{UserName: name, Role: emails.Buyer, Order: buyerView, Lapsed: true}
+				})
+			}
+		case services.EventDisputeOpened:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
+				})
+			}
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
-				refund = order.ItemPrice
+				refund = order.SellerAmount()
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),
@@ -244,32 +304,17 @@ var identityNotices = map[services.EventKind][2]string{
 	services.EventIdentityReverify:  {"Please verify your identity again", "Withdrawals are paused until you verify again. Your balance is safe."},
 }
 
-// postInApp records the in-app notice for an identity result or a referral
-// reward.
+// postInApp records the notices for ev on each recipient's notifications
+// page (see inAppNotices).
 func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
-	if n.inApp == nil || ev.UserID == uuid.Nil {
+	if n.inApp == nil {
 		return
 	}
-	title, message, link := "", "", "/verify-identity"
-	if notice, ok := identityNotices[ev.Kind]; ok {
-		title, message = notice[0], notice[1]
-		if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
-			message += " Reason: " + ev.Reason
+	for _, notice := range inAppNotices(ev) {
+		if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
+			map[string]interface{}{"link": notice.link}); err != nil {
+			log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
 		}
-	} else if ev.Kind == services.EventReferralRewarded {
-		friend := ev.FriendName
-		if friend == "" {
-			friend = "A friend you invited"
-		}
-		title = "You earned " + Money(ev.Amount, "NGN") + " fee credit"
-		message = friend + " finished their first purchase. The credit comes off your next escrow fee."
-		link = "/settings/profile"
-	} else {
-		return
-	}
-	if _, err := n.inApp.SendNotification(ctx, ev.UserID, db.NotificationChannelInApp, string(ev.Kind), title, message,
-		map[string]interface{}{"link": link}); err != nil {
-		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
 	}
 }
 

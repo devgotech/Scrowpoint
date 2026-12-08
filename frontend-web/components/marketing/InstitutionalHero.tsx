@@ -64,9 +64,8 @@ export function InstitutionalHero({
 
             {/* Description */}
             <p className="max-w-[560px] text-base sm:text-lg text-ink/70 font-normal leading-relaxed mb-8">
-              Nigeria&apos;s institutional-grade escrow platform. We secure your funds
-              in custodial vaults until you verify the hardware. No fraud, no
-              dead-on-arrival devices, just seamless commerce.
+              Buy and sell used gadgets in Nigeria with the payment held by
+              Scrowpoint until the buyer has had 48 hours to check the gadget.
             </p>
 
             {/* Waitlist Form or Access CTA */}
@@ -139,19 +138,19 @@ export function InstitutionalHero({
 
               <div className="space-y-1">
                 <div className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-trust-strong leading-none">
-                  100%
+                  48h
                 </div>
                 <div className="label">
-                  Escrow Guarantee
+                  To check the gadget
                 </div>
               </div>
 
               <div className="space-y-1 col-span-2 sm:col-span-1">
                 <div className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink leading-none">
-                  ₦0
+                  0%
                 </div>
                 <div className="label">
-                  Buyer Fraud Loss
+                  Seller fee
                 </div>
               </div>
             </div>
@@ -165,18 +164,18 @@ export function InstitutionalHero({
               {/* Protocol 01 Card */}
               <div className="v7-card space-y-2 hover:border-ink/40 transition-colors">
                 <div className="label">
-                  [01] Vault
+                  [01] Escrow
                 </div>
                 <h3 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
-                  Paystack Custody
+                  Held Until Checked
                 </h3>
                 <p className="text-xs sm:text-sm text-ink/70 leading-relaxed">
-                  Funds are held in secure escrow vaults, ensuring sellers only
-                  get paid when you are satisfied.
+                  You pay through Paystack and Scrowpoint holds the payment. The
+                  seller is paid once you&apos;ve checked the gadget.
                 </p>
                 <div className="pt-2 font-mono text-caption uppercase tracking-[0.1em] text-trust-strong flex items-center gap-1.5 font-semibold">
                   <CheckCircle2 className="h-3 w-3" />
-                  <span>CBN-Partner Segregated Balance</span>
+                  <span>Paid through Paystack</span>
                 </div>
               </div>
 
@@ -189,8 +188,8 @@ export function InstitutionalHero({
                   SmileID KYC
                 </h3>
                 <p className="text-xs sm:text-sm text-ink/70 leading-relaxed">
-                  Every seller must pass biometric government ID verification to
-                  prevent anonymous fraud.
+                  Every seller verifies their identity with a government ID and a
+                  live selfie before they can list a gadget.
                 </p>
                 <div className="pt-2 font-mono text-caption uppercase tracking-[0.1em] text-trust-strong flex items-center gap-1.5 font-semibold">
                   <ShieldCheck className="h-3 w-3" />

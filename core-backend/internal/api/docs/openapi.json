@@ -176,10 +176,7 @@
       },
       "ShipOrderRequest": {
         "type": "object",
-        "required": [
-          "carrier",
-          "trackingNumber"
-        ],
+        "description": "carrier and trackingNumber are required for courier delivery (shipping). For park delivery send park (trackingNumber is an optional waybill number); for local_handoff neither is needed.",
         "properties": {
           "carrier": {
             "type": "string",
@@ -207,6 +204,38 @@
             "maxLength": 4,
             "example": "7518",
             "description": "Last 4 of the IMEI or serial on the device in the box. Required when the listing has one."
+          },
+          "park": {
+            "type": "object",
+            "description": "Required for park delivery. Shown on the order (park) to its buyer and seller only.",
+            "required": [
+              "departPark",
+              "arrivalPark",
+              "driverName",
+              "driverPhone"
+            ],
+            "properties": {
+              "departPark": {
+                "type": "string",
+                "maxLength": 80,
+                "example": "Jibowu, Lagos"
+              },
+              "arrivalPark": {
+                "type": "string",
+                "maxLength": 80,
+                "example": "Iwo Road, Ibadan"
+              },
+              "driverName": {
+                "type": "string",
+                "maxLength": 80,
+                "example": "Musa Bello"
+              },
+              "driverPhone": {
+                "type": "string",
+                "description": "Nigerian mobile; stored as 0XXXXXXXXXX.",
+                "example": "08031234567"
+              }
+            }
           }
         }
       },
@@ -417,7 +446,42 @@
           },
           "fulfillmentMethod": {
             "type": "string",
-            "example": "courier"
+            "description": "Older single delivery method; use deliveryMethods.",
+            "example": "shipping"
+          },
+          "deliveryMethods": {
+            "type": "array",
+            "description": "Delivery methods the seller accepts. At least one; the first becomes fulfillmentMethod.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "shipping",
+                "park",
+                "local_handoff"
+              ]
+            }
+          },
+          "deliveryFeeMode": {
+            "type": "string",
+            "enum": [
+              "checkout",
+              "on_collection"
+            ],
+            "description": "How the buyer pays for delivery. checkout = paid with the order, held in escrow, paid to the seller on release and refunded with the item; on_collection = paid to the driver or park, not through Scrowpoint. Required to publish unless the only method is local_handoff."
+          },
+          "deliveryFeeSameState": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Naira delivery fee within the seller's state (deliveryFeeMode checkout).",
+            "example": 3000
+          },
+          "deliveryFeeOtherState": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "Naira delivery fee to other states (deliveryFeeMode checkout). When it differs from deliveryFeeSameState, locationState is required to publish.",
+            "example": 6000
           },
           "color": {
             "type": "string",
@@ -476,7 +540,18 @@
           },
           "fulfillmentMethod": {
             "type": "string",
-            "description": "shipping or local_handoff"
+            "enum": [
+              "shipping",
+              "park",
+              "local_handoff"
+            ],
+            "description": "One of the listing's deliveryMethods; defaults to the first."
+          },
+          "deliveryState": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "The buyer's state. Required when the listing charges different delivery fees within and outside the seller's state. An unpaid order for the same listing with a different delivery choice must be cancelled first (400).",
+            "example": "Oyo"
           }
         },
         "required": [
@@ -637,6 +712,7 @@
           "Health"
         ],
         "summary": "Health probe",
+        "description": "Always 200 while the server runs. `data.persistence` reports saving to the database (`lastSavedAt`, `failing`, `failingSince`, `replaced`).",
         "operationId": "health",
         "responses": {
           "200": {
@@ -933,8 +1009,12 @@
         "responses": {
           "200": {
             "description": "Password changed"
+          },
+          "400": {
+            "description": "Wrong current password, or the new one breaks a rule"
           }
-        }
+        },
+        "description": "Needs the current password. The new one needs at least 8 characters (12 for staff), at most 72, and must differ from the current one. Every other device is signed out; this one stays signed in. The account is emailed (password_changed)."
       }
     },
     "/api/auth/sessions": {
@@ -1017,7 +1097,7 @@
         "tags": [
           "Users"
         ],
-        "summary": "Update avatar URL",
+        "summary": "Set or remove the avatar",
         "operationId": "updateAvatar",
         "security": [
           {
@@ -1029,7 +1109,29 @@
         ],
         "responses": {
           "200": {
-            "description": "Avatar updated"
+            "description": "Avatar updated; returns the user"
+          },
+          "400": {
+            "description": "Not a preset icon or the user's own profile photo"
+          }
+        },
+        "description": "avatarUrl is one of the preset icons (/avatars/{smartphone|laptop|headphones|smartwatch|gamepad|camera}.svg), the fileUrl of a photo this user uploaded with purpose profile_photo, or \"\" to remove it. Anything else is 400.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "avatarUrl": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "avatarUrl"
+                ]
+              }
+            }
           }
         }
       }
@@ -1293,19 +1395,86 @@
         ],
         "summary": "Search public listings (or seller listings with role=seller)",
         "operationId": "listListings",
+        "description": "Live listings, newest first. Filters combine; an empty filter is ignored. The response's `total` counts every match, so the website can page through them.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Every word must appear in the brand, model, storage, colour, SKU or category (case-insensitive)."
           },
           {
             "name": "category",
             "in": "query",
             "schema": {
               "type": "string"
+            },
+            "description": "smartphone, laptop, tablet or audio."
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact brand, case-insensitive (e.g. Apple)."
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "good",
+                "fair",
+                "salvage"
+              ]
+            }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "In naira."
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "In naira."
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings whose seller is ID-verified and not suspended."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
             }
           },
           {
@@ -1518,7 +1687,8 @@
         "tags": [
           "Listings"
         ],
-        "summary": "Update listing",
+        "summary": "Edit one of your published listings",
+        "description": "Live or unpublished listings only; not while a buyer has an open order on it, or once sold. Takes the draft fields price, condition, storage, color, batteryHealth, description, locationCity, locationState and the delivery fields; category, brand, model, IMEI and photos can't change.",
         "operationId": "updateListing",
         "security": [
           {
@@ -1549,7 +1719,8 @@
         "tags": [
           "Listings"
         ],
-        "summary": "Delete listing",
+        "summary": "Delete one of your listings for good",
+        "description": "Not while a buyer has an open order on it, or once sold. Orders made on it still show it.",
         "operationId": "deleteListing",
         "security": [
           {
@@ -1606,6 +1777,80 @@
         "responses": {
           "200": {
             "description": "Published"
+          }
+        }
+      }
+    },
+    "/api/listings/{listingId}/unpublish": {
+      "post": {
+        "tags": [
+          "Listings"
+        ],
+        "summary": "Take one of your live listings off the marketplace",
+        "description": "It stays in your listings; relist it to show it again.",
+        "operationId": "unpublishListing",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "listingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The listing can't be changed (open order, sold, or missing settings)"
+          }
+        }
+      }
+    },
+    "/api/listings/{listingId}/relist": {
+      "post": {
+        "tags": [
+          "Listings"
+        ],
+        "summary": "Put an unpublished listing back on the marketplace",
+        "description": "Needs an approved identity check and delivery settings, as publishing does.",
+        "operationId": "relistListing",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "listingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The listing can't be changed (open order, sold, or missing settings)"
           }
         }
       }
@@ -1720,11 +1965,34 @@
               "format": "uuid"
             },
             "description": "Listing ID used for fee quote"
+          },
+          {
+            "name": "delivery",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "shipping",
+                "park",
+                "local_handoff"
+              ]
+            },
+            "description": "Delivery method (a listing quote only); defaults to the listing's first method."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The buyer's state, for a delivery fee that depends on it. Without it, such a fee is left out (deliveryFee 0)."
           }
         ],
         "responses": {
           "200": {
-            "description": "Tiered fee quote"
+            "description": "Tiered fee quote with deliveryFee, deliveryFeeMode and fulfillmentMethod. The escrow fee is on the item price only; the processing fee and totalDue include the delivery fee."
           }
         }
       }
@@ -1875,6 +2143,52 @@
         }
       }
     },
+    "/api/orders/{orderId}/cancel": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Buyer cancels an unpaid order (the listing goes back on sale)",
+        "operationId": "cancelOrder",
+        "description": "Buyer only, for a `created` or `pending_payment` order. Paystack is asked about the order's checkouts first; if one was paid, the order is funded instead and 409 is returned, and if Paystack can't be reached nothing is cancelled (502). Otherwise the order becomes `cancelled` with `cancelledAt` and `cancelReason` (`buyer_cancelled`) and its listing is live again; the seller is emailed `order_cancelled`. Orders left unpaid for 24 hours are cancelled the same way by the 30-second sweep (`cancelReason` `payment_window_expired`, and the buyer is emailed too). A Paystack charge that arrives after an order was cancelled is refunded in full (`GET /api/orders/{id}/refund`).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order, now `cancelled`"
+          },
+          "400": {
+            "description": "Invalid order ID"
+          },
+          "404": {
+            "description": "Order not found, or not the caller's"
+          },
+          "409": {
+            "description": "Paystack says it was paid (now funded), or the order was already paid or ended"
+          },
+          "502": {
+            "description": "Paystack couldn't be asked whether the order was paid; nothing was cancelled"
+          }
+        }
+      }
+    },
     "/api/orders/{orderId}/release": {
       "post": {
         "tags": [
@@ -1928,7 +2242,7 @@
         ],
         "summary": "Seller marks a paid order as shipped",
         "operationId": "shipOrder",
-        "description": "Seller only. Adds the courier and tracking number to an order in `funds_held` and moves it to `in_transit`. The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces and `- _ / .`. The seller must add 1-6 packing photos (`shipping_proof` uploads from their own account) showing the device and its IMEI label or *#06# screen, and the last 4 of the IMEI or serial in the box, which must match the listing. These are kept on the order (`shippedAt`, `packingPhotoKeys`, `shippedImeiLast4`) so a return can be checked against them.",
+        "description": "Seller only. Records how a paid order was sent (courier and tracking, park and driver, or handed over in person, following the order's fulfillmentMethod) and moves it from `funds_held` to `in_transit`. The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces and `- _ / .`. The seller must add 1-6 packing photos (`shipping_proof` uploads from their own account) showing the device and its IMEI label or *#06# screen, and the last 4 of the IMEI or serial in the box, which must match the listing. These are kept on the order (`shippedAt`, `packingPhotoKeys`, `shippedImeiLast4`) so a return can be checked against them.",
         "security": [
           {
             "BearerAuth": []
@@ -1984,7 +2298,7 @@
         ],
         "summary": "IMEI checks, packing photos and the return",
         "operationId": "orderDeviceCheck",
-        "description": "For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived links to the packing, return and return-check photos, and the order's dispute as far as the return goes.",
+        "description": "For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`, `createdAt`, and a 5-minute `url`).",
         "security": [
           {
             "BearerAuth": []
@@ -2279,6 +2593,7 @@
         ],
         "summary": "List payouts",
         "operationId": "listPayouts",
+        "description": "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes).",
         "security": [
           {
             "BearerAuth": []
@@ -2291,8 +2606,7 @@
           "200": {
             "description": "Payouts"
           }
-        },
-        "description": "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes)."
+        }
       },
       "post": {
         "tags": [
@@ -2312,6 +2626,43 @@
         "responses": {
           "410": {
             "description": "Payouts are automatic"
+          }
+        }
+      }
+    },
+    "/api/orders/{id}/refund": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "The buyer's refund for an order",
+        "operationId": "orderRefund",
+        "description": "Status of the Paystack refund to the card or bank the buyer paid with: pending, processing, completed, failed or held. Buyer only.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "amount, includesFee, status, failureReason, processedAt"
+          },
+          "404": {
+            "description": "No refund, or not your order"
           }
         }
       }
@@ -2556,7 +2907,7 @@
         ],
         "summary": "Seller accepts a return or contests the claim",
         "operationId": "disputeRespond",
-        "description": "Seller only, while the dispute is in `seller_review`. `accept_fault` opens a 72-hour return window (`returnStage` `awaiting_return`); anything else routes the case to mediation.",
+        "description": "Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence; after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage` `awaiting_return`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are added to the dispute's evidence as the seller's.",
         "security": [
           {
             "BearerAuth": []
@@ -2590,7 +2941,16 @@
                     ]
                   },
                   "notes": {
-                    "type": "string"
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "photoKeys": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional keys from POST /api/media/complete (purpose shipping_proof), uploaded by the seller"
                   }
                 }
               }
@@ -3029,6 +3389,46 @@
           },
           "403": {
             "description": "Admin role required"
+          }
+        }
+      }
+    },
+    "/api/admin/queue-state": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Has any staff queue changed?",
+        "description": "For each staff queue (disputes; for admins also identity checks, open support tickets, payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.",
+        "operationId": "adminQueueState",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The last version, in quotes."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Queue counts and stamps"
+          },
+          "304": {
+            "description": "Nothing changed since the version sent"
+          },
+          "403": {
+            "description": "Staff role required"
           }
         }
       }
@@ -3917,7 +4317,8 @@
         "tags": [
           "Payouts"
         ],
-        "summary": "Add a payout bank account (checked against the verified legal name)",
+        "summary": "Add a payout bank account (checked against the verified legal name or business)",
+        "description": "A personal account must be in the seller's verified legal name; a business account in the name of their CAC-verified business (see /api/users/me/business). Other names are saved with nameMatchStatus \"review\" for an admin. Errors say why a bank name check failed (account not found, Paystack test-mode daily limit, too many checks, or verification unavailable).",
         "operationId": "addPayoutAccount",
         "security": [
           {
@@ -3943,6 +4344,14 @@
                   },
                   "isDefault": {
                     "type": "boolean"
+                  },
+                  "accountType": {
+                    "type": "string",
+                    "enum": [
+                      "personal",
+                      "business"
+                    ],
+                    "default": "personal"
                   }
                 },
                 "required": [
@@ -3957,8 +4366,97 @@
           "200": {
             "description": "Saved; nameMatchStatus is matched or review"
           },
+          "400": {
+            "description": "Invalid input, bank name check failed, or a business account without a verified business"
+          },
           "403": {
             "description": "KYC not approved, or payouts frozen after account recovery"
+          }
+        }
+      }
+    },
+    "/api/users/me/business": {
+      "get": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "The seller's CAC-verified business, if any",
+        "operationId": "getBusinessVerification",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{business} or {business: null}"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Verify the seller's business with CAC",
+        "description": "Looks the business up with the Corporate Affairs Commission through Smile ID Business Verification. Verified when CAC lists the seller's verified ID name among its proprietors, directors or trustees; otherwise, or when CAC can't be checked, saved with status \"review\" for an admin. A number CAC doesn't know is a 400 and nothing is saved.",
+        "operationId": "verifyBusiness",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "businessType": {
+                    "type": "string",
+                    "enum": [
+                      "bn",
+                      "co",
+                      "it"
+                    ],
+                    "description": "Business name, limited company, or incorporated trustees"
+                  },
+                  "registrationNumber": {
+                    "type": "string",
+                    "description": "CAC number, with or without its RC / BN / IT prefix"
+                  },
+                  "businessName": {
+                    "type": "string",
+                    "description": "As registered with CAC"
+                  }
+                },
+                "required": [
+                  "businessType",
+                  "registrationNumber",
+                  "businessName"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{business} with status verified or review"
+          },
+          "400": {
+            "description": "Invalid input, or CAC has no business with that number"
+          },
+          "403": {
+            "description": "KYC not approved, or payouts frozen after account recovery"
+          },
+          "409": {
+            "description": "A business is already verified or waiting for review"
           }
         }
       }
@@ -4067,6 +4565,14 @@
                   },
                   "bankName": {
                     "type": "string"
+                  },
+                  "accountType": {
+                    "type": "string",
+                    "enum": [
+                      "personal",
+                      "business"
+                    ],
+                    "description": "business also reports businessNameMatch against the verified business"
                   }
                 },
                 "required": [
@@ -4078,7 +4584,7 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "accountName, kycNameMatch and businessNameMatch. A name found is reused for 30 minutes, so the preview and saving the account cost one Paystack lookup."
           }
         }
       }
@@ -4122,7 +4628,8 @@
                       "dispute_evidence",
                       "listing_photo",
                       "shipping_proof",
-                      "identity_document"
+                      "identity_document",
+                      "profile_photo"
                     ],
                     "description": "Omitted means dispute_evidence"
                   }
@@ -4140,7 +4647,7 @@
             "description": "OK"
           }
         },
-        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/."
+        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/. Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/."
       }
     },
     "/api/media/complete": {
@@ -4178,7 +4685,8 @@
                       "dispute_evidence",
                       "listing_photo",
                       "shipping_proof",
-                      "identity_document"
+                      "identity_document",
+                      "profile_photo"
                     ]
                   }
                 },
@@ -4666,6 +5174,7 @@
         ],
         "summary": "Dispute evidence with private download links (admin or assigned mediator)",
         "operationId": "disputeEvidence",
+        "description": "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines, the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`.",
         "security": [
           {
             "BearerAuth": []
@@ -5194,6 +5703,88 @@
         }
       }
     },
+    "/api/admin/business-verifications/review": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Businesses waiting for an admin (CAC couldn't confirm them automatically)",
+        "operationId": "businessVerificationsForReview",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/business-verifications/{businessId}/review": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Approve or reject a business after checking the CAC public search",
+        "operationId": "reviewBusinessVerification",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "businessId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "businessName": {
+                    "type": "string",
+                    "description": "Optional; the registered name as CAC shows it"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "At least 5 characters"
+                  }
+                },
+                "required": [
+                  "approve",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/admin/payout-accounts/review": {
       "get": {
         "tags": [
@@ -5647,6 +6238,103 @@
         "responses": {
           "200": {
             "description": "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
+          }
+        }
+      }
+    },
+    "/api/admin/payouts": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Every order payout and refund",
+        "operationId": "adminMoneyQueue",
+        "description": "payouts and refunds, newest first, with status, failureReason and attempts. Failed or held ones can be retried.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{payouts: [...], refunds: [...]}"
+          }
+        }
+      }
+    },
+    "/api/admin/payouts/{id}/retry": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Send a failed or held payout again",
+        "operationId": "adminRetryPayout",
+        "description": "After fixing the cause (Paystack balance, OTP for transfers turned off). Sent with a new reference on the next sweep.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payout, pending again"
+          },
+          "409": {
+            "description": "Not failed or held"
+          }
+        }
+      }
+    },
+    "/api/admin/refunds/{id}/retry": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Send a failed or held refund again",
+        "operationId": "adminRetryRefund",
+        "description": "Check the Paystack dashboard first: Paystack refuses to refund more than was paid, so a retry can't refund twice.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The refund, pending again"
+          },
+          "409": {
+            "description": "Not failed or held"
           }
         }
       }
@@ -6153,284 +6841,6 @@
           }
         },
         "description": "Admins see every agent; support agents see only their own ratings."
-      }
-    },
-    "/api/credits/me": {
-      "get": {
-        "tags": [
-          "Waitlist"
-        ],
-        "summary": "The signed-in account's fee credit",
-        "operationId": "myCredit",
-        "description": "Fee credit earned when friends you invited finish their first purchase. It comes off the escrow fee on your next purchases automatically and runs out 6 months after it was earned.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "balance, nextExpiry, nextExpiryAmount, rewardedFriends, rewardCap and the ledger entries (earn, spend, return, expire, cancel)"
-          }
-        }
-      }
-    },
-    "/api/admin/users/{id}/credits": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "A user's fee credit balance and ledger",
-        "operationId": "adminUserCredit",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Same shape as GET /api/credits/me"
-          }
-        }
-      }
-    },
-    "/api/admin/users/{id}/credits/cancel": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Cancel a user's unused fee credit",
-        "operationId": "adminCancelCredit",
-        "description": "For fraud. Each unused credit lot gets a cancel entry with the reason and the admin who cancelled it. A reason of at least 5 characters is required (400).",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "reason"
-                ],
-                "properties": {
-                  "reason": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "cancelled (amount) and the new balance"
-          },
-          "400": {
-            "description": "No reason given"
-          }
-        }
-      }
-    },
-    "/api/admin/rewards/summary": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Monthly rewards budget check",
-        "operationId": "adminRewardsSummary",
-        "description": "Founding waivers, friend discounts and fee credit used on orders completed in the month, against the escrow fees collected. overBudget is true when rewards are more than 30% of fees before rewards.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "month",
-            "in": "query",
-            "description": "YYYY-MM; default this month (UTC)",
-            "schema": {
-              "type": "string",
-              "example": "2026-12"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
-          }
-        }
-      }
-    },
-    "/api/orders/{id}/refund": {
-      "get": {
-        "tags": [
-          "Payments"
-        ],
-        "summary": "The buyer's refund for an order",
-        "operationId": "orderRefund",
-        "description": "Status of the Paystack refund to the card or bank the buyer paid with: pending, processing, completed, failed or held. Buyer only.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "amount, includesFee, status, failureReason, processedAt"
-          },
-          "404": {
-            "description": "No refund, or not your order"
-          }
-        }
-      }
-    },
-    "/api/admin/payouts": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Every order payout and refund",
-        "operationId": "adminMoneyQueue",
-        "description": "payouts and refunds, newest first, with status, failureReason and attempts. Failed or held ones can be retried.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "{payouts: [...], refunds: [...]}"
-          }
-        }
-      }
-    },
-    "/api/admin/payouts/{id}/retry": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Send a failed or held payout again",
-        "operationId": "adminRetryPayout",
-        "description": "After fixing the cause (Paystack balance, OTP for transfers turned off). Sent with a new reference on the next sweep.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The payout, pending again"
-          },
-          "409": {
-            "description": "Not failed or held"
-          }
-        }
-      }
-    },
-    "/api/admin/refunds/{id}/retry": {
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Send a failed or held refund again",
-        "operationId": "adminRetryRefund",
-        "description": "Check the Paystack dashboard first: Paystack refuses to refund more than was paid, so a retry can't refund twice.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The refund, pending again"
-          },
-          "409": {
-            "description": "Not failed or held"
-          }
-        }
       }
     }
   }
