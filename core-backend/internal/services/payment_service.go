@@ -872,62 +872,25 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 		}
 	}
 
-	// Attempt live Paystack Bank Resolution if configured with a real key
-	if strings.HasPrefix(s.paystackSecret, "sk_live_") || (strings.HasPrefix(s.paystackSecret, "sk_test_") && !strings.Contains(s.paystackSecret, "mock")) {
-		endpoint := fmt.Sprintf(
-			"https://api.paystack.co/bank/resolve?account_number=%s&bank_code=%s",
-			url.QueryEscape(accNum),
-			url.QueryEscape(bankCode),
-		)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err == nil {
-			req.Header.Set("Authorization", "Bearer "+s.paystackSecret)
-			client := &http.Client{Timeout: 5 * time.Second}
-			if resp, rErr := client.Do(req); rErr == nil {
-				defer resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					var pRes struct {
-						Status bool `json:"status"`
-						Data   struct {
-							AccountNumber string `json:"account_number"`
-							AccountName   string `json:"account_name"`
-						} `json:"data"`
-					}
-					if json.NewDecoder(resp.Body).Decode(&pRes) == nil && pRes.Status && pRes.Data.AccountName != "" {
-						return &NUBANResolutionResponse{
-							AccountNumber: pRes.Data.AccountNumber,
-							BankCode:      bankCode,
-							BankName:      bankName,
-							AccountName:   strings.ToUpper(pRes.Data.AccountName),
-							KYCNameMatch:  s.kycNameMatches(ctx, userID, pRes.Data.AccountName),
-							Provider:      "paystack_nip_live",
-							VerifiedAt:    time.Now(),
-						}, nil
-					}
-				}
-			}
-		}
-	}
-
-	// Test mode (no live Paystack key): same rules as payout accounts, so the
-	// preview and the saved result agree. Refused in production.
-	if strings.EqualFold(os.Getenv("ENV"), "production") {
-		return nil, ErrBankLookupUnavailable
-	}
-	resolvedName := "CHIDI TECH ENTERPRISES"
+	// The same lookup that saving an account uses, so the preview and the
+	// saved result always agree. An account Paystack can't find is an error,
+	// never a made-up name.
+	user := &db.User{}
 	if userID != uuid.Nil {
 		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil {
-			if name, _, err := s.lookupAccountName(ctx, accNum, bankCode, u); err == nil {
-				resolvedName = name
-			}
+			user = u
 		}
-	} else {
-		switch accNum {
-		case "0238491029", "2194810291":
-			resolvedName = "CHIDI TECH ENTERPRISES"
-		case "0123456789":
-			resolvedName = "ADEOLA GADGET VAULT LTD"
-		}
+	}
+	resolvedName, source, err := s.lookupAccountName(ctx, accNum, bankCode, user)
+	if err != nil {
+		return nil, err
+	}
+	if resolvedName == "" {
+		resolvedName = "TEST ACCOUNT HOLDER"
+	}
+	provider := "paystack_nip"
+	if source == "paystack" {
+		provider = "paystack_nip_live"
 	}
 
 	return &NUBANResolutionResponse{
@@ -936,7 +899,7 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 		BankName:      bankName,
 		AccountName:   resolvedName,
 		KYCNameMatch:  s.kycNameMatches(ctx, userID, resolvedName),
-		Provider:      "paystack_nip",
+		Provider:      provider,
 		VerifiedAt:    time.Now(),
 	}, nil
 }

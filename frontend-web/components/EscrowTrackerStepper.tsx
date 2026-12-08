@@ -63,6 +63,12 @@ export interface EscrowTrackerStepperProps {
    * stepper shows sample dates, for the /sandbox design gallery.
    */
   times?: { shipped?: string; delivered?: string; completed?: string };
+  /**
+   * What happened to the money once the order settled, from the payout or
+   * refund itself (a payout can still be waiting for a bank account). Without
+   * it the last step says only that the order settled.
+   */
+  settledNote?: string;
 }
 
 export function EscrowTrackerStepper({
@@ -71,6 +77,7 @@ export function EscrowTrackerStepper({
   trackingNumber,
   courierName,
   times,
+  settledNote,
   className,
 }: EscrowTrackerStepperProps) {
   // Ordered linear path for standard escrow lifecycle
@@ -152,15 +159,17 @@ export function EscrowTrackerStepper({
         id: "step_payout",
         title: isRefunded ? "Buyer Refunded" : "Funds Released",
         shortLabel: isRefunded ? "Refunded" : "Settled",
-        description: isRefunded
-          ? "Escrow funds returned to buyer bank account."
-          : "Buyer confirmed receipt. Seller payout credited to bank account.",
+        description:
+          settledNote ??
+          (isRefunded
+            ? "The buyer's payment is being returned to them."
+            : "The order is complete. The seller's payout is sent to their bank account."),
         timestamp: currentRank >= 4 ? at("Oct 16, 2026 • 01:22 PM", times?.completed) : undefined,
         isCompleted: currentRank > 4,
         isCurrent: currentState === "completed" || isRefunded,
       },
     ];
-  }, [currentState, courierName, trackingNumber, times]);
+  }, [currentState, courierName, trackingNumber, times, settledNote]);
 
   return (
     <div

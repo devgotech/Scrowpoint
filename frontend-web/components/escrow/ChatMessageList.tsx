@@ -43,6 +43,20 @@ export interface ChatMessage {
   attachmentCaption?: string;
   isMilestone?: boolean;
   milestoneData?: SystemMilestone;
+  /** Your own message on its way to the server, or one that didn't get there. */
+  status?: "sending" | "failed";
+}
+
+/** How often the chat checks for new messages while the page is visible. */
+const CHAT_REFRESH_MS = 5000;
+
+/** A message's time in the reader's own time zone. */
+function chatTime(createdAt: unknown, fallback?: unknown): string {
+  const ms = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
+  if (!Number.isNaN(ms) && ms > 0) {
+    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return fallback ? String(fallback) : "";
 }
 
 export interface ChatMessageListProps {
@@ -107,97 +121,114 @@ export function ChatMessageList({
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
-  // Sync order conversation & milestones with GET /api/orders/{id}/messages
-  React.useEffect(() => {
-    let isMounted = true;
-    const loadOrderMessages = async () => {
-      try {
-        const headers: Record<string, string> = { ...CLIENT_HEADERS };
-
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderId)}/messages`,
-          { headers }
-        );
-        if (!res.ok || !isMounted) return;
-        const payload = await res.json();
-        const items = payload?.data || payload;
-        if (Array.isArray(items) && items.length > 0) {
-          const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => ({
-            id: String(m.id || `srv-m-${idx}`),
-            senderId: m.senderId ? String(m.senderId) : undefined,
-            sender:
-              m.sender === "seller" || m.sender === "admin"
-                ? (m.sender as "seller" | "admin")
-                : "buyer",
-            senderName: String(
-              m.senderName || (m.sender === "seller" ? sellerName : buyerName)
-            ),
-            text: String(m.text || ""),
-            timestamp: String(m.timestamp || "Just now"),
-            attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
-            attachmentCaption: m.attachmentCaption
-              ? String(m.attachmentCaption)
-              : undefined,
-            isMilestone: Boolean(m.isMilestone),
-            milestoneData: m.isMilestone
-              ? {
-                  id: String(m.id || `ms-${idx}`),
-                  type: (m.milestoneType as SystemMilestone["type"]) || "FUNDED",
-                  title: String(m.milestoneTitle || "Escrow Milestone"),
-                  description: String(m.milestoneDescription || ""),
-                  nextStepHint: m.milestoneNextStepHint
-                    ? String(m.milestoneNextStepHint)
-                    : undefined,
-                  timestamp: String(m.timestamp || "Just now"),
-                }
-              : undefined,
-          }));
-          setMessages(mapped);
-        }
-      } catch {
-        // Keep what is shown if the server can't be reached.
-      }
-    };
-
-    loadOrderMessages();
-    return () => {
-      isMounted = false;
-    };
+  // GET /api/orders/{id}/messages, on open and then every few seconds while
+  // the page is visible, so the other side's messages show without a reload.
+  // Your own messages still sending, or not sent, stay below the saved ones;
+  // dropId is a sent message whose saved copy is now in the list.
+  const loadOrderMessages = React.useCallback(async (dropId?: string) => {
+    try {
+      const res = await fetch(
+        `/api/orders/${encodeURIComponent(orderId)}/messages`,
+        { headers: { ...CLIENT_HEADERS }, cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const payload = await res.json();
+      const items = payload?.data || payload;
+      if (!Array.isArray(items)) return;
+      const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => {
+        const time = chatTime(m.createdAt, m.timestamp);
+        return {
+          id: String(m.id || `srv-m-${idx}`),
+          senderId: m.senderId ? String(m.senderId) : undefined,
+          sender:
+            m.sender === "seller" || m.sender === "admin"
+              ? (m.sender as "seller" | "admin")
+              : "buyer",
+          senderName: String(
+            m.senderName || (m.sender === "seller" ? sellerName : buyerName)
+          ),
+          text: String(m.text || ""),
+          timestamp: time,
+          attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
+          attachmentCaption: m.attachmentCaption
+            ? String(m.attachmentCaption)
+            : undefined,
+          isMilestone: Boolean(m.isMilestone),
+          milestoneData: m.isMilestone
+            ? {
+                id: String(m.id || `ms-${idx}`),
+                type: (m.milestoneType as SystemMilestone["type"]) || "FUNDED",
+                title: String(m.milestoneTitle || "Escrow Milestone"),
+                description: String(m.milestoneDescription || ""),
+                nextStepHint: m.milestoneNextStepHint
+                  ? String(m.milestoneNextStepHint)
+                  : undefined,
+                timestamp: time,
+              }
+            : undefined,
+        };
+      });
+      setMessages((prev) => [
+        ...mapped,
+        ...prev.filter((m) => m.status && m.id !== dropId),
+      ]);
+    } catch {
+      // Keep what is shown if the server can't be reached.
+    }
   }, [orderId, buyerName, sellerName]);
 
-  // Regex patterns to protect both parties from off-platform diversion
-  const PHONE_REGEX = /(?:(?:\+?234)|0)[789][01]\d{8}/g;
+  React.useEffect(() => {
+    queueMicrotask(() => void loadOrderMessages());
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadOrderMessages();
+    }, CHAT_REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void loadOrderMessages();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadOrderMessages]);
+
+  // Mirrors the server's check (SanitizeTradeChatMessage) so the message
+  // shows as it will be saved: phone and account numbers on their own, not
+  // digits inside a longer code such as a tracking number.
+  const PHONE_REGEX = /(?<![0-9A-Za-z+-])(?:\+?234|0)[789][01]\d{8}(?![0-9A-Za-z-])/g;
   const EMAIL_REGEX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
-  const LINK_REGEX = /(?:https?:\/\/|www\.|wa\.me\/|whatsapp\.com\/)[^\s]+/gi;
+  const LINK_REGEX = /(?:https?:\/\/|www\.|wa\.me\/|whatsapp\.com\/|t\.me\/)[^\s]+/gi;
+  const ACCOUNT_REGEX = /(?<![0-9A-Za-z-])\d{10}(?![0-9A-Za-z-])/g;
 
   const maskForbiddenData = (content: string) => {
     let masked = content;
-    let foundViolation = false;
-
-    if (PHONE_REGEX.test(masked)) {
-      masked = masked.replace(PHONE_REGEX, "[PHONE HIDDEN FOR SAFETY]");
-      foundViolation = true;
-    }
-    if (EMAIL_REGEX.test(masked)) {
-      masked = masked.replace(EMAIL_REGEX, "[EMAIL HIDDEN FOR SAFETY]");
-      foundViolation = true;
-    }
-    if (LINK_REGEX.test(masked)) {
-      masked = masked.replace(LINK_REGEX, "[EXTERNAL LINK HIDDEN]");
-      foundViolation = true;
-    }
-
-    return { masked, foundViolation };
+    const hidden: string[] = [];
+    const hide = (re: RegExp, label: string, what: string) => {
+      const next = masked.replace(re, label);
+      if (next !== masked) {
+        masked = next;
+        hidden.push(what);
+      }
+    };
+    hide(PHONE_REGEX, "[PHONE HIDDEN FOR SAFETY]", "a phone number");
+    hide(EMAIL_REGEX, "[EMAIL HIDDEN FOR SAFETY]", "an email address");
+    hide(LINK_REGEX, "[EXTERNAL LINK HIDDEN]", "a link");
+    hide(ACCOUNT_REGEX, "[BANK ACCOUNT HIDDEN FOR SAFETY]", "a bank account number");
+    return { masked, hidden };
   };
 
   const pushMessage = async (rawText: string, attachmentUrl?: string) => {
     if ((!rawText.trim() && !attachmentUrl) || isDisputed) return;
 
-    const { masked, foundViolation } = maskForbiddenData(rawText);
+    const { masked, hidden } = maskForbiddenData(rawText);
 
-    if (foundViolation) {
+    if (hidden.length > 0) {
+      const what =
+        hidden.length === 1
+          ? hidden[0]
+          : `${hidden.slice(0, -1).join(", ")} and ${hidden[hidden.length - 1]}`;
       setRegexWarning(
-        "Friendly heads-up: We hid a phone number, email, or external link in your message. Keeping all chat inside Scrowpoint ensures your 48-hour money-back guarantee stays 100% valid!"
+        `We hid ${what} in your message. Keeping the conversation and payment inside Scrowpoint keeps your trade protected.`
       );
     } else {
       setRegexWarning(null);
@@ -207,18 +238,17 @@ export function ChatMessageList({
       ? "Unboxing & Settings > About verification photo"
       : undefined;
 
+    const optimisticId = `m-${messageIdPrefix}-${messageSequence.current++}`;
     const optimisticMessage: ChatMessage = {
-      id: `m-${messageIdPrefix}-${messageSequence.current++}`,
+      id: optimisticId,
       senderId: viewerId ?? undefined,
       sender: viewerRole,
       senderName: viewerRole === "seller" ? sellerName : buyerName,
       text: masked,
       attachmentUrl,
       attachmentCaption,
-      timestamp: new Date().toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
+      timestamp: chatTime(new Date().toISOString()),
+      status: "sending",
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
@@ -230,17 +260,17 @@ export function ChatMessageList({
       }
     }, 80);
 
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        ...CLIENT_HEADERS,
-      };
+    const markFailed = () =>
+      setMessages((prev) =>
+        prev.map((m) => (m.id === optimisticId ? { ...m, status: "failed" } : m))
+      );
 
+    try {
       const res = await fetch(
         `/api/orders/${encodeURIComponent(orderId)}/messages`,
         {
           method: "POST",
-          headers,
+          headers: { "Content-Type": "application/json", ...CLIENT_HEADERS },
           body: JSON.stringify({
             text: rawText,
             attachmentUrl,
@@ -248,15 +278,18 @@ export function ChatMessageList({
           }),
         }
       );
-      if (res.ok) {
-        const payload = await res.json();
-        const saved = payload?.data || payload;
-        if (saved?.sanitized && saved?.sanitizedReason) {
-          setRegexWarning(String(saved.sanitizedReason));
-        }
+      if (!res.ok) {
+        markFailed();
+        return;
       }
+      const payload = await res.json();
+      const saved = payload?.data || payload;
+      // The server's own check is the one that counts.
+      setRegexWarning(saved?.sanitized && saved?.sanitizedReason ? String(saved.sanitizedReason) : null);
+      // Replace the optimistic copy with the saved message.
+      await loadOrderMessages(optimisticId);
     } catch {
-      // Optimistic message already rendered in chat stream
+      markFailed();
     }
   };
 
@@ -444,7 +477,15 @@ export function ChatMessageList({
                   )}
                 </div>
 
-                {isMe && (
+                {isMe && msg.status === "sending" && (
+                  <div className="mt-1 px-0.5 text-caption font-mono text-ink/50">Sending…</div>
+                )}
+                {isMe && msg.status === "failed" && (
+                  <div className="mt-1 px-0.5 text-caption font-mono text-destructive">
+                    Not sent. Check your connection and send it again.
+                  </div>
+                )}
+                {isMe && !msg.status && (
                   <div className="flex items-center gap-1 mt-1 px-0.5 text-caption font-mono text-trust-strong">
                     <CheckCheck className="h-3 w-3" />
                     <span>Delivered • Saved to Trade Record</span>

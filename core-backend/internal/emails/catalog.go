@@ -33,6 +33,7 @@ func Samples() []Email {
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order, Lapsed: true},
 		OrderCancelled{UserName: "Ada Obi", Role: Buyer, Order: order, Lapsed: true},
+		OrderMessage{UserName: "Tunde Bakare", SenderName: "Ada", Text: "Could you share the tracking number?", Order: order},
 		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦697,275", PaidAt: at},
 
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},

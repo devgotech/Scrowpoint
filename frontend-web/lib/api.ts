@@ -1315,6 +1315,22 @@ export interface ActivityNotificationDTO {
   message: string;
   isRead: boolean;
   createdAt: string;
+  /** What it's about, e.g. "order_message", "identity_approved". */
+  triggerEvent?: string;
+  /** Extra details as base64-encoded JSON (Go []byte); see notificationLink. */
+  data?: string;
+}
+
+/** The page a notification points to (its data.link), if it's one of ours. */
+export function notificationLink(n: Pick<ActivityNotificationDTO, "data">): string | undefined {
+  if (!n.data) return undefined;
+  try {
+    const decoded = JSON.parse(atob(n.data)) as { link?: unknown };
+    const link = typeof decoded.link === "string" ? decoded.link : "";
+    return link.startsWith("/") && !link.startsWith("//") ? link : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Escrow states where a trade is still open (money held or awaited). */
@@ -1333,6 +1349,9 @@ export const activityApi = {
       `/api/orders?role=${role}&limit=50`
     ),
   notifications: () => apiFetch<ActivityNotificationDTO[] | null>("/api/notifications"),
+  markNotificationRead: (id: string) =>
+    apiFetch(`/api/notifications/${encodeURIComponent(id)}/read`, { method: "PUT" }),
+  markAllNotificationsRead: () => apiFetch("/api/notifications/mark-all-read", { method: "PUT" }),
 };
 
 // ---------------------------------------------------------------------------

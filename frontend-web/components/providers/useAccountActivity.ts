@@ -72,9 +72,17 @@ export function useAccountActivity(): AccountActivity {
     };
   }, [userId, pathname, tick]);
 
+  // Also every minute while the page is open, so a new message or update
+  // shows on the bell without moving around.
   useEffect(() => {
     window.addEventListener("focus", refresh);
-    return () => window.removeEventListener("focus", refresh);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 60_000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.clearInterval(timer);
+    };
   }, [refresh]);
 
   if (!userId) {

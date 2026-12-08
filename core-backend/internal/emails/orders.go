@@ -1,6 +1,7 @@
 package emails
 
 import (
+	"strings"
 	"time"
 
 	"core-backend/internal/services"
@@ -279,5 +280,37 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		Details:    rows,
 		Action:     e.Order.room(links),
 		Note:       "Keep this email for your records.",
+	}
+}
+
+// OrderMessage tells one side of a trade the other sent a chat message. It's
+// sent at most once every 30 minutes per order and person, so a conversation
+// doesn't become a stream of emails.
+type OrderMessage struct {
+	orders
+	UserName   string
+	SenderName string
+	Text       string
+	Order      Order
+}
+
+func (OrderMessage) Name() string { return "order_message" }
+
+func (e OrderMessage) Build(links Links) (string, Content) {
+	sender := strings.TrimSpace(e.SenderName)
+	if sender == "" {
+		sender = "The other side of your trade"
+	}
+	text := strings.TrimSpace(e.Text)
+	if r := []rune(text); len(r) > 280 {
+		text = string(r[:280]) + "…"
+	}
+	return sender + " sent you a message about order " + e.Order.ref(), Content{
+		Preheader:  text,
+		Heading:    "New message in your escrow room",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{sender + " wrote about " + e.Order.itemOr("your order") + ":", "“" + text + "”", "Reply in the escrow room. Keeping the conversation there keeps a record that protects you both."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
 	}
 }

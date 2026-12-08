@@ -217,6 +217,51 @@ export default function EscrowRoomPage({
     }),
     [order?.shippedAt, order?.deliveredAt, order?.completedAt]
   );
+  // Once settled, say what really happened to the seller's money: the payout
+  // may still be waiting for a bank account, or on its way. Only the seller
+  // sees their own payout; the buyer is told it's the seller's to receive.
+  const settled = currentState === "completed" || currentState === "released_manual";
+  const [payoutNote, setPayoutNote] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!settled || !isSeller || !orderId) return;
+    let mounted = true;
+    paymentsApi.listPayouts().then((res) => {
+      if (!mounted || !res.ok || !Array.isArray(res.data)) return;
+      const payout = res.data.find((p) => p.orderId === orderId);
+      if (!payout) {
+        setPayoutNote("The order is complete. Your payout is being prepared.");
+        return;
+      }
+      const to = payout.account ? ` to ${payout.account}` : " to your bank account";
+      switch (payout.status) {
+        case "completed":
+          setPayoutNote(`The order is complete. Your payout was sent${to}.`);
+          break;
+        case "processing":
+          setPayoutNote(`The order is complete. Your payout is on its way${to}.`);
+          break;
+        case "held":
+        case "failed":
+          setPayoutNote(
+            `The order is complete, but your payout hasn't been sent. ${
+              payout.failureReason || "See your wallet for what to do."
+            }`
+          );
+          break;
+        default:
+          setPayoutNote(`The order is complete. Your payout will be sent${to} shortly.`);
+      }
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [settled, isSeller, orderId, orderVersion]);
+  const settledNote = settled
+    ? isSeller
+      ? payoutNote
+      : "You confirmed receipt. The seller is paid from escrow."
+    : undefined;
+
   // An unpaid order is cancelled 24 hours after it was placed.
   const createdAt = order?.createdAt ?? order?.created_at;
   const paymentDeadline = createdAt
@@ -386,6 +431,7 @@ export default function EscrowRoomPage({
             courierName={orderData.courierPartner}
             orderNumber={orderData.orderId}
             times={stepTimes}
+            settledNote={settledNote}
           />
           )}
 

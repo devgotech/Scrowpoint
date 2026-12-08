@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Bell,
   CheckCircle2,
@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/components/providers/AuthContext";
 import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
+import { activityApi, notificationLink, type ActivityNotificationDTO } from "@/lib/api";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 
 /**
@@ -65,6 +66,19 @@ export function Navbar({
 
   const { user, isAuthenticated, isAdmin, isMediator, isSupport, isKYCVerified, kycTier, logout } = useAuth();
   const activity = useAccountActivity();
+  const router = useRouter();
+  // A notice opens what it's about (an order's escrow room, say) and is
+  // marked read.
+  const openNotification = (n: ActivityNotificationDTO) => {
+    if (!n.isRead) {
+      void activityApi.markNotificationRead(n.id).then(() => activity.refresh());
+    }
+    const link = notificationLink(n);
+    if (!link) return;
+    setIsNotificationsOpen(false);
+    if (onNavigate) onNavigate(link);
+    else router.push(link);
+  };
   const unreadNotificationsCount = unreadOverride ?? activity.unreadCount;
   const recentNotifications = activity.notifications.slice(0, 3);
   const openTradeCount = activity.openTrades.length;
@@ -272,8 +286,15 @@ export function Navbar({
                         recentNotifications.map((n) => (
                           <div
                             key={n.id}
+                            role={notificationLink(n) ? "link" : undefined}
+                            tabIndex={notificationLink(n) ? 0 : undefined}
+                            onClick={() => openNotification(n)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") openNotification(n);
+                            }}
                             className={cn(
                               "p-2.5 rounded-card",
+                              notificationLink(n) && "cursor-pointer",
                               n.isRead ? "hover:bg-paper transition-colors" : "bg-paper border border-ink-faint"
                             )}
                           >
