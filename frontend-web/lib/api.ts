@@ -951,6 +951,41 @@ export interface PayoutDTO {
   updatedAt: string;
 }
 
+/** One row of the admin payout queue: a payout to a seller or a refund to a buyer. */
+export interface MoneyQueueItemDTO {
+  kind: "payout" | "refund";
+  id: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  status: MoneyStatus;
+  reference?: string;
+  /** Where a payout goes, e.g. "GTBank •••• 4821". */
+  account?: string;
+  /** Why it's held or failed. */
+  failureReason?: string;
+  attempts: number;
+  /** Refunds only: the buyer's fees are given back too. */
+  includesFee?: boolean;
+  /** The seller (payouts) or buyer (refunds). */
+  personName: string;
+  personEmail?: string;
+  gadget?: string;
+  retriedByName?: string;
+  retriedAt?: string;
+  /** When it was paid or refunded. */
+  doneAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /api/admin/payouts. */
+export interface MoneyQueueDTO {
+  /** Failed and held first, then pending and processing, then the 50 most recent completed. */
+  items: MoneyQueueItemDTO[];
+  counts: { needsAttention: number; inFlight: number; completed: number };
+}
+
 /** A refund of a buyer's payment back to their card or bank, in naira. */
 export interface RefundDTO {
   id: string;
@@ -991,7 +1026,28 @@ export interface BackendDisputeDTO {
     description?: string;
     createdAt: string;
   }>;
+  buyerNotes?: string;
   createdAt?: string;
+  /** Staff dispute list only: what the queue row shows. */
+  summary?: DisputeQueueSummaryDTO;
+}
+
+/** One row of the staff dispute queue (GET /api/admin/disputes). */
+export interface DisputeQueueSummaryDTO {
+  gadget: string;
+  buyerName: string;
+  sellerName: string;
+  currency: string;
+  /** What the buyer paid, held until the case is decided. */
+  amountHeld: number;
+  /** The reported issue in words ("Doesn't turn on"). */
+  issue: string;
+  /** Where the case is, in words ("Waiting for the seller"). */
+  stage: string;
+  waitingOn?: "buyer" | "seller" | "staff";
+  /** Deadline of the current stage, if it has one. */
+  dueAt?: string;
+  assigneeName?: string;
 }
 
 export const disputesApi = {
@@ -1299,11 +1355,20 @@ export const adminApi = {
       headers: version ? { "If-None-Match": `"${version}"` } : undefined,
     }),
 
-  /** Admins see every case; mediators only the cases assigned to them. */
-  listDisputes: () =>
-    apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
-      "/api/admin/disputes"
-    ),
+  /**
+   * Admins see every case; mediators only the cases assigned to them.
+   * `status: "active"` leaves out resolved cases. At most 100 per page.
+   */
+  listDisputes: (opts: { status?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.status) q.set("status", opts.status);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    return apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
+      `/api/admin/disputes${qs ? `?${qs}` : ""}`,
+      { cache: "no-store" }
+    );
+  },
 
   /** Admin only. Omit assigneeId to take the case yourself. */
   assignDispute: (disputeId: string, assigneeId?: string) =>
@@ -1394,8 +1459,8 @@ export const adminApi = {
       }
     ),
 
-  /** Admin only: every order payout and refund, newest first. */
-  listMoney: () => apiFetch<{ payouts: PayoutDTO[]; refunds: RefundDTO[] }>("/api/admin/payouts"),
+  /** Admin only: payouts and refunds, those needing attention first. */
+  listMoney: () => apiFetch<MoneyQueueDTO>("/api/admin/payouts", { cache: "no-store" }),
 
   /** Admin only: send a failed payout or refund again. */
   retryMoney: (kind: "payouts" | "refunds", id: string) =>

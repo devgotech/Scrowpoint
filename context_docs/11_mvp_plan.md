@@ -56,7 +56,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | T5 | Admin user management (find, suspend, reinstate) | Built | `/admin/users`: search by name, email, phone, store or ID; see orders, listings, disputes and reports; suspend or reinstate with a reason the user is emailed, kept in a history. A suspended seller's listings leave the marketplace. |
 | T6 | Handle user reports | Partial | API exists, no screens. |
 | T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Current results are guesses from number patterns. Needs a provider, or hide it for MVP. |
-| T8 | Payout queue for admins | Missing | Website calls `/api/admin/payouts`, which doesn't exist. |
+| T8 | Payout queue for admins | Built | `/admin/payouts`: payouts and refunds, failed and held first with the reason, who it's for and which order; retry with a confirmation (records who retried); updates without reloading; the dashboard shows how many need attention. |
 | T9 | Seller can respond to a dispute | Built | Seller is emailed and notified, sees the claim and evidence in the escrow room, accepts a return or contests with photos; no answer in 24 hours sends it to a mediator. |
 
 ## Milestone 3: Account basics and polish

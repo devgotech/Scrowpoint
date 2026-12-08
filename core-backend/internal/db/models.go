@@ -608,6 +608,8 @@ type Refund struct {
 	FailureReason   string     `json:"failureReason,omitempty" db:"failure_reason"`
 	Attempts        int        `json:"attempts" db:"attempts"`
 	ProcessedAt     *time.Time `json:"processedAt,omitempty" db:"processed_at"`
+	RetriedBy       *uuid.UUID `json:"retriedBy,omitempty" db:"retried_by"` // the admin who last sent it again
+	RetriedAt       *time.Time `json:"retriedAt,omitempty" db:"retried_at"`
 	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
 }
@@ -756,6 +758,8 @@ type Payout struct {
 	FailureReason string     `json:"failureReason,omitempty" db:"failure_reason"`
 	Attempts      int        `json:"attempts" db:"attempts"`
 	PaidAt        *time.Time `json:"paidAt,omitempty" db:"paid_at"`
+	RetriedBy     *uuid.UUID `json:"retriedBy,omitempty" db:"retried_by"` // the admin who last sent it again
+	RetriedAt     *time.Time `json:"retriedAt,omitempty" db:"retried_at"`
 	// RecipientCode is the Paystack transfer recipient of the last attempt.
 	RecipientCode string     `json:"-" db:"recipient_code"`
 	CreatedAt     time.Time  `json:"createdAt" db:"created_at"`

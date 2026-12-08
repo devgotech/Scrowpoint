@@ -882,9 +882,11 @@ func (s *PaymentService) RetryPayout(adminID, id uuid.UUID) (*db.Payout, error) 
 	if p.Status != db.PayoutStatusFailed && p.Status != db.PayoutStatusHeld {
 		return nil, ErrNothingToRetry
 	}
+	now := time.Now()
 	p.Status = db.PayoutStatusPending
 	p.RecipientCode = ""
-	p.UpdatedAt = time.Now()
+	p.UpdatedAt = now
+	p.RetriedBy, p.RetriedAt = &adminID, &now
 	log.Printf("[PAYOUT] Admin %s retried payout %s", adminID, id)
 	copied := *p
 	return &copied, nil
@@ -901,8 +903,10 @@ func (s *PaymentService) RetryRefund(adminID, id uuid.UUID) (*db.Refund, error) 
 	if r.Status != db.RefundStatusFailed && r.Status != db.RefundStatusHeld {
 		return nil, ErrNothingToRetry
 	}
+	now := time.Now()
 	r.Status = db.RefundStatusPending
-	r.UpdatedAt = time.Now()
+	r.UpdatedAt = now
+	r.RetriedBy, r.RetriedAt = &adminID, &now
 	log.Printf("[REFUND] Admin %s retried refund %s", adminID, id)
 	copied := *r
 	return &copied, nil
