@@ -489,18 +489,27 @@ interface PaginatedDTO<T> {
 }
 
 export const listingsApi = {
-  /** Live listings, newest first. */
+  /**
+   * Live listings, newest first, filtered on the server across every listing.
+   * `total` counts all matches, for paging. Prices are in naira.
+   */
   list: async (params?: {
     category?: string;
+    brand?: string;
     condition?: string;
     search?: string;
+    maxPrice?: number;
+    verifiedOnly?: boolean;
     page?: number;
     limit?: number;
   }) => {
     const qs = new URLSearchParams();
     if (params?.category && params.category !== "all") qs.set("category", params.category);
+    if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
-    if (params?.search) qs.set("search", params.search);
+    if (params?.search?.trim()) qs.set("search", params.search.trim());
+    if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
+    if (params?.verifiedOnly) qs.set("verified", "true");
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
@@ -508,7 +517,7 @@ export const listingsApi = {
       `/api/listings${query ? `?${query}` : ""}`
     );
     // An empty marketplace is still a good answer: older servers send items: null for it.
-    return { ...result, data: result.ok ? (result.data?.items ?? []) : null };
+    return { ...result, data: result.ok ? (result.data?.items ?? []) : null, total: result.data?.total ?? 0 };
   },
 
   /** The signed-in seller's own listings. */

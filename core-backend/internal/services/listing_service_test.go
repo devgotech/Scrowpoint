@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -164,5 +165,96 @@ func TestEmptyListingsAreAnEmptyList(t *testing.T) {
 	}
 	if saved == nil {
 		t.Fatal("GetSavedListings returned nil; want an empty list")
+	}
+}
+
+// The marketplace's search and filters run on the server, across every live
+// listing, not just the first page.
+func TestSearchListingsFiltersAndPages(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	newSeller := func(email string, verified bool) *db.User {
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: "Seller"})
+		if err != nil {
+			t.Fatalf("SignUp(%s) returned error: %v", email, err)
+		}
+		if verified {
+			auth.Mu.Lock()
+			u.KYCStatus = db.KYCApproved
+			auth.Mu.Unlock()
+		}
+		return u
+	}
+	verified := newSeller("verified-seller@example.com", true)
+	unverified := newSeller("unverified-seller@example.com", false)
+
+	service := NewListingService(auth)
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	add := func(n int, seller *db.User, category, brand, model, storage string, condition db.DeviceCondition, price float64) {
+		l := &db.Listing{
+			ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive,
+			Category: category, Brand: brand, Model: model, Storage: storage,
+			Condition: condition, Price: price, Currency: "NGN",
+			CreatedAt: base.Add(time.Duration(n) * time.Hour),
+		}
+		service.Mu.Lock()
+		service.ListingsByID[l.ID] = l
+		service.Mu.Unlock()
+	}
+	add(1, verified, "smartphone", "Apple", "iPhone 15 Pro", "256GB", db.ConditionGood, 1_200_000)
+	add(2, verified, "smartphone", "Samsung", "Galaxy S24", "128GB", db.ConditionMint, 900_000)
+	add(3, verified, "laptop", "Apple", "MacBook Air M2", "512GB", db.ConditionFair, 1_800_000)
+	add(4, unverified, "smartphone", "Apple", "iPhone 13", "128GB", db.ConditionGood, 400_000)
+	// 25 cheap phones so the results run past one page.
+	for i := 0; i < 25; i++ {
+		add(10+i, verified, "smartphone", "Tecno", "Spark 20", "64GB", db.ConditionGood, 80_000)
+	}
+
+	search := func(f ListingFilter) ([]db.Listing, int) {
+		t.Helper()
+		items, total, err := service.SearchListings(ctx, f)
+		if err != nil {
+			t.Fatalf("SearchListings(%+v) returned error: %v", f, err)
+		}
+		return items, total
+	}
+	models := func(items []db.Listing) []string {
+		out := []string{}
+		for _, l := range items {
+			out = append(out, l.Model)
+		}
+		return out
+	}
+
+	if items, total := search(ListingFilter{Brand: "apple"}); total != 3 || len(items) != 3 {
+		t.Errorf("brand apple = %v (total %d), want the 3 Apple listings", models(items), total)
+	}
+	if items, total := search(ListingFilter{Brand: "Apple", VerifiedOnly: true}); total != 2 {
+		t.Errorf("verified Apple = %v (total %d), want 2 (not the unverified seller's iPhone 13)", models(items), total)
+	}
+	if items, total := search(ListingFilter{Search: "apple 256"}); total != 1 || items[0].Model != "iPhone 15 Pro" {
+		t.Errorf(`search "apple 256" = %v, want only the iPhone 15 Pro 256GB`, models(items))
+	}
+	if items, total := search(ListingFilter{Search: "iphone pro"}); total != 1 {
+		t.Errorf(`search "iphone pro" = %v, want 1: every word must match`, models(items))
+	}
+	if items, total := search(ListingFilter{Category: "laptop"}); total != 1 || items[0].Model != "MacBook Air M2" {
+		t.Errorf("category laptop = %v, want the MacBook", models(items))
+	}
+	if items, total := search(ListingFilter{Condition: db.ConditionMint}); total != 1 || items[0].Model != "Galaxy S24" {
+		t.Errorf("condition mint = %v, want the Galaxy", models(items))
+	}
+	if items, total := search(ListingFilter{MaxPrice: 1_000_000, Brand: "Samsung"}); total != 1 || len(items) != 1 {
+		t.Errorf("Samsung up to 1,000,000 = %v, want the Galaxy", models(items))
+	}
+
+	// Paging: the Tecno phones are found past the first page, newest first.
+	first, total := search(ListingFilter{Search: "tecno", Limit: 20})
+	second, _ := search(ListingFilter{Search: "tecno", Limit: 20, Page: 2})
+	if total != 25 || len(first) != 20 || len(second) != 5 {
+		t.Fatalf("tecno pages = %d + %d of %d, want 20 + 5 of 25", len(first), len(second), total)
+	}
+	if !first[0].CreatedAt.After(second[0].CreatedAt) {
+		t.Error("pages aren't newest first")
 	}
 }

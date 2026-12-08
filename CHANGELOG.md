@@ -5,6 +5,9 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Marketplace search and filters use the API (M8)**. They ran in the browser on the first 20 listings only, so a phone listed later could never be found.
+  - Search, category, brand, condition, maximum price and "verified sellers only" are now sent to `GET /api/listings` (new: `brand`, `verified`). Search matches every word against brand, model, storage, colour, SKU and category, so "apple 256" finds a 256GB iPhone.
+  - The page loads 24 listings at a time with "Show more (N left)" and shows the real total ("Showing 24 of 45 gadgets"). Typing waits 0.3 s before searching; the old results stay dimmed until the new ones arrive.
 - **Fix: the listing page claimed checks nobody ran.** Its "Hardware Diagnostic Audit" showed every phone as "Pre-Inspected", with battery "Tested 95%+", activation lock "Clean / Off", FaceID "Passed 100%", "No Dead Pixels" and "Unlocked", and storage "256GB NVMe" when the seller left it blank. It's now "Device details, as described by the seller": condition, storage, colour, battery health, the IMEI's last 4 digits (and "Valid IMEI number" when it passes the check-digit test) and where it ships from, with "Not given" for anything left out, and a note that Scrowpoint hasn't inspected the phone and how the 48-hour check protects the buyer.
   - Also gone from the listing page: a made-up seller description shown when there were no notes, "Insured Tracked Courier", "100% Fraud Shield", "Verified Hardware Listing", "Authentic Inspection Photos", the video's "Mandatory Proof" checklist (now "what to look for in the video"), and "Locked in Paystack Custody".
   - **Fix: a phone listed as salvage / for parts showed as "Mint".**

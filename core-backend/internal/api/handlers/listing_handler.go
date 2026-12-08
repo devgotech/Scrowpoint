@@ -50,13 +50,15 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
 	filter := services.ListingFilter{
-		Category:  q.Get("category"),
-		Condition: db.DeviceCondition(q.Get("condition")),
-		MinPrice:  minPrice,
-		MaxPrice:  maxPrice,
-		Search:    q.Get("search"),
-		Page:      page,
-		Limit:     limit,
+		Category:     q.Get("category"),
+		Brand:        q.Get("brand"),
+		Condition:    db.DeviceCondition(q.Get("condition")),
+		MinPrice:     minPrice,
+		MaxPrice:     maxPrice,
+		Search:       q.Get("search"),
+		VerifiedOnly: q.Get("verified") == "true" || q.Get("verified") == "1",
+		Page:         page,
+		Limit:        limit,
 	}
 
 	items, total, err := h.listingService.SearchListings(r.Context(), filter)
