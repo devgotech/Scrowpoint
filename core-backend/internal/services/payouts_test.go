@@ -25,7 +25,9 @@ type fakePaystack struct {
 	// "pending", "failed", "otp"), "refuse" (HTTP 400) or "down" (HTTP 502).
 	transfer string
 	verify   string // GET /transfer/verify: a status, or "missing" (404)
-	refund   string // POST /refund: a status, or "refuse"
+	refund   string // POST /refund: a status, "refuse" or "conflict" (409)
+	// lookup is what GET /refund?reference= finds: a status, or "" for none.
+	lookup string
 	server   *httptest.Server
 }
 
@@ -47,7 +49,7 @@ func (f *fakePaystack) serve(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(raw, &body)
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeRequest{r.Method, r.URL.Path, body})
-	transfer, verify, refund := f.transfer, f.verify, f.refund
+	transfer, verify, refund, lookup := f.transfer, f.verify, f.refund, f.lookup
 	f.mu.Unlock()
 
 	ok := func(data any) {
@@ -77,7 +79,17 @@ func (f *fakePaystack) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ok(map[string]any{"status": verify, "transfer_code": "TRF_1"})
+	case r.URL.Path == "/refund" && r.Method == http.MethodGet:
+		if lookup == "" {
+			ok([]any{})
+			return
+		}
+		ok([]any{map[string]any{"id": 9002, "status": lookup, "reference": r.URL.Query().Get("reference")}})
 	case r.URL.Path == "/refund":
+		if refund == "conflict" {
+			no(http.StatusConflict, "Duplicate refund reference")
+			return
+		}
 		if refund == "refuse" {
 			no(http.StatusBadRequest, "Transaction has been fully reversed")
 			return
@@ -90,12 +102,13 @@ func (f *fakePaystack) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// calls lists the requests to path (for /refund, only the refunds sent).
 func (f *fakePaystack) calls(path string) []fakeRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var out []fakeRequest
 	for _, r := range f.requests {
-		if r.path == path {
+		if r.path == path && (r.method == http.MethodPost || path != "/refund") {
 			out = append(out, r)
 		}
 	}

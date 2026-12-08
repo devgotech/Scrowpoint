@@ -447,7 +447,11 @@ type Refund struct {
 	Status      RefundStatus `json:"status" db:"status"`
 	// TransactionReference is the Paystack charge being refunded.
 	TransactionReference string     `json:"transactionReference,omitempty" db:"transaction_reference"`
-	GatewayRefundID      string     `json:"gatewayRefundId,omitempty" db:"gateway_refund_id"`
+	// Reference is our reference for the current attempt, sent to Paystack.
+	// Paystack accepts a refund reference once, so resending it never refunds
+	// twice.
+	Reference       string `json:"reference,omitempty" db:"reference"`
+	GatewayRefundID string `json:"gatewayRefundId,omitempty" db:"gateway_refund_id"`
 	FailureReason        string     `json:"failureReason,omitempty" db:"failure_reason"`
 	Attempts             int        `json:"attempts" db:"attempts"`
 	ProcessedAt          *time.Time `json:"processedAt,omitempty" db:"processed_at"`

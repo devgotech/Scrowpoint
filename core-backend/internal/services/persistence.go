@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -498,12 +499,23 @@ func (w *persistErrorResponseWriter) Write(data []byte) (int, error) {
 
 func PersistingHandler(next http.Handler, persist func(context.Context) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Health probes change nothing, and must answer even while saves
+		// fail: a failing probe gets the server restarted, losing whatever
+		// is in memory and not yet saved. /health reports the saves instead.
+		if IsHealthPath(r.URL.Path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		captured := newPersistErrorResponseWriter()
 		next.ServeHTTP(captured, r)
 
 		if err := persist(r.Context()); err != nil {
 			for key := range w.Header() {
 				w.Header().Del(key)
+			}
+			if errors.Is(err, db.ErrWriterReplaced) {
+				writeUpdating(w)
+				return
 			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)

@@ -93,3 +93,26 @@ func TestRouterConfigAndOptions(t *testing.T) {
 		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
 	}
 }
+
+func TestRouterHealthIncludesPersistence(t *testing.T) {
+	router := testRouter()
+	router.SetHealthDetails(func() map[string]interface{} {
+		return map[string]interface{}{"persistence": map[string]bool{"failing": true}}
+	})
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health", nil))
+	var response struct {
+		Data struct {
+			Status      string `json:"status"`
+			Persistence struct {
+				Failing bool `json:"failing"`
+			} `json:"persistence"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if recorder.Code != http.StatusOK || response.Data.Status != "healthy" || !response.Data.Persistence.Failing {
+		t.Fatalf("health = %d %s", recorder.Code, recorder.Body.String())
+	}
+}
