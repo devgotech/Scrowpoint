@@ -34,7 +34,8 @@ func Samples() []Email {
 
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},
 		PayoutSent{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reference: "PSTK-93820144"},
-		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reason: "The bank rejected the account number."},
+		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Order: "#3F2A9C1B", Reason: "Your bank didn't accept the payout (failed). Check your bank details or add another account; we'll try again."},
+		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Order: "#3F2A9C1B", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
 		RefundIssued{UserName: "Ada Obi", Order: order, Refund: "₦685,000"},
 		PayoutAccountHeld{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountApproved{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},

@@ -16,9 +16,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// fakePaystack answers initialize with the reference it was given, and verify
+// fakePaystackCheckout answers initialize with the reference it was given, and verify
 // with whatever status the test has set for that reference.
-type fakePaystack struct {
+type fakePaystackCheckout struct {
 	mu       sync.Mutex
 	status   map[string]string
 	amount   float64
@@ -26,7 +26,7 @@ type fakePaystack struct {
 	verifies int
 }
 
-func (f *fakePaystack) handler(t *testing.T) http.Handler {
+func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -63,7 +63,7 @@ func (f *fakePaystack) handler(t *testing.T) http.Handler {
 func TestVerifyOrderPaymentFundsEscrowWithoutTheWebhook(t *testing.T) {
 	ctx := context.Background()
 	fixture := newCoverageFixture(t)
-	fake := &fakePaystack{status: map[string]string{}, amount: fixture.order.TotalAmount * 100}
+	fake := &fakePaystackCheckout{status: map[string]string{}, amount: fixture.order.TotalAmount * 100}
 	server := httptest.NewServer(fake.handler(t))
 	defer server.Close()
 	payments := NewPaymentService("sk_test_mock", fixture.escrow, fixture.orders, fixture.auth, PaymentServiceConfig{
@@ -140,7 +140,7 @@ func TestVerifyOrderPaymentFundsEscrowWithoutTheWebhook(t *testing.T) {
 func TestVerifyOrderPaymentRefusesTheWrongAmount(t *testing.T) {
 	ctx := context.Background()
 	fixture := newCoverageFixture(t)
-	fake := &fakePaystack{status: map[string]string{}, amount: 100} // ₦1, not the order total
+	fake := &fakePaystackCheckout{status: map[string]string{}, amount: 100} // ₦1, not the order total
 	server := httptest.NewServer(fake.handler(t))
 	defer server.Close()
 	payments := NewPaymentService("sk_test_mock", fixture.escrow, fixture.orders, fixture.auth, PaymentServiceConfig{

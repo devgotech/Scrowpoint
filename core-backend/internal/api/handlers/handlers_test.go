@@ -1289,7 +1289,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	paymentHandler.RequestPayout(recorder, httptest.NewRequest(http.MethodPost, "/api/payouts",
 		strings.NewReader(`{"amount":1}`)), userID)
-	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+	assertHandlerStatus(t, recorder, http.StatusGone)
 	recorder = httptest.NewRecorder()
 	paymentHandler.ResolveBankAccount(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/banks/resolve?account_number=0123456789&bank_code=058", nil), userID)

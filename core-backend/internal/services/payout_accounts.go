@@ -91,6 +91,17 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 		note = fmt.Sprintf("Bank account name %q doesn't match verified name %q", accountName, legalName)
 	}
 
+	// Register it with Paystack now, while we have the full number: only the
+	// last 4 digits are kept, and transfers need the recipient code.
+	recipient := ""
+	if s.hasLivePaystackKey() {
+		recipient, err = s.createTransferRecipient(ctx, accountName, accountNumber, bankCode)
+		if err != nil {
+			log.Printf("[PAYOUT] create transfer recipient for user %s: %v", userID, err)
+			return nil, ErrBankLookupUnavailable
+		}
+	}
+
 	bankName := nigerianBankDirectory[bankCode]
 	if bankName == "" {
 		bankName = "Bank " + bankCode
@@ -129,6 +140,9 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 		UpdatedAt:          now,
 	}
 	s.paymentMethods[userID] = append(s.paymentMethods[userID], method)
+	if recipient != "" {
+		s.recipientCodes[method.ID] = recipient
+	}
 	if status == PayoutNameReview {
 		log.Printf("[PAYOUT] Account %s for user %s held for review: %s", method.ID, userID, note)
 		s.events.emit(accountEvent(EventPayoutAccountHeld, method))

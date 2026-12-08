@@ -196,20 +196,72 @@ func (h *PaymentHandler) GetEarningsSummary(w http.ResponseWriter, r *http.Reque
 	JSONSuccess(w, http.StatusOK, summary)
 }
 
+// RequestPayout is the old withdraw call. Payouts are automatic per order now,
+// so it answers 410 Gone.
 func (h *PaymentHandler) RequestPayout(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
 	var req services.PayoutRequestInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
+	_, err := h.paymentService.RequestPayout(r.Context(), sellerID, req)
+	JSONError(w, http.StatusGone, err.Error())
+}
 
-	payout, err := h.paymentService.RequestPayout(r.Context(), sellerID, req)
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+// OrderRefund is GET /api/orders/{id}/refund: the refund to the buyer, if any.
+// Only the buyer may see it.
+func (h *PaymentHandler) OrderRefund(w http.ResponseWriter, r *http.Request, userID uuid.UUID, rawOrderID string) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
+	orderID, err := uuid.Parse(rawOrderID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order ID")
+		return
+	}
+	refund := h.paymentService.RefundForOrder(orderID)
+	if refund == nil || refund.BuyerID != userID {
+		JSONError(w, http.StatusNotFound, "No refund for this order")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, refund)
+}
 
-	JSONSuccess(w, http.StatusCreated, payout)
+// MoneyQueue is GET /api/admin/payouts: every order payout and refund.
+func (h *PaymentHandler) MoneyQueue(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, h.paymentService.MoneyQueue())
+}
+
+// RetryMoney is POST /api/admin/payouts/{id}/retry or /api/admin/refunds/{id}/retry.
+func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, kind, rawID string) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	id, err := uuid.Parse(rawID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid ID")
+		return
+	}
+	var result any
+	if kind == "refunds" {
+		result, err = h.paymentService.RetryRefund(adminID, id)
+	} else {
+		result, err = h.paymentService.RetryPayout(adminID, id)
+	}
+	switch {
+	case errors.Is(err, services.ErrNothingToRetry):
+		JSONError(w, http.StatusConflict, err.Error())
+	case err != nil:
+		JSONError(w, http.StatusNotFound, err.Error())
+	default:
+		JSONSuccess(w, http.StatusOK, result)
+	}
 }
 
 func (h *PaymentHandler) GetPayouts(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {

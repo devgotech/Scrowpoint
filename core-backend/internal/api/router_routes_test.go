@@ -190,7 +190,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"initialize payment", http.MethodPost, "/api/payments/initialize", "{}", buyerToken, http.StatusBadRequest},
 		{"resolve bank", http.MethodGet, "/api/payments/paystack/resolve-account?accountNumber=0123456789", "", buyerToken, http.StatusOK},
 		{"earnings", http.MethodGet, "/api/seller/earnings-summary", "", buyerToken, http.StatusOK},
-		{"request payout", http.MethodPost, "/api/payouts", "{}", buyerToken, http.StatusBadRequest},
+		{"request payout (automatic now)", http.MethodPost, "/api/payouts", "{}", buyerToken, http.StatusGone},
 		{"list payouts", http.MethodGet, "/api/payouts", "", buyerToken, http.StatusOK},
 		{"open dispute", http.MethodPost, "/api/disputes", "{", buyerToken, http.StatusBadRequest},
 		{"dispute timeline", http.MethodGet, "/api/disputes/" + id + "/timeline", "", buyerToken, http.StatusNotFound},

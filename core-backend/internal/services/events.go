@@ -21,7 +21,9 @@ const (
 	EventOrderInspectionEnding EventKind = "order_inspection_ending" // 12 hours or less of inspection left
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
-	EventPayoutSent            EventKind = "payout_sent"             // a withdrawal was paid out
+	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
+	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
+	EventPayoutFailed          EventKind = "payout_failed"           // the bank didn't accept an order's payout
 	EventPayoutAccountHeld     EventKind = "payout_account_held"     // a new account waits for review
 	EventPayoutAccountApproved EventKind = "payout_account_approved" // an admin approved a held account
 	EventPayoutAccountRejected EventKind = "payout_account_rejected" // an admin rejected a held account
@@ -43,7 +45,7 @@ const (
 type Event struct {
 	Kind    EventKind
 	Order   *db.Order              // order events
-	Payout  *db.Payout             // EventPayoutSent
+	Payout  *db.Payout             // payout events
 	Account *db.SavedPaymentMethod // payout and payout-account events
 	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify
 	// Identity events: who, the verified legal name (approved), and the

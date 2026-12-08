@@ -97,57 +97,6 @@ func TestPaymentMethodsDefaultSelectionAndDeletion(t *testing.T) {
 	}
 }
 
-func TestRequestPayoutUsesAvailableSellerEarnings(t *testing.T) {
-	service, orders := paymentTestFixture("test-secret")
-	ctx := context.Background()
-	seller, err := service.authService.SignUp(ctx, SignUpInput{Email: "payout-seller@example.com", Password: "password-123", Name: "Ada Obi"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sellerID := seller.ID
-	seller.KYCStatus = db.KYCApproved
-	seller.LegalName = "ADA OBI"
-	account, err := service.AddPayoutAccount(ctx, sellerID, AddPayoutAccountInput{AccountNumber: "0123456789", BankCode: "058"})
-	if err != nil || account.NameMatchStatus != PayoutNameMatched {
-		t.Fatalf("payout account = %+v, %v", account, err)
-	}
-	listing := &db.Listing{ID: uuid.New(), SellerID: sellerID}
-	orders.listingService.ListingsByID[listing.ID] = listing
-
-	order := &db.Order{
-		ID: uuid.New(), ListingID: listing.ID, ItemPrice: 100,
-		EscrowState: db.EscrowStateCompleted, Currency: "NGN",
-	}
-	orders.OrdersByID[order.ID] = order
-	orders.OrdersBySeller[sellerID] = []uuid.UUID{order.ID}
-
-	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 60, PaymentMethodID: uuid.New()}); err == nil {
-		t.Fatal("payout went to an account that isn't the seller's")
-	}
-	payout, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{
-		Amount: 60, PaymentMethodID: account.ID,
-	})
-	if err != nil {
-		t.Fatalf("RequestPayout returned error: %v", err)
-	}
-	if payout.Amount != 60 || payout.Status != db.PayoutStatusCompleted || payout.SellerID != sellerID {
-		t.Errorf("unexpected payout: %+v", payout)
-	}
-	summary, err := service.GetSellerEarningsSummary(ctx, sellerID)
-	if err != nil {
-		t.Fatalf("GetSellerEarningsSummary returned error: %v", err)
-	}
-	if summary.AvailableBalance != 40 || summary.TotalPaidOut != 60 {
-		t.Errorf("unexpected earnings after payout: %+v", summary)
-	}
-	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 41, PaymentMethodID: account.ID}); err == nil {
-		t.Fatal("RequestPayout allowed withdrawal beyond available earnings")
-	}
-	if _, err := service.RequestPayout(ctx, sellerID, PayoutRequestInput{Amount: 0, PaymentMethodID: account.ID}); err == nil {
-		t.Fatal("RequestPayout accepted zero amount")
-	}
-}
-
 func TestResolveBankAccountValidatesNUBANAndUsesDirectory(t *testing.T) {
 	service, _ := paymentTestFixture("sk_test_mock")
 	resolved, err := service.ResolveBankAccount(context.Background(), uuid.New(), NUBANResolutionInput{

@@ -623,11 +623,11 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     title: "BalanceCard (Phase 3 §2)",
     category: "Seller & Wallet",
     tierLabel: "Phase 3: Seller",
-    description: "Split ledger displaying Available Withdrawable Balance vs. Pending Escrow Balance with instant NIP payout button.",
+    description: "Seller earnings: money in escrow, payouts on their way, and money already paid out. Payouts are automatic.",
     tags: ["Wallet Balance", "Payouts", "NIP Settlement"],
     render: () => (
-      <div className="w-full max-w-md mx-auto">
-        <BalanceCard onWithdrawClick={() => {}} />
+      <div className="w-full max-w-3xl mx-auto">
+        <BalanceCard owedNaira={420000} lockedInEscrowNaira={1530000} paidOutNaira={2875000} />
       </div>
     ),
   },
