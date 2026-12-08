@@ -629,40 +629,59 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 }
 
 var (
-	tradeChatPhoneRegex = regexp.MustCompile(`(?:(?:\+?234)|0)[789][01]\d{8}`)
+	// Phone numbers and account numbers on their own, not digits inside a
+	// longer code such as a tracking number. RE2 has no lookarounds, so the
+	// characters either side are matched too and put back.
+	tradeChatPhoneRegex = regexp.MustCompile(`(^|[^0-9A-Za-z+-])((?:\+?234|0)[789][01]\d{8})($|[^0-9A-Za-z-])`)
 	tradeChatEmailRegex = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
 	tradeChatLinkRegex  = regexp.MustCompile(`(?i)(?:https?://|www\.|wa\.me/|whatsapp\.com/|t\.me/)[^\s]+`)
-	tradeChatNubanRegex = regexp.MustCompile(`\b\d{10}\b`)
+	tradeChatNubanRegex = regexp.MustCompile(`(^|[^0-9A-Za-z-])(\d{10})($|[^0-9A-Za-z-])`)
 )
 
-// SanitizeTradeChatMessage scrubs off-platform phone numbers, emails, 10-digit NUBAN accounts, and external links.
+// hideStandalone replaces every match of re (edge, value, edge) with label,
+// keeping the edges. Two numbers separated by one space share that space, so
+// it repeats until none is left.
+func hideStandalone(re *regexp.Regexp, text, label string) (string, bool) {
+	found := false
+	for i := 0; i < 10 && re.MatchString(text); i++ {
+		text = re.ReplaceAllString(text, "${1}"+label+"${3}")
+		found = true
+	}
+	return text, found
+}
+
+// SanitizeTradeChatMessage hides phone numbers, emails, 10-digit bank
+// account numbers and outside links, and says which it hid.
 func SanitizeTradeChatMessage(raw string) (string, bool, string) {
 	masked := raw
-	sanitized := false
+	var hidden []string
 
-	if tradeChatPhoneRegex.MatchString(masked) {
-		masked = tradeChatPhoneRegex.ReplaceAllString(masked, "[PHONE HIDDEN FOR SAFETY]")
-		sanitized = true
+	if out, found := hideStandalone(tradeChatPhoneRegex, masked, "[PHONE HIDDEN FOR SAFETY]"); found {
+		masked = out
+		hidden = append(hidden, "a phone number")
 	}
 	if tradeChatEmailRegex.MatchString(masked) {
 		masked = tradeChatEmailRegex.ReplaceAllString(masked, "[EMAIL HIDDEN FOR SAFETY]")
-		sanitized = true
+		hidden = append(hidden, "an email address")
 	}
 	if tradeChatLinkRegex.MatchString(masked) {
 		masked = tradeChatLinkRegex.ReplaceAllString(masked, "[EXTERNAL LINK HIDDEN]")
-		sanitized = true
+		hidden = append(hidden, "a link")
 	}
-	if tradeChatNubanRegex.MatchString(masked) {
-		masked = tradeChatNubanRegex.ReplaceAllString(masked, "[BANK ACCOUNT HIDDEN FOR SAFETY]")
-		sanitized = true
-	}
-
-	var reason string
-	if sanitized {
-		reason = "Friendly heads-up: We hid a phone number, bank account, email, or external link in your message. Keeping all chat inside Scrowpoint ensures your 48-hour money-back guarantee stays 100% valid!"
+	if out, found := hideStandalone(tradeChatNubanRegex, masked, "[BANK ACCOUNT HIDDEN FOR SAFETY]"); found {
+		masked = out
+		hidden = append(hidden, "a bank account number")
 	}
 
-	return masked, sanitized, reason
+	if len(hidden) == 0 {
+		return masked, false, ""
+	}
+	what := hidden[0]
+	if len(hidden) > 1 {
+		what = strings.Join(hidden[:len(hidden)-1], ", ") + " and " + hidden[len(hidden)-1]
+	}
+	reason := "We hid " + what + " in your message. Keeping the conversation and payment inside Scrowpoint keeps your trade protected."
+	return masked, true, reason
 }
 
 // orderMessagesLocked returns the order's chat. Orders used to start with a
@@ -887,6 +906,36 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	}
 
 	s.MessagesByOrder[cleanID] = append(s.MessagesByOrder[cleanID], msg)
+	s.notifyCounterpartLocked(cleanID, userID, msg)
 	msgCopy := *msg
 	return &msgCopy, nil
+}
+
+// notifyCounterpartLocked tells the other side of the trade about a new chat
+// message. Callers hold s.Mu.
+func (s *OrderService) notifyCounterpartLocked(orderIDKey string, senderID uuid.UUID, msg *db.OrderChatMessage) {
+	id, err := uuid.Parse(orderIDKey)
+	if err != nil || senderID == uuid.Nil {
+		return
+	}
+	order, ok := s.OrdersByID[id]
+	if !ok || order.Listing == nil {
+		return
+	}
+	var recipient uuid.UUID
+	switch senderID {
+	case order.BuyerID:
+		recipient = order.Listing.SellerID
+	case order.Listing.SellerID:
+		recipient = order.BuyerID
+	default:
+		return
+	}
+	text := strings.TrimSpace(msg.Text)
+	if text == "" && msg.AttachmentURL != "" {
+		text = "Sent a photo."
+	}
+	ev := orderEvent(EventOrderMessage, order)
+	ev.UserID, ev.SenderName, ev.Text = recipient, msg.SenderName, text
+	s.events.emit(ev)
 }

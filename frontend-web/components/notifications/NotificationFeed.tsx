@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ArrowRight, Bell, Clock, Lock, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, Bell, Clock, Lock, MessageSquare, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 export interface NotificationItem {
   id: string;
-  type: "ESCROW_LOCKED" | "SHIPPED" | "INSPECTION_ALERT" | "DISPUTE" | "PAYOUT";
+  type: "ESCROW_LOCKED" | "SHIPPED" | "INSPECTION_ALERT" | "DISPUTE" | "PAYOUT" | "MESSAGE" | "GENERAL";
   title: string;
   message: string;
   orderNumber?: string;
@@ -69,21 +69,33 @@ export const SAMPLE_NOTIFICATIONS: NotificationItem[] = [
 export interface NotificationFeedProps {
   notifications?: NotificationItem[];
   onSelectNotification?: (item: NotificationItem) => void;
+  /** Called after "Mark all read" marks them read here. */
+  onMarkAllRead?: () => void;
+  /** Shown instead of the list while the first load is under way. */
+  loading?: boolean;
   className?: string;
 }
 
 export function NotificationFeed({
   notifications = SAMPLE_NOTIFICATIONS,
   onSelectNotification,
+  onMarkAllRead,
+  loading = false,
   className,
 }: NotificationFeedProps) {
   const [filter, setFilter] = useState<"all" | "unread">("all");
-  const [items, setItems] = useState<NotificationItem[]>(notifications);
+  // Read here: "Mark all read" until new notifications arrive.
+  const [allReadAt, setAllReadAt] = useState<NotificationItem[] | null>(null);
+  const items =
+    allReadAt === notifications
+      ? notifications.map((item) => ({ ...item, isRead: true }))
+      : notifications;
 
   const filteredItems = items.filter((item) => (filter === "unread" ? !item.isRead : true));
 
   const markAllRead = () => {
-    setItems((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    setAllReadAt(notifications);
+    onMarkAllRead?.();
   };
 
   const getIcon = (type: NotificationItem["type"]) => {
@@ -98,6 +110,10 @@ export function NotificationFeed({
         return <ShieldCheck className="h-4 w-4 text-trust" />;
       case "DISPUTE":
         return <ShieldAlert className="h-4 w-4 text-state-error" />;
+      case "MESSAGE":
+        return <MessageSquare className="h-4 w-4 text-accent-orange" />;
+      default:
+        return <Bell className="h-4 w-4 text-ink/70" />;
     }
   };
 
@@ -153,9 +169,13 @@ export function NotificationFeed({
 
       {/* Feed List */}
       <div className="divide-y divide-ink-faint">
-        {filteredItems.length === 0 ? (
+        {loading ? (
           <div className="p-8 text-center text-xs font-secondary text-ink/60">
-            No unread notifications.
+            Loading your notifications…
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="p-8 text-center text-xs font-secondary text-ink/60">
+            {filter === "unread" ? "No unread notifications." : "No notifications yet. Updates on your trades, payouts and verification will show here."}
           </div>
         ) : (
           filteredItems.map((n) => (

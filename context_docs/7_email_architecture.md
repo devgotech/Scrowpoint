@@ -65,7 +65,7 @@ Every email the app sends has a **category** (which sender and Reply-To it uses,
 |---|---|---|---|---|
 | `security` | `Scrowpoint Security <security@mail.scrowpoint.com>` | `support@scrowpoint.com` | `email_verification`, `password_reset`, `email_change_current`, `email_change_new`, `email_changed_alert`, `account_recovery_code`, `account_recovery_approved`, `account_recovery_declined` | **Built** |
 | | | | `new_signin_alert`, `two_factor_changed`, `password_changed` | Template ready |
-| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt, unpaid order cancelled | **Built** (`order_cancelled`, `order_funds_held`, `order_ship_now`, `order_shipped`, `order_delivered`, `order_inspection_ending`, `order_funds_released`, `order_receipt`). Template ready: `order_placed` (not sent: before payment it read as if the buyer had paid); `order_shipped` waits for a way for sellers to add tracking |
+| `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt, unpaid order cancelled, new chat message | **Built** (`order_cancelled`, `order_message`, `order_funds_held`, `order_ship_now`, `order_shipped`, `order_delivered`, `order_inspection_ending`, `order_funds_released`, `order_receipt`). Template ready: `order_placed` (not sent: before payment it read as if the buyer had paid); `order_shipped` waits for a way for sellers to add tracking |
 | `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | **Built**: `payout_sent`, `refund_issued`, `payout_account_held`, `payout_account_approved`, `payout_account_rejected`. Template ready: `payout_requested`, `payout_failed`, `payout_freeze` |
 | `verification` | `Scrowpoint Verification <verify@mail.scrowpoint.com>` | `support@scrowpoint.com` (→ `verification@` in phase 2) | identity check started / approved / needs review / rejected, re-verification required | Template ready |
 | `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, verdict, appeal received / decided, return label and deadlines | Template ready |
@@ -93,6 +93,7 @@ Emails are designed, not typed into handlers. Each one is a small Go type in `co
 |---|---|---|
 | Order placed | nothing (the first email is `order_funds_held`) | |
 | Unpaid order cancelled by the buyer | | `order_cancelled` (listing back on sale) |
+| Trade chat message from the other side | `order_message` (at most one every 30 minutes per order; an in-app notice for every message) | `order_message` (same) |
 | Unpaid order cancelled after 24 hours (payment sweep) | `order_cancelled` | `order_cancelled` |
 | Payment held in escrow | `order_funds_held` | `order_ship_now` |
 | Shipped (tracking added) | `order_shipped` | |

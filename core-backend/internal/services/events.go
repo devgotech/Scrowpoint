@@ -22,6 +22,7 @@ const (
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
 	EventOrderCancelled        EventKind = "order_cancelled"         // an unpaid order was cancelled; its listing is on sale again
+	EventOrderMessage          EventKind = "order_message"           // a trade chat message for UserID, from SenderName
 	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
 	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
 	EventPayoutFailed          EventKind = "payout_failed"           // the bank didn't accept an order's payout
@@ -59,6 +60,10 @@ type Event struct {
 	FriendName string
 	Amount     float64
 	ExpiresAt  *time.Time
+	// EventOrderMessage: who sent it (first name) and its text, with contact
+	// details already hidden.
+	SenderName string
+	Text       string
 }
 
 // IsIdentity reports whether ev is about an identity check.

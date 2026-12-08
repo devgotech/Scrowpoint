@@ -47,6 +47,35 @@ type Notifier struct {
 	wg          sync.WaitGroup
 	inApp       InApp
 	reviewInbox string
+
+	// chatEmailed: when each person was last emailed about each order's
+	// chat, so they get at most one such email every chatEmailEvery.
+	chatMu      sync.Mutex
+	chatEmailed map[string]time.Time
+	now         func() time.Time
+}
+
+// chatEmailEvery is how often a person may be emailed about one order's chat.
+const chatEmailEvery = 30 * time.Minute
+
+// chatEmailDue reports whether userID may be emailed about orderID's chat
+// now, and if so records it.
+func (n *Notifier) chatEmailDue(orderID, userID uuid.UUID) bool {
+	n.chatMu.Lock()
+	defer n.chatMu.Unlock()
+	now := time.Now()
+	if n.now != nil {
+		now = n.now()
+	}
+	if n.chatEmailed == nil {
+		n.chatEmailed = make(map[string]time.Time)
+	}
+	key := orderID.String() + "/" + userID.String()
+	if last, ok := n.chatEmailed[key]; ok && now.Sub(last) < chatEmailEvery {
+		return false
+	}
+	n.chatEmailed[key] = now
+	return true
 }
 
 // WithInApp also posts identity results as in-app notices.
@@ -134,6 +163,16 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			// mediator released the money after a dispute.
 			if order.EscrowState == db.EscrowStateCompleted {
 				add(buyer, func(name string) emails.Email { return receipt(name, order, buyerView) })
+			}
+		case services.EventOrderMessage:
+			if ev.UserID != uuid.Nil && n.chatEmailDue(order.ID, ev.UserID) {
+				view := sellerView
+				if ev.UserID == buyer {
+					view = buyerView
+				}
+				add(ev.UserID, func(name string) emails.Email {
+					return emails.OrderMessage{UserName: name, SenderName: ev.SenderName, Text: ev.Text, Order: view}
+				})
 			}
 		case services.EventOrderCancelled:
 			lapsed := order.CancelReason == db.CancelReasonExpired
@@ -254,8 +293,8 @@ var identityNotices = map[services.EventKind][2]string{
 	services.EventIdentityReverify:  {"Please verify your identity again", "Withdrawals are paused until you verify again. Your balance is safe."},
 }
 
-// postInApp records the in-app notice for an identity result or a referral
-// reward.
+// postInApp records the in-app notice for an identity result, a referral
+// reward or a trade chat message.
 func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
 	if n.inApp == nil || ev.UserID == uuid.Nil {
 		return
@@ -266,6 +305,17 @@ func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
 		if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
 			message += " Reason: " + ev.Reason
 		}
+	} else if ev.Kind == services.EventOrderMessage && ev.Order != nil {
+		sender := ev.SenderName
+		if sender == "" {
+			sender = "The other side of your trade"
+		}
+		title = "New message from " + sender
+		message = ev.Text
+		if r := []rune(message); len(r) > 140 {
+			message = string(r[:140]) + "…"
+		}
+		link = "/escrow/" + ev.Order.ID.String()
 	} else if ev.Kind == services.EventReferralRewarded {
 		friend := ev.FriendName
 		if friend == "" {
