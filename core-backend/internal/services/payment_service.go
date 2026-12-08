@@ -402,8 +402,10 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 	if amountKobo-expectedAmountKobo >= 1 {
 		// The order total already includes Paystack's fee, so the buyer paid
 		// it twice: "Pass fees to customers" is on in the Paystack dashboard.
-		log.Printf("[PAYMENT] Paystack charged %.0f kobo for order %s, %.0f more than its total: turn off \"Pass fees to customers\" in Paystack (Settings > Preferences)",
-			amountKobo, order.ID, amountKobo-expectedAmountKobo)
+		// The charged amount comes from the request, so it isn't logged; the
+		// order ID finds the charge in Paystack.
+		log.Printf("[PAYMENT] Paystack charged more than order %s's total: turn off \"Pass fees to customers\" in Paystack (Settings > Preferences)",
+			order.ID)
 	}
 
 	if order.EscrowState == db.EscrowStateCancelled {
