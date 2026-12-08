@@ -1066,6 +1066,18 @@ export const disputesApi = {
 // ============================================================================
 // 7. ADMIN COMMAND CENTER API
 // ============================================================================
+/** One staff queue: how many items and a stamp that changes with it. */
+export interface QueueStateDTO {
+  count: number;
+  stamp: string;
+}
+
+/** GET /api/admin/queue-state. `version` changes whenever any queue does. */
+export interface AdminQueueStateDTO {
+  version: string;
+  queues: Partial<Record<string, QueueStateDTO>>;
+}
+
 export interface AdminSummaryDTO {
   total_escrow_locked_kobo: number;
   active_orders_count: number;
@@ -1234,6 +1246,16 @@ export interface PendingKYCReviewDTO {
 
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
+
+  /**
+   * Cheap "did any queue change?" check. Pass the last version: when nothing
+   * changed the server answers 304 with no body (status 304, ok false).
+   */
+  queueState: (version?: string) =>
+    apiFetch<AdminQueueStateDTO>("/api/admin/queue-state", {
+      cache: "no-store",
+      headers: version ? { "If-None-Match": `"${version}"` } : undefined,
+    }),
 
   /** Admins see every case; mediators only the cases assigned to them. */
   listDisputes: () =>

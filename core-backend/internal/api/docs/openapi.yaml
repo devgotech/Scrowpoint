@@ -2137,6 +2137,30 @@ paths:
           description: Dashboard summary
         '403':
           description: Admin role required
+  /api/admin/queue-state:
+    get:
+      tags:
+      - Admin
+      summary: Has any staff queue changed?
+      description: For each staff queue (disputes; for admins also identity checks, open support tickets, payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.
+      operationId: adminQueueState
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+        description: The last version, in quotes.
+      responses:
+        '200':
+          description: Queue counts and stamps
+        '304':
+          description: Nothing changed since the version sent
+        '403':
+          description: Staff role required
   /api/admin/disputes:
     get:
       tags:

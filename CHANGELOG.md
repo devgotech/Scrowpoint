@@ -5,6 +5,9 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **The admin dashboard updates without reloading.** New disputes, identity checks, payout accounts and businesses to review, and account recovery requests appear in a banner ("1 new payout account to review", Show updates) within about 15 seconds; the support inbox count updates on its own. Lists only change when the admin clicks Show updates, so rows never move under the cursor, and the admin's own decisions don't show up as new. A "Live" badge shows it's on ("Updates paused" if the session no longer allows it).
+  - **Light on the server**: the dashboard asks a small endpoint whether anything changed and reloads a list only when it did. When nothing changed the answer is an empty 304. Checks pause while the tab is hidden, slow from every 15 s to 30 s and then 60 s while nothing changes, back off after errors, and are spread out a little so several admins don't check at the same moment.
+  - API: `GET /api/admin/queue-state` (admins and mediators; mediators see only their disputes), with `ETag` / `If-None-Match`.
 - **Sellers can answer a dispute (T9)**. The seller was never told a dispute had opened, couldn't see what the buyer reported, and nothing happened if they didn't answer.
   - **The seller is told** by email and on their notifications page when the buyer finishes their evidence, with the reported issue and the 24-hour deadline.
   - **In the escrow room both sides see the claim**: the issue, what the buyer wrote, and links to the buyer's videos and photos. The seller then accepts a return or contests the claim, can add up to 6 photos (the device before it went out, the box, a delivery receipt), and confirms before it's sent. Contesting needs a reason of at least 10 characters. The seller's photos go to the mediator as the seller's evidence.

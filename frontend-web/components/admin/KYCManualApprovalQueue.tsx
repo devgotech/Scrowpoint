@@ -105,6 +105,13 @@ export function KYCManualApprovalQueue({
 }: KYCManualApprovalQueueProps) {
   const [queue, setQueue] = useState<PendingKYCRecord[]>(items);
   const [openId, setOpenId] = useState<string | null>(null);
+  // A fresh list from the page (after "Show updates") replaces the queue.
+  // Rows keep their key, so an open row and a typed reason stay as they were.
+  const [shownItems, setShownItems] = useState(items);
+  if (items !== shownItems) {
+    setShownItems(items);
+    setQueue(items);
+  }
 
   const decide = async (id: string, decision: KYCDecision) => {
     const result = onDecide ? await onDecide(id, decision) : { ok: true };

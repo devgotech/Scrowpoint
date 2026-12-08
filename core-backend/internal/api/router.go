@@ -27,6 +27,7 @@ type Router struct {
 	waitlistHandler     *handlers.WaitlistHandler
 	supportHandler      *handlers.SupportHandler
 	identityAdmin       *handlers.AdminIdentityHandler
+	queueState          *handlers.AdminQueueStateHandler
 	mediaHandler        *handlers.MediaHandler
 	// healthDetails adds to /health, such as how saving is going.
 	healthDetails  func() map[string]interface{}
@@ -101,6 +102,12 @@ func (rt *Router) RegisterRewards(h *handlers.RewardsHandler) {
 
 func (rt *Router) RegisterIdentityAdmin(h *handlers.AdminIdentityHandler) {
 	rt.identityAdmin = h
+}
+
+// RegisterQueueState adds the cheap "did any staff queue change?" check the
+// admin dashboard uses to update without reloading.
+func (rt *Router) RegisterQueueState(h *handlers.AdminQueueStateHandler) {
+	rt.queueState = h
 }
 
 func (rt *Router) RegisterExtendedHandlers(
@@ -579,6 +586,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, false)
 				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "reactivate":
 					rt.staffHandler.SetActive(w, r, userID, true)
+				case rt.queueState != nil && path == "/api/admin/queue-state":
+					rt.queueState.Get(w, r, userID, claims.Role, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
 				case path == "/api/admin/support/tickets":
@@ -691,6 +700,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
 		return middleware.PermSupport
 	case path == "/api/admin/disputes" && method == http.MethodGet,
+		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost:

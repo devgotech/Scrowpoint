@@ -40,7 +40,14 @@ function historyNote(metadata?: string): string {
   }
 }
 
-export function AdminIdentityPanel() {
+export interface AdminIdentityPanelProps {
+  /** Bump to reload the review lists (live dashboard updates). */
+  refreshKey?: number;
+  /** Called after the admin decides a review, so the page can note it. */
+  onChanged?: () => void;
+}
+
+export function AdminIdentityPanel({ refreshKey = 0, onChanged }: AdminIdentityPanelProps = {}) {
   const [email, setEmail] = useState("");
   const [result, setResult] = useState<AdminIdentityLookupDTO | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
@@ -87,12 +94,13 @@ export function AdminIdentityPanel() {
         : "Declined. Two-step sign-in stays on and the user was emailed."
     );
     await loadReviews();
+    onChanged?.();
   };
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadReviews(), 0);
     return () => window.clearTimeout(t);
-  }, [loadReviews]);
+  }, [loadReviews, refreshKey]);
 
   const lookup = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -133,6 +141,7 @@ export function AdminIdentityPanel() {
       return;
     }
     await loadReviews();
+    onChanged?.();
   };
 
   const decideBusiness = async (id: string, approve: boolean) => {
@@ -148,6 +157,7 @@ export function AdminIdentityPanel() {
       return;
     }
     await loadReviews();
+    onChanged?.();
   };
 
   const user = result?.user;
