@@ -1369,19 +1369,86 @@
         ],
         "summary": "Search public listings (or seller listings with role=seller)",
         "operationId": "listListings",
+        "description": "Live listings, newest first. Filters combine; an empty filter is ignored. The response's `total` counts every match, so the website can page through them.",
         "parameters": [
           {
             "name": "search",
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Every word must appear in the brand, model, storage, colour, SKU or category (case-insensitive)."
           },
           {
             "name": "category",
             "in": "query",
             "schema": {
               "type": "string"
+            },
+            "description": "smartphone, laptop, tablet or audio."
+          },
+          {
+            "name": "brand",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Exact brand, case-insensitive (e.g. Apple)."
+          },
+          {
+            "name": "condition",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "mint",
+                "good",
+                "fair",
+                "salvage"
+              ]
+            }
+          },
+          {
+            "name": "minPrice",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "In naira."
+          },
+          {
+            "name": "maxPrice",
+            "in": "query",
+            "schema": {
+              "type": "number"
+            },
+            "description": "In naira."
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings whose seller is ID-verified and not suspended."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
             }
           },
           {

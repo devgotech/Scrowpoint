@@ -15,14 +15,21 @@ import (
 	"core-backend/internal/db"
 )
 
+// ListingFilter narrows the public marketplace. Empty fields don't filter.
 type ListingFilter struct {
 	Category  string
+	Brand     string
 	Condition db.DeviceCondition
 	MinPrice  float64
 	MaxPrice  float64
-	Search    string
-	Page      int
-	Limit     int
+	// Search matches listings containing every word, in any of brand, model,
+	// storage, colour, SKU or category ("apple 256" finds an Apple 256GB).
+	Search string
+	// VerifiedOnly keeps listings whose seller is ID-verified and not
+	// suspended, the same rule as the seller's "verified" badge.
+	VerifiedOnly bool
+	Page         int
+	Limit        int
 }
 
 type DraftListingInput struct {
@@ -180,6 +187,18 @@ func normalizeIMEI(raw string) string {
 
 // publicListing is a listing as buyers see it: no full IMEI, and only the
 // seller's public profile.
+// matchesAllTerms reports whether every search word appears somewhere in the
+// listing's searchable text.
+func matchesAllTerms(l *db.Listing, terms []string) bool {
+	text := strings.ToLower(strings.Join([]string{l.Brand, l.Model, l.Storage, l.Color, l.SKU, l.Category}, " "))
+	for _, term := range terms {
+		if !strings.Contains(text, term) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
 	item := l.PublicCopy()
 	item.Media = s.getMediaListLocked(l.ID)
@@ -505,6 +524,7 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 	defer s.Mu.RUnlock()
 
 	results := []db.Listing{}
+	terms := strings.Fields(strings.ToLower(filter.Search))
 
 	for _, l := range s.ListingsByID {
 		if l.Status != db.ListingLive || l.DeletedAt != nil {
@@ -512,6 +532,10 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 		}
 
 		if filter.Category != "" && !strings.EqualFold(l.Category, filter.Category) {
+			continue
+		}
+
+		if filter.Brand != "" && !strings.EqualFold(strings.TrimSpace(l.Brand), strings.TrimSpace(filter.Brand)) {
 			continue
 		}
 
@@ -527,17 +551,15 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 			continue
 		}
 
-		if filter.Search != "" {
-			term := strings.ToLower(filter.Search)
-			brandMatch := strings.Contains(strings.ToLower(l.Brand), term)
-			modelMatch := strings.Contains(strings.ToLower(l.Model), term)
-			skuMatch := strings.Contains(strings.ToLower(l.SKU), term)
-			if !brandMatch && !modelMatch && !skuMatch {
-				continue
-			}
+		if len(terms) > 0 && !matchesAllTerms(l, terms) {
+			continue
 		}
 
-		results = append(results, s.publicListing(ctx, l))
+		item := s.publicListing(ctx, l)
+		if filter.VerifiedOnly && (item.Seller == nil || !item.Seller.Verified) {
+			continue
+		}
+		results = append(results, item)
 	}
 
 	sort.Slice(results, func(i, j int) bool {

@@ -5,6 +5,9 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Marketplace search and filters use the API (M8)**. They ran in the browser on the first 20 listings only, so a phone listed later could never be found.
+  - Search, category, brand, condition, maximum price and "verified sellers only" are now sent to `GET /api/listings` (new: `brand`, `verified`). Search matches every word against brand, model, storage, colour, SKU and category, so "apple 256" finds a 256GB iPhone.
+  - The page loads 24 listings at a time with "Show more (N left)" and shows the real total ("Showing 24 of 45 gadgets"). Typing waits 0.3 s before searching; the old results stay dimmed until the new ones arrive.
 - **Delivery methods, delivery fees and park delivery (D1–D3)**. Plan: `context_docs/16_delivery_methods.md`.
   - **Fix: the listing form showed a made-up delivery fee.** It added a fixed ₦4,500 "Insured Waybill & Tamper-Seal Dispatch" line to the buyer's total and had a GIG / DHL / Kwik picker; neither was saved or charged, and the escrow fee was always shown as 2.5%. The form now shows the real fee tier (5%, 2.5% or 1.5%).
   - **Sellers choose how a phone can be delivered** (courier, park / driver, meet in person) and **how the buyer pays for delivery**: a fee at checkout (one within their state, one to other states, up to ₦100,000) or paid to the driver or park on collection. Publishing needs a choice unless the only method is in person.
