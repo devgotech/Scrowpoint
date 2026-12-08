@@ -66,7 +66,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P1 | Notifications page uses real data, read state updates | Partial | Page shows sample notifications; unread count never drops. |
 | P2 | Avatar change saves | Partial | Only changes the picture in the browser. |
 | P3 | Change password screen + "password changed" / "new sign-in" emails | Partial | API exists, no screen; emails unsent. |
-| P4 | Seller "My listings": edit, unpublish, delete | Partial | API exists, no screens. |
+| P4 | Seller "My listings": edit, unpublish, delete | Built | `/seller/listings`: edit (price, condition, details, location, delivery), unpublish / relist, delete. Photos and the device itself can't be edited. |
 | P5 | Saved items | Partial | Save button doesn't call the API. |
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Partial | Template only. |

@@ -467,7 +467,7 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		return nil, errors.New("order not found")
 	}
 
-	listing, _ := s.listingService.GetListingByID(ctx, order.ListingID)
+	listing, _ := s.listingService.listingForOrder(ctx, order.ListingID)
 	order.Listing = listing
 
 	if requestorID != uuid.Nil {
@@ -506,7 +506,7 @@ func (s *OrderService) ListOrders(ctx context.Context, userID uuid.UUID, role st
 		}
 
 		orderCopy := shareableOrder(ctx, s.authService, o)
-		if listing, err := s.listingService.GetListingByID(ctx, o.ListingID); err == nil {
+		if listing, err := s.listingService.listingForOrder(ctx, o.ListingID); err == nil {
 			orderCopy.Listing = listing
 		}
 		results = append(results, orderCopy)

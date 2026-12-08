@@ -1073,7 +1073,11 @@ paths:
     put:
       tags:
       - Listings
-      summary: Update listing
+      summary: Edit one of your published listings
+      description: Live or unpublished listings only; not while a buyer has an open
+        order on it, or once sold. Takes the draft fields price, condition, storage,
+        color, batteryHealth, description, locationCity, locationState and the
+        delivery fields; category, brand, model, IMEI and photos can't change.
       operationId: updateListing
       security:
       - BearerAuth: []
@@ -1091,7 +1095,9 @@ paths:
     delete:
       tags:
       - Listings
-      summary: Delete listing
+      summary: Delete one of your listings for good
+      description: Not while a buyer has an open order on it, or once sold. Orders
+        made on it still show it.
       operationId: deleteListing
       security:
       - BearerAuth: []
@@ -1125,6 +1131,50 @@ paths:
       responses:
         '200':
           description: Published
+  /api/listings/{listingId}/unpublish:
+    post:
+      tags:
+      - Listings
+      summary: Take one of your live listings off the marketplace
+      description: It stays in your listings; relist it to show it again.
+      operationId: unpublishListing
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Done
+        '400':
+          description: The listing can't be changed (open order, sold, or missing settings)
+  /api/listings/{listingId}/relist:
+    post:
+      tags:
+      - Listings
+      summary: Put an unpublished listing back on the marketplace
+      description: Needs an approved identity check and delivery settings, as publishing does.
+      operationId: relistListing
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Done
+        '400':
+          description: The listing can't be changed (open order, sold, or missing settings)
   /api/listings/{listingId}/save:
     post:
       tags:

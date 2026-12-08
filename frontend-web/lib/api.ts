@@ -406,7 +406,8 @@ export interface BackendListingDTO {
   imeiVerified?: boolean;
   locationCity?: string;
   locationState?: string;
-  status: "draft" | "live" | "locked" | "sold" | "delisted" | string;
+  /** "locked": a buyer has an open order on it. "removed": the seller unpublished it. */
+  status: "draft" | "live" | "locked" | "sold" | "removed" | string;
   fulfillmentMethod?: string;
   /** Delivery methods the seller accepts (empty on older listings: courier only). */
   deliveryMethods?: DeliveryMethod[];
@@ -464,7 +465,7 @@ export interface ListingDraftInput {
   model?: string;
   storage?: string;
   color?: string;
-  condition?: "mint" | "good" | "fair";
+  condition?: "mint" | "good" | "fair" | "salvage";
   /** Asking price in naira. */
   price?: number;
   currency?: string;
@@ -523,6 +524,35 @@ export const listingsApi = {
   mine: () => apiFetch<BackendListingDTO[]>("/api/listings/my-listings"),
 
   getById: (id: string) => apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}`),
+
+  /**
+   * Edit one of the seller's published listings. The device (brand, model,
+   * IMEI) and photos can't change; new orders use the new price and delivery.
+   */
+  update: (id: string, input: ListingDraftInput) =>
+    apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  /** Take a live listing off the marketplace; `relist` puts it back. */
+  unpublish: (id: string) =>
+    apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}/unpublish`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  relist: (id: string) =>
+    apiFetch<BackendListingDTO>(`/api/listings/${encodeURIComponent(id)}/relist`, {
+      method: "POST",
+      body: "{}",
+    }),
+
+  /** Delete a listing for good. Not allowed while a buyer has an open order on it, or once sold. */
+  remove: (id: string) =>
+    apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 
   /** The seller's draft, created on first use; it keeps its photos between visits. */
   getDraft: () => apiFetch<BackendListingDTO>("/api/listings/draft"),
