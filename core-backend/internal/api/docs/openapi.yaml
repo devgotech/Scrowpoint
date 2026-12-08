@@ -443,6 +443,8 @@ paths:
       tags:
       - Health
       summary: Health probe
+      description: Always 200 while the server runs. `data.persistence` reports
+        saving to the database (`lastSavedAt`, `failing`, `failingSince`, `replaced`).
       operationId: health
       responses:
         '200':

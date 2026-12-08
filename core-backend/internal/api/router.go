@@ -28,6 +28,8 @@ type Router struct {
 	supportHandler      *handlers.SupportHandler
 	identityAdmin       *handlers.AdminIdentityHandler
 	mediaHandler        *handlers.MediaHandler
+	// healthDetails adds to /health, such as how saving is going.
+	healthDetails func() map[string]interface{}
 	staffHandler        *handlers.StaffHandler
 	rewardsHandler      *handlers.RewardsHandler
 	jwtMw               *middleware.AuthMiddleware
@@ -72,6 +74,11 @@ func NewRouter(
 }
 
 // SetStaffHandler enables the admin-only staff management routes.
+// SetHealthDetails adds the returned fields to /health.
+func (rt *Router) SetHealthDetails(details func() map[string]interface{}) {
+	rt.healthDetails = details
+}
+
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
 	rt.staffHandler = h
 }
@@ -178,7 +185,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			paystackMode = "configured"
 		}
 
-		handlers.JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		health := map[string]interface{}{
 			"status":  "healthy",
 			"service": "scrowpoint-core-backend",
 			"version": "1.0.0",
@@ -186,7 +193,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"configured": paystackSecret != "" && paystackMode != "mock",
 				"mode":       paystackMode,
 			},
-		})
+		}
+		if rt.healthDetails != nil {
+			for key, value := range rt.healthDetails() {
+				health[key] = value
+			}
+		}
+		// Always 200: a failing probe gets the server restarted, losing
+		// unsaved state. Monitoring reads the details instead.
+		handlers.JSONSuccess(w, http.StatusOK, health)
 		return
 	}
 

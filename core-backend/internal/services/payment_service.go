@@ -131,10 +131,28 @@ type PaymentService struct {
 	orderService   *OrderService
 	authService    *AuthService
 	events         *Events
+	// checkpoint saves application state. Payouts and refunds are saved as
+	// "sending" with their reference before Paystack is called, so a restart
+	// or a second server can never send them again under a new reference.
+	checkpoint func(context.Context) error
 }
 
 // SetEvents makes the service report payout events (for customer emails).
 func (s *PaymentService) SetEvents(events *Events) { s.events = events }
+
+// SetCheckpoint sets how state is saved before money is sent. Without one
+// (tests), nothing is saved first.
+func (s *PaymentService) SetCheckpoint(save func(context.Context) error) { s.checkpoint = save }
+
+// saveBeforeSending saves the claim on a payout or refund. An error means it
+// must not be sent: the database is unreachable, or another server now owns
+// the data.
+func (s *PaymentService) saveBeforeSending(ctx context.Context) error {
+	if s.checkpoint == nil {
+		return nil
+	}
+	return s.checkpoint(ctx)
+}
 
 func NewPaymentService(
 	paystackSecret string,

@@ -38,7 +38,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | M6 | Seller dashboard shows real orders | Built | Real orders and money in escrow, on its way and paid out; no sample orders or figures. |
 | M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
 | M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
-| M9 | Check production data storage | Check | Data is kept in memory and saved as a snapshot to Neon; confirm it's safe under real load and restarts. |
+| M9 | Check production data storage | Built | One server saves at a time (deploys can't overwrite newer data); money is saved before it's sent; hourly copies kept 7 days; `/health` reports saving. See `15_data_storage.md`. |
 
 ## Milestone 2: Trust, identity and admin
 

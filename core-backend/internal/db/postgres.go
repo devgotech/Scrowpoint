@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -16,8 +17,28 @@ import (
 //go:embed migrations/001_application_service_state.sql
 var applicationStateMigration string
 
+//go:embed migrations/002_writer_and_history.sql
+var writerAndHistoryMigration string
+
+// ErrWriterReplaced means another server has taken over saving application
+// state: this one must stop saving and stop sending money.
+var ErrWriterReplaced = errors.New("another server has taken over saving application state")
+
+const (
+	// historyEvery is how often a section's earlier copy is kept.
+	historyEvery = time.Hour
+	// historyKeep is how long earlier copies are kept.
+	historyKeep = 7 * 24 * time.Hour
+)
+
 type Postgres struct {
 	Pool *sql.DB
+
+	mu sync.Mutex
+	// generation is this server's turn as the writer, from ClaimWriter; 0
+	// means it never claimed (tools and tests), and its saves aren't checked.
+	generation int64
+	lastPrune  time.Time
 }
 
 func OpenPostgres(ctx context.Context, runtimeURL, migrationURL string) (*Postgres, error) {
@@ -58,9 +79,11 @@ func OpenPostgres(ctx context.Context, runtimeURL, migrationURL string) (*Postgr
 		defer migrationPool.Close()
 	}
 
-	if _, err := migrationPool.ExecContext(ctx, applicationStateMigration); err != nil {
-		_ = pool.Close()
-		return nil, errors.New("apply PostgreSQL application-state migration")
+	for _, migration := range []string{applicationStateMigration, writerAndHistoryMigration} {
+		if _, err := migrationPool.ExecContext(ctx, migration); err != nil {
+			_ = pool.Close()
+			return nil, errors.New("apply PostgreSQL application-state migration")
+		}
 	}
 
 	return &Postgres{Pool: pool}, nil
@@ -103,7 +126,41 @@ const saveServiceStatesSQL = `
 	ON CONFLICT (service_name) DO UPDATE
 	SET payload = EXCLUDED.payload, updated_at = NOW()`
 
-// SaveServiceStates upserts the given services' state.
+// saveHistorySQL keeps a copy of each section saved, unless one was kept
+// within the last $3 seconds.
+const saveHistorySQL = `
+	INSERT INTO application_service_state_history (service_name, payload, saved_at)
+	SELECT s.name, s.payload::jsonb, NOW()
+	FROM unnest($1::text[], $2::text[]) AS s(name, payload)
+	WHERE NOT EXISTS (
+		SELECT 1 FROM application_service_state_history h
+		WHERE h.service_name = s.name AND h.saved_at > NOW() - make_interval(secs => $3)
+	)`
+
+// ClaimWriter makes this server the one that saves application state, and
+// must run before LoadServiceStates: it waits for any save in progress, and
+// from then on saves from earlier servers are refused (ErrWriterReplaced). So
+// everything an earlier server saved is in what this one loads, and nothing
+// it does afterwards can overwrite this server's saves.
+func (p *Postgres) ClaimWriter(ctx context.Context) (int64, error) {
+	var generation int64
+	err := p.Pool.QueryRowContext(ctx, `
+		INSERT INTO application_writer (id, generation, claimed_at) VALUES (1, 1, NOW())
+		ON CONFLICT (id) DO UPDATE
+		SET generation = application_writer.generation + 1, claimed_at = NOW()
+		RETURNING generation`).Scan(&generation)
+	if err != nil {
+		return 0, fmt.Errorf("claim PostgreSQL application-state writer: %w", err)
+	}
+	p.mu.Lock()
+	p.generation = generation
+	p.mu.Unlock()
+	return generation, nil
+}
+
+// SaveServiceStates upserts the given services' state, keeps an hourly copy
+// of each in the history, and drops copies older than a week. When this
+// server has claimed the writer, it first checks it still holds it.
 func (p *Postgres) SaveServiceStates(ctx context.Context, states map[string][]byte) error {
 	if len(states) == 0 {
 		return nil
@@ -113,8 +170,47 @@ func (p *Postgres) SaveServiceStates(ctx context.Context, states map[string][]by
 	for i, name := range names {
 		payloads[i] = string(states[name])
 	}
-	if _, err := p.Pool.ExecContext(ctx, saveServiceStatesSQL, names, payloads); err != nil {
+	p.mu.Lock()
+	generation := p.generation
+	prune := time.Since(p.lastPrune) >= time.Hour
+	p.mu.Unlock()
+
+	tx, err := p.Pool.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("save PostgreSQL application state: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if generation > 0 {
+		// FOR SHARE: a server claiming the writer waits for this save, and
+		// this save waits for a claim in progress, then sees it.
+		var current int64
+		err := tx.QueryRowContext(ctx, `SELECT generation FROM application_writer WHERE id = 1 FOR SHARE`).Scan(&current)
+		if err != nil {
+			return fmt.Errorf("check PostgreSQL application-state writer: %w", err)
+		}
+		if current != generation {
+			return ErrWriterReplaced
+		}
+	}
+	if _, err := tx.ExecContext(ctx, saveServiceStatesSQL, names, payloads); err != nil {
 		return fmt.Errorf("save PostgreSQL application state (%s): %w", strings.Join(names, ", "), err)
+	}
+	if _, err := tx.ExecContext(ctx, saveHistorySQL, names, payloads, historyEvery.Seconds()); err != nil {
+		return fmt.Errorf("save PostgreSQL application state history: %w", err)
+	}
+	if prune {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM application_service_state_history WHERE saved_at < NOW() - make_interval(secs => $1)`, historyKeep.Seconds()); err != nil {
+			return fmt.Errorf("prune PostgreSQL application state history: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("save PostgreSQL application state: %w", err)
+	}
+	if prune {
+		p.mu.Lock()
+		p.lastPrune = time.Now()
+		p.mu.Unlock()
 	}
 	return nil
 }
