@@ -14,7 +14,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s" -o /app/server cmd/api/main.go
 
 # Production Stage
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
