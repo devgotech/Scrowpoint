@@ -115,6 +115,10 @@ this flow, so do not post invitation links publicly.
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
 | `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 
+**Business payout accounts** use the same Smile ID keys for **Business Verification** (a CAC lookup, job type 7). It's a separate product: ask Smile ID to activate it for your account, and keep the wallet funded. Until it's active, Smile ID answers "Need to Activate Product" (code 1016) and every business goes to the admin review queue instead, so nothing breaks. Without Smile ID keys, local and staging servers verify businesses as entered (`RC 0000001` tests the review path); production sends them all to admin review.
+
+**Paystack test keys can look up only 3 real bank accounts a day.** After that, adding a payout account says "this test server has used up today's bank name checks". Paystack's test bank (code `001`) has no limit. A name looked up once is reused for 30 minutes, so the preview and saving share one lookup. Live keys don't have this limit.
+
 ---
 
 ## 3. Python EXIF-Stripping Media Service (`/scrowpoint_workspace/media-service/.env`)

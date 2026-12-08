@@ -421,6 +421,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.ConfirmEmailChange(w, r, userID)
 		case path == "/api/users/me/payout-accounts":
 			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+		case path == "/api/users/me/business":
+			rt.paymentHandler.Business(w, r, userID)
 		case path == "/api/auth/link/google":
 			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
@@ -615,6 +617,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.PayoutReviews(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "payout-accounts" && parts[4] == "review":
 					rt.identityAdmin.ReviewPayoutAccount(w, r, userID)
+				case rt.identityAdmin != nil && path == "/api/admin/business-verifications/review" && r.Method == http.MethodGet:
+					rt.identityAdmin.BusinessReviews(w, r)
+				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "business-verifications" && parts[4] == "review":
+					rt.identityAdmin.ReviewBusiness(w, r, userID)
 				case rt.identityAdmin != nil && path == "/api/admin/email-stats" && r.Method == http.MethodGet:
 					rt.identityAdmin.EmailStats(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:

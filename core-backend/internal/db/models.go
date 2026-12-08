@@ -305,14 +305,56 @@ type SavedPaymentMethod struct {
 	AccountNumberLast4        string            `json:"accountNumberLast4,omitempty" db:"account_number_last4"`
 	// Payout bank accounts: what the bank says the account is called, and
 	// whether that matched the owner's verified legal name.
-	BankCode        string     `json:"bankCode,omitempty" db:"bank_code"`
-	AccountName     string     `json:"accountName,omitempty" db:"account_name"`
-	NameMatchStatus string     `json:"nameMatchStatus,omitempty" db:"name_match_status"`
-	NameMatchNote   string     `json:"nameMatchNote,omitempty" db:"name_match_note"`
-	ResolvedBy      string     `json:"resolvedBy,omitempty" db:"resolved_by"`
-	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	BankCode        string `json:"bankCode,omitempty" db:"bank_code"`
+	AccountName     string `json:"accountName,omitempty" db:"account_name"`
+	NameMatchStatus string `json:"nameMatchStatus,omitempty" db:"name_match_status"`
+	NameMatchNote   string `json:"nameMatchNote,omitempty" db:"name_match_note"`
+	ResolvedBy      string `json:"resolvedBy,omitempty" db:"resolved_by"`
+	// AccountType is "personal" (in the owner's own name) or "business" (in
+	// the name of a business the owner verified with CAC). Empty means personal.
+	AccountType string     `json:"accountType,omitempty" db:"account_type"`
+	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// Business types, as CAC registers them (and Smile ID names them).
+const (
+	BusinessTypeBusinessName = "bn" // a registered business name (sole proprietor or partnership)
+	BusinessTypeCompany      = "co" // a private or public limited company
+	BusinessTypeTrustees     = "it" // incorporated trustees (NGOs, associations)
+)
+
+// Business verification states.
+const (
+	BusinessVerified = "verified" // CAC lists the business and the seller among its people
+	BusinessReview   = "review"   // waiting for an admin to check it on CAC
+	BusinessRejected = "rejected" // an admin couldn't confirm it
+)
+
+// BusinessVerification is a seller's CAC-registered business. Payouts may go
+// to a bank account in the business's name once it's verified: the seller's
+// verified ID name must be among the directors, proprietors or trustees CAC
+// lists, or an admin must have checked it.
+type BusinessVerification struct {
+	ID                 uuid.UUID `json:"id"`
+	UserID             uuid.UUID `json:"userId"`
+	BusinessType       string    `json:"businessType"`
+	RegistrationNumber string    `json:"registrationNumber"`
+	// BusinessName is the registered name: CAC's when it was checked
+	// automatically, the seller's own until an admin confirms it.
+	BusinessName string `json:"businessName"`
+	Status       string `json:"status"`
+	// Source is how it was checked: "smile_id" (CAC via Smile ID), "admin"
+	// or "test" (local testing without Smile ID).
+	Source string `json:"source,omitempty"`
+	// People are the directors, proprietors and trustees CAC lists.
+	People     []string   `json:"people,omitempty"`
+	Note       string     `json:"note,omitempty"`
+	SmileJobID string     `json:"smileJobId,omitempty"`
+	ReviewedBy *uuid.UUID `json:"reviewedBy,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
 }
 
 type Listing struct {

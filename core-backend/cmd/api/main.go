@@ -122,6 +122,7 @@ func main() {
 	orderService.SetEvents(events)
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
+	paymentService.SetSmileID(smileClient)
 	kycService.SetEvents(events)
 	rewardService.SetEvents(events)
 	events.Listen(notify.New(services.NewSMTPEmailSenderFromEnv(), emailLog, authService.GetUserByID, os.Getenv("FRONTEND_BASE_URL")).

@@ -1317,14 +1317,51 @@ export interface PayoutAccountDTO {
   nameMatchStatus?: string;
   nameMatchNote?: string;
   resolvedBy?: string;
+  /** personal (in the seller's own name) or business (their verified business). */
+  accountType?: PayoutAccountType;
   isDefault: boolean;
   createdAt: string;
 }
 
+export type PayoutAccountType = "personal" | "business";
+
+/** CAC business types: business name, limited company, incorporated trustees. */
+export type BusinessType = "bn" | "co" | "it";
+
+/** A seller's CAC-registered business, checked so payouts can go to its account. */
+export interface BusinessVerificationDTO {
+  id: string;
+  userId: string;
+  businessType: BusinessType;
+  registrationNumber: string;
+  /** CAC's registered name when checked automatically, otherwise as entered. */
+  businessName: string;
+  /** verified | review | rejected */
+  status: "verified" | "review" | "rejected";
+  /** smile_id | admin | test */
+  source?: string;
+  people?: string[];
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export const payoutAccountsApi = {
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
-  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean }) =>
+  add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean; accountType?: PayoutAccountType }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  /** Preview the bank's account name and whether it matches the seller (or their business). */
+  resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>
+    apiFetch<{ accountName: string; kycNameMatch: boolean; businessNameMatch: boolean }>(
+      "/api/payments/paystack/resolve-account",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  business: () => apiFetch<{ business: BusinessVerificationDTO | null }>("/api/users/me/business"),
+  verifyBusiness: (payload: { businessType: BusinessType; registrationNumber: string; businessName: string }) =>
+    apiFetch<{ business: BusinessVerificationDTO }>("/api/users/me/business", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1348,6 +1385,13 @@ export interface AdminIdentityLookupDTO {
 
 export interface PayoutAccountReviewDTO {
   account: PayoutAccountDTO & { userId: string };
+  userEmail: string;
+  legalName: string;
+  business?: BusinessVerificationDTO;
+}
+
+export interface BusinessReviewDTO {
+  business: BusinessVerificationDTO;
   userEmail: string;
   legalName: string;
 }
@@ -1412,6 +1456,12 @@ export const adminIdentityApi = {
     apiFetch<PayoutAccountDTO>(`/api/admin/payout-accounts/${encodeURIComponent(id)}/review`, {
       method: "POST",
       body: JSON.stringify({ approve, reason }),
+    }),
+  businessReviews: () => apiFetch<BusinessReviewDTO[]>("/api/admin/business-verifications/review"),
+  reviewBusiness: (id: string, approve: boolean, reason: string, businessName?: string) =>
+    apiFetch<BusinessVerificationDTO>(`/api/admin/business-verifications/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, reason, businessName }),
     }),
 };
 

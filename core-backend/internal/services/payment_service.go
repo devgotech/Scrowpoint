@@ -60,16 +60,21 @@ type NUBANResolutionInput struct {
 	AccountNumber string `json:"accountNumber"`
 	BankCode      string `json:"bankCode"`
 	BankName      string `json:"bankName,omitempty"`
+	// AccountType "business" also checks the name against the seller's
+	// verified business.
+	AccountType string `json:"accountType,omitempty"`
 }
 
 type NUBANResolutionResponse struct {
-	AccountNumber string    `json:"accountNumber"`
-	BankCode      string    `json:"bankCode"`
-	BankName      string    `json:"bankName"`
-	AccountName   string    `json:"accountName"`
-	KYCNameMatch  bool      `json:"kycNameMatch"`
-	Provider      string    `json:"provider"`
-	VerifiedAt    time.Time `json:"verifiedAt"`
+	AccountNumber string `json:"accountNumber"`
+	BankCode      string `json:"bankCode"`
+	BankName      string `json:"bankName"`
+	AccountName   string `json:"accountName"`
+	KYCNameMatch  bool   `json:"kycNameMatch"`
+	// BusinessNameMatch: the name matches the seller's verified business.
+	BusinessNameMatch bool      `json:"businessNameMatch"`
+	Provider          string    `json:"provider"`
+	VerifiedAt        time.Time `json:"verifiedAt"`
 }
 
 type PaystackWebhookPayload struct {
@@ -135,6 +140,13 @@ type PaymentService struct {
 	// "sending" with their reference before Paystack is called, so a restart
 	// or a second server can never send them again under a new reference.
 	checkpoint func(context.Context) error
+	// resolved caches Paystack account-name lookups briefly, so the name
+	// preview and saving the account cost one lookup, not two.
+	resolved resolveCache
+	// businesses are sellers' CAC-verified businesses, by user.
+	businesses map[uuid.UUID]*db.BusinessVerification
+	// smileID checks businesses with CAC; nil or unconfigured means review.
+	smileID *SmileIDClient
 }
 
 // SetEvents makes the service report payout events (for customer emails).
@@ -184,6 +196,7 @@ func NewPaymentService(
 		payouts:         make(map[uuid.UUID][]*db.Payout),
 		refunds:         make(map[uuid.UUID]*db.Refund),
 		recipientCodes:  make(map[uuid.UUID]string),
+		businesses:      make(map[uuid.UUID]*db.BusinessVerification),
 		escrowService:   escrowService,
 		orderService:    orderService,
 		authService:     authService,
@@ -888,19 +901,28 @@ func (s *PaymentService) ResolveBankAccount(ctx context.Context, userID uuid.UUI
 	if resolvedName == "" {
 		resolvedName = "TEST ACCOUNT HOLDER"
 	}
+	business := s.BusinessForUser(userID)
+	if business != nil && business.Status != db.BusinessVerified {
+		business = nil
+	}
+	// Test mode names a business account after the business, as saving does.
+	if source == "test" && business != nil && strings.EqualFold(in.AccountType, PayoutAccountBusiness) && accNum != testMismatchAccount {
+		resolvedName = business.BusinessName
+	}
 	provider := "paystack_nip"
 	if source == "paystack" {
 		provider = "paystack_nip_live"
 	}
 
 	return &NUBANResolutionResponse{
-		AccountNumber: accNum,
-		BankCode:      bankCode,
-		BankName:      bankName,
-		AccountName:   resolvedName,
-		KYCNameMatch:  s.kycNameMatches(ctx, userID, resolvedName),
-		Provider:      provider,
-		VerifiedAt:    time.Now(),
+		AccountNumber:     accNum,
+		BankCode:          bankCode,
+		BankName:          bankName,
+		AccountName:       resolvedName,
+		KYCNameMatch:      s.kycNameMatches(ctx, userID, resolvedName),
+		BusinessNameMatch: business != nil && BusinessNamesMatch(business.BusinessName, resolvedName),
+		Provider:          provider,
+		VerifiedAt:        time.Now(),
 	}, nil
 }
 
