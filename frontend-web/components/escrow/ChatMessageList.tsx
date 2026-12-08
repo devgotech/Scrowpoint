@@ -7,7 +7,6 @@ import {
   Camera,
   CheckCheck,
   CheckCircle2,
-  Image as ImageIcon,
   MessageSquareHeart,
   Send,
   Shield,
@@ -34,6 +33,8 @@ import { cn } from "@/lib/utils";
 
 export interface ChatMessage {
   id: string;
+  /** The user who wrote it; empty for system milestones. */
+  senderId?: string;
   sender: "buyer" | "seller" | "admin";
   senderName: string;
   text: string;
@@ -45,37 +46,64 @@ export interface ChatMessage {
 }
 
 export interface ChatMessageListProps {
+  /** The order's full id, used to load and send messages. */
   orderId: string;
+  /** Short code shown in the header; defaults to the start of orderId. */
+  orderLabel?: string;
   isDisputed?: boolean;
   buyerName?: string;
   sellerName?: string;
+  /** Which side of the trade is looking: decides "You" and the quick replies. */
+  viewerRole?: "buyer" | "seller";
+  /** The signed-in user, to mark their own messages. */
+  viewerId?: string | null;
+  /** What's held for this trade, shown while a dispute pauses the chat. */
+  heldAmountLabel?: string;
   className?: string;
   onOpenEvidenceModal?: () => void;
 }
 
-const QUICK_REPLIES = [
-  "Package just arrived! Unboxing now 📦",
-  "Battery health & FaceID match 100% ✅",
-  "What time will the GIG rider arrive?",
-  "Everything works great — releasing payout now!",
-];
+const QUICK_REPLIES: Record<"buyer" | "seller", string[]> = {
+  buyer: [
+    "When will you ship it?",
+    "It's arrived, I'm checking it now.",
+    "Could you share the tracking number?",
+  ],
+  seller: [
+    "Thanks for your order! I'll ship it soon.",
+    "It's shipped; the tracking number is above.",
+    "Let me know if you have any questions.",
+  ],
+};
+
+function initialsOf(name: string): string {
+  const parts = name.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return parts
+    .slice(0, 2)
+    .map((p) => p[0]!.toUpperCase())
+    .join("");
+}
 
 export function ChatMessageList({
   orderId,
+  orderLabel,
   isDisputed = false,
-  buyerName = "Adeola (Buyer)",
-  sellerName = "Chidi Gadgets (Seller)",
+  buyerName = "Buyer",
+  sellerName = "Seller",
+  viewerRole = "buyer",
+  viewerId,
+  heldAmountLabel,
   className,
   onOpenEvidenceModal,
 }: ChatMessageListProps) {
   const messageIdPrefix = useId();
   const messageSequence = useRef(0);
-  // Starts empty: a new trade has no messages, and the escrow room shows the
-  // order's real state. (It used to start with a demo conversation that
-  // claimed ₦850,000 was already held, even on unpaid orders.)
+  // Starts empty: a new trade has no messages.
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [inputText, setInputText] = useState("");
+  const counterpartName = viewerRole === "seller" ? buyerName : sellerName;
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
 
@@ -96,11 +124,14 @@ export function ChatMessageList({
         if (Array.isArray(items) && items.length > 0) {
           const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => ({
             id: String(m.id || `srv-m-${idx}`),
+            senderId: m.senderId ? String(m.senderId) : undefined,
             sender:
               m.sender === "seller" || m.sender === "admin"
                 ? (m.sender as "seller" | "admin")
                 : "buyer",
-            senderName: String(m.senderName || buyerName),
+            senderName: String(
+              m.senderName || (m.sender === "seller" ? sellerName : buyerName)
+            ),
             text: String(m.text || ""),
             timestamp: String(m.timestamp || "Just now"),
             attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
@@ -132,7 +163,7 @@ export function ChatMessageList({
     return () => {
       isMounted = false;
     };
-  }, [orderId, buyerName]);
+  }, [orderId, buyerName, sellerName]);
 
   // Regex patterns to protect both parties from off-platform diversion
   const PHONE_REGEX = /(?:(?:\+?234)|0)[789][01]\d{8}/g;
@@ -178,8 +209,9 @@ export function ChatMessageList({
 
     const optimisticMessage: ChatMessage = {
       id: `m-${messageIdPrefix}-${messageSequence.current++}`,
-      sender: "buyer",
-      senderName: buyerName,
+      senderId: viewerId ?? undefined,
+      sender: viewerRole,
+      senderName: viewerRole === "seller" ? sellerName : buyerName,
       text: masked,
       attachmentUrl,
       attachmentCaption,
@@ -210,8 +242,6 @@ export function ChatMessageList({
           method: "POST",
           headers,
           body: JSON.stringify({
-            sender: "buyer",
-            senderName: buyerName,
             text: rawText,
             attachmentUrl,
             attachmentCaption,
@@ -235,12 +265,6 @@ export function ChatMessageList({
     pushMessage(inputText);
   };
 
-  const handleShareUnboxingPhoto = () => {
-    pushMessage(
-      "Just unboxed it! Here is a quick photo of the Settings screen — IMEI and 97% battery health match your listing.",
-      "https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=600&auto=format&fit=crop&q=80"
-    );
-  };
 
   return (
     <div
@@ -258,32 +282,25 @@ export function ChatMessageList({
               className="h-9 w-9 rounded-full bg-ink text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
               title={sellerName}
             >
-              CG
+              {initialsOf(sellerName)}
             </div>
             <div
               className="h-9 w-9 rounded-full bg-accent-orange text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
               title={buyerName}
             >
-              AD
+              {initialsOf(buyerName)}
             </div>
           </div>
 
           <div>
             <div className="flex items-center gap-2">
               <h3 className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                Trade Chat &amp; Live Milestones
+                Trade Chat
               </h3>
-              <span className="inline-flex items-center gap-1 text-caption font-mono uppercase tracking-wider text-trust-strong font-bold">
-                <span className="h-1.5 w-1.5 rounded-full bg-trust" />
-                <span>Seller Online</span>
-              </span>
             </div>
             <p className="font-secondary text-xs text-ink/65">
               Chat directly with{" "}
-              <strong className="font-semibold text-ink">
-                {sellerName.replace(" (Seller)", "")}
-              </strong>{" "}
-              • Typically replies in 2 mins
+              <strong className="font-semibold text-ink">{counterpartName}</strong>
             </p>
           </div>
         </div>
@@ -291,7 +308,7 @@ export function ChatMessageList({
         {/* Friendly Protection Pill */}
         <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
           <Shield className="h-3 w-3 text-trust" />
-          <span>Protected Chat • {orderId}</span>
+          <span>Protected Chat • {orderLabel ?? orderId.slice(0, 8).toUpperCase()}</span>
         </div>
       </div>
 
@@ -313,7 +330,7 @@ export function ChatMessageList({
             <ShieldAlert className="h-4 w-4 shrink-0" />
             <span>
               <strong>Mediation Specialist Joined:</strong> Chat is paused while
-              our team reviews your hardware report. Your ₦850,000 remains safe.
+              our team reviews the report.{heldAmountLabel ? ` The ${heldAmountLabel} stays held until it's resolved.` : " The payment stays held until it's resolved."}
             </span>
           </div>
           <span className="font-mono text-caption uppercase tracking-wider bg-black/25 px-2.5 py-0.5 shrink-0">
@@ -360,8 +377,10 @@ export function ChatMessageList({
             );
           }
 
-          const isMe = msg.sender === "buyer";
-          const initials = isMe ? "AD" : "CG";
+          const isMe = msg.senderId
+            ? Boolean(viewerId) && msg.senderId === viewerId
+            : msg.sender === viewerRole;
+          const initials = initialsOf(msg.senderName);
 
           return (
             <div
@@ -391,7 +410,7 @@ export function ChatMessageList({
               >
                 <div className="flex items-center gap-2 mb-1 px-0.5">
                   <span className="font-primary text-meta font-bold text-ink/75">
-                    {isMe ? "You (Adeola)" : msg.senderName}
+                    {isMe ? "You" : msg.senderName}
                   </span>
                   <span className="font-mono text-caption text-ink/50">
                     {msg.timestamp}
@@ -452,7 +471,7 @@ export function ChatMessageList({
                 <Sparkles className="h-3 w-3 text-accent-orange" />
                 <span>Quick reply:</span>
               </span>
-              {QUICK_REPLIES.map((suggestion) => (
+              {QUICK_REPLIES[viewerRole].map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -469,17 +488,7 @@ export function ChatMessageList({
               onSubmit={handleSendMessage}
               className="flex items-center gap-2"
             >
-              <button
-                type="button"
-                onClick={handleShareUnboxingPhoto}
-                title="Share a quick unboxing photo in chat"
-                className="h-11 px-3 border border-ink/15 bg-paper text-ink hover:border-ink transition-colors inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider font-bold shrink-0 rounded-ui"
-              >
-                <ImageIcon className="h-4 w-4 text-accent-orange" />
-                <span className="hidden sm:inline">Share Photo</span>
-              </button>
-
-              {onOpenEvidenceModal && (
+              {onOpenEvidenceModal && viewerRole === "buyer" && (
                 <button
                   type="button"
                   onClick={onOpenEvidenceModal}
@@ -494,7 +503,7 @@ export function ChatMessageList({
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="Write a message to Chidi Gadgets..."
+                placeholder={`Write a message to ${counterpartName}…`}
                 className="flex-1 h-11 px-3.5 rounded-ui border border-ink/15 bg-surface text-xs sm:text-sm font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink"
               />
 

@@ -414,6 +414,8 @@ type Order struct {
 	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
 	Listing      *Listing   `json:"listing,omitempty" db:"-"`
 	Buyer        *User      `json:"buyer,omitempty" db:"-"`
+	// BuyerName is the buyer's first name, which is all the seller is shown.
+	BuyerName    string     `json:"buyerName,omitempty" db:"-"`
 	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt    time.Time  `json:"updatedAt" db:"updated_at"`
 	DeletedAt    *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`

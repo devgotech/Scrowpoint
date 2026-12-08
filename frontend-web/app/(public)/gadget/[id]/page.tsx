@@ -30,8 +30,7 @@ import {
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
-import { INITIAL_GADGETS } from "../../marketplace/page";
-import { listingsApi } from "@/lib/api";
+import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
@@ -64,16 +63,15 @@ export default function GadgetDetailPage({
 }: GadgetDetailPageProps) {
   const routeParams = useParams<{ id?: string }>();
   const router = useRouter();
-  const gadgetId = providedGadgetId ?? routeParams.id ?? "g-001";
-  const fallbackGadget =
-    INITIAL_GADGETS.find((g) => g.id === gadgetId) || INITIAL_GADGETS[0];
+  const gadgetId = providedGadgetId ?? routeParams.id ?? "";
   const [liveGadget, setLiveGadget] = useState<GadgetListingData | null>(null);
   const [listingStatus, setListingStatus] = useState<{
     listingId: string;
     status: "available" | "unavailable";
   } | null>(null);
-  const gadget =
-    liveGadget?.id === gadgetId ? liveGadget : fallbackGadget;
+  // Only a real, live listing is shown: no stand-in gadget while loading or
+  // for an id that doesn't exist.
+  const gadget = liveGadget?.id === gadgetId ? liveGadget : null;
   const isRegisteredListing =
     liveGadget?.id === gadgetId &&
     listingStatus?.listingId === gadgetId &&
@@ -113,11 +111,59 @@ export default function GadgetDetailPage({
   const videoRef = useRef<HTMLVideoElement>(null);
   const thumbnailStripRef = useRef<HTMLDivElement>(null);
 
-  // Integer kobo calculations (250 bps = 2.5% escrow fee)
+  // What this buyer would pay, from the server (fee tier, rewards, Paystack's
+  // charge). Needs a signed-in buyer; otherwise the totals show at checkout.
+  const [quote, setQuote] = useState<{ listingId: string; data: EscrowQuoteDTO } | null>(null);
+  useEffect(() => {
+    if (!isRegisteredListing) return;
+    let mounted = true;
+    ordersApi.quote(gadgetId).then((res) => {
+      if (mounted && res.ok && res.data) setQuote({ listingId: gadgetId, data: res.data });
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [gadgetId, isRegisteredListing]);
+  const buyerQuote = quote?.listingId === gadgetId ? quote.data : null;
+
+  if (!gadget) {
+    return (
+      <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased">
+        <Navbar />
+        <main className="flex-1 w-full">
+          <div className="mx-auto max-w-[720px] px-4 sm:px-8 py-16 text-center space-y-4">
+            {currentListingStatus === "loading" ? (
+              <p role="status" className="font-mono text-xs uppercase tracking-wider text-ink/55">
+                Loading this gadget…
+              </p>
+            ) : (
+              <>
+                <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
+                  This gadget isn&apos;t available
+                </h1>
+                <p className="font-secondary text-sm text-ink/70">
+                  It may have sold, been taken down by the seller, or the link may be wrong.
+                </p>
+                <Link
+                  href="/marketplace"
+                  onClick={onBackToMarketplace}
+                  className="btn-primary inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Browse the marketplace
+                </Link>
+              </>
+            )}
+          </div>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+
+  // Integer kobo; the quote is in naira.
   const priceKobo = gadget.price;
-  const escrowFeeKobo = Math.round((priceKobo * 250) / 10000);
-  const shippingFeeKobo = 450000; // ₦4,500 in kobo
-  const totalDepositKobo = priceKobo + escrowFeeKobo + shippingFeeKobo;
+  const toKobo = (naira: number) => Math.round(naira * 100);
 
   const totalImages = gadget.images.length;
 
@@ -681,34 +727,46 @@ export default function GadgetDetailPage({
                       </div>
                     </div>
 
-                    {/* Escrow Fee Breakdown (Integer Kobo) */}
+                    {/* Escrow Fee Breakdown: the server's quote for this buyer */}
                     <div className="space-y-2.5 font-secondary text-xs border-y border-ink-faint py-4">
-                      <div className="flex items-center justify-between">
-                        <span className="text-ink/65">
-                          Custodial Escrow Fee (2.5%)
-                        </span>
-                        <span className="font-mono font-semibold text-ink">
-                          +{formatKoboToNgn(escrowFeeKobo)}
-                        </span>
-                      </div>
+                      {buyerQuote ? (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <span className="text-ink/65">
+                              Escrow fee ({Math.round(buyerQuote.feeTierRate * 1000) / 10}%)
+                            </span>
+                            <span className="font-mono font-semibold text-ink">
+                              {buyerQuote.platformFee < buyerQuote.feeBeforeDiscount && (
+                                <span className="mr-1.5 text-ink/45 line-through">
+                                  {formatKoboToNgn(toKobo(buyerQuote.feeBeforeDiscount))}
+                                </span>
+                              )}
+                              +{formatKoboToNgn(toKobo(buyerQuote.platformFee))}
+                            </span>
+                          </div>
 
-                      <div className="flex items-center justify-between">
-                        <span className="text-ink/65">
-                          Tracked &amp; Insured Courier Waybill
-                        </span>
-                        <span className="font-mono font-semibold text-ink">
-                          +{formatKoboToNgn(shippingFeeKobo)}
-                        </span>
-                      </div>
+                          {buyerQuote.gatewayFee > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink/65">Payment processing</span>
+                              <span className="font-mono font-semibold text-ink">
+                                +{formatKoboToNgn(toKobo(buyerQuote.gatewayFee))}
+                              </span>
+                            </div>
+                          )}
 
-                      <div className="flex items-center justify-between pt-2.5 border-t border-ink-faint font-bold">
-                        <span className="text-ink">
-                          Total Locked in Escrow Vault
-                        </span>
-                        <span className="font-mono text-base text-ink">
-                          {formatKoboToNgn(totalDepositKobo)}
-                        </span>
-                      </div>
+                          <div className="flex items-center justify-between pt-2.5 border-t border-ink-faint font-bold">
+                            <span className="text-ink">You pay</span>
+                            <span className="font-mono text-base text-ink">
+                              {formatKoboToNgn(toKobo(buyerQuote.totalDue))}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-ink/65 leading-relaxed">
+                          The escrow fee and your total are worked out for you at checkout,
+                          before you pay anything.
+                        </p>
+                      )}
                     </div>
 
                     {/* Primary Pill CTA */}
@@ -716,7 +774,7 @@ export default function GadgetDetailPage({
                       <p role={currentListingStatus === "loading" ? "status" : "alert"} className="text-xs text-state-warning-strong">
                         {currentListingStatus === "loading"
                           ? "Confirming this listing with the marketplace..."
-                          : "This is a preview item, not a registered listing, so it cannot be purchased."}
+                          : "This gadget can't be bought right now."}
                       </p>
                     )}
                     <button
@@ -747,45 +805,29 @@ export default function GadgetDetailPage({
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="h-10 w-10 rounded-full bg-ink text-white flex items-center justify-center font-mono font-bold text-xs">
-                        {(gadget.sellerName || "AT").slice(0, 2).toUpperCase()}
+                        {(gadget.sellerName || "?").slice(0, 2).toUpperCase()}
                       </div>
                       <div>
                         <div className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
                           {gadget.sellerName}
                         </div>
-                        <div className="flex items-center gap-1 font-secondary text-xs text-ink/65">
-                          <MapPin className="h-3 w-3 text-accent-orange" />
-                          <span>{gadget.location}</span>
-                        </div>
+                        {gadget.location && (
+                          <div className="flex items-center gap-1 font-secondary text-xs text-ink/65">
+                            <MapPin className="h-3 w-3 text-accent-orange" />
+                            <span>{gadget.location}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
-                    <span className="inline-flex items-center gap-1 rounded-full bg-trust-strong/10 px-2.5 py-0.5 text-caption font-mono font-bold uppercase tracking-wider text-trust-strong">
-                      <ShieldCheck className="h-3 w-3 text-trust" />
-                      <span>SmileID NIN</span>
-                    </span>
+                    {gadget.sellerVerified && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-trust-strong/10 px-2.5 py-0.5 text-caption font-mono font-bold uppercase tracking-wider text-trust-strong">
+                        <ShieldCheck className="h-3 w-3 text-trust" />
+                        <span>ID Verified</span>
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-3 border border-ink-faint bg-paper divide-x divide-ink-faint text-center font-mono text-xs rounded-card">
-                    <div className="p-2.5">
-                      <div className="font-bold text-ink">4.95 ★</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Rating
-                      </div>
-                    </div>
-                    <div className="p-2.5">
-                      <div className="font-bold text-ink">42</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Escrows
-                      </div>
-                    </div>
-                    <div className="p-2.5">
-                      <div className="font-bold text-trust-strong">100%</div>
-                      <div className="text-caption uppercase tracking-wider text-ink/60">
-                        Settled
-                      </div>
-                    </div>
-                  </div>
                 </div>
               </div>
             </div>

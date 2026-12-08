@@ -34,9 +34,9 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 | M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and 50/50 splits go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
 
 Paystack setup before M3 and M4 go live: settle payments to the Paystack balance (not straight to our bank), so there is money to transfer from; ask Paystack to enable transfers through the API; turn off the OTP for transfers (Settings > Preferences), or every payout waits for a code; point the live webhook at `/api/webhooks/paystack` (it now also handles `transfer.*` and `refund.*`). Sellers who added a bank account before this change must add it again so Paystack has a transfer recipient for it.
-| M5 | Escrow room shows the real order | Partial | Title, photo, price, names and the countdown are hard-coded. |
-| M6 | Seller dashboard shows real orders | Broken | Response-shape mismatch, so it always shows sample orders. |
-| M7 | Marketplace and listing page show only real listings | Partial | Mock gadgets are mixed in; unknown listing ids show a fake iPhone. |
+| M5 | Escrow room shows the real order | Built | Real order, names, timeline times and chat (demo chat removed on the server too; the buyer's account no longer reaches the seller). |
+| M6 | Seller dashboard shows real orders | Built | Real orders and money in escrow, on its way and paid out; no sample orders or figures. |
+| M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
 | M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
 | M9 | Check production data storage | Check | Data is kept in memory and saved as a snapshot to Neon; confirm it's safe under real load and restarts. |
 

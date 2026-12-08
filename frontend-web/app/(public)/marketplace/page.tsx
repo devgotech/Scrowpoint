@@ -32,141 +32,8 @@ import { toGadgetListing } from "@/lib/listingView";
  * - Sharp 0px architectural cards (border-ink-faint) paired with 999px pill primary CTAs
  */
 
-export const INITIAL_GADGETS: GadgetListingData[] = [
-  {
-    id: "g-001",
-    title: "Apple iPhone 14 Pro Max 256GB Deep Purple",
-    brand: "Apple",
-    model: "iPhone 14 Pro Max",
-    category: "smartphone",
-    price: 85000000, // ₦850,000 in kobo
-    isPriceInKobo: true,
-    condition: "mint",
-    batteryHealth: 98,
-    storage: "256GB",
-    location: "Ikeja, Lagos",
-    sellerName: "Adeola Tech Hub",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1678685888221-cda773a3dcdb?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1591337676887-a217a6970a8a?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1510557880182-3d4d3cba35a5?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1574944985070-8f3ebc6b79d2?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-  },
-  {
-    id: "g-002",
-    title: "Apple MacBook Air 13-inch M2 512GB Space Gray",
-    brand: "Apple",
-    model: "MacBook Air M2",
-    category: "laptop",
-    price: 68000000, // ₦680,000 in kobo
-    isPriceInKobo: true,
-    condition: "good",
-    batteryHealth: 92,
-    storage: "512GB",
-    location: "Lekki Phase 1, Lagos",
-    sellerName: "Chidi Gadgets",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1611186871348-b1ce696e52c9?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1517336714731-489689fd1ca8?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1541807084-5c52b6b3adef?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1629654297299-c8506221ca97?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-  },
-  {
-    id: "g-003",
-    title: "Samsung Galaxy S23 Ultra 512GB Phantom Black",
-    brand: "Samsung",
-    model: "Galaxy S23 Ultra",
-    category: "smartphone",
-    price: 49000000, // ₦490,000 in kobo
-    isPriceInKobo: true,
-    condition: "fair",
-    batteryHealth: 88,
-    storage: "512GB",
-    location: "Yaba, Lagos",
-    sellerName: "Emeka Verified Store",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1580910051074-3eb694886505?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1565849904461-04a58ad377e0?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-  },
-  {
-    id: "g-004",
-    title: "Google Pixel 7 Pro 128GB Obsidian Black",
-    brand: "Google",
-    model: "Pixel 7 Pro",
-    category: "smartphone",
-    price: 32000000, // ₦320,000 in kobo
-    isPriceInKobo: true,
-    condition: "mint",
-    batteryHealth: 96,
-    storage: "128GB",
-    location: "Garki, Abuja",
-    sellerName: "Zainab Mobile Deals",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1598327105666-5b89351aff97?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1567581935884-3349723552ca?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyBlazes.mp4",
-  },
-  {
-    id: "g-005",
-    title: "Apple iPad Pro 11-inch M1 256GB Wi-Fi + Cellular",
-    brand: "Apple",
-    model: "iPad Pro 11 M1",
-    category: "tablet",
-    price: 42000000, // ₦420,000 in kobo
-    isPriceInKobo: true,
-    condition: "good",
-    batteryHealth: 94,
-    storage: "256GB",
-    location: "Victoria Island, Lagos",
-    sellerName: "Prime Apple Exchange",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1544244015-0df4b3ffc6b0?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1561154464-82e9adf32764?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
-  },
-  {
-    id: "g-006",
-    title: "Dell XPS 15 9520 Intel i7 32GB RAM 1TB SSD RTX 3050",
-    brand: "Dell",
-    model: "XPS 15 9520",
-    category: "laptop",
-    price: 92000000, // ₦920,000 in kobo
-    isPriceInKobo: true,
-    condition: "mint",
-    batteryHealth: 95,
-    storage: "1TB",
-    location: "Port Harcourt, Rivers",
-    sellerName: "TechPro Systems",
-    sellerVerified: true,
-    images: [
-      "https://images.unsplash.com/photo-1593642632823-8f785ba67e45?w=800&auto=format&fit=crop&q=80",
-      "https://images.unsplash.com/photo-1588872657578-7efd1f1555ed?w=800&auto=format&fit=crop&q=80",
-    ],
-    videoUrl:
-      "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
-  },
-];
+/** The price slider's top stop: there it means "any price". */
+const ANY_PRICE = 1500000;
 
 export interface MarketplacePageProps {
   onSelectGadget?: (gadgetId: string) => void;
@@ -178,33 +45,31 @@ export default function MarketplacePage({
   onNavigateHome,
 }: MarketplacePageProps) {
   const [searchQuery, setSearchQuery] = useState("");
-  const [isLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
-  const [catalogListings, setCatalogListings] =
-    useState<GadgetListingData[]>(INITIAL_GADGETS);
+  const [catalogListings, setCatalogListings] = useState<GadgetListingData[]>([]);
 
   const [filters, setFilters] = useState<FilterState>({
     category: "all",
     brand: "all",
     condition: "all",
     minPrice: 50000,
-    maxPrice: 1500000,
+    maxPrice: ANY_PRICE,
     kycOnly: true,
   });
 
   useEffect(() => {
     let mounted = true;
     listingsApi.list().then((res) => {
-      if (!mounted || !res.ok || !Array.isArray(res.data) || res.data.length === 0) {
+      if (!mounted) return;
+      setIsLoading(false);
+      if (!res.ok || !Array.isArray(res.data)) {
+        setLoadError(res.error || "We couldn't load the marketplace. Please refresh to try again.");
         return;
       }
-      const mapped = res.data.map((listing) => toGadgetListing(listing, { imageWidth: 640 }));
-      const existingIds = new Set(mapped.map((m) => m.id));
-      const combined = [
-        ...mapped,
-        ...INITIAL_GADGETS.filter((g) => !existingIds.has(g.id)),
-      ];
-      setCatalogListings(combined);
+      setLoadError(null);
+      setCatalogListings(res.data.map((listing) => toGadgetListing(listing, { imageWidth: 640 })));
     });
     return () => {
       mounted = false;
@@ -217,7 +82,7 @@ export default function MarketplacePage({
       brand: "all",
       condition: "all",
       minPrice: 50000,
-      maxPrice: 1500000,
+      maxPrice: ANY_PRICE,
       kycOnly: false,
     });
     setSearchQuery("");
@@ -251,7 +116,7 @@ export default function MarketplacePage({
       }
 
       const itemPriceNaira = item.price / 100;
-      if (itemPriceNaira > filters.maxPrice) {
+      if (filters.maxPrice < ANY_PRICE && itemPriceNaira > filters.maxPrice) {
         return false;
       }
 
@@ -374,12 +239,23 @@ export default function MarketplacePage({
                 </div>
 
                 {/* Loading State Check */}
-                {isLoading ? (
+                {loadError ? (
+                  <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
+                    {loadError}
+                  </div>
+                ) : isLoading ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <GadgetListingSkeleton key={i} />
                     ))}
                   </div>
+                ) : catalogListings.length === 0 ? (
+                  <EmptyState
+                    title="No Gadgets Listed Yet"
+                    description="Nobody has listed a gadget yet. Check back soon, or be the first to sell one."
+                    actionLabel="Sell a Gadget"
+                    actionHref="/seller/post-gadget"
+                  />
                 ) : filteredListings.length === 0 ? (
                   <EmptyState
                     title="No Verified Gadgets Found"

@@ -534,6 +534,8 @@ export interface BackendOrderDTO {
   // Fields as the Go API sends them (camelCase).
   listingId?: string;
   buyerId?: string;
+  /** The buyer's first name: all the seller is shown of them. */
+  buyerName?: string;
   escrowState?: string;
   fulfillmentMethod?: "shipping" | "local_handoff";
   itemPrice?: number;
@@ -667,8 +669,11 @@ export const ordersApi = {
       body: JSON.stringify(payload),
     }),
 
-  list: (role?: "buyer" | "seller") =>
-    apiFetch<BackendOrderDTO[]>(`/api/orders${role ? `?role=${role}` : ""}`),
+  /** GET /api/orders: one page of the user's orders, newest first. */
+  list: (role?: "buyer" | "seller", limit = 50) =>
+    apiFetch<{ items: BackendOrderDTO[] | null; total: number; page: number; limit: number }>(
+      `/api/orders?${new URLSearchParams({ ...(role ? { role } : {}), limit: String(limit) })}`
+    ),
 
   getById: (id: string) => apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}`),
 

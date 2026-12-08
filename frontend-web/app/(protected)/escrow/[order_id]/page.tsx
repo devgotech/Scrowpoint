@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -208,6 +208,15 @@ export default function EscrowRoomPage({
       })
     : "";
 
+  // Paid steps have no recorded time of their own, so they show none.
+  const stepTimes = useMemo(
+    () => ({
+      shipped: order?.shippedAt,
+      delivered: order?.deliveredAt,
+      completed: order?.completedAt,
+    }),
+    [order?.shippedAt, order?.deliveredAt, order?.completedAt]
+  );
   // An unpaid order is cancelled 24 hours after it was placed.
   const createdAt = order?.createdAt ?? order?.created_at;
   const paymentDeadline = createdAt
@@ -234,7 +243,7 @@ export default function EscrowRoomPage({
     feeCreditUsed: order?.feeCreditUsed,
     logisticsFee: order?.gatewayFee ?? 0,
     totalDeposit: order?.totalAmount ?? 0,
-    buyerName: "Buyer",
+    buyerName: order?.buyerName || "Buyer",
     sellerName: listing?.seller?.displayName || "Seller",
     status:
       currentState === "disputed"
@@ -376,6 +385,7 @@ export default function EscrowRoomPage({
             trackingNumber={orderData.courierWaybill}
             courierName={orderData.courierPartner}
             orderNumber={orderData.orderId}
+            times={stepTimes}
           />
           )}
 
@@ -430,7 +440,7 @@ export default function EscrowRoomPage({
                         {currentState === "in_transit"
                           ? "The buyer has the tracking. Your payout is released once they confirm the gadget arrived and passes inspection."
                           : currentState === "completed"
-                          ? `This trade is settled. ${naira(amount)} is in your Scrowpoint balance.`
+                          ? `This trade is settled. Your payout is sent to your bank automatically; follow it on your wallet.`
                           : currentState === "disputed"
                           ? "The buyer reported a problem. Respond and follow the return under Device Check below."
                           : `The buyer has the gadget and is checking it. If they don't report a problem by ${inspectionEndsLabel}, you're paid automatically.`}
@@ -756,11 +766,15 @@ export default function EscrowRoomPage({
                 =============================================================== */}
             <div className="lg:col-span-7">
               <ChatMessageList
-                orderId={orderData.orderId}
+                orderId={orderId}
+                orderLabel={orderData.orderId}
                 isDisputed={currentState === "disputed"}
                 buyerName={orderData.buyerName}
                 sellerName={orderData.sellerName}
-                onOpenEvidenceModal={() => setIsDisputeModalOpen(true)}
+                viewerRole={isSeller ? "seller" : "buyer"}
+                viewerId={userId}
+                heldAmountLabel={order?.totalAmount ? naira(order.totalAmount) : undefined}
+                onOpenEvidenceModal={() => openDispute("problem")}
               />
             </div>
           </div>

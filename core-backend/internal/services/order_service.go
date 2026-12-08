@@ -364,7 +364,6 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		TotalAmount:       quote.TotalDue,
 		Currency:          quote.Currency,
 		Listing:           listing,
-		Buyer:             buyer,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
@@ -398,7 +397,7 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		}
 	}
 
-	orderCopy := *order
+	orderCopy := shareableOrder(ctx, s.authService, order)
 	return &orderCopy, nil
 }
 
@@ -424,7 +423,7 @@ func (s *OrderService) ListOrders(ctx context.Context, userID uuid.UUID, role st
 			continue
 		}
 
-		orderCopy := *o
+		orderCopy := shareableOrder(ctx, s.authService, o)
 		if listing, err := s.listingService.GetListingByID(ctx, o.ListingID); err == nil {
 			orderCopy.Listing = listing
 		}
@@ -666,84 +665,82 @@ func SanitizeTradeChatMessage(raw string) (string, bool, string) {
 	return masked, sanitized, reason
 }
 
-func (s *OrderService) ensureDefaultOrderMessagesLocked(orderIDKey string) []*db.OrderChatMessage {
-	msgs, exists := s.MessagesByOrder[orderIDKey]
-	if exists && len(msgs) > 0 {
-		return msgs
+// orderMessagesLocked returns the order's chat. Orders used to start with a
+// made-up demo conversation (an iPhone, "Adeola", "Chidi Gadgets", ₦850,000
+// "locked"); any of those still stored are dropped here. Real messages always
+// carry the sender's user id, so a message without one that matches the demo
+// names is never a real one.
+func (s *OrderService) orderMessagesLocked(orderIDKey string) []*db.OrderChatMessage {
+	msgs := s.MessagesByOrder[orderIDKey]
+	kept := msgs[:0:0]
+	for _, m := range msgs {
+		if isDemoOrderMessage(m) {
+			continue
+		}
+		kept = append(kept, m)
 	}
-
-	baseTime := time.Now().Add(-3 * time.Hour)
-	seeded := []*db.OrderChatMessage{
-		{
-			ID:                   uuid.New(),
-			OrderID:              orderIDKey,
-			SenderRole:           "admin",
-			SenderName:           "Scrowpoint Concierge",
-			IsMilestone:          true,
-			MilestoneType:        "FUNDED",
-			MilestoneTitle:       "₦850,000 Safely Locked in Paystack Escrow",
-			MilestoneDescription: "Adeola's payment is secured in the segregated vault. Chidi Gadgets can now package and hand off the iPhone 14 Pro Max with full peace of mind.",
-			MilestoneNextStep:    "Seller dispatches the gadget via GIG Logistics and shares the waybill.",
-			Timestamp:            "10:14 AM",
-			CreatedAt:            baseTime,
-		},
-		{
-			ID:         uuid.New(),
-			OrderID:    orderIDKey,
-			SenderRole: "seller",
-			SenderName: "Chidi Gadgets (Seller)",
-			Text:       "Hi Adeola! Thanks for the prompt deposit. I've just wrapped your iPhone 14 Pro Max in bubble wrap along with the original Apple 20W brick and USB-C cable. Heading to the GIG Ikeja hub now!",
-			Timestamp:  "10:18 AM",
-			CreatedAt:  baseTime.Add(4 * time.Minute),
-		},
-		{
-			ID:                   uuid.New(),
-			OrderID:              orderIDKey,
-			SenderRole:           "admin",
-			SenderName:           "Scrowpoint Concierge",
-			IsMilestone:          true,
-			MilestoneType:        "SHIPPED",
-			MilestoneTitle:       "Gadget Dispatched via GIG Logistics (#GIG-948102-LOS)",
-			MilestoneDescription: "The package has been sealed with tamper-evident tape and is on its way from Ikeja GRA.",
-			MilestoneNextStep:    "Once delivered, Adeola gets a full 48-hour window to test the device at home.",
-			Timestamp:            "11:45 AM",
-			CreatedAt:            baseTime.Add(90 * time.Minute),
-		},
-		{
-			ID:         uuid.New(),
-			OrderID:    orderIDKey,
-			SenderRole: "buyer",
-			SenderName: "Adeola (Buyer)",
-			Text:       "Awesome, thank you Chidi! I'll let you know as soon as the rider drops it off so I can test FaceID and battery health.",
-			Timestamp:  "11:52 AM",
-			CreatedAt:  baseTime.Add(97 * time.Minute),
-		},
-		{
-			ID:                   uuid.New(),
-			OrderID:              orderIDKey,
-			SenderRole:           "admin",
-			SenderName:           "Scrowpoint Concierge",
-			IsMilestone:          true,
-			MilestoneType:        "INSPECTION_ACTIVE",
-			MilestoneTitle:       "Delivered! Your 48-Hour Home Inspection Window is Open",
-			MilestoneDescription: "Take your time to check the screen, TrueTone, cameras, SIM signal, and battery health (97%).",
-			MilestoneNextStep:    "Happy with the gadget? Tap 'Approve Payout' on the left to pay Chidi immediately.",
-			Timestamp:            "Yesterday • 03:20 PM",
-			CreatedAt:            baseTime.Add(150 * time.Minute),
-		},
-		{
-			ID:         uuid.New(),
-			OrderID:    orderIDKey,
-			SenderRole: "seller",
-			SenderName: "Chidi Gadgets (Seller)",
-			Text:       "Glad the courier delivered safely! Take your time testing everything, and let me know if you have any questions about the setup.",
-			Timestamp:  "Yesterday • 03:25 PM",
-			CreatedAt:  baseTime.Add(155 * time.Minute),
-		},
+	if len(kept) != len(msgs) {
+		if len(kept) == 0 {
+			delete(s.MessagesByOrder, orderIDKey)
+		} else {
+			s.MessagesByOrder[orderIDKey] = kept
+		}
 	}
+	return kept
+}
 
-	s.MessagesByOrder[orderIDKey] = seeded
-	return seeded
+// chatRoleOf is userID's part in the order's chat: "buyer" or "seller" when
+// they are one of the two parties, otherwise their staff role.
+func (s *OrderService) chatRoleOf(orderIDKey string, userID uuid.UUID, accountRole db.UserRole) string {
+	if orderID, err := uuid.Parse(orderIDKey); err == nil {
+		s.Mu.RLock()
+		order, exists := s.OrdersByID[orderID]
+		var isBuyer, isSeller bool
+		if exists {
+			isBuyer = order.BuyerID == userID
+			for _, id := range s.OrdersBySeller[userID] {
+				if id == orderID {
+					isSeller = true
+					break
+				}
+			}
+		}
+		s.Mu.RUnlock()
+		if isBuyer {
+			return "buyer"
+		}
+		if isSeller {
+			return "seller"
+		}
+	}
+	if accountRole == db.RoleAdmin || accountRole == db.RoleMediator {
+		return "admin"
+	}
+	return "buyer"
+}
+
+// shareableOrder is what a buyer, seller or admin sees of an order: the buyer's
+// first name, never their account (email, phone, legal name).
+func shareableOrder(ctx context.Context, auth *AuthService, o *db.Order) db.Order {
+	out := *o
+	out.Buyer = nil
+	if auth != nil {
+		if buyer, err := auth.GetUserByID(ctx, o.BuyerID); err == nil && buyer != nil {
+			out.BuyerName = firstName(buyer.Name)
+		}
+	}
+	return out
+}
+
+func isDemoOrderMessage(m *db.OrderChatMessage) bool {
+	if m == nil || m.SenderID != "" {
+		return false
+	}
+	switch m.SenderName {
+	case "Scrowpoint Concierge", "Chidi Gadgets (Seller)", "Adeola (Buyer)":
+		return true
+	}
+	return false
 }
 
 // ErrOrderChatForbidden: the caller isn't a party to the order whose chat they asked for.
@@ -799,7 +796,7 @@ func (s *OrderService) GetOrderMessages(ctx context.Context, orderIDKey string, 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	raw := s.ensureDefaultOrderMessagesLocked(cleanID)
+	raw := s.orderMessagesLocked(cleanID)
 	out := make([]db.OrderChatMessage, len(raw))
 	for i, m := range raw {
 		msgCopy := *m
@@ -842,8 +839,10 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 
 	if userID != uuid.Nil {
 		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil {
-			senderName = u.Name
-			senderRole = string(u.Role)
+			senderName = firstName(u.Name)
+			// The sender's part in this trade, not their account type: a
+			// seller account buying something is the buyer here.
+			senderRole = s.chatRoleOf(cleanID, userID, u.Role)
 		}
 	} else {
 		// Unauthenticated fallback (test only): restrict strictly to buyer/seller, never allow admin spoofing
@@ -863,7 +862,7 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	s.ensureDefaultOrderMessagesLocked(cleanID)
+	s.orderMessagesLocked(cleanID)
 
 	now := time.Now()
 	var senderIDStr string
