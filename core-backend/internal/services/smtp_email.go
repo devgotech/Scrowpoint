@@ -56,6 +56,21 @@ func (s *SMTPEmailSender) identityFor(category EmailCategory) emailIdentity {
 	return emailIdentity{from: s.from}
 }
 
+// MissingSettings names the SMTP_* settings that are empty, so startup can say
+// why email is off. Empty means email delivery is configured.
+func (s *SMTPEmailSender) MissingSettings() []string {
+	var missing []string
+	for _, setting := range []struct{ name, value string }{
+		{"SMTP_HOST", s.host}, {"SMTP_PORT", s.port}, {"SMTP_USER", s.username},
+		{"SMTP_PASSWORD", s.password}, {"SMTP_FROM_EMAIL", s.from},
+	} {
+		if setting.value == "" {
+			missing = append(missing, setting.name)
+		}
+	}
+	return missing
+}
+
 func (s *SMTPEmailSender) Configured() bool {
 	return s.host != "" && s.port != "" && s.username != "" && s.password != "" && s.from != ""
 }
