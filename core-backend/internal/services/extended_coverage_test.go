@@ -177,7 +177,7 @@ func TestExtendedOrderAndEscrowFlows(t *testing.T) {
 	if _, err := fixture.orders.GetQuote(ctx, fixture.order.ItemPrice, fixture.order.Currency); err != nil {
 		t.Fatalf("GetQuote: %v", err)
 	}
-	if _, err := fixture.orders.GetQuoteForListing(ctx, fixture.listing.ID); err != nil {
+	if _, err := fixture.orders.GetQuoteForListing(ctx, fixture.listing.ID, DeliveryChoice{}); err != nil {
 		t.Fatalf("GetQuoteForListing: %v", err)
 	}
 

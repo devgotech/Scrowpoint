@@ -136,22 +136,47 @@ type OrderShipped struct {
 	// IMEILast4 is the last 4 digits of the IMEI or serial the seller
 	// recorded when packing the device ("" when none was recorded).
 	IMEILast4 string
+	// Park delivery: where to collect it and who is carrying it. Empty for
+	// a courier.
+	DepartPark, ArrivalPark, DriverName, DriverPhone string
+	// InPerson is set when the seller handed it over in person.
+	InPerson bool
 }
 
 func (OrderShipped) Name() string { return "order_shipped" }
 
 func (e OrderShipped) Build(links Links) (string, Content) {
-	rows := append(e.Order.details(), Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
-	after := []string{"When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."}
+	rows := e.Order.details()
+	confirm := "When it arrives, confirm delivery in the escrow room. That starts your 48-hour inspection."
+	subject, heading, preheader := "Your order "+e.Order.ref()+" has shipped", "Your gadget is on its way", "Tracking: "+e.Tracking+" with "+e.Courier+"."
+	paragraph := "The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."
+	switch {
+	case e.ArrivalPark != "":
+		rows = append(rows, Detail{Label: "From", Value: e.DepartPark}, Detail{Label: "Collect at", Value: e.ArrivalPark},
+			Detail{Label: "Driver", Value: e.DriverName}, Detail{Label: "Driver's phone", Value: e.DriverPhone})
+		if e.Tracking != "" {
+			rows = append(rows, Detail{Label: "Waybill", Value: e.Tracking})
+		}
+		confirm = "When you collect it, tap \"I've collected it\" in the escrow room. That starts your 48-hour inspection."
+		preheader = "Collect it at " + e.ArrivalPark + ". Driver: " + e.DriverName + "."
+		paragraph = "The seller has sent " + e.Order.itemOr("your order") + " through a park. Your payment stays in escrow until you've collected and checked it."
+	case e.InPerson:
+		subject, heading, preheader = "The seller says they've handed over order "+e.Order.ref(), "Did you get your gadget?", "Confirm in the escrow room once you have it."
+		paragraph = "The seller says they've handed " + e.Order.itemOr("your order") + " to you in person. Your payment stays in escrow."
+		confirm = "If you have it, confirm in the escrow room. That starts your 48-hour inspection. If you don't, report it there."
+	default:
+		rows = append(rows, Detail{Label: "Courier", Value: e.Courier}, Detail{Label: "Tracking", Value: e.Tracking})
+	}
+	after := []string{confirm}
 	if e.IMEILast4 != "" {
 		rows = append(rows, Detail{Label: "IMEI or serial ends", Value: e.IMEILast4})
-		after = append([]string{"The seller photographed the device as they packed it. When it arrives, dial *#06# (or check the label) and make sure the IMEI or serial ends in " + e.IMEILast4 + "."}, after...)
+		after = append([]string{"The seller photographed the device as they packed it. When you get it, dial *#06# (or check the label) and make sure the IMEI or serial ends in " + e.IMEILast4 + "."}, after...)
 	}
-	return "Your order " + e.Order.ref() + " has shipped", Content{
-		Preheader:  "Tracking: " + e.Tracking + " with " + e.Courier + ".",
-		Heading:    "Your gadget is on its way",
+	return subject, Content{
+		Preheader:  preheader,
+		Heading:    heading,
 		Greeting:   greet(e.BuyerName),
-		Paragraphs: []string{"The seller has shipped " + e.Order.itemOr("your order") + ". Your payment stays in escrow."},
+		Paragraphs: []string{paragraph},
 		Details:    rows,
 		Action:     e.Order.room(links),
 		After:      after,
@@ -235,16 +260,16 @@ type OrderReceipt struct {
 	orders
 	BuyerName string
 	Order     Order
-	Price      string
-	EscrowFee  string // the fee before any discount or credit
+	Price     string
+	EscrowFee string // the fee before any discount or credit
 	// Discount is the founding or friend discount (e.g. "₦1,500"), with
 	// DiscountLabel naming it; Credit is the fee credit used. Both optional.
 	Discount      string
 	DiscountLabel string
 	Credit        string
 	PaymentFee    string // optional: Paystack's processing fee, when charged
-	Total      string
-	PaidAt     time.Time // optional
+	Total         string
+	PaidAt        time.Time // optional
 }
 
 func (OrderReceipt) Name() string { return "order_receipt" }

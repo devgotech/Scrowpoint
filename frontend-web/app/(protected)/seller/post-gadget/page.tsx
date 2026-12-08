@@ -1,7 +1,16 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { listingsApi, type BackendListingDTO } from "@/lib/api";
+import {
+  DELIVERY_METHOD_LABELS,
+  NIGERIAN_STATES,
+  listingDeliveryMethods,
+  listingsApi,
+  sameState,
+  type BackendListingDTO,
+  type DeliveryFeeMode,
+  type DeliveryMethod,
+} from "@/lib/api";
 import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
 import { uploadToPresignedUrl } from "@/lib/s3";
 import Link from "next/link";
@@ -168,17 +177,30 @@ export default function PostGadgetPage({
 
   // Step 4: Pricing (stored strictly in integer kobo per NEVER Rule #6) & Logistics
   const [askingPriceKobo, setAskingPriceKobo] = useState<number>(0);
-  const [stateRegion, setStateRegion] = useState("Lagos State");
+  const [stateRegion, setStateRegion] = useState<string>("Lagos");
   const [pickupCity, setPickupCity] = useState("");
-  const [courierProvider, setCourierProvider] = useState<"gig" | "dhl" | "kwik">(
-    "gig"
-  );
+  // Delivery (context_docs/16_delivery_methods.md): the methods the seller
+  // accepts, and how the buyer pays for delivery.
+  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethod[]>(["shipping"]);
+  const [deliveryFeeMode, setDeliveryFeeMode] = useState<DeliveryFeeMode | "">("");
+  const [feeSameStateNaira, setFeeSameStateNaira] = useState<number>(0);
+  const [feeOtherStateNaira, setFeeOtherStateNaira] = useState<number>(0);
+  const needsDeliveryPayment = deliveryMethods.some((m) => m !== "local_handoff");
+  const feesAtCheckout = needsDeliveryPayment && deliveryFeeMode === "checkout";
 
-  // Integer Kobo Financial Calculations (250 basis points = 2.5%)
-  const escrowFeeKobo = Math.round((askingPriceKobo * 250) / 10000);
-  const shippingFeeKobo = 450000; // ₦4,500.00 in kobo
-  const buyerTotalKobo = askingPriceKobo + escrowFeeKobo + shippingFeeKobo;
-  const sellerNetPayoutKobo = askingPriceKobo; // 0% Seller Fee
+  // The buyer's escrow fee follows the server's tiers: 5% up to ₦150k, 2.5%
+  // up to ₦750k, 1.5% above. It's on the item price only.
+  const feeRateBps = askingPriceKobo <= 15000000 ? 500 : askingPriceKobo <= 75000000 ? 250 : 150;
+  const escrowFeeKobo = Math.round((askingPriceKobo * feeRateBps) / 10000);
+  const sameStateFeeKobo = feesAtCheckout ? Math.round(feeSameStateNaira * 100) : 0;
+  const otherStateFeeKobo = feesAtCheckout ? Math.round(feeOtherStateNaira * 100) : 0;
+  const sellerNetPayoutKobo = askingPriceKobo; // 0% seller fee
+  const toggleDeliveryMethod = (method: DeliveryMethod) =>
+    setDeliveryMethods((current) =>
+      current.includes(method)
+        ? current.filter((m) => m !== method)
+        : (["shipping", "park", "local_handoff"] as DeliveryMethod[]).filter((m) => m === method || current.includes(m))
+    );
 
   // Resume the seller's draft: its photos and any details already saved.
   useEffect(() => {
@@ -206,7 +228,14 @@ export default function PostGadgetPage({
       if (draft.description) setDescription(draft.description);
       if (draft.price > 0) setAskingPriceKobo(Math.round(draft.price * 100));
       if (draft.locationCity) setPickupCity(draft.locationCity);
-      if (draft.locationState) setStateRegion(draft.locationState);
+      if (draft.locationState) {
+        const saved = NIGERIAN_STATES.find((st) => sameState(st, draft.locationState));
+        if (saved) setStateRegion(saved);
+      }
+      setDeliveryMethods(listingDeliveryMethods(draft));
+      if (draft.deliveryFeeMode) setDeliveryFeeMode(draft.deliveryFeeMode);
+      if (draft.deliveryFeeSameState) setFeeSameStateNaira(draft.deliveryFeeSameState);
+      if (draft.deliveryFeeOtherState) setFeeOtherStateNaira(draft.deliveryFeeOtherState);
       const savedCategory = categoryOptions.find((option) => option === draft.category);
       if (savedCategory) setCategory(savedCategory);
     });
@@ -277,6 +306,8 @@ export default function PostGadgetPage({
     if (photos.length === 0) missing.push("at least one photo");
     if (askingPriceKobo <= 0) missing.push("a price");
     if (!pickupCity.trim()) missing.push("the city it ships from");
+    if (deliveryMethods.length === 0) missing.push("at least one way to deliver it");
+    if (needsDeliveryPayment && !deliveryFeeMode) missing.push("how the buyer pays for delivery");
     if (missing.length > 0) {
       setPublishError({ message: `Add ${missing.join(", ")} before publishing.`, needsKyc: false });
       return;
@@ -301,6 +332,10 @@ export default function PostGadgetPage({
       imei: imei.trim(),
       locationCity: pickupCity.trim(),
       locationState: stateRegion,
+      deliveryMethods,
+      ...(needsDeliveryPayment && deliveryFeeMode ? { deliveryFeeMode } : {}),
+      deliveryFeeSameState: feeSameStateNaira,
+      deliveryFeeOtherState: feeOtherStateNaira,
     });
     if (!saved.ok) {
       setIsSubmitting(false);
@@ -397,8 +432,8 @@ export default function PostGadgetPage({
 
                 <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-2xl leading-relaxed">
                   Complete the hardware diagnostic audit and add photos of the
-                  actual device. Buyers lock 100% of funds in Paystack
-                  custody before you dispatch via courier.
+                  actual device. The buyer pays into escrow before you send
+                  it, and you&apos;re paid once they&apos;ve checked it.
                 </p>
               </div>
 
@@ -443,8 +478,8 @@ export default function PostGadgetPage({
                 {
                   num: 4,
                   code: "[04] VAULT",
-                  title: "Escrow & Waybill",
-                  desc: "Kobo Math & Courier",
+                  title: "Price & delivery",
+                  desc: "Fees and delivery",
                 },
               ].map((step) => {
                 const isCompleted = currentStep > step.num;
@@ -1120,10 +1155,10 @@ export default function PostGadgetPage({
                   <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div>
                       <span className="label block mb-1">
-                        [04] Custodial Settlement &amp; Waybill
+                        [04] Price and delivery
                       </span>
                       <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Escrow Pricing &amp; Courier Dispatch
+                        Set your price and delivery
                       </h2>
                     </div>
                     <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
@@ -1183,20 +1218,186 @@ export default function PostGadgetPage({
                     </div>
                   </div>
 
-                  {/* Custodial Split-Settlement Ledger */}
+                  {/* Where it ships from */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div className="space-y-2">
+                      <label htmlFor="ship-state" className="label block !opacity-100 text-ink font-bold">
+                        State it ships from
+                      </label>
+                      <select
+                        id="ship-state"
+                        value={stateRegion}
+                        onChange={(e) => setStateRegion(e.target.value)}
+                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
+                      >
+                        {NIGERIAN_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label htmlFor="ship-city" className="label block !opacity-100 text-ink font-bold">
+                        City or area
+                      </label>
+                      <input
+                        id="ship-city"
+                        type="text"
+                        value={pickupCity}
+                        onChange={(e) => setPickupCity(e.target.value)}
+                        placeholder="e.g. Ikeja, Lagos"
+                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Delivery methods */}
+                  <div className="space-y-5">
+                    <div className="flex items-center gap-2">
+                      <Truck className="h-4 w-4 text-accent-orange" />
+                      <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
+                        How can the buyer get it?
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 border border-ink-faint bg-surface divide-y sm:divide-y-0 sm:divide-x divide-ink-faint rounded-card">
+                      {(
+                        [
+                          { id: "shipping", hint: "GIG, DHL or any courier with a tracking number" },
+                          { id: "park", hint: "A driver from a motor park; the buyer collects it at the arrival park" },
+                          { id: "local_handoff", hint: "You meet the buyer and hand it over" },
+                        ] as { id: DeliveryMethod; hint: string }[]
+                      ).map((item) => {
+                        const isSelected = deliveryMethods.includes(item.id);
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            onClick={() => toggleDeliveryMethod(item.id)}
+                            className={cn(
+                              "p-4 text-left transition-colors",
+                              isSelected ? "bg-ink text-white" : "bg-surface text-ink hover:bg-paper"
+                            )}
+                          >
+                            <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider">
+                              <span
+                                className={cn(
+                                  "flex h-4 w-4 items-center justify-center border",
+                                  isSelected ? "border-accent-orange bg-accent-orange" : "border-ink/30"
+                                )}
+                              >
+                                {isSelected && <Check className="h-3 w-3 text-white" />}
+                              </span>
+                              {DELIVERY_METHOD_LABELS[item.id]}
+                            </div>
+                            <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                              {item.hint}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {deliveryMethods.includes("park") && (
+                      <div className="border border-state-warning/40 bg-state-warning/15 p-4 font-secondary text-xs text-state-warning-strong leading-relaxed rounded-card">
+                        Use a reliable courier or driver. Scrowpoint holds the buyer&apos;s payment until the phone
+                        arrives and is checked, but we aren&apos;t responsible for a phone that is lost or damaged on
+                        the way. If a phone goes missing in delivery, the buyer is refunded and you&apos;ll need to
+                        take it up with the driver or courier.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Who pays for delivery */}
+                  {needsDeliveryPayment && (
+                    <div className="space-y-4">
+                      <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
+                        How does the buyer pay for delivery?
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="How the buyer pays for delivery">
+                        {(
+                          [
+                            {
+                              id: "checkout",
+                              title: "With the order",
+                              hint: "You set the fee. It's held in escrow and paid to you with the phone. Set ₦0 for free delivery.",
+                            },
+                            {
+                              id: "on_collection",
+                              title: "When collecting it",
+                              hint: "The buyer pays the driver or park directly. No delivery money goes through Scrowpoint.",
+                            },
+                          ] as { id: DeliveryFeeMode; title: string; hint: string }[]
+                        ).map((item) => {
+                          const isSelected = deliveryFeeMode === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              onClick={() => setDeliveryFeeMode(item.id)}
+                              className={cn(
+                                "p-4 text-left border rounded-card transition-colors",
+                                isSelected ? "border-ink bg-ink text-white" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
+                              )}
+                            >
+                              <div className="font-mono text-xs font-bold uppercase tracking-wider">{item.title}</div>
+                              <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                                {item.hint}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {deliveryFeeMode === "checkout" && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                          {(
+                            [
+                              { id: "fee-same", label: `Within ${stateRegion}`, value: feeSameStateNaira, set: setFeeSameStateNaira },
+                              { id: "fee-other", label: "To other states", value: feeOtherStateNaira, set: setFeeOtherStateNaira },
+                            ] as const
+                          ).map((field) => (
+                            <div key={field.id} className="space-y-2">
+                              <label htmlFor={field.id} className="label block !opacity-100 text-ink font-bold">
+                                Delivery fee: {field.label}
+                              </label>
+                              <div className="relative">
+                                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-ink/60">₦</span>
+                                <input
+                                  id={field.id}
+                                  type="number"
+                                  min={0}
+                                  max={100000}
+                                  step={500}
+                                  value={field.value}
+                                  onChange={(e) => field.set(Math.min(100000, Math.max(0, Math.round(Number(e.target.value) || 0))))}
+                                  className="h-11 w-full rounded-ui border border-ink/15 bg-surface pl-8 pr-3.5 font-mono text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* What each side gets and pays */}
                   <div className="border border-ink-faint bg-surface divide-y divide-ink-faint text-xs rounded-card">
-                    <div className="rounded-t-card px-5 py-3.5 bg-paper flex items-center justify-between">
+                    <div className="rounded-t-card px-5 py-3.5 bg-paper">
                       <span className="font-mono text-meta font-bold uppercase tracking-wider text-ink">
-                        Automated Escrow Settlement Ledger
-                      </span>
-                      <span className="font-mono text-caption uppercase tracking-wider font-bold text-trust-strong">
-                        Integer Kobo Verified
+                        What you get and what the buyer pays
                       </span>
                     </div>
 
                     <div className="px-5 py-3.5 flex items-center justify-between">
                       <span className="font-secondary text-ink/75">
-                        Your Net Seller Payout (NIBSS Instant Transfer)
+                        You receive{feesAtCheckout ? " (plus the delivery fee)" : ""}
                       </span>
                       <span className="font-mono font-bold text-sm text-trust-strong">
                         {formatKoboToNgn(sellerNetPayoutKobo)}
@@ -1205,132 +1406,34 @@ export default function PostGadgetPage({
 
                     <div className="px-5 py-3.5 flex items-center justify-between">
                       <span className="font-secondary text-ink/65">
-                        Buyer Custodial Escrow Fee (2.5% Tier)
+                        Buyer&apos;s escrow fee ({feeRateBps / 100}%)
                       </span>
-                      <span className="font-mono text-ink/70">
-                        +{formatKoboToNgn(escrowFeeKobo)}
-                      </span>
+                      <span className="font-mono text-ink/70">+{formatKoboToNgn(escrowFeeKobo)}</span>
                     </div>
 
-                    <div className="px-5 py-3.5 flex items-center justify-between">
-                      <span className="font-secondary text-ink/65">
-                        Insured Waybill &amp; Tamper-Seal Dispatch
-                      </span>
-                      <span className="font-mono text-ink/70">
-                        +{formatKoboToNgn(shippingFeeKobo)}
-                      </span>
-                    </div>
+                    {feesAtCheckout && (
+                      <div className="px-5 py-3.5 flex items-center justify-between">
+                        <span className="font-secondary text-ink/65">Delivery (within {stateRegion} / other states)</span>
+                        <span className="font-mono text-ink/70">
+                          +{formatKoboToNgn(sameStateFeeKobo)} / +{formatKoboToNgn(otherStateFeeKobo)}
+                        </span>
+                      </div>
+                    )}
 
                     <div className="px-5 py-4 bg-surface-muted/60 flex items-center justify-between font-bold text-ink">
                       <span className="font-primary text-sm">
-                        Total Buyer Locks in Paystack Custody
+                        Buyer pays{feesAtCheckout ? ` (within ${stateRegion})` : ""}
                       </span>
                       <span className="font-mono text-base text-ink">
-                        {formatKoboToNgn(buyerTotalKobo)}
+                        {formatKoboToNgn(askingPriceKobo + escrowFeeKobo + sameStateFeeKobo)}
                       </span>
                     </div>
-                  </div>
-
-                  {/* Logistics Pickup Section */}
-                  <div className="space-y-5 pt-2">
-                    <div className="flex items-center gap-2">
-                      <Truck className="h-4 w-4 text-accent-orange" />
-                      <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-                        Origin Hub &amp; Insured Courier Handoff
-                      </h3>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                      <div className="space-y-2">
-                        <label className="label block !opacity-100 text-ink font-bold">
-                          Dispatch State / Region
-                        </label>
-                        <select
-                          value={stateRegion}
-                          onChange={(e) => setStateRegion(e.target.value)}
-                          className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                        >
-                          <option value="Lagos State">Lagos State</option>
-                          <option value="Abuja FCT">Abuja FCT</option>
-                          <option value="Rivers State">
-                            Rivers State (Port Harcourt)
-                          </option>
-                          <option value="Oyo State">Oyo State (Ibadan)</option>
-                          <option value="Enugu State">Enugu State</option>
-                        </select>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="label block !opacity-100 text-ink font-bold">
-                          Pickup Area / Hub Locality
-                        </label>
-                        <input
-                          type="text"
-                          value={pickupCity}
-                          onChange={(e) => setPickupCity(e.target.value)}
-                          placeholder="e.g. Ikeja GRA, Lagos"
-                          className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Preferred Insured Logistics Partner
-                      </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 border border-ink-faint bg-surface divide-y sm:divide-y-0 sm:divide-x divide-ink-faint rounded-card">
-                        {[
-                          {
-                            id: "gig",
-                            name: "GIG Logistics",
-                            badge: "Same-Day Waybill",
-                          },
-                          {
-                            id: "dhl",
-                            name: "DHL Express",
-                            badge: "Nationwide Air Vault",
-                          },
-                          {
-                            id: "kwik",
-                            name: "Kwik Dispatch",
-                            badge: "Intra-City Direct",
-                          },
-                        ].map((item) => {
-                          const isSelected = courierProvider === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() =>
-                                setCourierProvider(
-                                  item.id as "gig" | "dhl" | "kwik"
-                                )
-                              }
-                              className={cn(
-                                "p-4 text-left transition-colors",
-                                isSelected
-                                  ? "bg-ink text-white"
-                                  : "bg-surface text-ink hover:bg-paper"
-                              )}
-                            >
-                              <div className="font-mono text-xs font-bold uppercase tracking-wider">
-                                {item.name}
-                              </div>
-                              <div
-                                className={cn(
-                                  "text-meta font-secondary mt-0.5",
-                                  isSelected
-                                    ? "text-accent-orange"
-                                    : "text-ink/60"
-                                )}
-                              >
-                                {item.badge}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <p className="px-5 py-3 font-secondary text-meta text-ink/60">
+                      Plus Paystack&apos;s payment processing fee, shown to the buyer at checkout.
+                      {needsDeliveryPayment && deliveryFeeMode === "on_collection"
+                        ? " The buyer pays for delivery separately when collecting it."
+                        : ""}
+                    </p>
                   </div>
                 </div>
               )}

@@ -19,6 +19,62 @@ import (
 type CreateOrderInput struct {
 	ListingID         uuid.UUID            `json:"listingId"`
 	FulfillmentMethod db.FulfillmentMethod `json:"fulfillmentMethod"`
+	// DeliveryState is the buyer's state, which sets the delivery fee when
+	// the seller charges different fees within and outside their state.
+	DeliveryState string `json:"deliveryState,omitempty"`
+}
+
+// DeliveryChoice is how the buyer wants the order delivered: the method and
+// their state. Empty values take the listing's defaults where they can.
+type DeliveryChoice struct {
+	Method db.FulfillmentMethod
+	State  string
+}
+
+// ErrDeliveryChoice is a delivery method or state the listing can't take; the
+// message is safe to show the buyer.
+type ErrDeliveryChoice struct{ msg string }
+
+func (e *ErrDeliveryChoice) Error() string { return e.msg }
+
+// resolveDelivery checks the buyer's choice against the listing and returns
+// the method, the state it's priced for and the delivery fee. When the fee
+// depends on a state the buyer hasn't given, requireState decides between an
+// error (checkout) and pricing without delivery (a preview).
+func resolveDelivery(listing *db.Listing, choice DeliveryChoice, requireState bool) (db.FulfillmentMethod, string, float64, error) {
+	method := choice.Method
+	if method == "" {
+		method = listing.Methods()[0]
+	}
+	if !db.ValidFulfillment(method) {
+		return "", "", 0, &ErrDeliveryChoice{"choose courier, park delivery or meeting in person"}
+	}
+	if !listing.Accepts(method) {
+		return "", "", 0, &ErrDeliveryChoice{"the seller doesn't offer that delivery method for this phone"}
+	}
+	state := strings.TrimSpace(choice.State)
+	if len(state) > 40 {
+		return "", "", 0, &ErrDeliveryChoice{"choose your state from the list"}
+	}
+	if state == "" && listing.NeedsBuyerState(method) {
+		if requireState {
+			return "", "", 0, &ErrDeliveryChoice{"choose your state so we can work out the delivery fee"}
+		}
+		return method, "", 0, nil
+	}
+	return method, state, listing.DeliveryFeeFor(method, state), nil
+}
+
+// withDelivery adds a delivery fee to a quote and works out the processing
+// fee and total again.
+func withDelivery(q db.EscrowQuote, listing *db.Listing, method db.FulfillmentMethod, fee float64) db.EscrowQuote {
+	q.DeliveryFee = db.RoundToKobo(fee)
+	q.FulfillmentMethod = method
+	q.DeliveryFeeMode = listing.DeliveryFeeMode
+	if method == db.FulfillmentLocalHandoff {
+		q.DeliveryFeeMode = ""
+	}
+	return db.WithPaymentFee(q)
 }
 
 type SendOrderMessageInput struct {
@@ -37,6 +93,7 @@ type OrderReceiptDTO struct {
 	BuyerID        uuid.UUID `json:"buyerId"`
 	SellerID       uuid.UUID `json:"sellerId"`
 	ItemPrice      float64   `json:"itemPrice"`
+	DeliveryFee    float64   `json:"deliveryFee"`
 	PlatformFee    float64   `json:"platformFee"`
 	PlatformFeePct float64   `json:"platformFeePct"`
 	// The fee before rewards, the founding or friend discount and the fee
@@ -132,8 +189,8 @@ func (s *OrderService) snapshotOrders() map[uuid.UUID]db.Order {
 
 // QuoteForBuyer is the quote for a listing as this buyer would pay it, with
 // their discount and credit (nothing is held).
-func (s *OrderService) QuoteForBuyer(ctx context.Context, listingID, buyerID uuid.UUID) (db.EscrowQuote, error) {
-	quote, err := s.GetQuoteForListing(ctx, listingID)
+func (s *OrderService) QuoteForBuyer(ctx context.Context, listingID, buyerID uuid.UUID, choice DeliveryChoice) (db.EscrowQuote, error) {
+	quote, err := s.GetQuoteForListing(ctx, listingID, choice)
 	if err != nil || s.pricer == nil || buyerID == uuid.Nil {
 		return quote, err
 	}
@@ -157,7 +214,8 @@ func OrderQuote(o db.Order) db.EscrowQuote {
 		fee = o.PlatformFee
 	}
 	q := db.EscrowQuote{
-		ItemPrice: o.ItemPrice, PlatformFee: o.PlatformFee, GatewayFee: o.GatewayFee,
+		ItemPrice: o.ItemPrice, DeliveryFee: o.DeliveryFee, DeliveryFeeMode: o.DeliveryFeeMode,
+		FulfillmentMethod: o.FulfillmentMethod, PlatformFee: o.PlatformFee, GatewayFee: o.GatewayFee,
 		TotalDue: o.TotalAmount, Currency: o.Currency, FeeBeforeDiscount: fee,
 		Discount: o.FeeDiscount, DiscountKind: o.FeeDiscountKind, CreditUsed: o.FeeCreditUsed,
 	}
@@ -185,12 +243,22 @@ func (s *OrderService) GetQuote(ctx context.Context, itemPrice float64, currency
 	return db.CalculateEscrowQuote(itemPrice, currency)
 }
 
-func (s *OrderService) GetQuoteForListing(ctx context.Context, listingID uuid.UUID) (db.EscrowQuote, error) {
+// GetQuoteForListing prices a listing for a delivery choice. Without the
+// buyer's state, a fee that depends on it is left out (DeliveryFee 0).
+func (s *OrderService) GetQuoteForListing(ctx context.Context, listingID uuid.UUID, choice DeliveryChoice) (db.EscrowQuote, error) {
 	listing, err := s.listingService.GetListingByID(ctx, listingID)
 	if err != nil {
 		return db.EscrowQuote{}, err
 	}
-	return db.CalculateEscrowQuote(listing.Price, listing.Currency)
+	method, _, fee, err := resolveDelivery(listing, choice, false)
+	if err != nil {
+		return db.EscrowQuote{}, err
+	}
+	quote, err := db.CalculateEscrowQuote(listing.Price, listing.Currency)
+	if err != nil {
+		return quote, err
+	}
+	return withDelivery(quote, listing, method, fee), nil
 }
 
 // unpaidOrderFor returns the buyer's newest order for the listing that is
@@ -310,9 +378,19 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		return nil, err
 	}
 
+	method, deliveryState, deliveryFee, err := resolveDelivery(listing, DeliveryChoice{Method: in.FulfillmentMethod, State: in.DeliveryState}, true)
+	if err != nil {
+		return nil, err
+	}
+
 	// Starting checkout again (back from Paystack, a second tab) carries on
 	// with the buyer's unpaid order instead of failing on the lock it holds.
+	// Its price is fixed (Paystack may already hold a payment for it), so a
+	// different delivery choice means cancelling it first.
 	if existing := s.unpaidOrderFor(buyerID, listing.ID, time.Now()); existing != nil {
+		if existing.FulfillmentMethod != method || db.RoundToKobo(existing.DeliveryFee) != db.RoundToKobo(deliveryFee) {
+			return nil, &ErrDeliveryChoice{"you already started paying for this phone with a different delivery choice; cancel that order from your escrow room first, or pay with the same choice"}
+		}
 		return existing, nil
 	}
 
@@ -333,6 +411,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		_ = s.listingService.UnlockListing(ctx, listing.ID)
 		return nil, err
 	}
+	quote = withDelivery(quote, listing, method, deliveryFee)
 
 	s.authService.Mu.RLock()
 	buyerCopy := *buyer
@@ -356,9 +435,12 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		FeeCreditUsed:     quote.CreditUsed,
 		ListingID:         listing.ID,
 		BuyerID:           buyerID,
-		FulfillmentMethod: in.FulfillmentMethod,
+		FulfillmentMethod: method,
 		EscrowState:       db.EscrowStateCreated,
 		ItemPrice:         quote.ItemPrice,
+		DeliveryFee:       quote.DeliveryFee,
+		DeliveryFeeMode:   quote.DeliveryFeeMode,
+		DeliveryState:     deliveryState,
 		PlatformFee:       quote.PlatformFee,
 		GatewayFee:        quote.GatewayFee,
 		TotalAmount:       quote.TotalDue,
@@ -590,7 +672,7 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 		sellerID = order.Listing.SellerID
 	}
 
-	sellerPayout := order.ItemPrice
+	sellerPayout := order.SellerAmount()
 
 	feePct := 0.025
 	if order.ItemPrice <= 150000 {
@@ -609,6 +691,7 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 		BuyerID:           order.BuyerID,
 		SellerID:          sellerID,
 		ItemPrice:         order.ItemPrice,
+		DeliveryFee:       order.DeliveryFee,
 		PlatformFee:       order.PlatformFee,
 		PlatformFeePct:    feePct * 100,
 		FeeBeforeDiscount: OrderQuote(*order).FeeBeforeDiscount,

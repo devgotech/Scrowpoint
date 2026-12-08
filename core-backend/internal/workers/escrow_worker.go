@@ -157,10 +157,10 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 				db.NotificationChannelInApp,
 				"ESCROW_AUTO_RELEASED_SELLER",
 				"Funds Released: 48-Hour Inspection Window Elapsed",
-				fmt.Sprintf("The 48-hour buyer inspection period has completed with zero defects reported. 100%% of your listed price (%.2f %s) has been released to your payout balance.", updatedOrder.ItemPrice, updatedOrder.Currency),
+				fmt.Sprintf("The 48-hour buyer inspection period has completed with zero defects reported. 100%% of your listed price, with any delivery fee (%.2f %s), has been released to your payout balance.", updatedOrder.SellerAmount(), updatedOrder.Currency),
 				map[string]interface{}{
 					"orderId":   updatedOrder.ID,
-					"amount":    updatedOrder.ItemPrice,
+					"amount":    updatedOrder.SellerAmount(),
 					"currency":  updatedOrder.Currency,
 					"timestamp": now,
 				},

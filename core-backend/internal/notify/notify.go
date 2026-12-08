@@ -132,7 +132,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 
 	if order := ev.Order; order != nil {
 		buyerView := orderView(order, order.TotalAmount)
-		sellerView := orderView(order, order.ItemPrice)
+		sellerView := orderView(order, order.SellerAmount())
 		buyer, seller := order.BuyerID, ev.SellerID()
 		switch ev.Kind {
 		// Placing an order sends nothing: the buyer is on their way to pay,
@@ -143,7 +143,12 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
-				return emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4}
+				e := emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4,
+					InPerson: order.FulfillmentMethod == db.FulfillmentLocalHandoff}
+				if p := order.Park; p != nil {
+					e.DepartPark, e.ArrivalPark, e.DriverName, e.DriverPhone = p.DepartPark, p.ArrivalPark, p.DriverName, p.DriverPhone
+				}
+				return e
 			})
 		case services.EventOrderDelivered:
 			if order.InspectionExpiresAt != nil {
@@ -187,7 +192,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
-				refund = order.ItemPrice
+				refund = order.SellerAmount()
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),

@@ -112,9 +112,8 @@ components:
       - termsAccepted
     ShipOrderRequest:
       type: object
-      required:
-      - carrier
-      - trackingNumber
+      description: carrier and trackingNumber are required for courier delivery (shipping). For park delivery send
+        park (trackingNumber is an optional waybill number); for local_handoff neither is needed.
       properties:
         carrier:
           type: string
@@ -138,6 +137,31 @@ components:
           maxLength: 4
           example: '7518'
           description: Last 4 of the IMEI or serial on the device in the box. Required when the listing has one.
+        park:
+          type: object
+          description: Required for park delivery. Shown on the order (park) to its buyer and seller only.
+          required:
+          - departPark
+          - arrivalPark
+          - driverName
+          - driverPhone
+          properties:
+            departPark:
+              type: string
+              maxLength: 80
+              example: Jibowu, Lagos
+            arrivalPark:
+              type: string
+              maxLength: 80
+              example: Iwo Road, Ibadan
+            driverName:
+              type: string
+              maxLength: 80
+              example: Musa Bello
+            driverPhone:
+              type: string
+              description: Nigerian mobile; stored as 0XXXXXXXXXX.
+              example: 08031234567
     ReturnShipmentRequest:
       type: object
       required:
@@ -292,7 +316,38 @@ components:
           type: string
         fulfillmentMethod:
           type: string
-          example: courier
+          description: Older single delivery method; use deliveryMethods.
+          example: shipping
+        deliveryMethods:
+          type: array
+          description: Delivery methods the seller accepts. At least one; the first becomes fulfillmentMethod.
+          items:
+            type: string
+            enum:
+            - shipping
+            - park
+            - local_handoff
+        deliveryFeeMode:
+          type: string
+          enum:
+          - checkout
+          - on_collection
+          description: How the buyer pays for delivery. checkout = paid with the order, held in escrow, paid to the
+            seller on release and refunded with the item; on_collection = paid to the driver or park, not through
+            Scrowpoint. Required to publish unless the only method is local_handoff.
+        deliveryFeeSameState:
+          type: number
+          minimum: 0
+          maximum: 100000
+          description: Naira delivery fee within the seller's state (deliveryFeeMode checkout).
+          example: 3000
+        deliveryFeeOtherState:
+          type: number
+          minimum: 0
+          maximum: 100000
+          description: Naira delivery fee to other states (deliveryFeeMode checkout). When it differs from
+            deliveryFeeSameState, locationState is required to publish.
+          example: 6000
         color:
           type: string
           example: Natural Titanium
@@ -335,7 +390,18 @@ components:
           format: uuid
         fulfillmentMethod:
           type: string
-          description: shipping or local_handoff
+          enum:
+          - shipping
+          - park
+          - local_handoff
+          description: One of the listing's deliveryMethods; defaults to the first.
+        deliveryState:
+          type: string
+          maxLength: 40
+          description: The buyer's state. Required when the listing charges different delivery fees within and outside
+            the seller's state. An unpaid order for the same listing with a different delivery choice must be cancelled
+            first (400).
+          example: Oyo
       required:
       - listingId
     InitializePaymentRequest:
@@ -1077,9 +1143,27 @@ paths:
           type: string
           format: uuid
         description: Listing ID used for fee quote
+      - name: delivery
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - shipping
+          - park
+          - local_handoff
+        description: Delivery method (a listing quote only); defaults to the listing's first method.
+      - name: state
+        in: query
+        required: false
+        schema:
+          type: string
+        description: The buyer's state, for a delivery fee that depends on it. Without it, such a fee is left out
+          (deliveryFee 0).
       responses:
         '200':
-          description: Tiered fee quote
+          description: Tiered fee quote with deliveryFee, deliveryFeeMode and fulfillmentMethod. The escrow fee is on
+            the item price only; the processing fee and totalDue include the delivery fee.
   /api/orders/{orderId}:
     get:
       tags:
@@ -1239,7 +1323,8 @@ paths:
       - Orders
       summary: Seller marks a paid order as shipped
       operationId: shipOrder
-      description: Seller only. Adds the courier and tracking number to an order in `funds_held` and moves it to `in_transit`.
+      description: Seller only. Records how a paid order was sent (courier and tracking, park and driver, or handed over
+        in person, following the order's fulfillmentMethod) and moves it from `funds_held` to `in_transit`.
         The buyer is emailed the `order_shipped` template with the tracking details. Values are trimmed and inner whitespace
         collapsed; `carrier` is at most 60 characters and `trackingNumber` at most 64 characters of letters, digits, spaces
         and `- _ / .`. The seller must add 1-6 packing photos (`shipping_proof` uploads from their own account) showing the

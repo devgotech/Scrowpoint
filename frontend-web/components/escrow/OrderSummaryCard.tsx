@@ -31,6 +31,8 @@ export interface EscrowOrderData {
   feeCreditUsed?: number;
   /** The card or transfer processing fee (0 when none). */
   logisticsFee: number;
+  /** Delivery fee paid with the order and held in escrow (0 or unset when none). */
+  deliveryFee?: number;
   totalDeposit: number;
   buyerName: string;
   sellerName: string;
@@ -218,6 +220,12 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               <div className="flex justify-between text-trust-strong">
                 <span>Fee credit</span>
                 <span className="font-mono">−₦{(order.feeCreditUsed ?? 0).toLocaleString()}</span>
+              </div>
+            )}
+            {(order.deliveryFee ?? 0) > 0 && (
+              <div className="flex justify-between text-ink/65">
+                <span>Delivery (held in escrow)</span>
+                <span className="font-mono text-ink">₦{(order.deliveryFee ?? 0).toLocaleString()}</span>
               </div>
             )}
             {order.logisticsFee > 0 && (

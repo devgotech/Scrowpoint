@@ -788,7 +788,7 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 	for _, o := range orders {
 		switch o.EscrowState {
 		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod, db.EscrowStateDisputed:
-			pending += o.ItemPrice
+			pending += o.SellerAmount()
 		}
 		if o.SellerPayoutAmount > 0 && !paid[o.ID] {
 			owed += o.SellerPayoutAmount

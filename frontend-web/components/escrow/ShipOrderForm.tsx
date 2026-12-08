@@ -5,6 +5,8 @@ import { Loader2, Truck } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
 import {
   ordersApi,
+  type DeliveryMethod,
+  type ParkDeliveryDTO,
   SHIP_CARRIER_MAX_LENGTH,
   SHIP_TRACKING_MAX_LENGTH,
   SHIP_TRACKING_PATTERN,
@@ -14,20 +16,30 @@ export interface ShipOrderFormProps {
   orderId: string;
   /** Last 4 of the IMEI or serial on the listing, to check against the box. */
   listingImeiLast4?: string;
-  /** Called with the saved courier and tracking once the order is in transit. */
-  onShipped: (shipment: { carrier: string; trackingNumber: string }) => void;
+  /** How the buyer chose to get it: courier (default), park, or in person. */
+  method?: DeliveryMethod;
+  /** Called with what was saved once the order is on its way. */
+  onShipped: (shipment: { carrier: string; trackingNumber: string; park?: ParkDeliveryDTO }) => void;
 }
 
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
+
+/** A Nigerian mobile number, as the server accepts it. */
+const NG_MOBILE = /^(?:\+?234|0)[789]\d{9}$/;
 
 /**
  * Seller-only form in the escrow room: the seller enters the courier and
  * tracking number once the buyer's payment is held, which moves the order to
  * in transit and emails the buyer the tracking.
  */
-export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrderFormProps) {
+export function ShipOrderForm({ orderId, listingImeiLast4, method = "shipping", onShipped }: ShipOrderFormProps) {
+  const isPark = method === "park";
+  const isInPerson = method === "local_handoff";
   const [carrier, setCarrier] = useState("");
   const [trackingNumber, setTrackingNumber] = useState("");
+  const [park, setPark] = useState<ParkDeliveryDTO>({ departPark: "", arrivalPark: "", driverName: "", driverPhone: "" });
+  const setParkField = (field: keyof ParkDeliveryDTO) => (e: React.ChangeEvent<HTMLInputElement>) =>
+    setPark((current) => ({ ...current, [field]: e.target.value }));
   const [photos, setPhotos] = useState<ProofPhoto[]>([]);
   const [photosUploading, setPhotosUploading] = useState(false);
   const [imeiLast4, setImeiLast4] = useState("");
@@ -36,13 +48,28 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const cleanCarrier = collapse(carrier);
-    const cleanTracking = collapse(trackingNumber);
-    if (!cleanCarrier || !cleanTracking) {
+    const cleanCarrier = isPark || isInPerson ? "" : collapse(carrier);
+    const cleanTracking = isInPerson ? "" : collapse(trackingNumber);
+    const cleanPark: ParkDeliveryDTO = {
+      departPark: collapse(park.departPark),
+      arrivalPark: collapse(park.arrivalPark),
+      driverName: collapse(park.driverName),
+      driverPhone: park.driverPhone.replace(/[\s()-]/g, ""),
+    };
+    if (isPark) {
+      if (!cleanPark.departPark || !cleanPark.arrivalPark || !cleanPark.driverName) {
+        setError("Enter the departure park, the arrival park and the driver's name.");
+        return;
+      }
+      if (!NG_MOBILE.test(cleanPark.driverPhone)) {
+        setError("Enter the driver's phone number, like 08031234567.");
+        return;
+      }
+    } else if (!isInPerson && (!cleanCarrier || !cleanTracking)) {
       setError("Enter the courier and the tracking number.");
       return;
     }
-    if (!SHIP_TRACKING_PATTERN.test(cleanTracking)) {
+    if (cleanTracking && !SHIP_TRACKING_PATTERN.test(cleanTracking)) {
       setError("The tracking number may only contain letters, digits, spaces and - _ / .");
       return;
     }
@@ -74,6 +101,7 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
       trackingNumber: cleanTracking,
       packingPhotoKeys: photos.map((photo) => photo.key),
       imeiLast4: last4,
+      ...(isPark ? { park: cleanPark } : {}),
     });
     setIsSubmitting(false);
     if (!res.ok) {
@@ -83,6 +111,7 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
     onShipped({
       carrier: res.data?.trackingCarrier || cleanCarrier,
       trackingNumber: res.data?.trackingNumber || cleanTracking,
+      park: res.data?.park ?? (isPark ? cleanPark : undefined),
     });
   };
 
@@ -92,10 +121,28 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       <p className="font-secondary text-xs text-ink/75 leading-relaxed">
-        The buyer&apos;s payment is held in escrow. Before you seal the box,
-        photograph the device with its IMEI label or <span className="font-mono">*#06#</span>{" "}
-        screen showing. If it ever comes back, you&apos;ll check the return against it.
+        {isInPerson ? (
+          <>
+            The buyer&apos;s payment is held in escrow. Before you hand it over, photograph the device with its
+            IMEI label or <span className="font-mono">*#06#</span> screen showing.
+          </>
+        ) : (
+          <>
+            The buyer&apos;s payment is held in escrow. Before you seal the box,
+            photograph the device with its IMEI label or <span className="font-mono">*#06#</span>{" "}
+            screen showing. If it ever comes back, you&apos;ll check the return against it.
+          </>
+        )}
       </p>
+
+      {isPark && (
+        <p className="border border-state-warning/40 bg-state-warning/15 p-3 font-secondary text-xs text-state-warning-strong leading-relaxed rounded-card">
+          Use a reliable driver. Scrowpoint holds the buyer&apos;s payment until the phone arrives and is checked,
+          but we aren&apos;t responsible for a phone that is lost or damaged on the way. If it goes missing, the
+          buyer is refunded and you&apos;ll need to take it up with the driver or park. Add a photo of the waybill
+          and of the sealed parcel with the driver.
+        </p>
+      )}
 
       <ProofPhotoPicker
         referenceId={orderId}
@@ -103,7 +150,11 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
         onChange={setPhotos}
         onBusyChange={setPhotosUploading}
         label="Packing photos"
-        hint="At least one, showing the device and its IMEI or serial. Only the buyer and a mediator see them."
+        hint={
+          isPark
+            ? "At least one showing the device and its IMEI or serial, plus the waybill and the sealed parcel with the driver. Only the buyer and a mediator see them."
+            : "At least one, showing the device and its IMEI or serial. Only the buyer and a mediator see them."
+        }
       />
 
       {listingImeiLast4 && (
@@ -135,6 +186,40 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
         </div>
       )}
 
+      {isPark && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {(
+            [
+              { field: "departPark", label: "Departure park", placeholder: "e.g. Jibowu, Lagos", type: "text" },
+              { field: "arrivalPark", label: "Arrival park", placeholder: "e.g. Iwo Road, Ibadan", type: "text" },
+              { field: "driverName", label: "Driver's name", placeholder: "e.g. Musa Bello", type: "text" },
+              { field: "driverPhone", label: "Driver's phone", placeholder: "e.g. 08031234567", type: "tel" },
+            ] as const
+          ).map((item) => (
+            <div key={item.field} className="space-y-1.5">
+              <label
+                htmlFor={`ship-${item.field}`}
+                className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
+              >
+                {item.label}
+              </label>
+              <input
+                id={`ship-${item.field}`}
+                type={item.type}
+                required
+                autoComplete="off"
+                maxLength={80}
+                placeholder={item.placeholder}
+                value={park[item.field]}
+                onChange={setParkField(item.field)}
+                className={inputClass}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!isPark && !isInPerson && (
       <div className="space-y-1.5">
         <label
           htmlFor="ship-carrier"
@@ -155,28 +240,31 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
           className={inputClass}
         />
       </div>
+      )}
 
+      {!isInPerson && (
       <div className="space-y-1.5">
         <label
           htmlFor="ship-tracking"
           className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
         >
-          Tracking number
+          {isPark ? "Waybill number (if there is one)" : "Tracking number"}
         </label>
         <input
           id="ship-tracking"
           name="trackingNumber"
           type="text"
-          required
+          required={!isPark}
           autoComplete="off"
           spellCheck={false}
           maxLength={SHIP_TRACKING_MAX_LENGTH}
-          placeholder="e.g. GIG-48213377"
+          placeholder={isPark ? "Optional" : "e.g. GIG-48213377"}
           value={trackingNumber}
           onChange={(e) => setTrackingNumber(e.target.value)}
           className={`${inputClass} font-mono`}
         />
       </div>
+      )}
 
       {error && (
         <p role="alert" className="font-secondary text-xs text-state-error-strong">
@@ -194,7 +282,7 @@ export function ShipOrderForm({ orderId, listingImeiLast4, onShipped }: ShipOrde
         ) : (
           <Truck className="h-4 w-4 text-accent-orange" />
         )}
-        <span>{isSubmitting ? "Saving…" : "Mark as Shipped"}</span>
+        <span>{isSubmitting ? "Saving…" : isInPerson ? "Mark as Handed Over" : isPark ? "Mark as Sent" : "Mark as Shipped"}</span>
       </button>
     </form>
   );

@@ -24,18 +24,19 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	battery := 91
 
 	draft, err := service.UpdateDraft(ctx, seller.ID, DraftListingInput{
-		Category:      " Smartphone ",
-		Brand:         " Apple ",
-		Model:         " iPhone 15 Pro ",
-		Condition:     db.ConditionGood,
-		Price:         500000,
-		Currency:      "NGN",
-		Storage:       "256GB",
-		Color:         "Natural Titanium",
-		BatteryHealth: &battery,
-		IMEI:          "4901 5420 3237 518",
-		LocationCity:  "Ikeja",
-		LocationState: "Lagos",
+		Category:        " Smartphone ",
+		Brand:           " Apple ",
+		Model:           " iPhone 15 Pro ",
+		Condition:       db.ConditionGood,
+		Price:           500000,
+		Currency:        "NGN",
+		Storage:         "256GB",
+		Color:           "Natural Titanium",
+		BatteryHealth:   &battery,
+		IMEI:            "4901 5420 3237 518",
+		LocationCity:    "Ikeja",
+		DeliveryFeeMode: db.DeliveryFeeOnCollection,
+		LocationState:   "Lagos",
 	})
 	if err != nil {
 		t.Fatalf("UpdateDraft returned error: %v", err)

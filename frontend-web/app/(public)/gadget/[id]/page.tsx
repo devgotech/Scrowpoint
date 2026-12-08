@@ -31,6 +31,7 @@ import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
 import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
+import { DeliveryOptionsSummary } from "@/components/delivery/DeliveryOptionsSummary";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
@@ -727,6 +728,8 @@ export default function GadgetDetailPage({
                       </div>
                     </div>
 
+                    {gadget.delivery && <DeliveryOptionsSummary delivery={gadget.delivery} className="border-t border-ink-faint pt-4" />}
+
                     {/* Escrow Fee Breakdown: the server's quote for this buyer */}
                     <div className="space-y-2.5 font-secondary text-xs border-y border-ink-faint py-4">
                       {buyerQuote ? (
@@ -754,8 +757,22 @@ export default function GadgetDetailPage({
                             </div>
                           )}
 
+                          {buyerQuote.deliveryFee > 0 && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-ink/65">Delivery</span>
+                              <span className="font-mono font-semibold text-ink">
+                                +{formatKoboToNgn(toKobo(buyerQuote.deliveryFee))}
+                              </span>
+                            </div>
+                          )}
+
                           <div className="flex items-center justify-between pt-2.5 border-t border-ink-faint font-bold">
-                            <span className="text-ink">You pay</span>
+                            <span className="text-ink">
+                              {gadget.delivery?.feeMode === "checkout" && buyerQuote.deliveryFee === 0 &&
+                              (gadget.delivery.feeSameStateKobo > 0 || gadget.delivery.feeOtherStateKobo > 0)
+                                ? "You pay, before delivery"
+                                : "You pay"}
+                            </span>
                             <span className="font-mono text-base text-ink">
                               {formatKoboToNgn(toKobo(buyerQuote.totalDue))}
                             </span>

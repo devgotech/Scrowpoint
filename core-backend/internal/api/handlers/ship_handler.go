@@ -31,6 +31,8 @@ type MarkShippedRequest struct {
 	// IMEILast4 is the last 4 digits of the IMEI or serial on the device in
 	// the box; it must match the listing.
 	IMEILast4 string `json:"imeiLast4"`
+	// Park is required for park delivery: the parks and the driver.
+	Park *services.ParkDetails `json:"park,omitempty"`
 }
 
 // MarkShipped lets the listing's seller add courier and tracking to a paid
@@ -56,12 +58,14 @@ func (h *EscrowHandler) MarkShipped(w http.ResponseWriter, r *http.Request, user
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
-	carrier, msg := cleanShippingField(req.Carrier, "carrier", maxCarrierLength)
+	// Courier and tracking are required for courier delivery; the service
+	// checks that against the order's method. Here they only need to be clean.
+	carrier, msg := cleanOptionalShippingField(req.Carrier, "carrier", maxCarrierLength)
 	if msg != "" {
 		JSONError(w, http.StatusBadRequest, msg)
 		return
 	}
-	tracking, msg := cleanShippingField(req.TrackingNumber, "trackingNumber", maxTrackingNumberLength)
+	tracking, msg := cleanOptionalShippingField(req.TrackingNumber, "trackingNumber", maxTrackingNumberLength)
 	if msg != "" {
 		JSONError(w, http.StatusBadRequest, msg)
 		return
@@ -74,7 +78,7 @@ func (h *EscrowHandler) MarkShipped(w http.ResponseWriter, r *http.Request, user
 	}
 
 	order, err := h.escrowService.TransitionToInTransit(r.Context(), orderID, userID, tracking, carrier,
-		services.ShipmentProof{PackingPhotoKeys: req.PackingPhotoKeys, IMEILast4: req.IMEILast4})
+		services.ShipmentProof{PackingPhotoKeys: req.PackingPhotoKeys, IMEILast4: req.IMEILast4, Park: req.Park})
 	if err != nil {
 		var proofErr *services.ShipmentProofError
 		switch {
@@ -109,6 +113,15 @@ func cleanShippingField(value, name string, max int) (string, string) {
 		}
 	}
 	return value, ""
+}
+
+// cleanOptionalShippingField is cleanShippingField for a field that may be
+// left empty.
+func cleanOptionalShippingField(value, name string, max int) (string, string) {
+	if strings.TrimSpace(value) == "" {
+		return "", ""
+	}
+	return cleanShippingField(value, name, max)
 }
 
 func isTrackingRune(c rune) bool {
