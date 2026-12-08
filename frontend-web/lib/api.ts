@@ -408,10 +408,53 @@ export interface BackendListingDTO {
   locationState?: string;
   status: "draft" | "live" | "locked" | "sold" | "delisted" | string;
   fulfillmentMethod?: string;
+  /** Delivery methods the seller accepts (empty on older listings: courier only). */
+  deliveryMethods?: DeliveryMethod[];
+  /** How the buyer pays for delivery; unset on older listings. */
+  deliveryFeeMode?: DeliveryFeeMode;
+  /** Delivery fees in naira when paid at checkout: within the seller's state, and to other states. */
+  deliveryFeeSameState?: number;
+  deliveryFeeOtherState?: number;
   media?: ListingMediaDTO[];
   seller?: PublicSellerDTO;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** "shipping" is a courier with tracking; "park" is a driver through a motor park. */
+export type DeliveryMethod = "shipping" | "park" | "local_handoff";
+/** "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park. */
+export type DeliveryFeeMode = "checkout" | "on_collection";
+
+export const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
+  shipping: "Courier",
+  park: "Park / driver",
+  local_handoff: "Meet in person",
+};
+
+/** The methods a listing accepts, falling back to its single older field. */
+export function listingDeliveryMethods(listing: Pick<BackendListingDTO, "deliveryMethods" | "fulfillmentMethod">): DeliveryMethod[] {
+  if (listing.deliveryMethods && listing.deliveryMethods.length > 0) return listing.deliveryMethods;
+  const single = listing.fulfillmentMethod as DeliveryMethod | undefined;
+  return single === "park" || single === "local_handoff" || single === "shipping" ? [single] : ["shipping"];
+}
+
+/** The 36 states and the FCT, for delivery fees. */
+export const NIGERIAN_STATES = [
+  "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River",
+  "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano",
+  "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo",
+  "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara",
+] as const;
+
+/** Matches the server's state comparison: case and a trailing "State" are ignored. */
+export function sameState(a?: string, b?: string): boolean {
+  const norm = (s?: string) => {
+    const v = (s ?? "").trim().toLowerCase().replace(/\s*state$/, "").trim();
+    return ["fct", "abuja", "federal capital territory", "fct abuja", "abuja fct"].includes(v) ? "fct" : v;
+  };
+  const na = norm(a);
+  return na !== "" && na === norm(b);
 }
 
 /** Fields a seller sets on their draft (`POST /api/listings/draft`). */
@@ -430,6 +473,11 @@ export interface ListingDraftInput {
   imei?: string;
   locationCity?: string;
   locationState?: string;
+  deliveryMethods?: DeliveryMethod[];
+  deliveryFeeMode?: DeliveryFeeMode;
+  /** Naira, used when deliveryFeeMode is "checkout". */
+  deliveryFeeSameState?: number;
+  deliveryFeeOtherState?: number;
 }
 
 interface PaginatedDTO<T> {
@@ -538,8 +586,14 @@ export interface BackendOrderDTO {
   /** The buyer's first name: all the seller is shown of them. */
   buyerName?: string;
   escrowState?: string;
-  fulfillmentMethod?: "shipping" | "local_handoff";
+  fulfillmentMethod?: DeliveryMethod;
   itemPrice?: number;
+  /** Delivery fee paid at checkout and held in escrow (0 when paid on collection). */
+  deliveryFee?: number;
+  deliveryFeeMode?: DeliveryFeeMode;
+  deliveryState?: string;
+  /** Park delivery details: shown only to the buyer and seller. */
+  park?: ParkDeliveryDTO;
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
@@ -577,6 +631,13 @@ export interface BackendOrderDTO {
     media?: { mediaUrl: string; mediaType?: string }[];
     seller?: { displayName?: string };
   };
+}
+
+export interface ParkDeliveryDTO {
+  departPark: string;
+  arrivalPark: string;
+  driverName: string;
+  driverPhone: string;
 }
 
 /** A shipping-proof photo with a short-lived link to view it. */
@@ -644,6 +705,10 @@ export type FeeDiscountKind = "founding" | "referral";
 /** What a buyer pays, in naira (GET /api/orders/{listingId or orderId}/quote). */
 export interface EscrowQuoteDTO {
   itemPrice: number;
+  /** Paid at checkout and held in escrow; 0 when paid on collection, in person, or the buyer's state isn't known yet. */
+  deliveryFee: number;
+  deliveryFeeMode?: DeliveryFeeMode;
+  fulfillmentMethod?: DeliveryMethod;
   feeTierRate: number;
   /** The escrow fee after any discount and fee credit. */
   platformFee: number;
@@ -658,12 +723,22 @@ export interface EscrowQuoteDTO {
 
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
-  quote: (listingOrOrderId: string) =>
-    apiFetch<EscrowQuoteDTO>(`/api/orders/${encodeURIComponent(listingOrOrderId)}/quote`, { cache: "no-store" }),
+  quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
+    const params = new URLSearchParams();
+    if (delivery?.method) params.set("delivery", delivery.method);
+    if (delivery?.state) params.set("state", delivery.state);
+    const qs = params.toString();
+    return apiFetch<EscrowQuoteDTO>(
+      `/api/orders/${encodeURIComponent(listingOrOrderId)}/quote${qs ? `?${qs}` : ""}`,
+      { cache: "no-store" }
+    );
+  },
 
   create: (payload: {
     listingId: string;
-    fulfillmentMethod: "shipping" | "local_handoff";
+    fulfillmentMethod: DeliveryMethod;
+    /** The buyer's state, when the delivery fee depends on it. */
+    deliveryState?: string;
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",
@@ -685,7 +760,15 @@ export const ordersApi = {
    */
   ship: (
     id: string,
-    payload: { carrier: string; trackingNumber: string; packingPhotoKeys: string[]; imeiLast4: string }
+    payload: {
+      /** Courier name and tracking number: required for courier delivery, optional otherwise (a waybill number for a park). */
+      carrier: string;
+      trackingNumber: string;
+      packingPhotoKeys: string[];
+      imeiLast4: string;
+      /** Required for park delivery. */
+      park?: ParkDeliveryDTO;
+    }
   ) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship`, {
       method: "POST",

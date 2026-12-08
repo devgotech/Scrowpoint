@@ -1,4 +1,4 @@
-import type { BackendListingDTO } from "@/lib/api";
+import { listingDeliveryMethods, type BackendListingDTO } from "@/lib/api";
 import type { GadgetListingData } from "@/components/GadgetListingCard";
 import { mediaImageUrl } from "@/lib/mediaUrl";
 
@@ -50,5 +50,12 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
     sellerName: listing.seller?.displayName,
     sellerVerified: Boolean(listing.seller?.verified),
     description: listing.description?.trim() ?? "",
+    delivery: {
+      methods: listingDeliveryMethods(listing),
+      feeMode: listing.deliveryFeeMode,
+      feeSameStateKobo: nairaToKobo(listing.deliveryFeeSameState ?? 0),
+      feeOtherStateKobo: nairaToKobo(listing.deliveryFeeOtherState ?? 0),
+      fromState: listing.locationState || undefined,
+    },
   };
 }

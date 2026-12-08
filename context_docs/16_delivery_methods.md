@@ -1,6 +1,6 @@
 # 16 · Delivery methods, delivery fees and returns
 
-Status: agreed 8 Dec 2026. Nothing built yet. The open questions about damage in transit are listed at the end; they are to be discussed before that part is built. This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
+Status: agreed 8 Dec 2026. D1–D3 built (8 Dec 2026). The open questions about damage in delivery are listed near the end; they are to be discussed before that part is built. This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
 
 ## Why
 
@@ -42,7 +42,7 @@ The buyer, as is normal in Nigeria. The seller picks one option per listing:
 1. **Delivery fee at checkout.** The seller sets two prices: within their state, and to other states. The buyer pays the fee with the order, and it's held in escrow.
    - On release, the seller gets the item price plus the delivery fee.
    - If the seller never sends the phone, the buyer gets the delivery fee back with everything else.
-   - Our 2.5% fee is on the item price only, not on delivery.
+   - Our escrow fee (5%, 2.5% or 1.5% by price) is on the item price only, not on delivery. Paystack's processing fee does cover it.
 2. **Buyer pays on collection.** The buyer pays the driver or park when collecting, which is common at parks. No delivery money passes through us. Checkout says so clearly: "You'll pay for delivery when you collect it."
 
 A seller who wants to offer free delivery builds it into the item price and picks option 1 with a fee of zero.
@@ -90,9 +90,9 @@ A delivery aggregator (one company whose service books many couriers) would give
 
 | # | Item | Notes |
 |---|---|---|
-| D1 | Remove the made-up ₦4,500 fee and courier picker from the listing form | Do first: today's estimate is wrong |
-| D2 | Delivery methods and delivery fee on listings, checkout and the escrow total | Seller sets within-state and other-state fees, or "buyer pays on collection". Fee held in escrow, paid on release, refunded if not sent |
-| D3 | Park / driver delivery | Sending form with park and driver fields, the driver's phone shown in the escrow room, "I've collected it", the arrival-waybill fallback, the seller warning |
+| D1 | Remove the made-up ₦4,500 fee and courier picker from the listing form | Built |
+| D2 | Delivery methods and delivery fee on listings, checkout and the escrow total | Built. Seller sets within-state and other-state fees, or "buyer pays on collection". Fee held in escrow, paid on release, refunded with the item, kept by the seller in a 50/50 split |
+| D3 | Park / driver delivery | Built: park and driver fields, the driver's phone in the escrow room and email, "I've collected it", the seller warning. Not built: the arrival-waybill fallback (the seller uploads proof of arrival and the buyer has 24h to object), which couriers don't have either yet |
 | D4 | Return costs | Mediator records the return cost; it's taken from the seller's next payouts |
 | D5 | Damage in delivery | After the questions above are decided |
 | D6 | Courier partner | After launch |

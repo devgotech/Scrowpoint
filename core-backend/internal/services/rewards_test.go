@@ -515,7 +515,7 @@ func TestQuoteForBuyerPreviewsWithoutHoldingCredit(t *testing.T) {
 	f.grant(friend.ID, 400, time.Now())
 	listing := &db.Listing{ID: uuid.New(), SellerID: f.seller.ID, Price: 40000, Currency: "NGN", Status: db.ListingLive}
 	f.listings.ListingsByID[listing.ID] = listing
-	q, err := f.orders.QuoteForBuyer(f.ctx, listing.ID, friend.ID)
+	q, err := f.orders.QuoteForBuyer(f.ctx, listing.ID, friend.ID, DeliveryChoice{})
 	if err != nil {
 		t.Fatal(err)
 	}

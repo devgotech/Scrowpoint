@@ -69,7 +69,40 @@ type FulfillmentMethod string
 const (
 	FulfillmentShipping     FulfillmentMethod = "shipping"
 	FulfillmentLocalHandoff FulfillmentMethod = "local_handoff"
+	// FulfillmentPark is delivery through a motor park: a driver carries the
+	// parcel and the buyer collects it at the arrival park. There is no
+	// tracking number, only the parks and the driver's details.
+	FulfillmentPark FulfillmentMethod = "park"
 )
+
+// ValidFulfillment reports whether m is a delivery method we support.
+func ValidFulfillment(m FulfillmentMethod) bool {
+	return m == FulfillmentShipping || m == FulfillmentPark || m == FulfillmentLocalHandoff
+}
+
+// DeliveryFeeMode says how the buyer pays for delivery.
+type DeliveryFeeMode string
+
+const (
+	// DeliveryFeeAtCheckout: the seller's delivery fee is paid with the order,
+	// held in escrow, paid to the seller on release and refunded with the item.
+	DeliveryFeeAtCheckout DeliveryFeeMode = "checkout"
+	// DeliveryFeeOnCollection: the buyer pays the driver or park when
+	// collecting. No delivery money passes through Scrowpoint.
+	DeliveryFeeOnCollection DeliveryFeeMode = "on_collection"
+)
+
+// MaxDeliveryFee caps the delivery fee a seller can set, in naira.
+const MaxDeliveryFee = 100000.0
+
+// ParkDelivery is what the seller records when sending through a motor park.
+// The driver's phone is shown only to the buyer and seller of the order.
+type ParkDelivery struct {
+	DepartPark  string `json:"departPark"`
+	ArrivalPark string `json:"arrivalPark"`
+	DriverName  string `json:"driverName"`
+	DriverPhone string `json:"driverPhone"`
+}
 
 type EscrowState string
 
@@ -307,11 +340,75 @@ type Listing struct {
 	LocationState     string            `json:"locationState,omitempty" db:"location_state"`
 	Status            ListingStatus     `json:"status" db:"status"`
 	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
-	Media             []ListingMedia    `json:"media,omitempty" db:"-"`
-	Seller            *PublicSeller     `json:"seller,omitempty" db:"-"`
-	CreatedAt         time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt         time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt         *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	// Delivery (see context_docs/16_delivery_methods.md). DeliveryMethods are
+	// the methods the seller accepts; empty means only FulfillmentMethod.
+	// The fees apply when DeliveryFeeMode is "checkout": one within the
+	// seller's state and one to other states.
+	DeliveryMethods       []FulfillmentMethod `json:"deliveryMethods,omitempty" db:"-"`
+	DeliveryFeeMode       DeliveryFeeMode     `json:"deliveryFeeMode,omitempty" db:"-"`
+	DeliveryFeeSameState  float64             `json:"deliveryFeeSameState,omitempty" db:"-"`
+	DeliveryFeeOtherState float64             `json:"deliveryFeeOtherState,omitempty" db:"-"`
+	Media                 []ListingMedia      `json:"media,omitempty" db:"-"`
+	Seller                *PublicSeller       `json:"seller,omitempty" db:"-"`
+	CreatedAt             time.Time           `json:"createdAt" db:"created_at"`
+	UpdatedAt             time.Time           `json:"updatedAt" db:"updated_at"`
+	DeletedAt             *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// Methods returns the delivery methods the listing accepts.
+func (l Listing) Methods() []FulfillmentMethod {
+	if len(l.DeliveryMethods) > 0 {
+		return l.DeliveryMethods
+	}
+	if l.FulfillmentMethod != "" {
+		return []FulfillmentMethod{l.FulfillmentMethod}
+	}
+	return []FulfillmentMethod{FulfillmentShipping}
+}
+
+// Accepts reports whether the listing accepts delivery method m.
+func (l Listing) Accepts(m FulfillmentMethod) bool {
+	for _, have := range l.Methods() {
+		if have == m {
+			return true
+		}
+	}
+	return false
+}
+
+// NeedsBuyerState reports whether the delivery fee for method m depends on
+// the buyer's state.
+func (l Listing) NeedsBuyerState(m FulfillmentMethod) bool {
+	return m != FulfillmentLocalHandoff && l.DeliveryFeeMode == DeliveryFeeAtCheckout &&
+		l.DeliveryFeeSameState != l.DeliveryFeeOtherState
+}
+
+// DeliveryFeeFor is the delivery fee the buyer pays at checkout for method m
+// to buyerState: nothing in person or when paid on collection.
+func (l Listing) DeliveryFeeFor(m FulfillmentMethod, buyerState string) float64 {
+	if m == FulfillmentLocalHandoff || l.DeliveryFeeMode != DeliveryFeeAtCheckout {
+		return 0
+	}
+	if SameState(buyerState, l.LocationState) {
+		return l.DeliveryFeeSameState
+	}
+	return l.DeliveryFeeOtherState
+}
+
+// SameState compares two Nigerian state names, ignoring case and a trailing
+// "State" ("Lagos State" and "lagos" match; "FCT" and "Abuja" too).
+func SameState(a, b string) bool {
+	norm := func(s string) string {
+		s = strings.ToLower(strings.TrimSpace(s))
+		s = strings.TrimSpace(strings.TrimSuffix(s, "state"))
+		switch s {
+		case "fct", "abuja", "federal capital territory", "fct abuja", "abuja fct":
+			return "fct"
+		}
+		return s
+	}
+	na, nb := norm(a), norm(b)
+	return na != "" && na == nb
 }
 
 // PublicCopy returns the listing as anyone may see it: without the full IMEI.
@@ -374,6 +471,13 @@ type Order struct {
 	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
 	EscrowState       EscrowState       `json:"escrowState" db:"escrow_state"`
 	ItemPrice         float64           `json:"itemPrice" db:"item_price"`
+	// DeliveryFee is the seller's delivery fee paid at checkout. It is held in
+	// escrow with the item price: paid to the seller on release, refunded to
+	// the buyer with the item. Zero when delivery is paid on collection or in
+	// person. DeliveryState is the buyer's state it was priced for.
+	DeliveryFee     float64         `json:"deliveryFee,omitempty" db:"-"`
+	DeliveryFeeMode DeliveryFeeMode `json:"deliveryFeeMode,omitempty" db:"-"`
+	DeliveryState   string          `json:"deliveryState,omitempty" db:"-"`
 	// PlatformFee is the escrow fee the buyer pays: FeeBeforeDiscount less
 	// FeeDiscount and FeeCreditUsed.
 	PlatformFee float64 `json:"platformFee" db:"platform_fee"`
@@ -404,7 +508,9 @@ type Order struct {
 	ShippedAt        *time.Time `json:"shippedAt,omitempty" db:"shipped_at"`
 	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty" db:"-"`
 	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty" db:"shipped_imei_last4"`
-	CompletedAt      *time.Time `json:"completedAt,omitempty" db:"completed_at"`
+	// Park is set when the order went through a motor park.
+	Park        *ParkDelivery `json:"park,omitempty" db:"-"`
+	CompletedAt *time.Time    `json:"completedAt,omitempty" db:"completed_at"`
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
@@ -415,11 +521,16 @@ type Order struct {
 	Listing      *Listing   `json:"listing,omitempty" db:"-"`
 	Buyer        *User      `json:"buyer,omitempty" db:"-"`
 	// BuyerName is the buyer's first name, which is all the seller is shown.
-	BuyerName    string     `json:"buyerName,omitempty" db:"-"`
-	CreatedAt    time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt    time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt    *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	BuyerName string     `json:"buyerName,omitempty" db:"-"`
+	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
+
+// SellerAmount is what escrow holds for the seller: the item price plus the
+// delivery fee paid at checkout. It is paid on release and refunded with the
+// item.
+func (o Order) SellerAmount() float64 { return roundToCent(o.ItemPrice + o.DeliveryFee) }
 
 type Payment struct {
 	ID                 uuid.UUID     `json:"id" db:"id"`
@@ -446,17 +557,17 @@ type Refund struct {
 	IncludesFee bool         `json:"includesFee" db:"includes_fee"`
 	Status      RefundStatus `json:"status" db:"status"`
 	// TransactionReference is the Paystack charge being refunded.
-	TransactionReference string     `json:"transactionReference,omitempty" db:"transaction_reference"`
+	TransactionReference string `json:"transactionReference,omitempty" db:"transaction_reference"`
 	// Reference is our reference for the current attempt, sent to Paystack.
 	// Paystack accepts a refund reference once, so resending it never refunds
 	// twice.
-	Reference       string `json:"reference,omitempty" db:"reference"`
-	GatewayRefundID string `json:"gatewayRefundId,omitempty" db:"gateway_refund_id"`
-	FailureReason        string     `json:"failureReason,omitempty" db:"failure_reason"`
-	Attempts             int        `json:"attempts" db:"attempts"`
-	ProcessedAt          *time.Time `json:"processedAt,omitempty" db:"processed_at"`
-	CreatedAt            time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt            time.Time  `json:"updatedAt" db:"updated_at"`
+	Reference       string     `json:"reference,omitempty" db:"reference"`
+	GatewayRefundID string     `json:"gatewayRefundId,omitempty" db:"gateway_refund_id"`
+	FailureReason   string     `json:"failureReason,omitempty" db:"failure_reason"`
+	Attempts        int        `json:"attempts" db:"attempts"`
+	ProcessedAt     *time.Time `json:"processedAt,omitempty" db:"processed_at"`
+	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
 }
 
 type EscrowTransaction struct {
@@ -713,8 +824,13 @@ type SupportMessage struct {
 }
 
 type EscrowQuote struct {
-	ItemPrice   float64 `json:"itemPrice"`
-	FeeTierRate float64 `json:"feeTierRate"`
+	ItemPrice float64 `json:"itemPrice"`
+	// DeliveryFee is paid at checkout and held in escrow (0 when paid on
+	// collection or in person). The escrow fee is on the item price only.
+	DeliveryFee       float64           `json:"deliveryFee"`
+	DeliveryFeeMode   DeliveryFeeMode   `json:"deliveryFeeMode,omitempty"`
+	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod,omitempty"`
+	FeeTierRate       float64           `json:"feeTierRate"`
 	// PlatformFee is what the buyer pays after any discount and credit.
 	PlatformFee float64 `json:"platformFee"`
 	GatewayFee  float64 `json:"gatewayFee"`
@@ -795,8 +911,8 @@ func PaystackFee(amount float64, currency string) float64 {
 // WithPaymentFee sets a quote's payment processing fee (GatewayFee) for its
 // item price and escrow fee, and its total.
 func WithPaymentFee(q EscrowQuote) EscrowQuote {
-	q.GatewayFee = PaystackFee(roundToCent(q.ItemPrice+q.PlatformFee), q.Currency)
-	q.TotalDue = roundToCent(q.ItemPrice + q.PlatformFee + q.GatewayFee)
+	q.GatewayFee = PaystackFee(roundToCent(q.ItemPrice+q.DeliveryFee+q.PlatformFee), q.Currency)
+	q.TotalDue = roundToCent(q.ItemPrice + q.DeliveryFee + q.PlatformFee + q.GatewayFee)
 	return q
 }
 

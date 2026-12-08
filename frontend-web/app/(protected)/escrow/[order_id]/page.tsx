@@ -32,7 +32,7 @@ import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { DeviceCheckPanel } from "@/components/escrow/DeviceCheckPanel";
 import { useAuth } from "@/components/providers/AuthContext";
 import { paymentsApi } from "@/lib/api";
-import { ordersApi, type BackendOrderDTO } from "@/lib/api";
+import { ordersApi, type BackendOrderDTO, type DeliveryMethod, type ParkDeliveryDTO } from "@/lib/api";
 
 /**
  * Screen 7: The Active Escrow Room & P2P Ledger (Phase 3 §1, §2, §3)
@@ -69,6 +69,8 @@ export default function EscrowRoomPage({
   const [actionError, setActionError] = useState<string | null>(null);
   const [liveWaybill, setLiveWaybill] = useState<string>("");
   const [liveCourier, setLiveCourier] = useState<string>("");
+  const [livePark, setLivePark] = useState<ParkDeliveryDTO | null>(null);
+  const deliveryMethod: DeliveryMethod = order?.fulfillmentMethod ?? "shipping";
   const { userId } = useAuth();
   const sellerId = order?.listing?.sellerId ?? order?.seller_id ?? null;
   // Only the listing's seller ships; everyone else sees the buyer's desk.
@@ -79,6 +81,7 @@ export default function EscrowRoomPage({
     // A loaded order shows only its own tracking (none until it ships).
     setLiveWaybill(next.trackingNumber || next.tracking_number || "");
     setLiveCourier(next.trackingCarrier || next.courier_name || "");
+    setLivePark(next.park ?? null);
     setCurrentState(escrowStateOf(next.escrowState || next.status || ""));
   };
 
@@ -287,6 +290,7 @@ export default function EscrowRoomPage({
     feeDiscountKind: order?.feeDiscountKind,
     feeCreditUsed: order?.feeCreditUsed,
     logisticsFee: order?.gatewayFee ?? 0,
+    deliveryFee: order?.deliveryFee ?? 0,
     totalDeposit: order?.totalAmount ?? 0,
     buyerName: order?.buyerName || "Buyer",
     sellerName: listing?.seller?.displayName || "Seller",
@@ -342,13 +346,53 @@ export default function EscrowRoomPage({
     setCurrentState("disputed");
   };
 
-  const handleShipped = (shipment: { carrier: string; trackingNumber: string }) => {
+  const handleShipped = (shipment: { carrier: string; trackingNumber: string; park?: ParkDeliveryDTO }) => {
     setLiveCourier(shipment.carrier);
     setLiveWaybill(shipment.trackingNumber);
+    setLivePark(shipment.park ?? null);
     setCurrentState("in_transit");
   };
 
-  const shipmentDetails = liveWaybill ? (
+  const payOnCollection = order?.deliveryFeeMode === "on_collection";
+  const shipmentDetails = livePark ? (
+    <div className="border border-ink-faint bg-paper p-3 space-y-1.5 rounded-card">
+      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+        <Truck className="h-4 w-4 text-ink" />
+        <span>Sent through a park</span>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 font-secondary text-xs text-ink/75">
+        <dt>From</dt>
+        <dd className="font-bold text-ink">{livePark.departPark}</dd>
+        <dt>Collect at</dt>
+        <dd className="font-bold text-ink">{livePark.arrivalPark}</dd>
+        <dt>Driver</dt>
+        <dd className="font-bold text-ink">{livePark.driverName}</dd>
+        <dt>Driver&apos;s phone</dt>
+        <dd>
+          <a href={`tel:${livePark.driverPhone}`} className="font-mono font-bold text-ink underline underline-offset-2">
+            {livePark.driverPhone}
+          </a>
+        </dd>
+        {liveWaybill && (
+          <>
+            <dt>Waybill</dt>
+            <dd className="font-mono font-bold text-ink break-all">{liveWaybill}</dd>
+          </>
+        )}
+      </dl>
+      {payOnCollection && !isSeller && (
+        <p className="font-secondary text-meta text-ink/65">Pay the driver or park for delivery when you collect it.</p>
+      )}
+    </div>
+  ) : deliveryMethod === "local_handoff" && currentState !== "funds_held" && currentState !== "pending_payment" ? (
+    <div className="border border-ink-faint bg-paper p-3 space-y-1 rounded-card">
+      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+        <Truck className="h-4 w-4 text-ink" />
+        <span>The seller says they&apos;ve handed it over in person</span>
+      </div>
+      <p className="font-secondary text-xs text-ink/75">Only confirm below if you&apos;re holding the phone.</p>
+    </div>
+  ) : liveWaybill ? (
     <div className="border border-ink-faint bg-paper p-3 space-y-1 rounded-card">
       <div className="flex items-center gap-2 text-xs font-bold text-ink">
         <Truck className="h-4 w-4 text-ink" />
@@ -463,6 +507,7 @@ export default function EscrowRoomPage({
                   {currentState === "funds_held" ? (
                     <ShipOrderForm
                       orderId={orderId}
+                      method={deliveryMethod}
                       listingImeiLast4={listing?.imeiLast4}
                       onShipped={handleShipped}
                     />
@@ -672,9 +717,11 @@ export default function EscrowRoomPage({
                       <span>Waiting for the seller to ship</span>
                     </div>
                     <p className="font-secondary text-xs text-ink/75 leading-relaxed">
-                      Your payment is held safely in escrow. You&apos;ll see the
-                      courier and tracking number here, and by email, as soon as
-                      the seller ships.
+                      {deliveryMethod === "park"
+                        ? "Your payment is held safely in escrow. You'll see the arrival park and the driver's name and phone number here, and by email, as soon as the seller sends it."
+                        : deliveryMethod === "local_handoff"
+                        ? "Your payment is held safely in escrow. Arrange where to meet in the trade chat, and only confirm you have it once you're holding the phone."
+                        : "Your payment is held safely in escrow. You'll see the courier and tracking number here, and by email, as soon as the seller ships."}
                     </p>
                   </div>
                 ) : currentState === "in_transit" ? (
@@ -688,7 +735,15 @@ export default function EscrowRoomPage({
                         className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
                       >
                         <CheckCircle2 className="h-4 w-4 text-trust" />
-                        <span>{busy ? "Saving…" : "I've Received It"}</span>
+                        <span>
+                          {busy
+                            ? "Saving…"
+                            : deliveryMethod === "park"
+                            ? "I've Collected It"
+                            : deliveryMethod === "local_handoff"
+                            ? "I Have It"
+                            : "I've Received It"}
+                        </span>
                       </button>
                       <p className="font-secondary text-meta text-ink/65 text-center mt-2">
                         Starts your 48 hours to check it. Your money stays

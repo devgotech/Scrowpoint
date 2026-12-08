@@ -42,6 +42,85 @@ type DraftListingInput struct {
 	IMEI          string `json:"imei,omitempty"`
 	LocationCity  string `json:"locationCity,omitempty"`
 	LocationState string `json:"locationState,omitempty"`
+	// Delivery: the methods the seller accepts, how the buyer pays for
+	// delivery, and the fees (naira) when paid at checkout. Nil or empty
+	// leaves each unchanged.
+	DeliveryMethods       []db.FulfillmentMethod `json:"deliveryMethods,omitempty"`
+	DeliveryFeeMode       db.DeliveryFeeMode     `json:"deliveryFeeMode,omitempty"`
+	DeliveryFeeSameState  *float64               `json:"deliveryFeeSameState,omitempty"`
+	DeliveryFeeOtherState *float64               `json:"deliveryFeeOtherState,omitempty"`
+}
+
+// applyDelivery copies the delivery settings in `in` onto listing, checking
+// each. The caller holds s.Mu.
+func applyDelivery(listing *db.Listing, in DraftListingInput) error {
+	if in.DeliveryMethods != nil {
+		seen := map[db.FulfillmentMethod]bool{}
+		var methods []db.FulfillmentMethod
+		for _, m := range in.DeliveryMethods {
+			if !db.ValidFulfillment(m) {
+				return errors.New("delivery methods are courier, park delivery and meeting in person")
+			}
+			if !seen[m] {
+				seen[m] = true
+				methods = append(methods, m)
+			}
+		}
+		if len(methods) == 0 {
+			return errors.New("choose at least one way to deliver the phone")
+		}
+		listing.DeliveryMethods = methods
+		listing.FulfillmentMethod = methods[0]
+	}
+	if in.DeliveryFeeMode != "" {
+		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection {
+			return errors.New("choose whether the buyer pays for delivery at checkout or on collection")
+		}
+		listing.DeliveryFeeMode = in.DeliveryFeeMode
+	}
+	for _, f := range []struct {
+		in  *float64
+		out *float64
+	}{{in.DeliveryFeeSameState, &listing.DeliveryFeeSameState}, {in.DeliveryFeeOtherState, &listing.DeliveryFeeOtherState}} {
+		if f.in == nil {
+			continue
+		}
+		if *f.in < 0 || *f.in > db.MaxDeliveryFee {
+			return fmt.Errorf("a delivery fee must be between ₦0 and ₦%s", formatNaira(db.MaxDeliveryFee))
+		}
+		*f.out = db.RoundToKobo(*f.in)
+	}
+	return nil
+}
+
+// checkDeliveryReady is what a listing needs about delivery before it can go
+// live: at least one method, and how delivery is paid unless the only method
+// is meeting in person.
+func checkDeliveryReady(listing *db.Listing) error {
+	methods := listing.Methods()
+	if len(methods) == 1 && methods[0] == db.FulfillmentLocalHandoff {
+		return nil
+	}
+	if listing.DeliveryFeeMode == "" {
+		return errors.New("choose whether the buyer pays for delivery at checkout or when collecting it")
+	}
+	if listing.NeedsBuyerState(db.FulfillmentShipping) && listing.LocationState == "" {
+		return errors.New("add the state the phone ships from, so buyers get the right delivery fee")
+	}
+	return nil
+}
+
+// formatNaira writes a whole naira amount with thousands separators.
+func formatNaira(v float64) string {
+	n := fmt.Sprintf("%.0f", v)
+	var out []byte
+	for i := range n {
+		if i > 0 && (len(n)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, n[i])
+	}
+	return string(out)
 }
 
 // MaxListingPhotos caps the photos on one listing.
@@ -210,6 +289,9 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
+	}
+	if err := applyDelivery(draft, in); err != nil {
+		return nil, err
 	}
 
 	storage := draft.Storage
@@ -387,6 +469,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	if seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
 	}
+	if err := checkDeliveryReady(draft); err != nil {
+		return nil, err
+	}
 
 	if draft.SKU == "" || strings.HasPrefix(draft.SKU, "--") {
 		draft.SKU = db.GenerateSKU(draft.Category, draft.Brand, draft.Model, "STD", draft.Condition)
@@ -528,6 +613,18 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	if in.Description != "" {
 		listing.Description = in.Description
 	}
+	// Delivery changes apply to new orders; an order keeps the fee it was
+	// priced at.
+	updated := *listing
+	if err := applyDelivery(&updated, in); err != nil {
+		return nil, err
+	}
+	if err := checkDeliveryReady(&updated); err != nil && listing.Status == db.ListingLive && in.DeliveryMethods != nil {
+		return nil, err
+	}
+	listing.DeliveryMethods, listing.FulfillmentMethod = updated.DeliveryMethods, updated.FulfillmentMethod
+	listing.DeliveryFeeMode = updated.DeliveryFeeMode
+	listing.DeliveryFeeSameState, listing.DeliveryFeeOtherState = updated.DeliveryFeeSameState, updated.DeliveryFeeOtherState
 	listing.UpdatedAt = time.Now()
 
 	listingCopy := *listing

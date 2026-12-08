@@ -6,6 +6,7 @@ import { Heart, Lock, MapPin, ShieldCheck, Smartphone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
+import type { DeliveryFeeMode, DeliveryMethod } from "@/lib/api";
 
 /**
  * GadgetListingCard Component for Scrowpoint.
@@ -46,6 +47,19 @@ export interface GadgetListingData {
   /** The seller's own notes. Empty for a real listing without notes; undefined for sample listings. */
   description?: string;
   isSaved?: boolean;
+  /** How it can be delivered and what delivery costs (real listings only). */
+  delivery?: GadgetDelivery;
+}
+
+export interface GadgetDelivery {
+  methods: DeliveryMethod[];
+  /** Unset on older listings: delivery is arranged with the seller. */
+  feeMode?: DeliveryFeeMode;
+  /** Integer kobo, when the fee is paid at checkout. */
+  feeSameStateKobo: number;
+  feeOtherStateKobo: number;
+  /** The state the seller ships from. */
+  fromState?: string;
 }
 
 export interface GadgetListingCardProps {

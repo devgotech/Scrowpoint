@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -249,6 +250,30 @@ func (s *EscrowService) TransitionToInTransit(
 		return nil, &ShipmentProofError{fmt.Sprintf("the last 4 digits (%s) don't match the IMEI or serial on your listing, which ends %s; check you're packing the right device", last4, want)}
 	}
 
+	// What else is needed depends on how it's being delivered.
+	var park *db.ParkDelivery
+	switch order.FulfillmentMethod {
+	case db.FulfillmentPark:
+		park, err = proof.Park.clean()
+		if err != nil {
+			return nil, &ShipmentProofError{err.Error()}
+		}
+		if carrier == "" {
+			carrier = "Park delivery"
+		}
+	case db.FulfillmentLocalHandoff:
+		if carrier == "" {
+			carrier = "Handed over in person"
+		}
+	default:
+		if carrier == "" {
+			return nil, &ShipmentProofError{"carrier is required"}
+		}
+		if trackingNumber == "" {
+			return nil, &ShipmentProofError{"trackingNumber is required"}
+		}
+	}
+
 	s.orderService.Mu.Lock()
 	storedOrder, exists := s.orderService.OrdersByID[orderID]
 	if !exists || storedOrder.DeletedAt != nil {
@@ -266,6 +291,7 @@ func (s *EscrowService) TransitionToInTransit(
 	storedOrder.ShippedAt = &now
 	storedOrder.PackingPhotoKeys = photos
 	storedOrder.ShippedIMEILast4 = last4
+	storedOrder.Park = park
 	storedOrder.UpdatedAt = now
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
@@ -275,10 +301,83 @@ func (s *EscrowService) TransitionToInTransit(
 }
 
 // ShipmentProof is what the seller records when shipping: photos of the
-// packed device and the last 4 digits of its IMEI or serial.
+// packed device and the last 4 digits of its IMEI or serial, and for park
+// delivery the parks and the driver.
 type ShipmentProof struct {
 	PackingPhotoKeys []string
 	IMEILast4        string
+	Park             *ParkDetails
+}
+
+// ParkDetails is the seller's park delivery details as sent.
+type ParkDetails struct {
+	DepartPark  string `json:"departPark"`
+	ArrivalPark string `json:"arrivalPark"`
+	DriverName  string `json:"driverName"`
+	DriverPhone string `json:"driverPhone"`
+}
+
+// clean checks park details and returns them tidied, with the driver's phone
+// written as 0XXXXXXXXXX.
+func (p *ParkDetails) clean() (*db.ParkDelivery, error) {
+	if p == nil {
+		return nil, errors.New("add the departure park, arrival park, and the driver's name and phone number")
+	}
+	field := func(v, what string) (string, error) {
+		v = strings.Join(strings.Fields(v), " ")
+		if v == "" {
+			return "", fmt.Errorf("add the %s", what)
+		}
+		if len([]rune(v)) > 80 {
+			return "", fmt.Errorf("the %s is too long", what)
+		}
+		for _, c := range v {
+			if !unicode.IsPrint(c) {
+				return "", fmt.Errorf("the %s contains characters we can't use", what)
+			}
+		}
+		return v, nil
+	}
+	out := &db.ParkDelivery{}
+	var err error
+	if out.DepartPark, err = field(p.DepartPark, "departure park"); err != nil {
+		return nil, err
+	}
+	if out.ArrivalPark, err = field(p.ArrivalPark, "arrival park"); err != nil {
+		return nil, err
+	}
+	if out.DriverName, err = field(p.DriverName, "driver's name"); err != nil {
+		return nil, err
+	}
+	phone, ok := NigerianMobile(p.DriverPhone)
+	if !ok {
+		return nil, errors.New("enter the driver's phone number, like 08031234567")
+	}
+	out.DriverPhone = phone
+	return out, nil
+}
+
+// NigerianMobile writes a Nigerian mobile number as 0XXXXXXXXXX, accepting
+// +234 and 234 forms, spaces and dashes. ok is false for anything else.
+func NigerianMobile(v string) (string, bool) {
+	var digits []rune
+	for i, c := range strings.TrimSpace(v) {
+		switch {
+		case c >= '0' && c <= '9':
+			digits = append(digits, c)
+		case c == '+' && i == 0, c == ' ', c == '-', c == '(', c == ')':
+		default:
+			return "", false
+		}
+	}
+	n := string(digits)
+	if strings.HasPrefix(n, "234") && len(n) == 13 {
+		n = "0" + n[3:]
+	}
+	if len(n) != 11 || n[0] != '0' || !strings.ContainsRune("789", rune(n[1])) {
+		return "", false
+	}
+	return n, true
 }
 
 // ShipmentProofError is a problem with the seller's shipping proof; the
@@ -363,14 +462,14 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	previousState := order.EscrowState
 	order.EscrowState = targetState
 	// Claimed with the state, so the payout sweep pays it exactly once.
-	order.SellerPayoutAmount = order.ItemPrice
+	order.SellerPayoutAmount = order.SellerAmount()
 	var sellerID uuid.UUID
 	if order.Listing != nil {
 		sellerID = order.Listing.SellerID
 	} else if listing, ok := s.orderService.listingService.lookup(order.ListingID); ok {
 		sellerID = listing.SellerID
 	}
-	amount, currency := order.ItemPrice, order.Currency
+	amount, currency := order.SellerAmount(), order.Currency
 	s.orderService.Mu.Unlock()
 
 	relRef := fmt.Sprintf("REL-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
@@ -406,13 +505,14 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	return &orderCopy, nil
 }
 
-// RefundBuyer refunds the item price (the escrow fee is kept).
+// RefundBuyer refunds the item price and any delivery fee paid at checkout
+// (the escrow fee is kept).
 func (s *EscrowService) RefundBuyer(ctx context.Context, orderID uuid.UUID, notes string) (*db.Order, error) {
 	return s.RefundBuyerWithFee(ctx, orderID, false, notes)
 }
 
 // RefundBuyerWithFee ends escrow in the buyer's favour. The buyer is owed the
-// item price, or everything they paid when includeFee is set (for example a
+// item price and delivery fee, or everything they paid when includeFee is set (for example a
 // seller who never shipped). The payment sweep sends it back through Paystack.
 // The state is claimed before the ledger is written, so two refunds at once
 // can't both go through.
@@ -428,14 +528,14 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 		return nil, err
 	}
 	previousState := order.EscrowState
-	refund := order.ItemPrice
+	refund := order.SellerAmount()
 	if includeFee {
 		refund = order.TotalAmount
 	}
 	order.EscrowState = db.EscrowStateRefunded
 	order.BuyerRefundAmount = db.RoundToKobo(refund)
 	order.RefundIncludesFee = includeFee
-	itemPrice, currency, buyerID := order.ItemPrice, order.Currency, order.BuyerID
+	itemPrice, currency, buyerID := order.SellerAmount(), order.Currency, order.BuyerID
 	s.orderService.Mu.Unlock()
 
 	feeNote := "platform fee non-refundable"
@@ -443,7 +543,7 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 		feeNote = "escrow fee refunded too"
 	}
 	refRef := fmt.Sprintf("REF-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
-	// The ledger tracks escrow: the item price leaves it. A refunded fee comes
+	// The ledger tracks escrow: the item price and delivery fee leave it. A refunded fee comes
 	// out of Scrowpoint's fee income, not escrow.
 	_, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxRefund, itemPrice, currency, nil, &buyerID, refRef,
 		fmt.Sprintf("Refund to buyer. Amount: %.2f %s (%s). %s", refund, currency, feeNote, notes))
@@ -467,8 +567,10 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 }
 
 // SplitFunds ends a dispute with half the item price to each side: the buyer
-// is refunded half (plus everything else they paid when includeFee is set)
-// and the seller is paid the rest. The order ends released_manual.
+// is refunded half (plus the escrow and processing fees when includeFee is
+// set) and the seller is paid the rest. The phone was delivered, so the
+// seller also keeps any delivery fee paid at checkout. The order ends
+// released_manual.
 func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
@@ -482,10 +584,10 @@ func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, inclu
 	}
 	previousState := order.EscrowState
 	buyerHalf := db.RoundToKobo(order.ItemPrice / 2)
-	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf)
+	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf + order.DeliveryFee)
 	refund := buyerHalf
 	if includeFee {
-		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.ItemPrice)
+		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.SellerAmount())
 	}
 	order.EscrowState = db.EscrowStateReleasedManual
 	order.BuyerRefundAmount = refund
@@ -513,7 +615,7 @@ func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, inclu
 		return undo(err)
 	}
 	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxSplit, sellerHalf, currency, nil, &sellerID,
-		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half paid to seller. "+notes); err != nil {
+		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half paid to seller (with any delivery fee). "+notes); err != nil {
 		return undo(err)
 	}
 
