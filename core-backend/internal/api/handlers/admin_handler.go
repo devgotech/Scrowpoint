@@ -130,6 +130,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			"id":           item.ID,
 			"disputeId":    item.DisputeID,
 			"submittedBy":  item.SubmittedBy,
+			"party":        h.disputeService.EvidenceParty(dispute.OrderID, item.SubmittedBy),
 			"evidenceType": item.EvidenceType,
 			"mediaUrl":     item.MediaURL,
 			"downloadUrl":  downloadURL,
@@ -145,6 +146,12 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 		"evidence":            evidence,
 		"sellerResponseNotes": dispute.SellerResponseNotes,
 		"mediatorNotes":       dispute.MediatorNotes,
+		"buyerNotes":          dispute.BuyerNotes,
+	}
+	// The case: the gadget, the money held, the two sides, deadlines, the
+	// dispute timeline and the trade chat.
+	if c, err := h.disputeService.Case(r.Context(), disputeID, actorID); err == nil {
+		response["case"] = c
 	}
 	// The device check: IMEI/serial at listing, at packing and on the
 	// returned device, with the photos taken at each step.

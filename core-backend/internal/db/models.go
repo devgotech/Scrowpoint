@@ -606,6 +606,7 @@ type Dispute struct {
 	ReturnPhotoKeys     []string          `json:"returnPhotoKeys,omitempty" db:"-"`
 	ReturnCheck         *ReturnCheck      `json:"returnCheck,omitempty" db:"-"`
 	MediatorNotes       string            `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	BuyerNotes          string            `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
 	SellerResponseNotes string            `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	Evidence            []DisputeEvidence `json:"evidence,omitempty" db:"-"`
 	CreatedAt           time.Time         `json:"createdAt" db:"created_at"`
