@@ -126,7 +126,7 @@ func orderHoldsPurchase(o db.Order, now time.Time) bool {
 		return false
 	}
 	switch o.EscrowState {
-	case db.EscrowStateRefunded:
+	case db.EscrowStateRefunded, db.EscrowStateCancelled:
 		return false
 	case db.EscrowStateCreated, db.EscrowStatePendingPayment:
 		return now.Sub(o.CreatedAt) < UnpaidCheckoutHold
@@ -362,6 +362,8 @@ func (r *RewardService) returnHeldCredit(orders map[uuid.UUID]db.Order, now time
 				reason = "The order no longer exists"
 			case o.EscrowState == db.EscrowStateRefunded:
 				reason = "The order was refunded"
+			case o.EscrowState == db.EscrowStateCancelled:
+				reason = "The order was cancelled before it was paid"
 			case OrderCheckoutExpired(o, now):
 				reason = "The checkout wasn't paid within 24 hours"
 			default:

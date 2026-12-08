@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowRight, Clock, CreditCard, Lock, RotateCcw, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, Ban, Clock, CreditCard, Lock, RotateCcw, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -22,7 +22,7 @@ export interface SellerOrderRecord {
   /** Shown under the buyer's name when known. */
   buyerCity?: string;
   amountNaira: number;
-  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "INSPECTION" | "SETTLED" | "DISPUTED" | "REFUNDED";
+  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "INSPECTION" | "SETTLED" | "DISPUTED" | "REFUNDED" | "CANCELLED";
   timeRemaining?: string;
   trackingNumber?: string;
   createdAt: string;
@@ -109,6 +109,13 @@ export function RecentOrdersTable({
           <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-surface-muted text-ink/70 border border-ink-faint px-2 py-0.5 uppercase tracking-wider rounded-card">
             <CreditCard className="h-3 w-3 text-ink/50" />
             <span>AWAITING PAYMENT</span>
+          </span>
+        );
+      case "CANCELLED":
+        return (
+          <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-surface-muted text-ink/60 border border-ink-faint px-2 py-0.5 uppercase tracking-wider rounded-card">
+            <Ban className="h-3 w-3 text-ink/45" />
+            <span>CANCELLED</span>
           </span>
         );
       case "REFUNDED":

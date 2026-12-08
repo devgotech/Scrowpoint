@@ -24,6 +24,7 @@ const STATE_LABELS: Record<string, string> = {
   disputed: "In dispute",
   refunded: "Refunded",
   released_manual: "Released",
+  cancelled: "Cancelled",
 };
 
 function formatNaira(amount: number, currency = "NGN") {

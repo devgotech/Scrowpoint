@@ -24,6 +24,8 @@ type fakePaystackCheckout struct {
 	amount   float64
 	callback string
 	verifies int
+	// down makes verify fail with a server error, as when Paystack is out.
+	down bool
 }
 
 func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
@@ -46,7 +48,13 @@ func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
 			f.verifies++
 			status := f.status[ref]
 			amount := f.amount
+			down := f.down
 			f.mu.Unlock()
+			if down {
+				w.WriteHeader(http.StatusBadGateway)
+				_, _ = fmt.Fprint(w, `{"status":false,"message":"upstream error"}`)
+				return
+			}
 			if status == "" {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = fmt.Fprint(w, `{"status":false,"message":"Transaction reference not found"}`)

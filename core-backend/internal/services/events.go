@@ -21,6 +21,7 @@ const (
 	EventOrderInspectionEnding EventKind = "order_inspection_ending" // 12 hours or less of inspection left
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
+	EventOrderCancelled        EventKind = "order_cancelled"         // an unpaid order was cancelled; its listing is on sale again
 	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
 	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
 	EventPayoutFailed          EventKind = "payout_failed"           // the bank didn't accept an order's payout

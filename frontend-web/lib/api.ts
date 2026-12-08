@@ -532,10 +532,10 @@ export interface BackendOrderDTO {
   inspection_expires_at?: string;
   created_at?: string;
   // Fields as the Go API sends them (camelCase).
+  listingId?: string;
   buyerId?: string;
   /** The buyer's first name: all the seller is shown of them. */
   buyerName?: string;
-  createdAt?: string;
   escrowState?: string;
   fulfillmentMethod?: "shipping" | "local_handoff";
   itemPrice?: number;
@@ -553,6 +553,12 @@ export interface BackendOrderDTO {
   deliveredAt?: string;
   inspectionExpiresAt?: string;
   completedAt?: string;
+  createdAt?: string;
+  /** Set when an unpaid order was cancelled: "buyer_cancelled" or "payment_window_expired". */
+  cancelledAt?: string;
+  cancelReason?: "buyer_cancelled" | "payment_window_expired";
+  /** What the buyer is being refunded, e.g. a charge that arrived after cancelling. */
+  buyerRefundAmount?: number;
   /** When the seller marked it shipped, with photos of it packed. */
   shippedAt?: string;
   packingPhotoKeys?: string[];
@@ -697,10 +703,14 @@ export const ordersApi = {
       method: "POST",
     }),
 
-  cancel: (id: string, reason?: string) =>
+  /**
+   * Buyer only: cancel an order that hasn't been paid; its listing goes back
+   * on sale. 409 when Paystack says it was paid after all (the order is then
+   * funded) or it has already ended; 502 when Paystack couldn't be asked.
+   */
+  cancel: (id: string) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
-      body: JSON.stringify({ reason: reason || "Buyer requested cancellation" }),
     }),
 
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
@@ -1309,6 +1319,7 @@ export interface ActivityNotificationDTO {
 
 /** Escrow states where a trade is still open (money held or awaited). */
 export const OPEN_ESCROW_STATES = [
+  "created",
   "pending_payment",
   "funds_held",
   "in_transit",

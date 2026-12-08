@@ -46,7 +46,7 @@ func (h *PaymentHandler) InitializePaystack(w http.ResponseWriter, r *http.Reque
 
 	res, err := h.paymentService.InitializePaystackTransaction(r.Context(), req.OrderID, buyerID)
 	if err != nil {
-		if errors.Is(err, services.ErrCheckoutExpired) {
+		if errors.Is(err, services.ErrCheckoutExpired) || errors.Is(err, services.ErrOrderCancelled) || errors.Is(err, services.ErrOrderAlreadyPaid) {
 			JSONError(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -95,6 +95,35 @@ func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"orderId": order.ID, "status": order.EscrowState})
+}
+
+// CancelOrder is POST /api/orders/{id}/cancel: the buyer cancels an order
+// they haven't paid for, and its listing goes back on sale.
+func (h *PaymentHandler) CancelOrder(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID, rawOrderID string) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	orderID, err := uuid.Parse(rawOrderID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order ID")
+		return
+	}
+	order, err := h.paymentService.CancelUnpaidOrder(r.Context(), orderID, buyerID)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrOrderAlreadyPaid):
+			JSONError(w, http.StatusConflict, "Paystack says this order has been paid, so it can't be cancelled. Your payment is held in escrow.")
+		case errors.Is(err, services.ErrOrderNotCancellable):
+			JSONError(w, http.StatusConflict, "This order has been paid or has already ended, so it can't be cancelled.")
+		case strings.Contains(err.Error(), "not found"), strings.HasPrefix(err.Error(), "forbidden"):
+			JSONError(w, http.StatusNotFound, "Order not found")
+		default:
+			JSONError(w, http.StatusBadGateway, "We couldn't check with Paystack whether this order was paid, so it wasn't cancelled. Try again in a minute.")
+		}
+		return
+	}
+	JSONSuccess(w, http.StatusOK, order)
 }
 
 func (h *PaymentHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request) {

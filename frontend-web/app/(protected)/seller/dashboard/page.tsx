@@ -202,6 +202,7 @@ const STATUS_OF: Record<string, SellerOrderRecord["status"]> = {
   completed: "SETTLED",
   released_manual: "SETTLED",
   refunded: "REFUNDED",
+  cancelled: "CANCELLED",
 };
 
 /** One of the seller's orders as a row of the orders table. */

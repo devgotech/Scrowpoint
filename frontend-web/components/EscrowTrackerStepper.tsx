@@ -38,7 +38,8 @@ export type EscrowState =
   | "completed"
   | "disputed"
   | "refunded"
-  | "released_manual";
+  | "released_manual"
+  | "cancelled";
 
 export interface EscrowStepDetail {
   id: string;
@@ -88,6 +89,7 @@ export function EscrowTrackerStepper({
       released_manual: 4,
       disputed: 3,
       refunded: 4,
+      cancelled: 0,
     };
 
     const currentRank = rankMap[currentState] ?? 1;

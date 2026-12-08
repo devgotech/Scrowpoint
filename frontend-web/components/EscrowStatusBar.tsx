@@ -10,6 +10,7 @@ import {
   Package,
   ShieldAlert,
   ShieldCheck,
+  XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -35,7 +36,8 @@ export type EscrowDisplayState =
   | "FUNDS_HELD"
   | "IN_TRANSIT"
   | "INSPECTION_PERIOD"
-  | "DISPUTED";
+  | "DISPUTED"
+  | "CANCELLED";
 
 export interface EscrowStatusBarProps {
   className?: string;
@@ -131,13 +133,21 @@ export function EscrowStatusBar({
           timerLabel: "Evidence Deadline",
           barAccent: "border-amber-400/80",
         };
+      case "CANCELLED":
+        return {
+          label: "Cancelled Before Payment",
+          variant: "secondary" as const,
+          icon: XCircle,
+          timerLabel: "",
+          barAccent: "border-white/10",
+        };
       case "PENDING_PAYMENT":
       default:
         return {
           label: "Awaiting Buyer Funding",
           variant: "warning" as const,
           icon: Clock,
-          timerLabel: "Payment Reservation",
+          timerLabel: "Pay within",
           barAccent: "border-amber-400/60",
         };
     }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -214,6 +215,85 @@ func (s *OrderService) unpaidOrderFor(buyerID, listingID uuid.UUID, now time.Tim
 		}
 	}
 	return found
+}
+
+// ErrOrderNotCancellable means the order has been paid (or already ended), so
+// it can't be cancelled: a paid order ends through delivery or a dispute.
+var ErrOrderNotCancellable = errors.New("only an unpaid order can be cancelled")
+
+// orderUnpaid reports whether an order is still waiting for payment.
+func orderUnpaid(o db.Order) bool {
+	return o.DeletedAt == nil && (o.EscrowState == db.EscrowStateCreated || o.EscrowState == db.EscrowStatePendingPayment)
+}
+
+// listingHeldByOtherOrderLocked reports whether an order other than orderID still
+// holds the listing. The caller holds s.Mu.
+func (s *OrderService) listingHeldByOtherOrderLocked(listingID, orderID uuid.UUID) bool {
+	for id, o := range s.OrdersByID {
+		if id == orderID || o.ListingID != listingID || o.DeletedAt != nil {
+			continue
+		}
+		switch o.EscrowState {
+		case db.EscrowStateCancelled, db.EscrowStateRefunded, db.EscrowStateCompleted, db.EscrowStateReleasedManual:
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// cancelUnpaid marks an unpaid order cancelled and puts its listing back on
+// sale. PaymentService.cancelIfUnpaidLocked calls it once Paystack has
+// confirmed the order wasn't paid.
+func (s *OrderService) cancelUnpaid(ctx context.Context, orderID uuid.UUID, reason string, now time.Time) (*db.Order, error) {
+	s.Mu.Lock()
+	o, ok := s.OrdersByID[orderID]
+	if !ok || o.DeletedAt != nil {
+		s.Mu.Unlock()
+		return nil, errors.New("order not found")
+	}
+	if !orderUnpaid(*o) {
+		s.Mu.Unlock()
+		return nil, ErrOrderNotCancellable
+	}
+	o.EscrowState = db.EscrowStateCancelled
+	o.CancelledAt = &now
+	o.CancelReason = reason
+	o.UpdatedAt = now
+	cancelled := *o
+	stillHeld := s.listingHeldByOtherOrderLocked(o.ListingID, o.ID)
+	s.Mu.Unlock()
+
+	if !stillHeld {
+		if err := s.listingService.UnlockListing(ctx, cancelled.ListingID); err != nil {
+			log.Printf("[ORDER] unlock listing %s after cancelling order %s: %v", cancelled.ListingID, cancelled.ID, err)
+		}
+	}
+	if listing, ok := s.listingService.lookup(cancelled.ListingID); ok {
+		cancelled.Listing = listing
+	}
+	s.events.emit(orderEvent(EventOrderCancelled, &cancelled))
+	return &cancelled, nil
+}
+
+// recordLateChargeRefund notes on a cancelled order that the buyer is being
+// refunded a charge that arrived after it was cancelled, and returns a copy.
+func (s *OrderService) recordLateChargeRefund(orderID uuid.UUID, amount float64, now time.Time) *db.Order {
+	s.Mu.Lock()
+	o, ok := s.OrdersByID[orderID]
+	if !ok {
+		s.Mu.Unlock()
+		return nil
+	}
+	o.BuyerRefundAmount = amount
+	o.RefundIncludesFee = true
+	o.UpdatedAt = now
+	copied := *o
+	s.Mu.Unlock()
+	if listing, ok := s.listingService.lookup(copied.ListingID); ok {
+		copied.Listing = listing
+	}
+	return &copied
 }
 
 func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in CreateOrderInput) (*db.Order, error) {
