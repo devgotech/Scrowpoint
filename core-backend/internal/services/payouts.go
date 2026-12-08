@@ -214,11 +214,14 @@ func orderSeller(o db.Order) uuid.UUID {
 	return uuid.Nil
 }
 
-// SweepMoney queues payouts and refunds for settled orders, sends what can be
-// sent, and checks on anything Paystack hasn't answered. It reports whether
-// anything changed.
+// SweepMoney cancels checkouts left unpaid for 24 hours, queues payouts and
+// refunds for settled orders, sends what can be sent, and checks on anything
+// Paystack hasn't answered. It reports whether anything changed.
 func (s *PaymentService) SweepMoney(ctx context.Context, now time.Time) bool {
-	changed := s.queueSettlements(now)
+	changed := s.cancelLapsedCheckouts(ctx, now)
+	if s.queueSettlements(now) {
+		changed = true
+	}
 	if s.sendPayouts(ctx, now) {
 		changed = true
 	}

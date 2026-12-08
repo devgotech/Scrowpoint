@@ -34,6 +34,45 @@ func (e OrderPlaced) Build(links Links) (string, Content) {
 	}
 }
 
+// OrderCancelled tells the seller an unpaid order was cancelled and their
+// listing is on sale again, and tells the buyer when their unpaid order lapsed
+// (a buyer who cancels it themselves isn't emailed).
+type OrderCancelled struct {
+	orders
+	UserName string
+	Role     Role
+	Order    Order
+	// Lapsed: nobody paid within 24 hours, so Scrowpoint cancelled it.
+	Lapsed bool
+}
+
+func (OrderCancelled) Name() string { return "order_cancelled" }
+
+func (e OrderCancelled) Build(links Links) (string, Content) {
+	if e.Role == Seller {
+		why := "The buyer cancelled order " + e.Order.ref() + " before paying."
+		if e.Lapsed {
+			why = "The buyer didn't pay for order " + e.Order.ref() + " within 24 hours, so we cancelled it."
+		}
+		return "Order " + e.Order.ref() + " was cancelled: your listing is back on sale", Content{
+			Preheader:  "No payment was made. Buyers can order " + e.Order.itemOr("your gadget") + " again.",
+			Heading:    "Your listing is back on sale",
+			Greeting:   greet(e.UserName),
+			Paragraphs: []string{why + " No money was paid, so there's nothing to ship.", e.Order.itemOr("Your gadget") + " is live on the marketplace again."},
+			Details:    e.Order.details(),
+			Action:     &Action{Label: "Go to my dashboard", URL: links.URL("/seller/dashboard")},
+		}
+	}
+	return "Your unpaid order " + e.Order.ref() + " was cancelled", Content{
+		Preheader:  "We didn't receive a payment within 24 hours. Nothing was charged.",
+		Heading:    "Your unpaid order was cancelled",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"We didn't receive a payment for " + e.Order.itemOr("your order") + " within 24 hours, so we cancelled the order and let the seller sell it again. Nothing was charged.", "If you still want it and it's available, you can start a new order from the listing."},
+		Details:    e.Order.details(),
+		Action:     &Action{Label: "Browse the marketplace", URL: links.URL("/marketplace")},
+	}
+}
+
 // OrderFundsHeld tells the buyer their payment is safely in escrow.
 type OrderFundsHeld struct {
 	orders

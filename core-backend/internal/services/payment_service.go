@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -176,6 +177,12 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 
 	if order.BuyerID != buyerID {
 		return nil, errors.New("forbidden: buyer ID mismatch")
+	}
+	if order.EscrowState == db.EscrowStateCancelled {
+		return nil, ErrOrderCancelled
+	}
+	if !orderUnpaid(*order) {
+		return nil, ErrOrderAlreadyPaid
 	}
 	// Its discount or credit has been released for other orders.
 	if OrderCheckoutExpired(*order, time.Now()) {
@@ -367,6 +374,11 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 		return fmt.Errorf("payment amount/currency verification failed: expected %.0f %s kobo, received %.2f %s", expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency))
 	}
 
+	if order.EscrowState == db.EscrowStateCancelled {
+		s.refundLateChargeLocked(order, reference, time.Now())
+		return nil
+	}
+
 	gatewayRef := reference
 	if payment.GatewayReference != "" {
 		gatewayRef = payment.GatewayReference
@@ -422,6 +434,23 @@ func (s *PaymentService) VerifyOrderPayment(ctx context.Context, orderID, buyerI
 		return nil, errors.New("Paystack is not configured")
 	}
 
+	s.webhookMu.Lock()
+	paid, err := s.fundPaidCheckoutLocked(ctx, orderID)
+	s.webhookMu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if !paid {
+		return nil, ErrPaymentNotConfirmed
+	}
+	return s.orderService.GetOrderByID(ctx, orderID, buyerID)
+}
+
+// fundPaidCheckoutLocked asks Paystack about each of the order's unfunded
+// checkouts and funds escrow from the first one that was paid. It reports
+// whether one was. An order with no checkouts needs no call. The caller holds
+// webhookMu.
+func (s *PaymentService) fundPaidCheckoutLocked(ctx context.Context, orderID uuid.UUID) (bool, error) {
 	// Newest checkout first: that's the one the buyer most likely paid.
 	s.mu.RLock()
 	var references []string
@@ -433,25 +462,129 @@ func (s *PaymentService) VerifyOrderPayment(ctx context.Context, orderID, buyerI
 		}
 	}
 	s.mu.RUnlock()
+	if len(references) == 0 {
+		return false, nil
+	}
+	if s.paystackSecret == "" {
+		return false, errors.New("Paystack is not configured")
+	}
 	sort.Sort(byNewest{references, created})
 
 	for _, ref := range references {
 		result, err := s.fetchPaystackTransaction(ctx, ref)
 		if err != nil {
-			return nil, err
+			return false, err
 		}
 		if result.Data.Status != "success" || result.Data.Reference != ref {
 			continue
 		}
-		s.webhookMu.Lock()
-		err = s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.Currency)
-		s.webhookMu.Unlock()
-		if err != nil {
-			return nil, err
+		if err := s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.Currency); err != nil {
+			return false, err
 		}
-		return s.orderService.GetOrderByID(ctx, orderID, buyerID)
+		return true, nil
 	}
-	return nil, ErrPaymentNotConfirmed
+	return false, nil
+}
+
+// ErrOrderAlreadyPaid means the order has been paid, so it can't be cancelled
+// or paid again.
+var ErrOrderAlreadyPaid = errors.New("this order has already been paid")
+
+// ErrOrderCancelled means the order was cancelled, so it can't be paid.
+var ErrOrderCancelled = errors.New("this order was cancelled")
+
+// CancelUnpaidOrder lets the buyer cancel an order they haven't paid for. It
+// first asks Paystack about the order's checkouts: if one was paid after all,
+// the order is funded instead and ErrOrderAlreadyPaid is returned, so a
+// payment that is still on its way is never lost. If Paystack can't be
+// reached, nothing is cancelled.
+func (s *PaymentService) CancelUnpaidOrder(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	if order.BuyerID != buyerID {
+		return nil, errors.New("forbidden: only the buyer can cancel this order")
+	}
+	s.webhookMu.Lock()
+	defer s.webhookMu.Unlock()
+	return s.cancelIfUnpaidLocked(ctx, orderID, db.CancelReasonBuyer, time.Now())
+}
+
+// cancelIfUnpaidLocked cancels an order once Paystack confirms none of its
+// checkouts was paid. The caller holds webhookMu, so a charge can't be
+// confirmed between the check and the cancel.
+func (s *PaymentService) cancelIfUnpaidLocked(ctx context.Context, orderID uuid.UUID, reason string, now time.Time) (*db.Order, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	if !orderUnpaid(*order) {
+		return nil, ErrOrderNotCancellable
+	}
+	paid, err := s.fundPaidCheckoutLocked(ctx, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't check the payment with Paystack: %w", err)
+	}
+	if paid {
+		return nil, ErrOrderAlreadyPaid
+	}
+	return s.orderService.cancelUnpaid(ctx, orderID, reason, now)
+}
+
+// cancelLapsedCheckouts cancels orders left unpaid for UnpaidCheckoutHold, so
+// their listings go back on sale. An order Paystack says was paid is funded
+// instead, and one Paystack can't be asked about waits for the next sweep.
+func (s *PaymentService) cancelLapsedCheckouts(ctx context.Context, now time.Time) bool {
+	changed := false
+	for _, o := range s.orderService.snapshotOrders() {
+		if !orderUnpaid(o) || now.Sub(o.CreatedAt) < UnpaidCheckoutHold {
+			continue
+		}
+		s.webhookMu.Lock()
+		_, err := s.cancelIfUnpaidLocked(ctx, o.ID, db.CancelReasonExpired, now)
+		s.webhookMu.Unlock()
+		switch {
+		case err == nil, errors.Is(err, ErrOrderAlreadyPaid):
+			changed = true
+		case errors.Is(err, ErrOrderNotCancellable):
+		default:
+			log.Printf("[ORDER] cancel lapsed order %s: %v", o.ID, err)
+		}
+	}
+	return changed
+}
+
+// refundLateChargeLocked handles a charge that arrives for an order that was
+// already cancelled (the buyer paid in a Paystack tab left open). The money
+// never enters escrow: the whole charge is queued as a refund, which the
+// money sweeper sends. The caller holds webhookMu.
+func (s *PaymentService) refundLateChargeLocked(order *db.Order, reference string, now time.Time) {
+	s.mu.Lock()
+	queued := false
+	if stored, ok := s.payments[reference]; ok {
+		stored.Status = db.PaymentStatusFunded
+		stored.PaidAt = &now
+		stored.UpdatedAt = now
+	}
+	if s.refundForOrderLocked(order.ID) == nil {
+		r := &db.Refund{
+			ID: uuid.New(), OrderID: order.ID, BuyerID: order.BuyerID, Amount: order.TotalAmount,
+			Currency: strings.ToUpper(order.Currency), IncludesFee: true,
+			Status: db.RefundStatusPending, CreatedAt: now, UpdatedAt: now,
+		}
+		s.refunds[r.ID] = r
+		queued = true
+	}
+	s.mu.Unlock()
+	if !queued {
+		return
+	}
+	log.Printf("[REFUND] Order %s was paid after it was cancelled; refunding the whole charge", order.ID)
+	refunded := s.orderService.recordLateChargeRefund(order.ID, order.TotalAmount, now)
+	if refunded != nil {
+		s.events.emit(orderEvent(EventOrderRefunded, refunded))
+	}
 }
 
 type byNewest struct {

@@ -472,6 +472,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 3 && parts[1] == "listings" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
 			rt.listingHandler.HandleSingleListing(w, r, userID)
 
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "cancel":
+			rt.paymentHandler.CancelOrder(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
