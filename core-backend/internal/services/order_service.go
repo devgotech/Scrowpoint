@@ -192,6 +192,30 @@ func (s *OrderService) GetQuoteForListing(ctx context.Context, listingID uuid.UU
 	return db.CalculateEscrowQuote(listing.Price, listing.Currency)
 }
 
+// unpaidOrderFor returns the buyer's newest order for the listing that is
+// still waiting for payment and can still be paid, or nil.
+func (s *OrderService) unpaidOrderFor(buyerID, listingID uuid.UUID, now time.Time) *db.Order {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	var found *db.Order
+	for _, id := range s.OrdersByBuyer[buyerID] {
+		o := s.OrdersByID[id]
+		if o == nil || o.ListingID != listingID {
+			continue
+		}
+		if o.EscrowState != db.EscrowStateCreated && o.EscrowState != db.EscrowStatePendingPayment {
+			continue
+		}
+		if OrderCheckoutExpired(*o, now) {
+			continue
+		}
+		if found == nil || o.CreatedAt.After(found.CreatedAt) {
+			found = o
+		}
+	}
+	return found
+}
+
 func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in CreateOrderInput) (*db.Order, error) {
 	buyer, err := s.authService.GetUserByID(ctx, buyerID)
 	if err != nil {
@@ -204,6 +228,12 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	listing, err := s.listingService.GetListingByID(ctx, in.ListingID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Starting checkout again (back from Paystack, a second tab) carries on
+	// with the buyer's unpaid order instead of failing on the lock it holds.
+	if existing := s.unpaidOrderFor(buyerID, listing.ID, time.Now()); existing != nil {
+		return existing, nil
 	}
 
 	if listing.Status != db.ListingLive {

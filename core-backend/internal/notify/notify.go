@@ -106,8 +106,9 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		sellerView := orderView(order, order.ItemPrice)
 		buyer, seller := order.BuyerID, ev.SellerID()
 		switch ev.Kind {
-		case services.EventOrderPlaced:
-			add(buyer, func(name string) emails.Email { return emails.OrderPlaced{BuyerName: name, Order: buyerView} })
+		// Placing an order sends nothing: the buyer is on their way to pay,
+		// and an "order placed" email before payment read as if they had paid.
+		// Their first email is OrderFundsHeld, once Paystack confirms payment.
 		case services.EventOrderFunded:
 			add(buyer, func(name string) emails.Email { return emails.OrderFundsHeld{BuyerName: name, Order: buyerView} })
 			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })

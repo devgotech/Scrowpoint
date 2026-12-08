@@ -732,6 +732,14 @@ export const paymentsApi = {
       body: JSON.stringify(payload),
     }),
 
+  /** Asks Paystack whether the order was paid, and funds escrow if it was.
+   *  409 means Paystack hasn't confirmed a payment yet. */
+  verifyPaystack: (payload: { order_id: string }) =>
+    apiFetch<{ orderId: string; status: string }>("/api/payments/paystack/verify", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   resolveBankAccount: (payload: { bank_code: string; account_number: string }) =>
     apiFetch<{
       account_number: string;

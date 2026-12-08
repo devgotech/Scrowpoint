@@ -57,6 +57,46 @@ func (h *PaymentHandler) InitializePaystack(w http.ResponseWriter, r *http.Reque
 	JSONSuccess(w, http.StatusOK, res)
 }
 
+// VerifyPaystack asks Paystack whether the buyer has paid for the order and
+// funds escrow if they have. The website calls it when Paystack sends the
+// buyer back, and from the escrow room's "check my payment" button.
+func (h *PaymentHandler) VerifyPaystack(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		OrderID       uuid.UUID `json:"orderId"`
+		OrderIDCompat uuid.UUID `json:"order_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	if req.OrderID == uuid.Nil {
+		req.OrderID = req.OrderIDCompat
+	}
+	if req.OrderID == uuid.Nil {
+		JSONError(w, http.StatusBadRequest, "orderId is required")
+		return
+	}
+	order, err := h.paymentService.VerifyOrderPayment(r.Context(), req.OrderID, buyerID)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrPaymentNotConfirmed):
+			JSONError(w, http.StatusConflict, err.Error())
+		case strings.Contains(err.Error(), "not found"):
+			JSONError(w, http.StatusNotFound, "Order not found")
+		case strings.HasPrefix(err.Error(), "forbidden"):
+			JSONError(w, http.StatusNotFound, "Order not found")
+		default:
+			JSONError(w, http.StatusBadGateway, err.Error())
+		}
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"orderId": order.ID, "status": order.EscrowState})
+}
+
 func (h *PaymentHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

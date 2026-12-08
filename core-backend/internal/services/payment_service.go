@@ -198,7 +198,9 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 	}
 
 	reference := fmt.Sprintf("SP-%s", strings.ReplaceAll(uuid.NewString(), "-", ""))
-	callbackURL := s.frontendBaseURL + "/checkout/" + url.PathEscape(order.ID.String()) + "?payment=complete"
+	// Paystack sends the buyer back to the escrow room, which checks the
+	// payment with Paystack (VerifyOrderPayment) and shows the next step.
+	callbackURL := s.frontendBaseURL + "/escrow/" + url.PathEscape(order.ID.String()) + "?payment=complete"
 	callback, err := url.Parse(callbackURL)
 	if err != nil || (callback.Scheme != "https" && callback.Scheme != "http") || callback.Host == "" {
 		return nil, errors.New("FRONTEND_BASE_URL must be an absolute HTTP(S) URL")
@@ -297,9 +299,6 @@ func (s *PaymentService) VerifyWebhookSignature(payload []byte, signatureHeader 
 }
 
 func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []byte) error {
-	s.webhookMu.Lock()
-	defer s.webhookMu.Unlock()
-
 	var event PaystackWebhookPayload
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return errors.New("invalid webhook payload JSON")
@@ -311,82 +310,187 @@ func (s *PaymentService) HandlePaystackWebhook(ctx context.Context, payload []by
 		return nil // other events need nothing from us
 	}
 
-	s.mu.RLock()
-	paymentRecord, exists := s.payments[event.Data.Reference]
-	var payment db.Payment
-	if exists && paymentRecord != nil {
-		payment = *paymentRecord
-	} else {
-		exists = false
-	}
-	s.mu.RUnlock()
-
-	var orderID uuid.UUID
-	var buyerID uuid.UUID
-	var method db.PaymentMethod = db.PaymentMethodCard
-
-	if exists {
-		orderID = payment.OrderID
-	}
-
-	if orderID == uuid.Nil {
-		return fmt.Errorf("transaction reference %s is not recognized", event.Data.Reference)
-	}
+	s.webhookMu.Lock()
+	defer s.webhookMu.Unlock()
 
 	switch event.Event {
 	case "charge.success":
-		order, err := s.orderService.GetOrderByID(ctx, orderID, uuid.Nil)
-		if err != nil {
-			return err
-		}
-
-		paidAmount := event.Data.Amount
-		expectedAmountKobo := math.Round(order.TotalAmount * 100)
-		if !strings.EqualFold(event.Data.Currency, order.Currency) || math.Abs(paidAmount-expectedAmountKobo) >= 1 {
-			return fmt.Errorf("payment amount/currency verification failed: expected %.0f %s kobo, received %.2f %s", expectedAmountKobo, strings.ToUpper(order.Currency), paidAmount, strings.ToUpper(event.Data.Currency))
-		}
-
-		now := time.Now()
-		if exists {
-			if payment.Status == db.PaymentStatusFunded {
-				return nil
-			}
-			method = payment.Method
-		}
-
-		buyerID = order.BuyerID
-
-		gatewayRef := event.Data.Reference
-		if exists && payment.GatewayReference != "" {
-			gatewayRef = payment.GatewayReference
-		}
-
-		_, err = s.escrowService.FundEscrow(ctx, order.ID, buyerID, method, gatewayRef)
-		if err != nil {
-			return fmt.Errorf("failed to transition escrow to funds_held: %w", err)
-		}
-		if exists {
-			s.mu.Lock()
-			if storedPayment, ok := s.payments[event.Data.Reference]; ok {
-				storedPayment.Status = db.PaymentStatusFunded
-				storedPayment.PaidAt = &now
-				storedPayment.UpdatedAt = now
-			}
-			s.mu.Unlock()
-		}
-
+		return s.confirmChargeLocked(ctx, event.Data.Reference, event.Data.Amount, event.Data.Currency)
 	case "charge.failed":
-		if exists {
-			s.mu.Lock()
-			if storedPayment, ok := s.payments[event.Data.Reference]; ok && storedPayment.Status != db.PaymentStatusFunded {
-				storedPayment.Status = db.PaymentStatusFailed
-				storedPayment.UpdatedAt = time.Now()
-			}
-			s.mu.Unlock()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		storedPayment, ok := s.payments[event.Data.Reference]
+		if !ok || storedPayment == nil {
+			return fmt.Errorf("transaction reference %s is not recognized", event.Data.Reference)
+		}
+		if storedPayment.Status != db.PaymentStatusFunded {
+			storedPayment.Status = db.PaymentStatusFailed
+			storedPayment.UpdatedAt = time.Now()
+		}
+	default:
+		s.mu.RLock()
+		_, ok := s.payments[event.Data.Reference]
+		s.mu.RUnlock()
+		if !ok {
+			return fmt.Errorf("transaction reference %s is not recognized", event.Data.Reference)
 		}
 	}
-
 	return nil
+}
+
+// confirmChargeLocked funds escrow for a successful Paystack charge, once it
+// has checked the amount and currency against the order. It is reached from
+// the signed webhook and from VerifyOrderPayment, which asks Paystack itself,
+// and does nothing if the payment is already recorded as funded. The caller
+// holds webhookMu, so the two paths can't fund an order twice.
+func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference string, amountKobo float64, currency string) error {
+	s.mu.RLock()
+	record, exists := s.payments[reference]
+	var payment db.Payment
+	if exists && record != nil {
+		payment = *record
+	}
+	s.mu.RUnlock()
+	if !exists || record == nil || payment.OrderID == uuid.Nil {
+		return fmt.Errorf("transaction reference %s is not recognized", reference)
+	}
+	if payment.Status == db.PaymentStatusFunded {
+		return nil
+	}
+
+	order, err := s.orderService.GetOrderByID(ctx, payment.OrderID, uuid.Nil)
+	if err != nil {
+		return err
+	}
+	expectedAmountKobo := math.Round(order.TotalAmount * 100)
+	if !strings.EqualFold(currency, order.Currency) || math.Abs(amountKobo-expectedAmountKobo) >= 1 {
+		return fmt.Errorf("payment amount/currency verification failed: expected %.0f %s kobo, received %.2f %s", expectedAmountKobo, strings.ToUpper(order.Currency), amountKobo, strings.ToUpper(currency))
+	}
+
+	gatewayRef := reference
+	if payment.GatewayReference != "" {
+		gatewayRef = payment.GatewayReference
+	}
+	if _, err := s.escrowService.FundEscrow(ctx, order.ID, order.BuyerID, payment.Method, gatewayRef); err != nil {
+		return fmt.Errorf("failed to transition escrow to funds_held: %w", err)
+	}
+
+	now := time.Now()
+	s.mu.Lock()
+	if storedPayment, ok := s.payments[reference]; ok {
+		storedPayment.Status = db.PaymentStatusFunded
+		storedPayment.PaidAt = &now
+		storedPayment.UpdatedAt = now
+	}
+	s.mu.Unlock()
+	return nil
+}
+
+// ErrPaymentNotConfirmed means Paystack has no successful charge for the order
+// yet: the buyer hasn't paid, or the payment is still processing.
+var ErrPaymentNotConfirmed = errors.New("Paystack hasn't confirmed a payment for this order yet")
+
+type paystackVerifyEnvelope struct {
+	Status  bool   `json:"status"`
+	Message string `json:"message"`
+	Data    struct {
+		Status    string  `json:"status"`
+		Reference string  `json:"reference"`
+		Amount    float64 `json:"amount"`
+		Currency  string  `json:"currency"`
+	} `json:"data"`
+}
+
+// VerifyOrderPayment asks Paystack whether any of the order's checkouts was
+// paid, and funds escrow if one was. The buyer's browser calls it when
+// Paystack sends them back, and from the escrow room, so an order doesn't sit
+// unpaid when the webhook is late or never arrives. Paystack's answer, not
+// the browser, decides: the reference must be one this server created for
+// this order, and the amount and currency must match it.
+func (s *PaymentService) VerifyOrderPayment(ctx context.Context, orderID, buyerID uuid.UUID) (*db.Order, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, buyerID)
+	if err != nil {
+		return nil, err
+	}
+	if order.BuyerID != buyerID {
+		return nil, errors.New("forbidden: buyer ID mismatch")
+	}
+	if order.EscrowState != db.EscrowStateCreated && order.EscrowState != db.EscrowStatePendingPayment {
+		return order, nil
+	}
+	if s.paystackSecret == "" {
+		return nil, errors.New("Paystack is not configured")
+	}
+
+	// Newest checkout first: that's the one the buyer most likely paid.
+	s.mu.RLock()
+	var references []string
+	var created []time.Time
+	for ref, payment := range s.payments {
+		if payment != nil && payment.OrderID == orderID && payment.Status != db.PaymentStatusFunded {
+			references = append(references, ref)
+			created = append(created, payment.CreatedAt)
+		}
+	}
+	s.mu.RUnlock()
+	sort.Sort(byNewest{references, created})
+
+	for _, ref := range references {
+		result, err := s.fetchPaystackTransaction(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		if result.Data.Status != "success" || result.Data.Reference != ref {
+			continue
+		}
+		s.webhookMu.Lock()
+		err = s.confirmChargeLocked(ctx, ref, result.Data.Amount, result.Data.Currency)
+		s.webhookMu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return s.orderService.GetOrderByID(ctx, orderID, buyerID)
+	}
+	return nil, ErrPaymentNotConfirmed
+}
+
+type byNewest struct {
+	refs []string
+	at   []time.Time
+}
+
+func (b byNewest) Len() int           { return len(b.refs) }
+func (b byNewest) Less(i, j int) bool { return b.at[i].After(b.at[j]) }
+func (b byNewest) Swap(i, j int) {
+	b.refs[i], b.refs[j] = b.refs[j], b.refs[i]
+	b.at[i], b.at[j] = b.at[j], b.at[i]
+}
+
+func (s *PaymentService) fetchPaystackTransaction(ctx context.Context, reference string) (*paystackVerifyEnvelope, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.paystackAPIURL+"/transaction/verify/"+url.PathEscape(reference), nil)
+	if err != nil {
+		return nil, fmt.Errorf("create Paystack verify request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+s.paystackSecret)
+	req.Header.Set("Accept", "application/json")
+	res, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("verify Paystack transaction: %w", err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read Paystack verify response: %w", err)
+	}
+	var envelope paystackVerifyEnvelope
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, fmt.Errorf("decode Paystack verify response (HTTP %d): %w", res.StatusCode, err)
+	}
+	// Paystack answers 400 for a checkout that was opened but never paid.
+	if res.StatusCode >= http.StatusInternalServerError {
+		return nil, fmt.Errorf("Paystack verify failed: HTTP %d", res.StatusCode)
+	}
+	return &envelope, nil
 }
 
 func (s *PaymentService) AddPaymentMethod(ctx context.Context, userID uuid.UUID, in AddPaymentMethodInput) (*db.SavedPaymentMethod, error) {
