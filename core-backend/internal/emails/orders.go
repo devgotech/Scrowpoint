@@ -241,7 +241,7 @@ type OrderReceipt struct {
 	Discount      string
 	DiscountLabel string
 	Credit        string
-	PaymentFee    string // optional: the card or transfer fee, when charged
+	PaymentFee    string // optional: Paystack's processing fee, when charged
 	Total      string
 	PaidAt     time.Time // optional
 }
@@ -265,7 +265,7 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 		rows = append(rows, Detail{Label: "Fee credit", Value: "−" + e.Credit})
 	}
 	if e.PaymentFee != "" {
-		rows = append(rows, Detail{Label: "Payment fee", Value: e.PaymentFee})
+		rows = append(rows, Detail{Label: "Payment processing (Paystack)", Value: e.PaymentFee})
 	}
 	rows = append(rows, Detail{Label: "Total paid", Value: e.Total})
 	if !e.PaidAt.IsZero() {

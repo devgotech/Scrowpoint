@@ -280,7 +280,7 @@ export function EscrowFeeReceipt({
           {/* Optional Gateway Fee */}
           {gatewayFeeKobo > 0 && (
             <div className="flex items-center justify-between py-1">
-              <span className="font-secondary text-ink">Payment Processing Fee</span>
+              <span className="font-secondary text-ink">Payment processing (Paystack)</span>
               <span className="font-mono text-ink font-semibold">
                 {formattedGatewayFee}
               </span>

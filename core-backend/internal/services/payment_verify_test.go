@@ -26,6 +26,8 @@ type fakePaystackCheckout struct {
 	verifies int
 	// down makes verify fail with a server error, as when Paystack is out.
 	down bool
+	// requested is the requested_amount verify reports (0 leaves it out).
+	requested float64
 }
 
 func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
@@ -48,6 +50,7 @@ func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
 			f.verifies++
 			status := f.status[ref]
 			amount := f.amount
+			requested := f.requested
 			down := f.down
 			f.mu.Unlock()
 			if down {
@@ -60,7 +63,7 @@ func (f *fakePaystackCheckout) handler(t *testing.T) http.Handler {
 				_, _ = fmt.Fprint(w, `{"status":false,"message":"Transaction reference not found"}`)
 				return
 			}
-			_, _ = fmt.Fprintf(w, `{"status":true,"data":{"status":%q,"reference":%q,"amount":%.0f,"currency":"NGN"}}`, status, ref, amount)
+			_, _ = fmt.Fprintf(w, `{"status":true,"data":{"status":%q,"reference":%q,"amount":%.0f,"requested_amount":%.0f,"currency":"NGN"}}`, status, ref, amount, requested)
 		default:
 			t.Errorf("unexpected Paystack request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -197,5 +200,72 @@ func TestStartingCheckoutAgainReusesTheUnpaidOrder(t *testing.T) {
 	fixture.auth.UsersByID[other.ID] = other
 	if _, err := fixture.orders.CreateOrder(ctx, other.ID, CreateOrderInput{ListingID: listing.ID}); err == nil {
 		t.Fatal("another buyer ordered a listing locked for someone else's checkout")
+	}
+}
+
+// When the Paystack account passes its fee to the customer, the buyer is
+// charged the order total plus Paystack's fee: amount is more than the total
+// and requested_amount is the total. That pays for the order.
+func TestAChargeWithPaystacksFeeOnTopFundsTheOrder(t *testing.T) {
+	ctx := context.Background()
+	for _, path := range []string{"verify", "webhook"} {
+		t.Run(path, func(t *testing.T) {
+			fixture := newCoverageFixture(t)
+			total := fixture.order.TotalAmount * 100
+			fake := &fakePaystackCheckout{status: map[string]string{}, amount: total + 200000, requested: total}
+			server := httptest.NewServer(fake.handler(t))
+			defer server.Close()
+			payments := NewPaymentService("sk_test_mock", fixture.escrow, fixture.orders, fixture.auth, PaymentServiceConfig{
+				PaystackAPIBaseURL: server.URL,
+				FrontendBaseURL:    "https://frontend.example",
+			})
+			init, err := payments.InitializePaystackTransaction(ctx, fixture.order.ID, fixture.buyer.ID)
+			if err != nil {
+				t.Fatalf("initialize: %v", err)
+			}
+			fake.status[init.Reference] = "success"
+			if path == "verify" {
+				if _, err := payments.VerifyOrderPayment(ctx, fixture.order.ID, fixture.buyer.ID); err != nil {
+					t.Fatalf("verify: %v", err)
+				}
+			} else {
+				// The webhook doesn't carry requested_amount: it's looked up.
+				payload := []byte(fmt.Sprintf(`{"event":"charge.success","data":{"reference":%q,"amount":%.0f,"currency":"NGN","status":"success"}}`,
+					init.Reference, total+200000))
+				if err := payments.HandlePaystackWebhook(ctx, payload); err != nil {
+					t.Fatalf("webhook: %v", err)
+				}
+			}
+			order, _ := fixture.orders.GetOrderByID(ctx, fixture.order.ID, uuid.Nil)
+			if order.EscrowState != db.EscrowStateFundsHeld {
+				t.Fatalf("state = %s, want funds_held", order.EscrowState)
+			}
+		})
+	}
+}
+
+// A charge whose requested amount isn't the order total still funds nothing.
+func TestAChargeForADifferentRequestedAmountIsRefused(t *testing.T) {
+	ctx := context.Background()
+	fixture := newCoverageFixture(t)
+	total := fixture.order.TotalAmount * 100
+	fake := &fakePaystackCheckout{status: map[string]string{}, amount: total + 200000, requested: total - 100000}
+	server := httptest.NewServer(fake.handler(t))
+	defer server.Close()
+	payments := NewPaymentService("sk_test_mock", fixture.escrow, fixture.orders, fixture.auth, PaymentServiceConfig{
+		PaystackAPIBaseURL: server.URL,
+		FrontendBaseURL:    "https://frontend.example",
+	})
+	init, err := payments.InitializePaystackTransaction(ctx, fixture.order.ID, fixture.buyer.ID)
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
+	}
+	fake.status[init.Reference] = "success"
+	if _, err := payments.VerifyOrderPayment(ctx, fixture.order.ID, fixture.buyer.ID); !errors.Is(err, ErrPaymentMismatch) {
+		t.Fatalf("verify error = %v, want ErrPaymentMismatch", err)
+	}
+	// Nor can it be cancelled out from under the buyer's payment.
+	if _, err := payments.CancelUnpaidOrder(ctx, fixture.order.ID, fixture.buyer.ID); !errors.Is(err, ErrPaymentMismatch) {
+		t.Fatalf("cancel error = %v, want ErrPaymentMismatch", err)
 	}
 }

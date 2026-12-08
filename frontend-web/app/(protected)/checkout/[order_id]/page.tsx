@@ -251,7 +251,8 @@ export default function CheckoutPage({
 
             {/* Right Column: Order Summary & Checkout Trigger */}
             <div className="lg:col-span-5 space-y-6">
-              <OrderSummaryCard order={orderData} defaultExpanded={savings > 0} />
+              {/* Open by default: the buyer sees every fee before paying. */}
+              <OrderSummaryCard order={orderData} defaultExpanded />
 
               {/* Checkout Trigger */}
               <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
@@ -263,6 +264,15 @@ export default function CheckoutPage({
                     {priced ? `₦${orderData.totalDeposit.toLocaleString("en-NG")}` : "—"}
                   </span>
                 </div>
+
+                {priced && (
+                  <p className="font-secondary text-xs text-ink/75 leading-relaxed">
+                    {(priced.gatewayFee ?? 0) > 0
+                      ? `Includes the ₦${priced.gatewayFee.toLocaleString("en-NG")} Paystack processing fee. `
+                      : ""}
+                    This is exactly what Paystack will charge you; nothing is added there.
+                  </p>
+                )}
 
                 {savings > 0 && (
                   <p className="border border-trust/30 bg-trust/10 p-3 text-xs text-trust-strong">
