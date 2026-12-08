@@ -29,6 +29,10 @@ type SubmitEvidenceInput struct {
 type SellerResponseInput struct {
 	Decision string `json:"decision"`
 	Notes    string `json:"notes"`
+	// PhotoKeys are the seller's own photos for the mediator (uploaded with
+	// purpose "shipping_proof"): the device before it went out, the box, a
+	// delivery receipt. Optional.
+	PhotoKeys []string `json:"photoKeys,omitempty"`
 }
 
 type SubCaseInput struct {
@@ -282,13 +286,14 @@ func (s *DisputeService) FinalizeEvidenceSubmission(ctx context.Context, dispute
 	}
 
 	now := time.Now()
-	sellerDeadline := now.Add(24 * time.Hour)
+	sellerDeadline := now.Add(SellerResponseWindow)
 
 	dispute.Status = db.DisputeStatusSellerReview
 	dispute.SellerResponseDeadline = &sellerDeadline
 	dispute.UpdatedAt = now
 
 	s.appendTimelineLocked(dispute.ID, "buyer", "EVIDENCE_FINALIZED", "Buyer finalized evidence. 24h timer started for seller response.")
+	s.emitDisputeEventLocked(EventDisputeOpened, dispute, partySeller)
 	return dispute, nil
 }
 
@@ -303,6 +308,21 @@ const (
 const ReturnWindow = 72 * time.Hour
 
 func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, sellerID uuid.UUID, in SellerResponseInput) (*db.Dispute, error) {
+	if in.Decision != DecisionAcceptFault && in.Decision != DecisionContest {
+		return nil, errors.New("decision must be accept_fault or contest")
+	}
+	notes := strings.TrimSpace(in.Notes)
+	if len([]rune(notes)) > MaxSellerResponseLength {
+		return nil, fmt.Errorf("keep your response under %d characters", MaxSellerResponseLength)
+	}
+	// A mediator decides a contested claim, so they need the seller's side.
+	if in.Decision == DecisionContest && len([]rune(notes)) < MinContestLength {
+		return nil, errors.New("say why you disagree, so the mediator can weigh it")
+	}
+	photos, err := checkProofPhotos(in.PhotoKeys, sellerID, 0, "")
+	if err != nil {
+		return nil, err
+	}
 	if _, err := s.requireParty(disputeID, sellerID, partySeller); err != nil {
 		return nil, err
 	}
@@ -319,8 +339,20 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 	}
 
 	now := time.Now()
-	dispute.SellerResponseNotes = in.Notes
+	dispute.SellerResponseNotes = notes
 	dispute.UpdatedAt = now
+	for _, key := range photos {
+		s.EvidenceByDsp[dispute.ID] = append(s.EvidenceByDsp[dispute.ID], db.DisputeEvidence{
+			ID:           uuid.New(),
+			DisputeID:    dispute.ID,
+			SubmittedBy:  sellerID,
+			EvidenceType: db.EvidenceTypePhoto,
+			MediaURL:     key,
+			Description:  "Seller's photo with their response",
+			CreatedAt:    now,
+			UpdatedAt:    now,
+		})
+	}
 
 	if in.Decision == DecisionAcceptFault {
 		returnDeadline := now.Add(ReturnWindow)
@@ -330,7 +362,7 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_FAULT", "Seller accepted a return. The buyer has 72 hours to send the item back.")
 	} else {
 		dispute.Status = db.DisputeStatusAdminMediation
-		s.appendTimelineLocked(dispute.ID, "seller", "DENIED_FAULT", fmt.Sprintf("Seller contested claim: %s. Case routed to Admin mediation queue.", in.Notes))
+		s.appendTimelineLocked(dispute.ID, "seller", "DENIED_FAULT", fmt.Sprintf("Seller contested claim: %s. Case routed to Admin mediation queue.", notes))
 	}
 
 	return dispute, nil

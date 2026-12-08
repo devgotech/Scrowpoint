@@ -6,6 +6,7 @@ import { Copy, KeyRound, Lock, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { authApi, securityApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
+import { ChangePasswordForm } from "@/components/settings/ChangePasswordForm";
 
 /**
  * SecuritySettings (Settings & Profile)
@@ -149,6 +150,8 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
           Protect your account and escrow balance.
         </p>
       </div>
+
+      <ChangePasswordForm />
 
       {/* Two-step sign-in */}
       <div className="border border-ink-faint bg-paper p-4 space-y-4 rounded-card">

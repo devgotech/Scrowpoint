@@ -37,12 +37,21 @@ func proofPhotos(media *MediaHandler, r *http.Request, keys []string) []proofPho
 	return photos
 }
 
+// evidenceItem is a piece of dispute evidence with a short-lived link to it.
+type evidenceItem struct {
+	services.DeviceCheckEvidence
+	// URL is empty when storage isn't reachable.
+	URL string `json:"url,omitempty"`
+}
+
 // deviceCheckView is a DeviceCheck with viewable photo links.
 type deviceCheckView struct {
 	*services.DeviceCheck
 	PackingPhotos     []proofPhoto `json:"packingPhotos"`
 	ReturnPhotos      []proofPhoto `json:"returnPhotos"`
 	ReturnCheckPhotos []proofPhoto `json:"returnCheckPhotos"`
+	// Evidence is what the buyer and seller added to the dispute.
+	Evidence []evidenceItem `json:"evidence"`
 }
 
 func newDeviceCheckView(media *MediaHandler, r *http.Request, check *services.DeviceCheck) deviceCheckView {
@@ -51,8 +60,12 @@ func newDeviceCheckView(media *MediaHandler, r *http.Request, check *services.De
 		PackingPhotos:     proofPhotos(media, r, check.PackingPhotoKeys),
 		ReturnPhotos:      []proofPhoto{},
 		ReturnCheckPhotos: []proofPhoto{},
+		Evidence:          []evidenceItem{},
 	}
 	if d := check.Dispute; d != nil {
+		for _, item := range d.Evidence {
+			view.Evidence = append(view.Evidence, evidenceItem{DeviceCheckEvidence: item, URL: proofPhotos(media, r, []string{item.MediaKey})[0].URL})
+		}
 		view.ReturnPhotos = proofPhotos(media, r, d.ReturnPhotoKeys)
 		if d.ReturnCheck != nil {
 			view.ReturnCheckPhotos = proofPhotos(media, r, d.ReturnCheck.PhotoKeys)

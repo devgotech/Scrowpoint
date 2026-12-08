@@ -57,15 +57,15 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | T6 | Handle user reports | Partial | API exists, no screens. |
 | T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Current results are guesses from number patterns. Needs a provider, or hide it for MVP. |
 | T8 | Payout queue for admins | Missing | Website calls `/api/admin/payouts`, which doesn't exist. |
-| T9 | Seller can respond to a dispute | Partial | API exists, no screen. |
+| T9 | Seller can respond to a dispute | Built | Seller is emailed and notified, sees the claim and evidence in the escrow room, accepts a return or contests with photos; no answer in 24 hours sends it to a mediator. |
 
 ## Milestone 3: Account basics and polish
 
 | # | Item | Status | Why |
 |---|---|---|---|
-| P1 | Notifications page uses real data, read state updates | Partial | Page shows sample notifications; unread count never drops. |
-| P2 | Avatar change saves | Partial | Only changes the picture in the browser. |
-| P3 | Change password screen + "password changed" / "new sign-in" emails | Partial | API exists, no screen; emails unsent. |
+| P1 | Notifications page uses real data, read state updates | Built | Every trade and payout update shows; reading one lowers the bell count at once. |
+| P2 | Avatar change saves | Built | Photo (cropped, location data removed) or icon saved to the account. |
+| P3 | Change password screen + "password changed" / "new sign-in" emails | Built | Settings → Security; other devices signed out; both emails sent. |
 | P4 | Seller "My listings": edit, unpublish, delete | Built | `/seller/listings`: edit (price, condition, details, location, delivery), unpublish / relist, delete. Photos and the device itself can't be edited. |
 | P5 | Saved items | Partial | Save button doesn't call the API. |
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |

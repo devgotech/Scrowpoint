@@ -1,0 +1,182 @@
+package notify
+
+import (
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+	"core-backend/internal/emails"
+	"core-backend/internal/services"
+)
+
+// inAppNotice is one entry on someone's notifications page.
+type inAppNotice struct {
+	to             uuid.UUID
+	title, message string
+	link           string // a page on the website
+}
+
+// inAppNotices decides who sees what on their notifications page. It says
+// the same as the emails, in a line or two.
+func inAppNotices(ev services.Event) []inAppNotice {
+	var out []inAppNotice
+	var add addNotice = func(to uuid.UUID, title, message, link string) {
+		if to != uuid.Nil {
+			out = append(out, inAppNotice{to: to, title: title, message: message, link: link})
+		}
+	}
+
+	if notice, ok := identityNotices[ev.Kind]; ok {
+		message := notice[1]
+		if ev.Reason != "" && (ev.Kind == services.EventIdentityRejected || ev.Kind == services.EventIdentityReverify) {
+			message += " Reason: " + ev.Reason
+		}
+		add(ev.UserID, notice[0], message, "/verify-identity")
+		return out
+	}
+
+	switch ev.Kind {
+	case services.EventReferralRewarded:
+		friend := ev.FriendName
+		if friend == "" {
+			friend = "A friend you invited"
+		}
+		add(ev.UserID, "You earned "+Money(ev.Amount, "NGN")+" fee credit",
+			friend+" finished their first purchase. The credit comes off your next escrow fee.", "/settings/profile")
+		return out
+	case services.EventPayoutSent, services.EventPayoutHeld, services.EventPayoutFailed:
+		payoutNotices(ev, add)
+		return out
+	case services.EventPayoutAccountHeld, services.EventPayoutAccountApproved, services.EventPayoutAccountRejected:
+		payoutAccountNotices(ev, add)
+		return out
+	}
+
+	order := ev.Order
+	if order == nil {
+		return out
+	}
+	room := "/escrow/" + order.ID.String()
+	item := itemName(order)
+	if item == "" {
+		item = "your order"
+	}
+	buyer, seller := order.BuyerID, ev.SellerID()
+
+	switch ev.Kind {
+	case services.EventOrderMessage:
+		sender := ev.SenderName
+		if sender == "" {
+			sender = "The other side of your trade"
+		}
+		message := ev.Text
+		if r := []rune(message); len(r) > 140 {
+			message = string(r[:140]) + "…"
+		}
+		add(ev.UserID, "New message from "+sender, message, room)
+	case services.EventOrderFunded:
+		add(buyer, "Your payment is held in escrow",
+			"We're holding your payment for "+item+" until you've checked it. The seller has been told to send it.", room)
+		add(seller, "Payment held. Time to ship.",
+			"The buyer paid for "+item+" and the money is held in escrow. Send it and add the tracking in the escrow room.", room)
+	case services.EventOrderShipped:
+		message := "The seller has sent " + item + "."
+		if order.FulfillmentMethod == db.FulfillmentLocalHandoff {
+			message = "The seller is ready to hand over " + item + " in person."
+		} else if order.TrackingNumber != "" {
+			courier := order.TrackingCarrier
+			if courier == "" {
+				courier = "a courier"
+			}
+			message = "The seller sent " + item + " with " + courier + ". Tracking " + order.TrackingNumber + "."
+		}
+		add(buyer, "Your gadget is on its way", message+" Check it when it arrives before you release the payment.", room)
+	case services.EventOrderDelivered:
+		if order.InspectionExpiresAt != nil {
+			add(buyer, "Check your gadget",
+				"You have until "+emails.When(*order.InspectionExpiresAt)+" to check "+item+". Release the payment, or report a problem in the escrow room.", room)
+		}
+	case services.EventOrderInspectionEnding:
+		if order.InspectionExpiresAt != nil {
+			add(buyer, "12 hours left to check your gadget",
+				"Your time to check "+item+" ends "+emails.When(*order.InspectionExpiresAt)+". After that, the payment goes to the seller automatically.", room)
+		}
+	case services.EventOrderReleased:
+		add(seller, "Your funds are released",
+			"The payment for "+item+" is released to you. We send it to your payout bank account automatically.", "/seller/wallet")
+	case services.EventOrderRefunded:
+		refund := order.BuyerRefundAmount
+		if refund == 0 {
+			refund = order.SellerAmount()
+		}
+		add(buyer, "Your refund is on its way",
+			Money(refund, order.Currency)+" for "+item+" is on its way back to you.", room)
+	case services.EventOrderCancelled:
+		if order.CancelReason == db.CancelReasonExpired {
+			add(seller, "An unpaid order was cancelled",
+				"The buyer didn't pay for "+item+" within 24 hours, so the order was cancelled. Your listing is back on sale.", "/seller/listings")
+			add(buyer, "Your unpaid order was cancelled",
+				"We didn't receive a payment for "+item+" within 24 hours, so the order was cancelled. Nothing was charged.", room)
+		} else {
+			add(seller, "An order was cancelled",
+				"The buyer cancelled their order for "+item+" before paying. Your listing is back on sale.", "/seller/listings")
+		}
+	case services.EventDisputeOpened:
+		message := "Reported issue: " + ev.Reason + ". Respond in the escrow room"
+		if ev.ExpiresAt != nil {
+			message += " by " + emails.When(*ev.ExpiresAt)
+		}
+		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeResponseMissed:
+		message := "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have. The money stays held until then."
+		if ev.UserID == seller {
+			message = "You didn't respond to the dispute within 24 hours, so a mediator will decide with the evidence they have."
+		}
+		add(ev.UserID, "A mediator is deciding your dispute", message, room)
+	}
+	return out
+}
+
+type addNotice func(to uuid.UUID, title, message, link string)
+
+func payoutNotices(ev services.Event, add addNotice) {
+	payout := ev.Payout
+	if payout == nil {
+		return
+	}
+	amount := Money(payout.Amount, payout.Currency)
+	switch ev.Kind {
+	case services.EventPayoutSent:
+		message := amount + " is on its way to your bank account."
+		if ev.Account != nil {
+			message = amount + " is on its way to " + accountName(ev.Account) + "."
+		}
+		add(payout.SellerID, "Your payout is on its way", message, "/seller/wallet")
+	case services.EventPayoutHeld:
+		add(payout.SellerID, "Your payout is on hold", withReason("We can't send "+amount+" yet.", ev.Reason), "/seller/wallet")
+	case services.EventPayoutFailed:
+		add(payout.SellerID, "Your payout didn't go through", withReason("The bank didn't accept "+amount+".", ev.Reason), "/seller/wallet")
+	}
+}
+
+func payoutAccountNotices(ev services.Event, add addNotice) {
+	account := ev.Account
+	if account == nil {
+		return
+	}
+	name := accountName(account)
+	switch ev.Kind {
+	case services.EventPayoutAccountHeld:
+		add(account.UserID, "We're checking your payout account", "Payouts to "+name+" wait while we check it.", "/seller/wallet")
+	case services.EventPayoutAccountApproved:
+		add(account.UserID, "Your payout account is approved", name+" can now receive payouts.", "/seller/wallet")
+	case services.EventPayoutAccountRejected:
+		add(account.UserID, "We couldn't approve your payout account", withReason("Payouts can't go to "+name+".", ev.Reason), "/seller/wallet")
+	}
+}
+
+func withReason(message, reason string) string {
+	if reason == "" {
+		return message
+	}
+	return message + " " + reason
+}

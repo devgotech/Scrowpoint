@@ -11,11 +11,12 @@ import {
   type NotificationItem,
 } from "@/components/notifications/NotificationFeed";
 import { activityApi, notificationLink, type ActivityNotificationDTO } from "@/lib/api";
+import { announceActivityChanged } from "@/components/providers/useAccountActivity";
 
 /** The feed's icon for a notification's trigger event. */
 function feedType(trigger = ""): NotificationItem["type"] {
   if (trigger === "order_message") return "MESSAGE";
-  if (trigger.startsWith("payout")) return "PAYOUT";
+  if (trigger.startsWith("payout") || trigger === "order_released" || trigger === "order_refunded") return "PAYOUT";
   if (trigger.includes("dispute")) return "DISPUTE";
   if (trigger === "order_shipped") return "SHIPPED";
   if (trigger === "order_delivered" || trigger === "order_inspection_ending") return "INSPECTION_ALERT";
@@ -80,8 +81,9 @@ export default function NotificationsPage({
 
   const handleSelectNotification = (notification: NotificationItem) => {
     if (!notification.isRead) {
-      void activityApi.markNotificationRead(notification.id);
       setItems((prev) => prev.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n)));
+      // The bell's count drops once the server has it.
+      void activityApi.markNotificationRead(notification.id).then(announceActivityChanged);
     }
     if (notification.orderNumber && onNavigateOrder) {
       onNavigateOrder(notification.orderNumber);
@@ -134,7 +136,7 @@ export default function NotificationsPage({
             onSelectNotification={handleSelectNotification}
             onMarkAllRead={() => {
               setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-              void activityApi.markAllNotificationsRead();
+              void activityApi.markAllNotificationsRead().then(announceActivityChanged);
             }}
           />
         </div>

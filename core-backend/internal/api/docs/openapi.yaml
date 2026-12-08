@@ -679,6 +679,9 @@ paths:
       - Auth
       summary: Change password
       operationId: changePassword
+      description: Needs the current password. The new one needs at least 8 characters (12 for staff), at most 72,
+        and must differ from the current one. Every other device is signed out; this one stays signed in. The
+        account is emailed (password_changed).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -690,6 +693,8 @@ paths:
       responses:
         '200':
           description: Password changed
+        '400':
+          description: Wrong current password, or the new one breaks a rule
   /api/auth/sessions:
     get:
       tags:
@@ -735,14 +740,29 @@ paths:
     put:
       tags:
       - Users
-      summary: Update avatar URL
+      summary: Set or remove the avatar
       operationId: updateAvatar
+      description: 'avatarUrl is one of the preset icons (/avatars/{smartphone|laptop|headphones|smartwatch|gamepad|camera}.svg),
+        the fileUrl of a photo this user uploaded with purpose profile_photo, or "" to remove it. Anything else is 400.'
       security:
       - BearerAuth: []
       - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                avatarUrl:
+                  type: string
+              required:
+              - avatarUrl
       responses:
         '200':
-          description: Avatar updated
+          description: Avatar updated; returns the user
+        '400':
+          description: Not a preset icon or the user's own profile photo
   /api/users/me/saved-listings:
     get:
       tags:
@@ -1464,7 +1484,10 @@ paths:
       operationId: orderDeviceCheck
       description: For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else
         gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived
-        links to the packing, return and return-check photos, and the order's dispute as far as the return goes.
+        links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While
+        a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the
+        seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`,
+        `createdAt`, and a 5-minute `url`).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1823,8 +1846,10 @@ paths:
       - Disputes
       summary: Seller accepts a return or contests the claim
       operationId: disputeRespond
-      description: Seller only, while the dispute is in `seller_review`. `accept_fault` opens a 72-hour return window
-        (`returnStage` `awaiting_return`); anything else routes the case to mediation.
+      description: Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence;
+        after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage`
+        `awaiting_return`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are
+        added to the dispute's evidence as the seller's.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1848,6 +1873,13 @@ paths:
                   - contest
                 notes:
                   type: string
+                  maxLength: 1000
+                photoKeys:
+                  type: array
+                  maxItems: 6
+                  items:
+                    type: string
+                  description: Optional keys from POST /api/media/complete (purpose shipping_proof), uploaded by the seller
       responses:
         '200':
           description: Response recorded
@@ -2846,6 +2878,7 @@ paths:
                   - listing_photo
                   - shipping_proof
                   - identity_document
+                  - profile_photo
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -2857,6 +2890,7 @@ paths:
         bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual
         identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose
         shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/.
+        Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/.
   /api/media/complete:
     post:
       tags:
@@ -2885,6 +2919,7 @@ paths:
                   - listing_photo
                   - shipping_proof
                   - identity_document
+                  - profile_photo
               required:
               - key
               - fileType

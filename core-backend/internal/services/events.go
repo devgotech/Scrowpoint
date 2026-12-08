@@ -37,6 +37,11 @@ const (
 	EventIdentityRejected  EventKind = "identity_rejected"  // failed; the user can try again
 	EventIdentityReverify  EventKind = "identity_reverify"  // an admin asked the user to verify again
 
+	// Disputes. Each goes to one side of the order (UserID); Reason is the
+	// reported issue and ExpiresAt the seller's response deadline.
+	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
+	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
+
 	// EventReferralRewarded: a referred friend's first purchase completed and
 	// earned UserID fee credit.
 	EventReferralRewarded EventKind = "referral_rewarded"

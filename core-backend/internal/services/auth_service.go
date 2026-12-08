@@ -933,21 +933,45 @@ func (s *AuthService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 	return nil
 }
 
-func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, oldPassword, newPassword string) error {
+// MinPasswordLength is the shortest password a customer may set. Staff
+// (admins, mediators, support) need MinStaffPasswordLength.
+const (
+	MinPasswordLength      = 8
+	MinStaffPasswordLength = 12
+	MaxPasswordLength      = 72 // bcrypt reads no further
+)
+
+// ErrWrongPassword means the current password given was wrong.
+var ErrWrongPassword = errors.New("your current password is incorrect")
+
+// ChangePassword sets a new password after checking the current one, and
+// signs out every other device. keepSessionID (the session making the
+// change) stays signed in.
+func (s *AuthService) ChangePassword(ctx context.Context, userID, keepSessionID uuid.UUID, oldPassword, newPassword string) error {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	user, exists := s.UsersByID[userID]
-	if !exists {
+	if !exists || user.DeletedAt != nil {
 		return errors.New("user not found")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassword)); err != nil {
-		return errors.New("incorrect current password")
+		return ErrWrongPassword
 	}
 
-	if len(newPassword) < 8 {
-		return errors.New("new password must be at least 8 characters long")
+	min := MinPasswordLength
+	if user.Role == db.RoleAdmin || user.Role == db.RoleMediator || user.Role == db.RoleSupport {
+		min = MinStaffPasswordLength
+	}
+	if len(newPassword) < min {
+		return fmt.Errorf("your new password needs at least %d characters", min)
+	}
+	if len(newPassword) > MaxPasswordLength {
+		return fmt.Errorf("your new password can be at most %d characters", MaxPasswordLength)
+	}
+	if newPassword == oldPassword {
+		return errors.New("choose a password different from your current one")
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
@@ -957,7 +981,39 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, oldP
 
 	user.PasswordHash = string(hashedPassword)
 	user.UpdatedAt = time.Now()
+	// Anyone else who had the old password is signed out.
+	for _, sid := range s.UserSessions[user.ID] {
+		if sess, ok := s.Sessions[sid]; ok && sid != keepSessionID {
+			sess.IsRevoked = true
+		}
+	}
 	return nil
+}
+
+// IsNewDevice reports whether sessionID is the account's first sign-in from
+// its browser and device: the account has signed in before, but never with
+// this user agent. The first sign-in after sign-up is not new.
+func (s *AuthService) IsNewDevice(userID, sessionID uuid.UUID) bool {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	current, ok := s.Sessions[sessionID]
+	if !ok || current.UserID != userID {
+		return false
+	}
+	earlier := 0
+	for _, sid := range s.UserSessions[userID] {
+		sess, ok := s.Sessions[sid]
+		// Scoped sessions (a phone handed the identity check, a sign-in
+		// still waiting for its 2FA code) are not full sign-ins.
+		if !ok || sid == sessionID || sess.Scope != "" || sess.CreatedAt.After(current.CreatedAt) {
+			continue
+		}
+		earlier++
+		if sess.UserAgent == current.UserAgent {
+			return false
+		}
+	}
+	return earlier > 0
 }
 
 func (s *AuthService) ListSessions(ctx context.Context, userID uuid.UUID) ([]Session, error) {

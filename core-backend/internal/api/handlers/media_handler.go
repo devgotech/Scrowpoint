@@ -37,6 +37,9 @@ const (
 	// Photos of a device packed for shipping or return, and of a returned
 	// device being checked. Private: only the buyer, seller and mediator see them.
 	purposeShippingProof = "shipping_proof"
+	// purposeProfilePhoto is a user's avatar photo: public, like listing
+	// photos, and checked the same way.
+	purposeProfilePhoto = "profile_photo"
 
 	// Listing photos are resized in the browser to at most 1600 px; these
 	// bounds leave room for that and reject icons and oversized originals.
@@ -420,6 +423,17 @@ func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, e
 		}
 		return mediaTarget{
 			folder:     services.ListingPhotoFolder,
+			bucket:     h.publicBucket,
+			maxBytes:   h.photoLimitMB * 1024 * 1024,
+			public:     true,
+			checkPhoto: true,
+		}, nil
+	case purposeProfilePhoto:
+		if !strings.EqualFold(contentType, "image/jpeg") {
+			return mediaTarget{}, errors.New("Profile photos must be JPEG images")
+		}
+		return mediaTarget{
+			folder:     services.ProfilePhotoFolder,
 			bucket:     h.publicBucket,
 			maxBytes:   h.photoLimitMB * 1024 * 1024,
 			public:     true,

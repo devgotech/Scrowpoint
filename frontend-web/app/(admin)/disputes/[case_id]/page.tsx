@@ -58,6 +58,7 @@ const TIMELINE_LABELS: Record<string, string> = {
   EVIDENCE_FINALIZED: "The buyer finished adding evidence.",
   ACCEPTED_FAULT: "The seller accepted the claim; the buyer sends the gadget back.",
   DENIED_FAULT: "The seller disputed the claim; it goes to a mediator.",
+  SELLER_NO_RESPONSE: "The seller didn't respond within 24 hours; it goes to a mediator.",
   RETURN_SHIPPED: "The buyer sent the gadget back.",
   RETURN_ACCEPTED: "The seller confirmed the returned gadget; the buyer is refunded.",
   RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",

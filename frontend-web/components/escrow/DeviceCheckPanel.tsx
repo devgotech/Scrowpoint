@@ -1,7 +1,16 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, PackageCheck, RotateCcw, ScanLine, ShieldAlert } from "lucide-react";
+import {
+  CheckCircle2,
+  Image as ImageIcon,
+  Loader2,
+  PackageCheck,
+  RotateCcw,
+  ScanLine,
+  ShieldAlert,
+  Video,
+} from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
 import {
   disputesApi,
@@ -10,6 +19,7 @@ import {
   SHIP_TRACKING_MAX_LENGTH,
   SHIP_TRACKING_PATTERN,
   type DeviceCheckDTO,
+  type DisputeEvidenceItemDTO,
   type ProofPhotoDTO,
 } from "@/lib/api";
 
@@ -102,22 +112,145 @@ function ErrorText({ error }: { error: string | null }) {
   );
 }
 
-/** Seller: accept a return or contest the claim. */
-function RespondForm({ disputeId, onDone }: { disputeId: string; onDone: () => void }) {
+/** How a dispute's issue type reads to a person (same as the API's). */
+export const ISSUE_LABELS: Record<string, string> = {
+  not_as_described: "Not as described",
+  dead_on_arrival: "Doesn't turn on",
+  hardware_defect: "Hardware fault",
+  transit_damage: "Damaged in delivery",
+  counterfeit: "Counterfeit, locked or blacklisted",
+  not_received: "Never arrived",
+};
+
+/** Shortest reason a seller can give for contesting (the API's rule). */
+const MIN_CONTEST_LENGTH = 10;
+
+/** One side's evidence: links that open in a new tab. */
+function EvidenceLinks({ items, label }: { items: DisputeEvidenceItemDTO[]; label: string }) {
+  if (items.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2" aria-label={label}>
+      {items.map((item, index) => {
+        const kind = item.evidenceType === "video" ? "Video" : "Photo";
+        const name = `${kind} ${index + 1}`;
+        return (
+          <li key={`${item.createdAt}-${index}`}>
+            {item.url ? (
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 h-8 px-3 border border-ink-faint bg-surface hover:border-ink rounded-ui font-mono text-caption uppercase tracking-wider font-bold text-ink"
+              >
+                {item.evidenceType === "video" ? <Video className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}
+                {name}
+              </a>
+            ) : (
+              <span className="inline-flex items-center h-8 px-3 border border-dashed border-ink-faint rounded-ui font-mono text-caption uppercase tracking-wider text-ink/50">
+                {name}
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What the buyer reported, what they sent, and the seller's answer. */
+function ClaimSummary({
+  dispute,
+  evidence,
+  role,
+}: {
+  dispute: NonNullable<DeviceCheckDTO["dispute"]>;
+  evidence: DisputeEvidenceItemDTO[];
+  role: DeviceCheckDTO["viewerRole"];
+}) {
+  const buyerEvidence = evidence.filter((item) => item.party === "buyer");
+  const sellerEvidence = evidence.filter((item) => item.party === "seller");
+  const issue = ISSUE_LABELS[dispute.issueType] || "A problem with the order";
+  return (
+    <div className="space-y-3">
+      <Note>
+        <p className={labelClass}>{role === "buyer" ? "Your report" : "The buyer's report"}</p>
+        <p className="font-primary text-sm font-bold text-ink">{issue}</p>
+        {dispute.buyerNotes && (
+          <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-line">
+            &ldquo;{dispute.buyerNotes}&rdquo;
+          </p>
+        )}
+        {buyerEvidence.length > 0 ? (
+          <EvidenceLinks items={buyerEvidence} label="The buyer's evidence" />
+        ) : (
+          dispute.issueType === "not_received" && (
+            <p className="font-secondary text-xs text-ink/65">
+              Nothing to film for a parcel that never came. Proof of delivery answers it.
+            </p>
+          )
+        )}
+      </Note>
+      {(dispute.sellerResponseNotes || sellerEvidence.length > 0) && (
+        <Note>
+          <p className={labelClass}>{role === "seller" ? "Your response" : "The seller's response"}</p>
+          {dispute.sellerResponseNotes && (
+            <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-line">
+              &ldquo;{dispute.sellerResponseNotes}&rdquo;
+            </p>
+          )}
+          <EvidenceLinks items={sellerEvidence} label="The seller's evidence" />
+        </Note>
+      )}
+    </div>
+  );
+}
+
+/** Seller: accept a return or contest the claim, with photos. */
+function RespondForm({
+  orderId,
+  disputeId,
+  deadline,
+  notReceived,
+  onDone,
+}: {
+  orderId: string;
+  disputeId: string;
+  deadline?: string;
+  notReceived: boolean;
+  onDone: () => void;
+}) {
   const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState<"accept_fault" | "contest" | null>(null);
+  const [photos, setPhotos] = useState<ProofPhoto[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [confirming, setConfirming] = useState<"accept_fault" | "contest" | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const send = async (decision: "accept_fault" | "contest") => {
-    if (decision === "contest" && !notes.trim()) {
-      setError("Say why you disagree, so the mediator can weigh it.");
+  const ask = (decision: "accept_fault" | "contest") => {
+    setError(null);
+    if (uploading) {
+      setError("Wait for the photos to finish uploading.");
       return;
     }
-    setBusy(decision);
+    if (decision === "contest" && notes.trim().length < MIN_CONTEST_LENGTH) {
+      setError("Say why you disagree (at least 10 characters), so the mediator can weigh it.");
+      return;
+    }
+    setConfirming(decision);
+  };
+
+  const send = async () => {
+    if (!confirming) return;
+    setBusy(true);
     setError(null);
-    const res = await disputesApi.respond(disputeId, { decision, notes: notes.trim() });
-    setBusy(null);
+    const res = await disputesApi.respond(disputeId, {
+      decision: confirming,
+      notes: notes.trim(),
+      photoKeys: photos.map((photo) => photo.key),
+    });
+    setBusy(false);
     if (!res.ok) {
+      setConfirming(null);
       setError(res.error || "That didn't go through. Please try again.");
       return;
     }
@@ -127,34 +260,86 @@ function RespondForm({ disputeId, onDone }: { disputeId: string; onDone: () => v
   return (
     <div className="space-y-3">
       <p className="font-secondary text-xs text-ink/80 leading-relaxed">
-        The buyer reported a problem. Accept a return and they send the device back to you; you
-        check it&apos;s the same one before they&apos;re refunded. Or contest it, and a mediator
-        decides.
+        {deadline ? (
+          <>
+            Respond by <span className="font-bold text-ink">{when(deadline)}</span>. If you
+            don&apos;t, a mediator decides without your side.
+          </>
+        ) : (
+          "Respond so a mediator doesn't decide without your side."
+        )}
       </p>
+      <ul className="font-secondary text-xs text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
+        <li>
+          <span className="font-bold text-ink">Accept a return:</span> the buyer sends the device
+          back within 72 hours. You check it&apos;s the same one, in the same condition, and then
+          they&apos;re refunded.
+        </li>
+        <li>
+          <span className="font-bold text-ink">Contest the claim:</span> a mediator looks at both
+          sides and decides. The money stays held until then.
+        </li>
+      </ul>
       <div className="space-y-1.5">
         <label htmlFor="respond-notes" className={labelClass}>
-          Your response
+          Your side
         </label>
         <textarea
           id="respond-notes"
-          rows={3}
+          rows={4}
           maxLength={1000}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Optional when accepting a return"
+          placeholder={
+            notReceived
+              ? "Where and when it was delivered, and who received it"
+              : "What the device was like when you sent it. Optional when accepting a return."
+          }
           className="w-full border border-ink-faint bg-paper p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
         />
+        <p className="font-mono text-caption text-ink/50 text-right">{notes.length}/1000</p>
       </div>
+      <ProofPhotoPicker
+        referenceId={orderId}
+        photos={photos}
+        onChange={setPhotos}
+        onBusyChange={setUploading}
+        label="Your photos (optional)"
+        hint={
+          notReceived
+            ? "A delivery receipt, a signed waybill or a chat with the courier."
+            : "The device working before you sent it, its IMEI or *#06# screen, the box."
+        }
+      />
       <ErrorText error={error} />
-      <div className="flex flex-col sm:flex-row gap-2">
-        <button type="button" disabled={busy !== null} onClick={() => send("accept_fault")} className={primaryButton}>
-          {busy === "accept_fault" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4 text-accent-orange" />}
-          <span>Accept a return</span>
-        </button>
-        <button type="button" disabled={busy !== null} onClick={() => send("contest")} className={secondaryButton}>
-          {busy === "contest" ? "Sending…" : "Contest the claim"}
-        </button>
-      </div>
+      {confirming ? (
+        <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your response">
+          <p className="font-secondary text-xs text-ink leading-relaxed">
+            {confirming === "accept_fault"
+              ? "Accept a return? The buyer sends the device back, and once you confirm it's the same one they're refunded. You can't change this later."
+              : "Contest the claim? A mediator decides using both sides' evidence. You can't change this later."}
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button type="button" disabled={busy} onClick={() => void send()} className={primaryButton}>
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              <span>{confirming === "accept_fault" ? "Yes, accept a return" : "Yes, contest it"}</span>
+            </button>
+            <button type="button" disabled={busy} onClick={() => setConfirming(null)} className={secondaryButton}>
+              Go back
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-col sm:flex-row gap-2">
+          <button type="button" disabled={uploading} onClick={() => ask("accept_fault")} className={primaryButton}>
+            <RotateCcw className="h-4 w-4 text-accent-orange" />
+            <span>Accept a return</span>
+          </button>
+          <button type="button" disabled={uploading} onClick={() => ask("contest")} className={secondaryButton}>
+            Contest the claim
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -518,7 +703,11 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
 
       {dispute && (
         <div className="space-y-3 pt-3 border-t border-ink/10">
-          <p className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70">Return</p>
+          <p className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70">Dispute</p>
+
+          {dispute.status !== "open" && dispute.status !== "evidence_collection" && (
+            <ClaimSummary dispute={dispute} evidence={check.evidence || []} role={role} />
+          )}
 
           {dispute.status === "open" || dispute.status === "evidence_collection" ? (
             <Note>
@@ -530,7 +719,13 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
             </Note>
           ) : dispute.status === "seller_review" ? (
             role === "seller" ? (
-              <RespondForm disputeId={dispute.id} onDone={afterStep} />
+              <RespondForm
+                orderId={orderId}
+                disputeId={dispute.id}
+                deadline={dispute.sellerResponseDeadline}
+                notReceived={dispute.issueType === "not_received"}
+                onDone={afterStep}
+              />
             ) : (
               <Note>
                 <p className="font-secondary text-xs text-ink/80 leading-relaxed">
@@ -618,6 +813,15 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
           ) : dispute.status === "resolved" ? (
             <Note>
               <p className="font-secondary text-xs text-ink/80">This dispute has been decided.</p>
+            </Note>
+          ) : dispute.sellerResponseMissedAt ? (
+            <Note tone="warn">
+              <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                {role === "seller"
+                  ? "You didn't respond within 24 hours, so a mediator will decide with the evidence they have."
+                  : "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have."}{" "}
+                The money stays held until then.
+              </p>
             </Note>
           ) : (
             <Note>

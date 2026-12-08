@@ -86,13 +86,13 @@ func TestExtendedAuthServiceFlows(t *testing.T) {
 	}
 
 	user.IsSuspended = false
-	if err := auth.ChangePassword(ctx, user.ID, "wrong-password", "new-password-123"); err == nil {
+	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-password-123"); err == nil {
 		t.Fatal("ChangePassword accepted the wrong current password")
 	}
-	if err := auth.ChangePassword(ctx, user.ID, "wrong-password", "short"); err == nil {
+	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "short"); err == nil {
 		t.Fatal("ChangePassword accepted a short new password")
 	}
-	if err := auth.ChangePassword(ctx, user.ID, "wrong-password", "new-password-123"); err == nil {
+	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-password-123"); err == nil {
 		t.Fatal("ChangePassword accepted an invalid old password")
 	}
 
@@ -100,7 +100,7 @@ func TestExtendedAuthServiceFlows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
-	if err := auth.ChangePassword(ctx, created.ID, "password-123", "new-password-123"); err != nil {
+	if err := auth.ChangePassword(ctx, created.ID, uuid.Nil, "password-123", "new-password-123"); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	_, loginSession, err := auth.Login(ctx, created.Email, "new-password-123", "", "")

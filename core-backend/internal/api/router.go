@@ -398,7 +398,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/verify-email":
 			rt.authHandler.VerifyEmail(w, r, userID)
 		case path == "/api/auth/change-password":
-			rt.authHandler.ChangePassword(w, r, userID)
+			rt.authHandler.ChangePassword(w, r, userID, claims.SessionID)
 		case path == "/api/auth/login/2fa":
 			rt.authHandler.CompleteMFALogin(w, r, claims.SessionID)
 		case path == "/api/auth/recovery":

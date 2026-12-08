@@ -19,7 +19,8 @@ export type UploadPurpose =
   | "dispute_evidence"
   | "listing_photo"
   | "identity_document"
-  | "shipping_proof";
+  | "shipping_proof"
+  | "profile_photo";
 
 export interface PresignRequestPayload {
   fileType: string;

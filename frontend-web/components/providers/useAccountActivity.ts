@@ -26,10 +26,18 @@ export interface AccountActivity {
   refresh: () => void;
 }
 
+/** Fired after notifications are marked read, so every badge updates at once. */
+const ACTIVITY_CHANGED = "sp:activity-changed";
+
+/** Tells every useAccountActivity to fetch again (e.g. after marking read). */
+export function announceActivityChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(ACTIVITY_CHANGED));
+}
+
 /**
  * The signed-in user's escrow trades (as buyer and seller) and notifications.
  * Signed out, everything is empty, so badges never show for guests. Refreshes
- * on navigation and when the window regains focus.
+ * on navigation, when the window regains focus, and on announceActivityChanged().
  */
 export function useAccountActivity(): AccountActivity {
   const { isAuthenticated, user } = useAuth();
@@ -80,11 +88,13 @@ export function useAccountActivity(): AccountActivity {
   // shows on the bell without moving around.
   useEffect(() => {
     window.addEventListener("focus", refresh);
+    window.addEventListener(ACTIVITY_CHANGED, refresh);
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") refresh();
     }, 60_000);
     return () => {
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(ACTIVITY_CHANGED, refresh);
       window.clearInterval(timer);
     };
   }, [refresh]);

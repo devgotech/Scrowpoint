@@ -135,8 +135,7 @@ export class MfaRequiredError extends Error {
 
 function completeSignIn(
   result: Awaited<ReturnType<typeof authApi.googleLogin>>,
-  fallbackName: string,
-  avatarUrl?: string
+  fallbackName: string
 ): UserProfile {
   if (result.ok && result.data?.mfaRequired && result.data.mfaToken) {
     throw new MfaRequiredError(result.data.mfaToken);
@@ -152,7 +151,8 @@ function completeSignIn(
     name: responseUser.name ?? responseUser.full_name ?? fallbackName,
     role: normalizeRole(responseUser.role),
     phone: responseUser.phone,
-    avatarUrl: avatarUrl,
+    // Only the avatar saved on the server, so every device shows the same one.
+    avatarUrl: responseUser.avatarUrl || undefined,
     kycStatus: isKYCStatus(responseUser.kycStatus)
       ? responseUser.kycStatus
       : isKYCStatus(responseUser.kyc_tier)
@@ -247,7 +247,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
 
   // Re-reads the signed-in user from the backend (with the session cookie), so
   // things that change server-side, like KYC status, show up without a new
-  // sign-in. Local-only fields such as avatarUrl are kept.
+  // sign-in.
   const fetchCurrentUser = useCallback(async () => {
     if (!hasAuthSession()) return;
     try {
@@ -277,6 +277,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
         // The server is the only source of truth: it leaves the field out when
         // the email isn't verified, so never fall back to an old local value.
         emailVerifiedAt: fresh.emailVerifiedAt ?? null,
+        // Saved on the server too, so the same picture shows on every device.
+        avatarUrl: fresh.avatarUrl || undefined,
       });
     } catch (error) {
       console.error("Unable to refresh the authenticated user.", error);
@@ -329,7 +331,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       }
     ) => {
       const result = await authApi.oauth(provider, profile);
-      const authenticatedUser = completeSignIn(result, profile.name, profile.avatarUrl);
+      const authenticatedUser = completeSignIn(result, profile.name);
       setUser(authenticatedUser);
       return authenticatedUser;
     },
