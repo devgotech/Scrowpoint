@@ -1,0 +1,7 @@
+/* Empty and error state figures: the pulled cable and the blinking status lamp. */
+.sp-state-figure .sp-cable{fill:none;stroke:var(--anatomy-hi);stroke-width:3.6px;stroke-linecap:round;stroke-linejoin:round}
+.sp-state-figure .sp-cable-core{fill:none;stroke:var(--anatomy-mid);stroke-width:1.6px;stroke-linecap:round;stroke-linejoin:round}
+.sp-state-figure .sp-cable-shadow{fill:none;stroke:var(--anatomy-halo);stroke-opacity:.35;stroke-width:4px;stroke-linecap:round;filter:blur(2px)}
+.sp-state-figure .sp-lamp{fill:var(--color-state-error);stroke:none;animation:sp-lamp-blink 1.6s steps(1,end) infinite}
+@keyframes sp-lamp-blink{0%,55%{fill:var(--color-state-error)}56%,100%{fill:var(--anatomy-top)}}
+@media (prefers-reduced-motion:reduce){.sp-state-figure .sp-lamp{animation:none}}

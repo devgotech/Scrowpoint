@@ -142,3 +142,26 @@ func TestListingMediaOwnershipAndListingState(t *testing.T) {
 		t.Errorf("unlocked listing status = %q, want live", live.Status)
 	}
 }
+
+// An empty marketplace must list as [] (not null), so the website shows its
+// empty state rather than a load error.
+func TestEmptyListingsAreAnEmptyList(t *testing.T) {
+	ctx := context.Background()
+	service := NewListingService(NewAuthService())
+
+	items, total, err := service.SearchListings(ctx, ListingFilter{})
+	if err != nil {
+		t.Fatalf("SearchListings returned error: %v", err)
+	}
+	if items == nil || len(items) != 0 || total != 0 {
+		t.Fatalf("SearchListings = %#v, %d; want an empty, non-nil list", items, total)
+	}
+
+	saved, err := service.GetSavedListings(ctx, uuid.New())
+	if err != nil {
+		t.Fatalf("GetSavedListings returned error: %v", err)
+	}
+	if saved == nil {
+		t.Fatal("GetSavedListings returned nil; want an empty list")
+	}
+}

@@ -419,7 +419,7 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 
-	var results []db.Listing
+	results := []db.Listing{}
 
 	for _, l := range s.ListingsByID {
 		if l.Status != db.ListingLive || l.DeletedAt != nil {
@@ -621,7 +621,7 @@ func (s *ListingService) GetSavedListings(ctx context.Context, userID uuid.UUID)
 	defer s.Mu.RUnlock()
 
 	savedMap := s.SavedListings[userID]
-	var items []db.Listing
+	items := []db.Listing{}
 
 	for lid := range savedMap {
 		if l, exists := s.ListingsByID[lid]; exists && l.DeletedAt == nil {
