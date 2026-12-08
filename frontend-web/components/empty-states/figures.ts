@@ -567,3 +567,284 @@ export const TERMINAL_SVG = k.figureSvg({
     glandNut(),
   ],
 });
+
+/* ------------------------------------------------------------------ */
+/* 4. The empty escrow vault                                           */
+/* ------------------------------------------------------------------ */
+
+const VAULT_PLATE: Plan = { x: -112, y: -56, w: 224, d: 114, r: 7 };
+const MONEY_Y = -6;
+const MONEY_RAIL_X0 = -98;
+const MONEY_RAIL_X1 = 98;
+const MONEY_RAIL_H = 3;
+const BUYER_X = -72;
+const SELLER_X = 72;
+const VAULT: Plan = { x: -32, y: -34, w: 64, d: 48, r: 3 };
+const VAULT_Z = 34;
+const VAULT_TOP = 76;
+const VAULT_FRONT = VAULT.y + VAULT.d;
+const VAULT_RIGHT = VAULT.x + VAULT.w;
+const VAULT_LAMP: Plane = [20, -24];
+const LEDGER: Plane = [84, 38];
+const LEDGER_R = 9;
+const SHUTTLE: Plan = { x: BUYER_X - 16, y: MONEY_Y - 11, w: 32, d: 22, r: 3 };
+const SHUTTLE_TOP = 8;
+
+const vaultP = k.fitProjection(
+  [...k.boxCorners(VAULT_PLATE, -13, 0), ...k.boxCorners(VAULT, VAULT_Z, VAULT_TOP + 7)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 56 },
+);
+const vlt = kitFor(vaultP);
+
+function moneyRails() {
+  const { P, S, D } = vlt;
+  const out: string[] = [];
+  for (const x of [MONEY_RAIL_X0 - 6, MONEY_RAIL_X1]) {
+    const stop: Plan = { x, y: MONEY_Y - 13, w: 6, d: 26, r: 1.2 };
+    out.push(S(k.slabOf(stop, 0, 8, P, 3, 0.5), { tone: "mid" }));
+    out.push(D([[x + 3, MONEY_Y - 9, 8], [x + 3, MONEY_Y + 9, 8]], { size: 0.42 }));
+  }
+  for (const offset of [-9, 5]) {
+    out.push(S(k.slabOf({ x: MONEY_RAIL_X0, y: MONEY_Y + offset, w: MONEY_RAIL_X1 - MONEY_RAIL_X0, d: 4, r: 1 }, 0, MONEY_RAIL_H, P, 3, 0.4), { tone: "mid" }));
+    const bolts: Point3[] = [];
+    for (let x = MONEY_RAIL_X0 + 10; x < MONEY_RAIL_X1 - 4; x += 36) bolts.push([x, MONEY_Y + offset + 2, MONEY_RAIL_H]);
+    out.push(D(bolts, { size: 0.4, tone: "lo" }));
+  }
+  return out.join("");
+}
+
+/** The coin shuttle, parked at the buyer's end with its cradle empty. */
+function emptyShuttle() {
+  const { P, S, L, D } = vlt;
+  const out = [`<path class="iso-halo" d="${k.haloOf(k.insetPlan(SHUTTLE, 3), MONEY_RAIL_H, 0.1, P)}" style="filter:blur(4px)"/>`];
+  out.push(S(k.slabOf(SHUTTLE, MONEY_RAIL_H, SHUTTLE_TOP - MONEY_RAIL_H, P, 5, 0.6), { tone: "mid" }));
+  out.push(D(k.corners(SHUTTLE, 3).map(([x, y]) => [x, y, SHUTTLE_TOP] as Point3), { size: 0.42, tone: "lo" }));
+  // The cradle: a shallow ring where the coin stack would sit, and its centring pin.
+  out.push(S(k.cylinder(BUYER_X, MONEY_Y, 10.6, SHUTTLE_TOP, 1, P, 44, 0.3), { tone: "mid" }));
+  out.push(L(k.ring(BUYER_X, MONEY_Y, 9, SHUTTLE_TOP + 1, P, 44), { tone: "lo" }));
+  out.push(L(k.ring(BUYER_X, MONEY_Y, 6.4, SHUTTLE_TOP + 1, P, 36), { tone: "faint" }));
+  out.push(S(k.cylinder(BUYER_X, MONEY_Y, 1.4, SHUTTLE_TOP + 1, 1.6, P, 14), { tone: "mid" }));
+  return out.join("");
+}
+
+function vaultLeg([x, y]: Plane) {
+  const { P, S, L } = vlt;
+  return (
+    S(k.cylinder(x, y, 5, 0, 1.4, P, 24), { tone: "lo" }) +
+    S(k.cylinder(x, y, 2.8, 1.4, VAULT_Z - 1.4, P, 24), { tone: "mid", crease: "none" }) +
+    L(k.sideArc(x, y, 2.8, 9, P, 12), { tone: "faint" })
+  );
+}
+
+/** The lock pin under the vault, lifted: there is nothing for it to hold. */
+function liftedPin() {
+  const { P, S, L } = vlt;
+  return (
+    S(k.cylinder(0, MONEY_Y, 4.6, VAULT_Z - 14, 1.4, P, 24), { tone: "mid" }) +
+    S(k.cylinder(0, MONEY_Y, 3, VAULT_Z - 12.6, 12.6 - 4, P, 24), { tone: "mid", crease: "none" }) +
+    S(k.cylinder(0, MONEY_Y, 5.4, VAULT_Z - 4, 4, P, 28, 0.4), { tone: "mid" }) +
+    L(k.knurl(0, MONEY_Y, 5.4, VAULT_Z - 4, VAULT_Z, 26, P), { tone: "faint" })
+  );
+}
+
+function vaultBody() {
+  const { P, S, L, D } = vlt;
+  const out: string[] = [];
+  out.push(S(k.slabOf(VAULT, VAULT_Z, VAULT_TOP - VAULT_Z, P, 4, 1.2), { tone: "hi", crease: "lo" }));
+  out.push(L(k.planOutline(k.insetPlan(VAULT, 4), VAULT_TOP, P, 3), { tone: "faint" }));
+  out.push(D(k.corners(VAULT, 2.2).map(([x, y]) => [x, y, VAULT_TOP] as Point3), { size: 0.45 }));
+  out.push(L(k.sideSeam(VAULT, VAULT_Z + 6, P, 4), { tone: "faint" }));
+
+  // Door, hinges, wheel handle and keyhole on the front face.
+  const y = VAULT_FRONT + 0.05;
+  const door = { x0: -25, x1: 17, z0: VAULT_Z + 9, z1: VAULT_TOP - 7 };
+  out.push(L(frontRect(vlt, y, door.x0, door.x1, door.z0, door.z1), { tone: "mid" }));
+  out.push(L(frontRect(vlt, y, door.x0 + 2.2, door.x1 - 2.2, door.z0 + 2.2, door.z1 - 2.2), { tone: "faint" }));
+  for (const z of [door.z0 + 3, door.z1 - 9]) out.push(S(k.cylinder(door.x0 - 1.4, y + 1.2, 1.4, z, 6, P, 16), { tone: "mid" }));
+  const wheel: Point3 = [-4, y + 0.4, (door.z0 + door.z1) / 2];
+  out.push(L(k.sideRing(wheel, 7.4, "y", P, 36), { tone: "hi" }));
+  out.push(L(k.sideRing(wheel, 6.4, "y", P, 36), { tone: "lo" }));
+  out.push(L(k.sideRing(wheel, 2, "y", P, 16), { tone: "mid" }));
+  const spokes: string[] = [];
+  const knobs: Point3[] = [];
+  for (const turn of [0.25, 0.25 + 1 / 3, 0.25 + 2 / 3]) {
+    const a = turn * Math.PI * 2;
+    spokes.push(k.segment([wheel[0] + Math.cos(a) * 2, wheel[1], wheel[2] + Math.sin(a) * 2], [wheel[0] + Math.cos(a) * 6.4, wheel[1], wheel[2] + Math.sin(a) * 6.4], P));
+    knobs.push([wheel[0] + Math.cos(a) * 7.4, wheel[1], wheel[2] + Math.sin(a) * 7.4]);
+  }
+  out.push(L(spokes.join(""), { tone: "mid" }), D(knobs, { size: 0.85, tone: "hi" }));
+  out.push(L(k.sideRing([11, y + 0.2, wheel[2] + 5], 2.4, "y", P, 20), { tone: "mid" }));
+  out.push(L(vlt.face([[11, y + 0.2, wheel[2] + 4.4], [11, y + 0.2, wheel[2] + 2.6]]), { tone: "mid" }));
+  out.push(L(frontRect(vlt, y, -16, 8, VAULT_TOP - 5.4, VAULT_TOP - 1.4), { tone: "faint" }));
+  out.push(k.faceTextSvg(k.sideMatrix([-4, y], VAULT_TOP - 2.3, P, "left"), "ESCROW", { size: 2.5, tone: "mid", anchor: "middle" }));
+
+  // Vent slots and screws on the right face.
+  const x = VAULT_RIGHT + 0.05;
+  const vents: string[] = [];
+  for (let z = VAULT_TOP - 10; z >= VAULT_TOP - 22; z -= 3) vents.push(vlt.face([[x, VAULT.y + 12, z], [x, VAULT_FRONT - 14, z]]));
+  out.push(L(vents.join(""), { tone: "lo" }));
+  out.push(D([[x, VAULT.y + 6, VAULT_Z + 4], [x, VAULT_FRONT - 6, VAULT_Z + 4], [x, VAULT.y + 6, VAULT_TOP - 4], [x, VAULT_FRONT - 6, VAULT_TOP - 4]], { size: 0.5 }));
+
+  // Status lamp on top, dark: nothing is held.
+  const [lx, ly] = VAULT_LAMP;
+  out.push(S(k.cylinder(lx, ly, 5.2, VAULT_TOP, 2, P, 28, 0.4), { tone: "mid" }));
+  out.push(S(k.cylinder(lx, ly, 3.6, VAULT_TOP + 2, 3.4, P, 28), { tone: "hi" }));
+  out.push(L(k.ring(lx, ly, 3.6, VAULT_TOP + 5.4, P, 28), { tone: "hi" }));
+  return out.join("");
+}
+
+/** Needle on the vault's ledger dial, as a share of full scale. */
+export function vaultNeedle(share: number) {
+  return needle(vlt, LEDGER, 0, LEDGER_R, share);
+}
+
+const VAULT_LEGS = k.corners(VAULT, 5);
+
+export const VAULT_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "An escrow vault with nothing in it: the coin shuttle is parked empty, the lock pin is up, the lamp is dark and the ledger dial reads zero.",
+  body: [
+    plate(vlt, VAULT_PLATE, 9),
+    ruler(vlt, -100, 64, VAULT_PLATE.y + VAULT_PLATE.d - 13),
+    ...[BUYER_X, SELLER_X].map((x) => {
+      const mark: Plan = { x: x - 21, y: MONEY_Y - 15, w: 42, d: 30, r: 2 };
+      return vlt.L(k.planOutline(mark, 0, vaultP, 3), { tone: "faint" }) + vlt.D(k.corners(mark, 2.5).map(([px, py]) => [px, py, 0] as Point3), { size: 0.4, tone: "lo" });
+    }),
+    VAULT_LEGS.filter(([, y]) => y < MONEY_Y).map(vaultLeg).join(""),
+    moneyRails(),
+    emptyShuttle(),
+    liftedPin(),
+    VAULT_LEGS.filter(([, y]) => y > MONEY_Y).map(vaultLeg).join(""),
+    vaultBody(),
+    dialGauge(vlt, LEDGER, 0, LEDGER_R),
+    `<path data-part="needle" class="iso-line" data-tone="hi" d="${vaultNeedle(0)}" style="stroke-width:1.1"/>`,
+  ],
+});
+
+/* ------------------------------------------------------------------ */
+/* 5. The card index (404)                                             */
+/* ------------------------------------------------------------------ */
+
+const INDEX_PLATE: Plan = { x: -84, y: -62, w: 168, d: 134, r: 7 };
+const CABINET: Plan = { x: -60, y: -50, w: 120, d: 56, r: 2.5 };
+const CABINET_Z = 4;
+const CABINET_TOP = 72;
+const CABINET_FRONT = CABINET.y + CABINET.d;
+const CABINET_RIGHT = CABINET.x + CABINET.w;
+const DRAWER_COLS: Array<[number, number]> = [[-56, -2], [2, 56]];
+const DRAWER_ROWS: Array<[number, number]> = [[CABINET_Z + 4, CABINET_Z + 32], [CABINET_Z + 36, CABINET_TOP - 4]];
+/** The pulled drawer: bottom right, out by this much. */
+const PULL = 52;
+const TRAY_X0 = 4;
+const TRAY_X1 = 54;
+const TRAY_Z = CABINET_Z + 6;
+const TRAY_WALL = 18;
+const TRAY_FRONT = CABINET_FRONT + PULL - 2;
+const CARD_Z1 = TRAY_Z + 25;
+/** The pulled drawer's front is cut low, like a card tray, so the cards show above it. */
+const TRAY_FRONT_TOP = TRAY_Z + 13;
+const DIVIDER_Y = 30;
+const GAP_TO = 43;
+
+const indexP = k.fitProjection(
+  [...k.boxCorners(INDEX_PLATE, -13, 0), ...k.boxCorners(CABINET, 0, CABINET_TOP + 4), ...k.boxCorners({ x: 2, y: 6, w: 54, d: PULL + 2, r: 0 }, 0, 34)],
+  WIDTH,
+  HEIGHT,
+  { pad: 18, azimuth: 50 },
+);
+const idx = kitFor(indexP);
+
+/** Label holder and pull on a drawer front at constant y. */
+function drawerFace(y: number, x0: number, x1: number, z0: number, z1: number) {
+  const { L, D } = idx;
+  const cx = (x0 + x1) / 2;
+  const top = z1 - Math.min(6, (z1 - z0) * 0.3);
+  const pullZ = Math.max(z0 + 3, top - 10);
+  return [
+    L(frontRect(idx, y, x0, x1, z0, z1), { tone: "mid" }),
+    L(frontRect(idx, y, x0 + 1.6, x1 - 1.6, z0 + 1.6, z1 - 1.6), { tone: "faint" }),
+    L(frontRect(idx, y, cx - 8, cx + 8, top - 4.4, top), { tone: "mid" }),
+    L(idx.face([[cx - 6.4, y, top - 2.2], [cx + 6.4, y, top - 2.2]]), { tone: "faint" }),
+    D([[cx - 9.4, y, top - 2.2], [cx + 9.4, y, top - 2.2]], { size: 0.45 }),
+    L(idx.face([[cx - 6, y + 1, pullZ], [cx + 6, y + 1, pullZ]]), { tone: "hi" }),
+    D([[cx - 6, y + 1, pullZ], [cx + 6, y + 1, pullZ]], { size: 0.7, tone: "hi" }),
+  ].join("");
+}
+
+function cabinet() {
+  const { P, S, L, D } = idx;
+  const out: string[] = [];
+  const plinth = k.insetPlan(CABINET, -2);
+  out.push(S(k.slabOf(plinth, 0, CABINET_Z, P, 3, 0.5), { tone: "lo" }));
+  out.push(S(k.slabOf(CABINET, CABINET_Z, CABINET_TOP - CABINET_Z, P, 3, 1), { tone: "mid", crease: "lo" }));
+  out.push(L(k.planOutline(k.insetPlan(CABINET, 4), CABINET_TOP, P, 3), { tone: "faint" }));
+  out.push(D(k.corners(CABINET, 2.2).map(([x, y]) => [x, y, CABINET_TOP] as Point3), { size: 0.45 }));
+  // Brass maker's plate on the top.
+  out.push(L(k.planOutline({ x: -16, y: CABINET.y + 6, w: 32, d: 8, r: 0.8 }, CABINET_TOP, P, 2), { tone: "lo" }));
+  out.push(k.faceTextSvg(k.topMatrix([0, CABINET.y + 11.4], CABINET_TOP, P), "INDEX", { size: 3.2, tone: "mid", anchor: "middle" }));
+
+  const y = CABINET_FRONT + 0.05;
+  for (const [x0, x1] of DRAWER_COLS) {
+    for (const [z0, z1] of DRAWER_ROWS) {
+      if (x0 > 0 && z0 < CABINET_Z + 10) {
+        // The pulled drawer's opening: a dark hole in the face.
+        out.push(`<path class="iso-shade" data-shade="0" d="${frontRect(idx, y, x0, x1, z0, z1)}"/>`);
+        out.push(L(frontRect(idx, y, x0, x1, z0, z1), { tone: "lo" }));
+        continue;
+      }
+      out.push(drawerFace(y, x0, x1, z0, z1));
+    }
+  }
+  // Side screws.
+  const x = CABINET_RIGHT + 0.05;
+  out.push(D([[x, CABINET.y + 6, CABINET_Z + 5], [x, CABINET_FRONT - 6, CABINET_Z + 5], [x, CABINET.y + 6, CABINET_TOP - 5], [x, CABINET_FRONT - 6, CABINET_TOP - 5]], { size: 0.5 }));
+  out.push(L(rightRect(idx, x, CABINET.y + 10, CABINET_FRONT - 10, CABINET_Z + 10, CABINET_TOP - 10), { tone: "faint" }));
+  return out.join("");
+}
+
+/** One index card standing across the tray at depth y. */
+function card(y: number, z1 = CARD_Z1, tone: k.Tone = "hi") {
+  return idx.S(k.slabOf({ x: TRAY_X0 + 3, y, w: TRAY_X1 - TRAY_X0 - 6, d: 0.6, r: 0.2 }, TRAY_Z + 2, z1 - TRAY_Z - 2, indexP, 1), { tone, crease: "none" });
+}
+
+function pulledDrawer() {
+  const { P, S, L, D } = idx;
+  const out: string[] = [];
+  const y0 = CABINET_FRONT;
+  const depth = TRAY_FRONT - y0;
+  out.push(`<path class="iso-halo" d="${k.haloOf({ x: TRAY_X0, y: y0, w: TRAY_X1 - TRAY_X0, d: depth, r: 1 }, 0, 0.1, P)}" style="filter:blur(5px)"/>`);
+  // Left wall and floor of the tray, then the rod the cards are threaded on.
+  out.push(S(k.slabOf({ x: TRAY_X0, y: y0, w: 2, d: depth, r: 0.4 }, TRAY_Z, TRAY_WALL, P, 2), { tone: "mid" }));
+  out.push(S(k.slabOf({ x: TRAY_X0, y: y0, w: TRAY_X1 - TRAY_X0, d: depth, r: 0.4 }, TRAY_Z, 2, P, 2), { tone: "mid", crease: "none" }));
+  const rodX = (TRAY_X0 + TRAY_X1) / 2;
+  out.push(S(k.slabOf({ x: rodX - 0.8, y: y0, w: 1.6, d: depth, r: 0.8 }, TRAY_Z + 5, 1.6, P, 4), { tone: "mid", crease: "none" }));
+  // Cards up to the 404 divider; behind it, nothing.
+  for (let y = y0 + 2; y < DIVIDER_Y - 1; y += 2.6) out.push(card(y));
+  out.push(card(DIVIDER_Y, CARD_Z1, "mid"));
+  const tab: Plan = { x: rodX - 8, y: DIVIDER_Y, w: 16, d: 0.6, r: 0.2 };
+  out.push(S(k.slabOf(tab, CARD_Z1 - 0.2, 6, P, 1), { tone: "mid", crease: "none" }));
+  out.push(k.faceTextSvg(k.sideMatrix([rodX, DIVIDER_Y + 0.65], CARD_Z1 + 1.6, P, "left"), "404", { size: 3.6, tone: "hi", anchor: "middle" }));
+  // The empty stretch: two faint guide marks on the floor where a card should stand.
+  out.push(L(k.lineOnTop([TRAY_X0 + 4, DIVIDER_Y + 5], [TRAY_X1 - 4, DIVIDER_Y + 5], TRAY_Z + 2, P), { tone: "faint", dashed: true }));
+  for (let y = GAP_TO; y < TRAY_FRONT - 1.5; y += 2.6) out.push(card(y));
+  // Right wall, near the viewer, then the drawer front with its label and pull.
+  out.push(S(k.slabOf({ x: TRAY_X1 - 2, y: y0, w: 2, d: depth, r: 0.4 }, TRAY_Z, TRAY_WALL, P, 2), { tone: "mid" }));
+  const [fx0, fx1] = DRAWER_COLS[1]!;
+  const fz0 = DRAWER_ROWS[0]![0];
+  out.push(S(k.slabOf({ x: fx0, y: TRAY_FRONT, w: fx1 - fx0, d: 3, r: 0.6 }, fz0, TRAY_FRONT_TOP - fz0, P, 2, 0.4), { tone: "mid", crease: "lo" }));
+  out.push(drawerFace(TRAY_FRONT + 3.05, fx0, fx1, fz0, TRAY_FRONT_TOP));
+  // The rod's knurled end nut on the drawer front.
+  out.push(L(k.sideRing([rodX + 14, TRAY_FRONT + 3.05, fz0 + 4], 1.4, "y", P, 14), { tone: "mid" }));
+  out.push(D([[rodX + 14, TRAY_FRONT + 3.05, fz0 + 4]], { size: 0.5, tone: "hi" }));
+  return out.join("");
+}
+
+export const INDEX_SVG = k.figureSvg({
+  width: WIDTH,
+  height: HEIGHT,
+  label: "A card-index cabinet with one drawer pulled out. The cards run up to a divider marked 404, and the place behind it is empty.",
+  body: [plate(idx, INDEX_PLATE, 9), ruler(idx, -74, -8, INDEX_PLATE.y + INDEX_PLATE.d - 13), cabinet(), pulledDrawer()],
+});

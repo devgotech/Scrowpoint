@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Lock } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { EmptyState } from "@/components/EmptyState";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 import { useAccountActivity, type EscrowTrade } from "@/components/providers/useAccountActivity";
 import { OPEN_ESCROW_STATES } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -73,7 +74,7 @@ function TradeRow({ trade }: { trade: EscrowTrade }) {
 }
 
 export default function EscrowTradesPage() {
-  const { loaded, trades, openTrades } = useAccountActivity();
+  const { loaded, tradesFailed, trades, openTrades, refresh } = useAccountActivity();
   const closedTrades = trades.filter((t) => !OPEN_ESCROW_STATES.includes(t.escrowState));
 
   return (
@@ -97,9 +98,18 @@ export default function EscrowTradesPage() {
                 <div key={i} className="h-[74px] border border-ink-faint bg-surface rounded-card animate-pulse" />
               ))}
             </div>
+          ) : tradesFailed && trades.length === 0 ? (
+            <EmptyState
+              role="alert"
+              figure={<StateFigure kind="offline" />}
+              title="We couldn't load your trades"
+              description="Your trades and any money in escrow are safe; we just couldn't reach them right now. Please try again in a moment."
+              actionLabel="Try again"
+              onAction={refresh}
+            />
           ) : trades.length === 0 ? (
             <EmptyState
-              icon={Lock}
+              figure={<StateFigure kind="empty-vault" />}
               title="No escrow trades yet"
               description="When you buy or sell a gadget, the payment is held safely here until the buyer confirms it arrived as described."
               actionLabel="Browse the marketplace"
@@ -107,6 +117,11 @@ export default function EscrowTradesPage() {
             />
           ) : (
             <div className="space-y-8">
+              {tradesFailed && (
+                <p role="alert" className="text-sm text-state-error-strong">
+                  Some of your trades couldn&apos;t be loaded. They&apos;re safe; refresh in a moment to see them all.
+                </p>
+              )}
               <section className="space-y-3">
                 <h2 className="label">Open ({openTrades.length})</h2>
                 {openTrades.length === 0 ? (

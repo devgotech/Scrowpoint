@@ -17,6 +17,8 @@ export interface EscrowTrade extends EscrowTradeDTO {
 export interface AccountActivity {
   /** False until the first fetch finishes (or when signed out). */
   loaded: boolean;
+  /** True when the last fetch couldn't load the trades (as buyer or seller). */
+  tradesFailed: boolean;
   trades: EscrowTrade[];
   openTrades: EscrowTrade[];
   notifications: ActivityNotificationDTO[];
@@ -35,6 +37,7 @@ export function useAccountActivity(): AccountActivity {
   const [trades, setTrades] = useState<EscrowTrade[]>([]);
   const [notifications, setNotifications] = useState<ActivityNotificationDTO[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [tradesFailed, setTradesFailed] = useState(false);
   const [tick, setTick] = useState(0);
 
   const refresh = useCallback(() => setTick((t) => t + 1), []);
@@ -64,6 +67,7 @@ export function useAccountActivity(): AccountActivity {
       }
       merged.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
       setTrades(merged);
+      setTradesFailed(!buying.ok || !selling.ok);
       setNotifications((notes.ok && notes.data) || []);
       setLoaded(true);
     })();
@@ -86,11 +90,12 @@ export function useAccountActivity(): AccountActivity {
   }, [refresh]);
 
   if (!userId) {
-    return { loaded: false, trades: [], openTrades: [], notifications: [], unreadCount: 0, refresh };
+    return { loaded: false, tradesFailed: false, trades: [], openTrades: [], notifications: [], unreadCount: 0, refresh };
   }
   const openTrades = trades.filter((t) => OPEN_ESCROW_STATES.includes(t.escrowState));
   return {
     loaded,
+    tradesFailed,
     trades,
     openTrades,
     notifications,

@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, RefreshCw, Home, ShieldAlert } from "lucide-react";
+import { RefreshCw, Home, ShieldAlert } from "lucide-react";
+import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
  * Root Error Boundary Component for Scrowpoint.
@@ -26,9 +27,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
   return (
     <div className="flex min-h-[75vh] w-full items-center justify-center bg-paper p-4 md:p-8 text-ink font-secondary">
       <div className="w-full max-w-lg border border-state-error/50 bg-surface p-8 text-center space-y-6 rounded-card">
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-state-error/15 text-state-error-strong">
-          <AlertCircle className="h-7 w-7" />
-        </div>
+        <StateFigure kind="offline" className="mx-auto" />
 
         <div className="space-y-2">
           <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
