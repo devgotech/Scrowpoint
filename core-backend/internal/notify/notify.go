@@ -223,6 +223,15 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		return out
 	}
 
+	switch ev.Kind {
+	case services.EventAccountSuspended:
+		add(ev.UserID, func(name string) emails.Email { return emails.AccountSuspended{UserName: name, Reason: ev.Reason} })
+		return out
+	case services.EventAccountReinstated:
+		add(ev.UserID, func(name string) emails.Email { return emails.AccountReinstated{UserName: name} })
+		return out
+	}
+
 	account := ev.Account
 	if account == nil {
 		return nil

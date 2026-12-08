@@ -45,7 +45,7 @@ func TestValidateSessionRejectsRevokedSuspendedAndUnknown(t *testing.T) {
 
 	second, _ := auth.CreateSession(ctx, user.ID, "test", "127.0.0.1")
 	moderation := NewModerationService(auth, nil, nil, nil)
-	if err := moderation.SuspendUser(ctx, user.ID, uuid.New(), "fraud"); err != nil {
+	if err := moderation.SuspendUser(ctx, user.ID, uuid.New(), "Reported for fraud twice"); err != nil {
 		t.Fatalf("SuspendUser: %v", err)
 	}
 	if _, err := auth.ValidateSession(ctx, user.ID, second.ID); !errors.Is(err, ErrSessionInvalid) {

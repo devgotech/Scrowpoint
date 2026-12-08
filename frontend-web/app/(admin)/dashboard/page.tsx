@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Banknote, BellRing, CheckCircle2, LifeBuoy, ListChecks, Scale } from "lucide-react";
+import { ArrowLeft, Banknote, BellRing, CheckCircle2, LifeBuoy, ListChecks, Scale, Users } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -302,6 +302,20 @@ export default function AdminDashboardPage({
                     {openSupportTickets} waiting on us
                   </span>
                 )}
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/users"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <Users className="h-4 w-4 text-trust-strong" />
+                Users
+                <span className="font-normal text-xs text-ink/60">Find, suspend and reinstate accounts</span>
               </span>
               <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
             </Link>

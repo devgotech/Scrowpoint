@@ -45,6 +45,11 @@ const (
 	// EventReferralRewarded: a referred friend's first purchase completed and
 	// earned UserID fee credit.
 	EventReferralRewarded EventKind = "referral_rewarded"
+
+	// Account suspension. UserID is the account and Reason what the admin
+	// wrote, which the user is emailed.
+	EventAccountSuspended  EventKind = "account_suspended"
+	EventAccountReinstated EventKind = "account_reinstated"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -54,7 +59,7 @@ type Event struct {
 	Order   *db.Order              // order events
 	Payout  *db.Payout             // payout events
 	Account *db.SavedPaymentMethod // payout and payout-account events
-	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify
+	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify, account events
 	// Identity events: who, the verified legal name (approved), and the
 	// verification record's provider reference (in review).
 	UserID      uuid.UUID

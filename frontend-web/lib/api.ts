@@ -1300,6 +1300,48 @@ export interface PendingKYCReviewDTO {
   previousRejections: number;
 }
 
+/** A customer account in the admin user list. */
+export interface AdminUserSummaryDTO {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: "buyer" | "seller" | string;
+  storeName?: string;
+  legalName?: string;
+  kycStatus: string;
+  isSuspended: boolean;
+  suspendedAt?: string;
+  suspensionReason?: string;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+/** A suspension or reinstatement, with the admin and reason. */
+export interface AccountActionDTO {
+  id: string;
+  kind: "suspended" | "reinstated";
+  reason: string;
+  adminId: string;
+  adminName?: string;
+  createdAt: string;
+}
+
+/** One customer account for the admin user page. */
+export interface AdminUserDetailDTO extends AdminUserSummaryDTO {
+  twoFactorEnabled: boolean;
+  foundingMember: boolean;
+  activity: {
+    ordersAsBuyer: number;
+    ordersAsSeller: number;
+    openOrders: number;
+    liveListings: number;
+    openDisputes: number;
+    openReports: number;
+  };
+  history: AccountActionDTO[];
+}
+
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
 
@@ -1427,26 +1469,40 @@ export const adminApi = {
       { method: "POST" }
     ),
 
-  listUsers: () =>
-    apiFetch<
-      Array<{
-        id: string;
-        email: string;
-        full_name: string;
-        role: string;
-        kyc_tier: string;
-        status: string;
-      }>
-    >("/api/admin/users"),
+  /** Admin only: customer accounts (no staff), newest first. */
+  listUsers: (params: { q?: string; status?: "active" | "suspended"; role?: "buyer" | "seller"; page?: number; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q?.trim()) qs.set("q", params.q.trim());
+    if (params.status) qs.set("status", params.status);
+    if (params.role) qs.set("role", params.role);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return apiFetch<{ items: AdminUserSummaryDTO[]; total: number; page: number; limit: number }>(
+      `/api/admin/users${query ? `?${query}` : ""}`
+    );
+  },
 
-  updateUserStatus: (userId: string, payload: { status: "ACTIVE" | "SUSPENDED" | "FROZEN"; reason?: string }) =>
-    apiFetch<{ user_id: string; status: string }>(
-      `/api/admin/users/${encodeURIComponent(userId)}/status`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }
-    ),
+  /** Admin only: one customer account with its activity and suspension history. */
+  getUser: (userId: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}`),
+
+  /**
+   * Admin only. Signs them out, blocks sign-in, buying and selling, and hides
+   * their listings. The reason (10+ characters) is emailed to the user.
+   */
+  suspendUser: (userId: string, reason: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/suspend`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  /** Admin only: lifts a suspension; the user is emailed. */
+  reinstateUser: (userId: string, reason: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/reinstate`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
 };
 
 

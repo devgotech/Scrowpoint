@@ -286,27 +286,6 @@ func (h *AdminHandler) DismissReport(w http.ResponseWriter, r *http.Request, adm
 	JSONSuccess(w, http.StatusOK, report)
 }
 
-func (h *AdminHandler) SuspendUser(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	targetUserID, err := uuid.Parse(parts[3])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid user UUID")
-		return
-	}
-
-	var req struct {
-		Reason string `json:"reason"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	if err := h.moderationService.SuspendUser(r.Context(), targetUserID, adminID, req.Reason); err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	JSONSuccess(w, http.StatusOK, map[string]string{"message": "User suspended successfully"})
-}
-
 func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	summary, err := h.moderationService.GetAdminSummary(r.Context())
 	if err != nil {

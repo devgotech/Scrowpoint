@@ -207,6 +207,9 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 
 	s.Moderation.mu.RLock()
 	err = collect("moderation", s.Moderation.reportsByID)
+	if err == nil {
+		err = collect("account_actions", s.Moderation.accountActions)
+	}
 	s.Moderation.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -413,6 +416,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if reports != nil {
 		s.Moderation.reportsByID = reports
+	}
+	var accountActions map[uuid.UUID][]*db.AccountAction
+	if err := restore("account_actions", &accountActions); err != nil {
+		return err
+	}
+	if accountActions != nil {
+		s.Moderation.accountActions = accountActions
 	}
 
 	var notifications map[uuid.UUID][]db.Notification

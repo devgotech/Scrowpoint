@@ -1088,7 +1088,7 @@ func TestHandlerValidationResponses(t *testing.T) {
 	admin.DismissReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.SuspendUser(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/users/not-a-uuid/suspend", nil), userID)
+	admin.SuspendUser(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/users/not-a-uuid/suspend", nil), userID, "not-a-uuid")
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	admin.CreateReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports", strings.NewReader("{")), userID)
@@ -1370,7 +1370,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.SuspendUser(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/users/"+seller.ID.String()+"/suspend", strings.NewReader(`{"reason":"review"}`)), adminUser.ID)
+		"/api/admin/users/"+seller.ID.String()+"/suspend", strings.NewReader(`{"reason":"Listing reported as counterfeit"}`)), adminUser.ID, seller.ID.String())
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.GetSummary(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/summary", nil))
