@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { ArrowRight, Clock, Lock, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
+import { ArrowRight, Clock, CreditCard, Lock, RotateCcw, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -19,14 +19,16 @@ export interface SellerOrderRecord {
   gadgetTitle: string;
   condition: string;
   buyerName: string;
-  buyerCity: string;
+  /** Shown under the buyer's name when known. */
+  buyerCity?: string;
   amountNaira: number;
-  status: "FUNDED" | "SHIPPED" | "INSPECTION" | "SETTLED" | "DISPUTED";
+  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "INSPECTION" | "SETTLED" | "DISPUTED" | "REFUNDED";
   timeRemaining?: string;
   trackingNumber?: string;
   createdAt: string;
 }
 
+/** Made-up orders for the /sandbox design gallery only. */
 export const SAMPLE_SELLER_ORDERS: SellerOrderRecord[] = [
   {
     id: "ord-01",
@@ -78,14 +80,18 @@ export const SAMPLE_SELLER_ORDERS: SellerOrderRecord[] = [
 ];
 
 export interface RecentOrdersTableProps {
-  orders?: SellerOrderRecord[];
-  onSelectOrder?: (orderNumber: string) => void;
+  orders: SellerOrderRecord[];
+  /** Called with the order's id. */
+  onSelectOrder?: (orderId: string) => void;
+  /** Shown instead of the rows when there are no orders. */
+  emptyMessage?: React.ReactNode;
   className?: string;
 }
 
 export function RecentOrdersTable({
-  orders = SAMPLE_SELLER_ORDERS,
+  orders,
   onSelectOrder,
+  emptyMessage,
   className,
 }: RecentOrdersTableProps) {
   const formatNaira = (val: number) => {
@@ -98,6 +104,20 @@ export function RecentOrdersTable({
 
   const getStatusBadge = (status: SellerOrderRecord["status"], time?: string) => {
     switch (status) {
+      case "PENDING_PAYMENT":
+        return (
+          <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-surface-muted text-ink/70 border border-ink-faint px-2 py-0.5 uppercase tracking-wider rounded-card">
+            <CreditCard className="h-3 w-3 text-ink/50" />
+            <span>AWAITING PAYMENT</span>
+          </span>
+        );
+      case "REFUNDED":
+        return (
+          <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-surface-muted text-ink/70 border border-ink-faint px-2 py-0.5 uppercase tracking-wider rounded-card">
+            <RotateCcw className="h-3 w-3 text-ink/50" />
+            <span>REFUNDED</span>
+          </span>
+        );
       case "FUNDED":
         return (
           <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-trust/15 text-trust-strong border border-trust/30 px-2 py-0.5 uppercase tracking-wider">
@@ -116,7 +136,7 @@ export function RecentOrdersTable({
         return (
           <span className="inline-flex items-center gap-1 font-mono text-caption font-bold bg-state-warning/20 text-state-warning-strong border border-state-warning/40 px-2 py-0.5 uppercase tracking-wider">
             <Clock className="h-3 w-3 text-state-warning" />
-            <span>{time || "48H SLA"}</span>
+            <span>{time || "INSPECTING"}</span>
           </span>
         );
       case "SETTLED":
@@ -146,17 +166,23 @@ export function RecentOrdersTable({
       <div className="flex items-center justify-between p-5 border-b border-ink-faint">
         <div>
           <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">
-            Active & Recent Escrow Trades
+            Your Orders
           </h3>
           <p className="font-secondary text-xs text-ink/65 mt-0.5">
-            Real-time status of orders awaiting dispatch, in transit, or undergoing 48h inspection.
+            Orders for your gadgets, newest first: waiting to ship, in transit, being checked, or settled.
           </p>
         </div>
 
         <span className="font-mono text-meta uppercase tracking-[0.12em] bg-paper border border-ink-faint px-2.5 py-1 font-bold text-ink rounded-card">
-          {orders.length} Trades
+          {orders.length} {orders.length === 1 ? "Order" : "Orders"}
         </span>
       </div>
+
+      {orders.length === 0 && (
+        <div className="p-8 text-center font-secondary text-xs text-ink/65">
+          {emptyMessage ?? "No orders yet."}
+        </div>
+      )}
 
       {/* Desktop Table View */}
       <div className="hidden md:block overflow-x-auto">
@@ -166,7 +192,7 @@ export function RecentOrdersTable({
               <th className="p-3.5">Order ID</th>
               <th className="p-3.5">Gadget Item</th>
               <th className="p-3.5">Buyer</th>
-              <th className="p-3.5">Escrow Amount</th>
+              <th className="p-3.5">Sale Price</th>
               <th className="p-3.5">Status</th>
               <th className="p-3.5 text-right">Escrow Room</th>
             </tr>
@@ -186,15 +212,15 @@ export function RecentOrdersTable({
                     {ord.gadgetTitle}
                   </span>
                   <span className="font-mono text-caption text-ink/60">
-                    {ord.condition} Grade {ord.trackingNumber ? `• ${ord.trackingNumber}` : ""}
+                    {[ord.condition, ord.trackingNumber].filter(Boolean).join(" • ")}
                   </span>
                 </td>
 
                 <td className="p-3.5">
                   <span className="font-medium text-ink block">{ord.buyerName}</span>
-                  <span className="font-secondary text-meta text-ink/60">
-                    {ord.buyerCity}
-                  </span>
+                  {ord.buyerCity && (
+                    <span className="font-secondary text-meta text-ink/60">{ord.buyerCity}</span>
+                  )}
                 </td>
 
                 <td className="p-3.5 font-mono font-bold text-ink text-sm">
@@ -208,7 +234,7 @@ export function RecentOrdersTable({
                 <td className="p-3.5 text-right">
                   <button
                     type="button"
-                    onClick={() => onSelectOrder?.(ord.orderNumber)}
+                    onClick={() => onSelectOrder?.(ord.id)}
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange font-mono text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <span>Open Room</span>
@@ -237,7 +263,8 @@ export function RecentOrdersTable({
                 {ord.gadgetTitle}
               </h4>
               <p className="font-secondary text-xs text-ink/65">
-                Buyer: {ord.buyerName} ({ord.buyerCity})
+                Buyer: {ord.buyerName}
+                {ord.buyerCity ? ` (${ord.buyerCity})` : ""}
               </p>
             </div>
 
@@ -248,7 +275,7 @@ export function RecentOrdersTable({
 
               <button
                 type="button"
-                onClick={() => onSelectOrder?.(ord.orderNumber)}
+                onClick={() => onSelectOrder?.(ord.id)}
                 className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange text-xs font-mono font-semibold transition-colors cursor-pointer"
               >
                 <span>Escrow Room</span>

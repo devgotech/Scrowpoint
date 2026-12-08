@@ -5,40 +5,39 @@ import { DollarSign, Lock, ShieldCheck, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * SellerStatsOverview Component (Phase 3 §1 - Seller Dashboard)
- *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Displays seller metrics:
- *   1. Active Escrow Vault Balance (Held in custody)
- *   2. Available Balance for Payout
- *   3. Total Completed Sales (NGN)
- *   4. Active Listings & Completion Rate
- * - Token Compliance: 8px card radius, 4px badges, Roboto headings, Geist Mono currency.
+ * SellerStatsOverview: the seller's money and orders at a glance, from the
+ * earnings summary and their orders. Payouts go to the bank automatically,
+ * so there's no "available to withdraw" figure.
  */
 
 export interface SellerStatsData {
-  escrowBalanceNaira: number;
-  availableBalanceNaira: number;
-  totalSalesNaira: number;
-  activeListingsCount: number;
-  completionRatePercent: number;
+  /** Sale prices of paid orders not yet released. */
+  inEscrowNaira: number;
+  /** Released to the seller, payout not yet in their bank. */
+  onItsWayNaira: number;
+  /** Paid into the seller's bank so far. */
+  paidOutNaira: number;
+  /** Orders still in progress (awaiting payment to disputed). */
+  openOrders: number;
+  /** Orders settled in the seller's favour. */
+  completedOrders: number;
 }
 
+/** Made-up figures for the /sandbox design gallery only. */
+export const SAMPLE_SELLER_STATS: SellerStatsData = {
+  inEscrowNaira: 1530000,
+  onItsWayNaira: 420000,
+  paidOutNaira: 8450000,
+  openOrders: 3,
+  completedOrders: 18,
+};
+
 export interface SellerStatsOverviewProps {
-  stats?: SellerStatsData;
+  stats: SellerStatsData;
   className?: string;
 }
 
-export function SellerStatsOverview({
-  stats = {
-    escrowBalanceNaira: 1530000,
-    availableBalanceNaira: 420000,
-    totalSalesNaira: 8450000,
-    activeListingsCount: 5,
-    completionRatePercent: 100,
-  },
-  className,
-}: SellerStatsOverviewProps) {
+export function SellerStatsOverview({ stats, className }: SellerStatsOverviewProps) {
   const formatNaira = (val: number) => {
     return new Intl.NumberFormat("en-NG", {
       style: "currency",
@@ -46,36 +45,37 @@ export function SellerStatsOverview({
       maximumFractionDigits: 0,
     }).format(val);
   };
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
   const cards = [
     {
-      label: "Locked in Escrow",
-      value: formatNaira(stats.escrowBalanceNaira),
-      subtext: "2 orders in 48h inspection",
+      label: "In Escrow",
+      value: formatNaira(stats.inEscrowNaira),
+      subtext: "Held until buyers confirm their gadgets",
       icon: Lock,
       isHighlight: true,
       badgeText: "Protected",
     },
     {
-      label: "Available Payout",
-      value: formatNaira(stats.availableBalanceNaira),
-      subtext: "Ready for bank withdrawal",
+      label: "On Its Way",
+      value: formatNaira(stats.onItsWayNaira),
+      subtext: "Released and being sent to your bank",
       icon: DollarSign,
-      badgeText: "NUBAN Ready",
+      badgeText: "Automatic",
     },
     {
-      label: "Lifetime Volume",
-      value: formatNaira(stats.totalSalesNaira),
-      subtext: "18 successful trades",
+      label: "Paid Out",
+      value: formatNaira(stats.paidOutNaira),
+      subtext: "Paid into your bank so far",
       icon: TrendingUp,
-      badgeText: "+14% MoM",
+      badgeText: "Total",
     },
     {
-      label: "Seller Standing",
-      value: `${stats.completionRatePercent}%`,
-      subtext: `${stats.activeListingsCount} active gadget listings`,
+      label: "Orders",
+      value: String(stats.openOrders),
+      subtext: `${plural(stats.openOrders, "open order", "open orders")} · ${plural(stats.completedOrders, "completed", "completed")}`,
       icon: ShieldCheck,
-      badgeText: "SmileID NIN Verified",
+      badgeText: "Open",
     },
   ];
 

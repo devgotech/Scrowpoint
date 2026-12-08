@@ -48,8 +48,8 @@ import { SystemMilestoneBubble } from "@/components/escrow/SystemMilestoneBubble
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 
 // Seller Components (Phase 3)
-import { SellerStatsOverview } from "@/components/seller/SellerStatsOverview";
-import { RecentOrdersTable } from "@/components/seller/RecentOrdersTable";
+import { SellerStatsOverview, SAMPLE_SELLER_STATS } from "@/components/seller/SellerStatsOverview";
+import { RecentOrdersTable, SAMPLE_SELLER_ORDERS } from "@/components/seller/RecentOrdersTable";
 import { QuickActionBanner } from "@/components/seller/QuickActionBanner";
 import { BalanceCard } from "@/components/seller/BalanceCard";
 import { BankAccList } from "@/components/seller/BankAccList";
@@ -598,7 +598,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 3: Seller",
     description: "Metric cards: Active Listings, Settled Sales Volume, and Locked Escrow Balance in Space Grotesk Mono.",
     tags: ["Seller Metrics", "Volume", "Escrow Balance"],
-    render: () => <SellerStatsOverview />,
+    render: () => <SellerStatsOverview stats={SAMPLE_SELLER_STATS} />,
   },
   {
     id: "seller-recent-orders-table",
@@ -607,7 +607,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 3: Seller",
     description: "Live merchant orders table with order IDs, buyers, amounts in kobo, and status indicators.",
     tags: ["Orders Table", "Merchant Console", "Order Status"],
-    render: () => <RecentOrdersTable />,
+    render: () => <RecentOrdersTable orders={SAMPLE_SELLER_ORDERS} />,
   },
   {
     id: "seller-quick-action-banner",

@@ -57,13 +57,19 @@ export interface EscrowTrackerStepperProps {
   trackingNumber?: string;
   courierName?: string;
   className?: string;
+  /**
+   * When each step happened (ISO times), for a real order. Without it the
+   * stepper shows sample dates, for the /sandbox design gallery.
+   */
+  times?: { shipped?: string; delivered?: string; completed?: string };
 }
 
 export function EscrowTrackerStepper({
   currentState = "funds_held",
   orderNumber = "SP-ORD-94218A",
-  trackingNumber = "GIG-89421092-NG",
-  courierName = "GIG Logistics",
+  trackingNumber,
+  courierName,
+  times,
   className,
 }: EscrowTrackerStepperProps) {
   // Ordered linear path for standard escrow lifecycle
@@ -85,6 +91,14 @@ export function EscrowTrackerStepper({
     };
 
     const currentRank = rankMap[currentState] ?? 1;
+    // A real order shows only the times it has; the sandbox shows samples.
+    const at = (sample: string, iso?: string) => {
+      if (!times) return sample;
+      if (!iso) return undefined;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return undefined;
+      return `${d.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })} • ${d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true })}`;
+    };
 
     return [
       {
@@ -92,7 +106,7 @@ export function EscrowTrackerStepper({
         title: "Escrow Deposit",
         shortLabel: "Funded",
         description: "Buyer authorized and reserved funds via Paystack vault.",
-        timestamp: "Oct 15, 2026 • 10:14 AM",
+        timestamp: currentRank > 0 ? at("Oct 15, 2026 • 10:14 AM") : undefined,
         isCompleted: currentRank > 0,
         isCurrent: currentState === "created" || currentState === "pending_payment",
       },
@@ -102,7 +116,7 @@ export function EscrowTrackerStepper({
         shortLabel: "Vault Lock",
         description:
           "Institutional escrow guarantee active. Seller notified to package and dispatch gadget.",
-        timestamp: currentRank >= 1 ? "Oct 15, 2026 • 10:15 AM" : undefined,
+        timestamp: currentRank >= 1 ? at("Oct 15, 2026 • 10:15 AM") : undefined,
         isCompleted: currentRank > 1,
         isCurrent: currentState === "funds_held",
       },
@@ -112,9 +126,11 @@ export function EscrowTrackerStepper({
         shortLabel: "In Transit",
         description:
           currentRank >= 2
-            ? `${courierName} tracking: ${trackingNumber}`
+            ? trackingNumber
+              ? `${courierName || "Courier"} tracking: ${trackingNumber}`
+              : "Shipped by the seller."
             : "Seller generates return-safe waybill with authorized courier.",
-        timestamp: currentRank >= 2 ? "Oct 15, 2026 • 02:30 PM" : undefined,
+        timestamp: currentRank >= 2 ? at("Oct 15, 2026 • 02:30 PM", times?.shipped) : undefined,
         isCompleted: currentRank > 2,
         isCurrent: currentState === "in_transit",
       },
@@ -125,7 +141,7 @@ export function EscrowTrackerStepper({
         description: isDisputed
           ? "Arbitration hold placed. Payout frozen pending evidence review."
           : "Buyer tests battery, camera, screen, and carrier lock before funds release.",
-        timestamp: currentRank >= 3 ? "Oct 16, 2026 • 09:00 AM" : undefined,
+        timestamp: currentRank >= 3 ? at("Oct 16, 2026 • 09:00 AM", times?.delivered) : undefined,
         isCompleted: currentRank > 3,
         isCurrent: currentState === "inspection_period" || isDisputed,
         isWarning: isDisputed,
@@ -137,12 +153,12 @@ export function EscrowTrackerStepper({
         description: isRefunded
           ? "Escrow funds returned to buyer bank account."
           : "Buyer confirmed receipt. Seller payout credited to bank account.",
-        timestamp: currentRank >= 4 ? "Oct 16, 2026 • 01:22 PM" : undefined,
+        timestamp: currentRank >= 4 ? at("Oct 16, 2026 • 01:22 PM", times?.completed) : undefined,
         isCompleted: currentRank > 4,
         isCurrent: currentState === "completed" || isRefunded,
       },
     ];
-  }, [currentState, courierName, trackingNumber]);
+  }, [currentState, courierName, trackingNumber, times]);
 
   return (
     <div
@@ -270,7 +286,9 @@ export function EscrowTrackerStepper({
                     {step.timestamp.split("•")[1] || step.timestamp}
                   </span>
                 ) : (
-                  <span className="mt-1 text-caption text-ink/45 font-secondary">Pending</span>
+                  <span className="mt-1 text-caption text-ink/45 font-secondary">
+                    {step.isCompleted ? "Done" : step.isCurrent ? "Now" : "Pending"}
+                  </span>
                 )}
               </div>
             );
