@@ -1,6 +1,6 @@
 # 16 · Delivery methods, delivery fees and returns
 
-Status: agreed 8 Dec 2026. D1–D3 built (8 Dec 2026). The open questions about damage in delivery are listed near the end; they are to be discussed before that part is built. This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
+Status: agreed 8 Dec 2026. D1–D3 built (8 Dec 2026). Damage in delivery decided and built as D5 (9 Dec 2026). This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
 
 ## Why
 
@@ -67,20 +67,16 @@ The buyer can send a return any way they like, including through a park. The ret
 
 Until it's automated, the mediator decides who was at fault and records the return cost by hand.
 
-## Damage in delivery (to discuss later)
+## Damage in delivery (D5, decided 9 Dec 2026)
 
-Agreed so far: damage in delivery goes to mediation, and both sides can agree to split the item price 50/50.
+We looked at what others do before building the agreed 50/50 split. eBay lets a seller offer a partial refund that the buyer may accept and keep the item; when they don't agree, the buyer returns it for a full refund and the seller pays the return. eBay doesn't impose a partial refund. None of eBay, Escrow.com, Back Market or Swappa uses a fixed 50/50. So instead of a fixed split:
 
-To decide before building it:
-
-1. **Both sides must agree in the app.** If either says no, the mediator decides on the evidence: the packing photo and the IMEI check often show whether the phone was already damaged when it left. If it was, it isn't delivery damage, and the seller carries it.
-2. **What happens to the phone in a split:**
-   - The buyer keeps the damaged phone and gets half the item price back; the seller gets the other half.
-   - Or the buyer returns it and gets a full refund, with the return paid as in "Returns".
-   The buyer chooses which.
-3. **Our 2.5% fee in a split.** Suggested: we keep it, because the trade went through.
-4. **Fixed 50/50, or a percentage the mediator suggests** (a cracked screen versus a dead board). Suggested: fixed 50/50 to start, and add custom percentages if disputes show the need.
-5. **The liability wording** in the terms of service, checked by the lawyer.
+1. **The seller can answer a dispute with an offer** of part of the item price back, instead of accepting a return or contesting. The site suggests 25%, 50% and 75%; any amount above zero and below the item price works. Not for "never arrived" (nothing to keep) or "counterfeit, locked or blacklisted" (the buyer mustn't keep it).
+2. **Both sides agree in the app:** if the buyer accepts, they keep the device and get the offer back; the seller gets the rest of the item price and any delivery fee. The dispute ends.
+3. **If the buyer declines, or doesn't answer within 48 hours,** they send the device back within 72 hours for a full refund, as when the seller accepts a return. The seller pays the return delivery (D4).
+4. **Our fees aren't refunded on an accepted offer,** because the trade went through.
+5. **A mediator still decides** when the seller contests; their 50/50 split ruling stays available to them.
+6. **The liability wording** in the terms of service is checked by the lawyer (P10).
 
 ## Courier partner (later)
 
@@ -94,5 +90,5 @@ A delivery aggregator (one company whose service books many couriers) would give
 | D2 | Delivery methods and delivery fee on listings, checkout and the escrow total | Built. Seller sets within-state and other-state fees, or "buyer pays on collection". Fee held in escrow, paid on release, refunded with the item, kept by the seller in a 50/50 split |
 | D3 | Park / driver delivery | Built: park and driver fields, the driver's phone in the escrow room and email, "I've collected it", the seller warning. Not built: the arrival-waybill fallback (the seller uploads proof of arrival and the buyer has 24h to object), which couriers don't have either yet |
 | D4 | Return costs | Mediator records the return cost; it's taken from the seller's next payouts |
-| D5 | Damage in delivery | After the questions above are decided |
+| D5 | Damage in delivery | Built (9 Dec 2026): seller offers part of the price back, buyer keeps it or returns it |
 | D6 | Courier partner | After launch |

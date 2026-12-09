@@ -65,6 +65,9 @@ func Samples() []Email {
 
 		DisputeOpened{UserName: "Ada Obi", Role: Buyer, Order: order, Reason: "Battery health is 71%, the listing said 92%.", Due: at.Add(24 * time.Hour)},
 		DisputeOpened{UserName: "Tunde Bakare", Role: Seller, Order: order, Reason: "Battery health is 71%, the listing said 92%.", Due: at.Add(24 * time.Hour)},
+		DisputeOfferMade{UserName: "Ada Obi", Order: order, Amount: "₦225,000", Note: "Sorry about the crack. The courier damaged the box.", Due: at.Add(48 * time.Hour)},
+		DisputeOfferAnswered{UserName: "Tunde Bakare", Order: order, Amount: "₦225,000", Accepted: true},
+		DisputeOfferAnswered{UserName: "Tunde Bakare", Order: order, Amount: "₦225,000", Expired: true, ReturnBy: at.Add(72 * time.Hour)},
 		DisputeEvidenceRequested{UserName: "Ada Obi", Order: order, Request: "A screenshot of Settings > Battery > Battery Health, and the unboxing video.", Due: at.Add(24 * time.Hour)},
 		DisputeMediatorAssigned{UserName: "Ada Obi", Order: order, Mediator: "Chiamaka"},
 		DisputeVerdict{UserName: "Ada Obi", Order: order, Outcome: "Full refund after the phone is returned", Summary: "The battery screenshot and the unboxing video show 71% battery health on arrival. The listing promised 92%.", AppealBy: at.Add(48 * time.Hour)},

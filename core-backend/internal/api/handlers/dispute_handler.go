@@ -82,6 +82,8 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden):
 		JSONError(w, http.StatusForbidden, err.Error())
+	case errors.Is(err, services.ErrOfferNotAllowed), errors.Is(err, services.ErrNoPendingOffer):
+		JSONError(w, http.StatusConflict, err.Error())
 	default:
 		JSONError(w, http.StatusBadRequest, err.Error())
 	}
@@ -347,4 +349,53 @@ func (h *DisputeHandler) SubmitAppeal(w http.ResponseWriter, r *http.Request, ap
 	}
 
 	JSONSuccess(w, http.StatusCreated, appeal)
+}
+
+// Offer is POST /api/disputes/{id}/offer: the seller offers part of the
+// item price back so the buyer can keep the device (D5).
+func (h *DisputeHandler) Offer(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	var in services.OfferInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		JSONError(w, http.StatusBadRequest, "Send the amount you're offering")
+		return
+	}
+	dispute, err := h.disputeService.OfferPartialRefund(r.Context(), disputeID, sellerID, in)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// AnswerOffer is POST /api/disputes/{id}/offer-answer with {accept}: the
+// buyer keeps the device for the offered amount back, or sends it back for
+// a full refund.
+func (h *DisputeHandler) AnswerOffer(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	var in services.AnswerOfferInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		JSONError(w, http.StatusBadRequest, "Send accept true or false")
+		return
+	}
+	dispute, err := h.disputeService.AnswerOffer(r.Context(), disputeID, buyerID, in)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
 }

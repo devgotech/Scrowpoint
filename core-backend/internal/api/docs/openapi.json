@@ -3003,6 +3003,127 @@
         }
       }
     },
+    "/api/disputes/{disputeId}/offer": {
+      "post": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "Seller offers part of the price back",
+        "operationId": "offerPartialRefund",
+        "description": "Seller only, instead of accepting a return or contesting, while the dispute waits for the seller (`status` `seller_review`). Not for `not_received` or `counterfeit`. The amount is in naira, above 0 and below the item price. The seller's 24-hour clock stops; the buyer has 48 hours to answer. The dispute's `offer` is `{amount, notes, status, offeredAt, expiresAt, answeredAt}`, status `pending`, `accepted`, `declined` or `expired`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute with a pending `offer`"
+          },
+          "400": {
+            "description": "Amount not above 0 and below the item price, or the problem doesn't allow keeping the device"
+          },
+          "403": {
+            "description": "Caller is not the seller"
+          },
+          "409": {
+            "description": "The dispute isn't waiting for the seller, or an offer is already waiting"
+          }
+        }
+      }
+    },
+    "/api/disputes/{disputeId}/offer-answer": {
+      "post": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "Buyer accepts or declines the seller's offer",
+        "operationId": "answerOffer",
+        "description": "Buyer only. `accept` true resolves the dispute with `mediationOutcome` `partial_refund`; the buyer keeps the device, the offer is refunded (fees aren't) and the seller is paid the rest with any delivery fee. `accept` false (or an offer that lapsed after 48 hours) starts a return for a full refund (`returnStage` `awaiting_return`, 72 hours).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accept"
+                ],
+                "properties": {
+                  "accept": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute, resolved or awaiting the return"
+          },
+          "403": {
+            "description": "Caller is not the buyer"
+          },
+          "409": {
+            "description": "No offer is waiting"
+          }
+        }
+      }
+    },
     "/api/disputes/{disputeId}/respond": {
       "post": {
         "tags": [

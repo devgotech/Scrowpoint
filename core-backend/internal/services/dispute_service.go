@@ -337,6 +337,9 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 	if dispute.Status != db.DisputeStatusSellerReview {
 		return nil, errors.New("this dispute isn't waiting for your response")
 	}
+	if dispute.Offer != nil && dispute.Offer.Status == db.OfferPending {
+		return nil, errors.New("you've made an offer; wait for the buyer to accept it or send the device back")
+	}
 
 	now := time.Now()
 	dispute.SellerResponseNotes = notes

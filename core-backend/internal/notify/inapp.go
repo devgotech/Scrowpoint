@@ -139,6 +139,21 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeOfferMade:
+		message := Money(ev.Amount, order.Currency) + " back if you keep " + item + ", or send it back for a full refund."
+		if ev.ExpiresAt != nil {
+			message += " Answer by " + emails.When(*ev.ExpiresAt) + "."
+		}
+		add(buyer, "The seller made you an offer", message, room)
+	case services.EventDisputeOfferAccepted:
+		add(seller, "The buyer accepted your offer",
+			"They keep "+item+" and get "+Money(ev.Amount, order.Currency)+" back. The rest is paid out to you.", room)
+	case services.EventDisputeOfferDeclined:
+		lead := "The buyer declined your offer"
+		if ev.Reason == string(db.OfferExpired) {
+			lead = "The buyer didn't answer your offer in time"
+		}
+		add(seller, "The device is coming back", lead+", so they're sending "+item+" back for a full refund. Check it when it arrives.", room)
 	case services.EventDisputeResponseMissed:
 		message := "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have. The money stays held until then."
 		if ev.UserID == seller {

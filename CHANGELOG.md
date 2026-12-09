@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Fixed: an account's "Bought" and "Sold" counts on the admin Users page counted every order, cancelled and unpaid ones too.** They now count only trades that went through (completed, or settled after a dispute with the seller paid). A seller with one cancelled order and one completed sale showed "Sold 2"; it now shows 1.
+- **Sellers can offer part of the money back on a dispute (D5).** A phone damaged in delivery could only be sent back or argued over in front of a mediator. Following what eBay does (and no fixed 50/50, which nobody else uses):
+  - **The seller can answer a dispute with an offer** instead of accepting a return or contesting: part of the item price back, with 25%, 50% and 75% suggested, and an optional note. Not for "never arrived" or "counterfeit, locked or blacklisted".
+  - **The buyer accepts or sends it back.** Accepting keeps the device: the offer is refunded to their card or bank and the dispute ends, and the seller is paid the rest with any delivery fee. Our fees aren't refunded. Declining, or not answering within 48 hours, starts the usual return for a full refund, with the seller paying the return delivery.
+  - Both sides are emailed and notified; the admin dispute queue shows "Buyer answering the seller's offer" and the case history shows each step.
+  - API: `POST /api/disputes/{id}/offer` (seller) and `POST /api/disputes/{id}/offer-answer` (buyer). Disputes gain `offer`; the device check gains `offer`, `itemPrice` and `offerAllowed`; a new outcome `partial_refund`; orders gain `refundAgreed`. New emails: `dispute_offer_made`, `dispute_offer_answered`.
 - **Customers can delete their account (Settings > Delete my account).** The privacy policy promised it but there was no way to do it.
   - **Blocked while money is moving:** an open trade (unpaid, paid, shipped, being checked or disputed), a payout not yet in the seller's bank, or a refund not yet with the buyer. The card lists what to settle first. Staff accounts are closed by an admin instead.
   - **Confirmed by a code** emailed to the account (works for Google/Facebook accounts too), plus the authenticator code when 2FA is on. 5 tries, 15 minutes.

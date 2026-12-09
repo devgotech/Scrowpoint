@@ -50,6 +50,7 @@ const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]
   refund_buyer: "refund the buyer",
   release_to_seller: "release to the seller",
   split: "split 50/50",
+  partial_refund: "the buyer accepted the seller's offer and kept the gadget",
 };
 
 /** Plain wording for the case history; anything else shows the server's text. */
@@ -70,6 +71,10 @@ const TIMELINE_LABELS: Record<string, string> = {
   APPEAL_UPHELD: "The appeal was turned down; the ruling stands.",
   APPEAL_OVERTURNED: "The appeal was accepted; the ruling was overturned.",
   REFUND_FAILED: "A refund failed and needs attention.",
+  PARTIAL_REFUND_OFFERED: "The seller offered part of the price back if the buyer keeps the gadget.",
+  PARTIAL_REFUND_ACCEPTED: "The buyer accepted the offer and keeps the gadget; the agreed amount is refunded.",
+  PARTIAL_REFUND_DECLINED: "The buyer declined the offer and sends the gadget back for a full refund.",
+  PARTIAL_REFUND_EXPIRED: "The buyer didn't answer the offer in 48 hours; they send the gadget back for a full refund.",
 };
 
 const formatNaira = (val: number) =>

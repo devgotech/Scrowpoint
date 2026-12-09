@@ -173,6 +173,9 @@ const (
 	MediationOutcomeRefundBuyer     MediationOutcome = "refund_buyer"
 	MediationOutcomeReleaseToSeller MediationOutcome = "release_to_seller"
 	MediationOutcomeSplit           MediationOutcome = "split"
+	// MediationOutcomePartialRefund: the buyer accepted the seller's offer of
+	// part of the item price back and kept the device (D5).
+	MediationOutcomePartialRefund MediationOutcome = "partial_refund"
 )
 
 type EvidenceType string
@@ -299,11 +302,11 @@ type User struct {
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty" db:"email_verified_at"`
 	// WelcomeEmailSentAt is when the welcome email went out (once per account).
 	WelcomeEmailSentAt *time.Time `json:"welcomeEmailSentAt,omitempty" db:"-"`
-	TermsAcceptedAt *time.Time `json:"termsAcceptedAt,omitempty" db:"terms_accepted_at"`
-	TermsVersion    string     `json:"termsVersion,omitempty" db:"terms_version"`
-	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	TermsAcceptedAt    *time.Time `json:"termsAcceptedAt,omitempty" db:"terms_accepted_at"`
+	TermsVersion       string     `json:"termsVersion,omitempty" db:"terms_version"`
+	CreatedAt          time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt          time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt          *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type UserVerification struct {
@@ -563,9 +566,12 @@ type Order struct {
 	// Money owed when escrow ends (M3/M4): what Paystack transfers to the
 	// seller and refunds to the buyer. Set by the release, refund or split;
 	// zero means nothing is owed (and orders settled before M3 stay as they were).
-	SellerPayoutAmount  float64    `json:"sellerPayoutAmount,omitempty" db:"seller_payout_amount"`
-	BuyerRefundAmount   float64    `json:"buyerRefundAmount,omitempty" db:"buyer_refund_amount"`
-	RefundIncludesFee   bool       `json:"refundIncludesFee,omitempty" db:"refund_includes_fee"`
+	SellerPayoutAmount float64 `json:"sellerPayoutAmount,omitempty" db:"seller_payout_amount"`
+	BuyerRefundAmount  float64 `json:"buyerRefundAmount,omitempty" db:"buyer_refund_amount"`
+	RefundIncludesFee  bool    `json:"refundIncludesFee,omitempty" db:"refund_includes_fee"`
+	// RefundAgreed: the buyer accepted the seller's offer of part of the
+	// item price back and kept the device (D5), rather than a mediator's split.
+	RefundAgreed        bool       `json:"refundAgreed,omitempty" db:"refund_agreed"`
 	InspectionExpiresAt *time.Time `json:"inspectionExpiresAt,omitempty" db:"inspection_expires_at"`
 	ShippingLabelURL    string     `json:"shippingLabelUrl,omitempty" db:"shipping_label_url"`
 	TrackingNumber      string     `json:"trackingNumber,omitempty" db:"tracking_number"`
@@ -673,18 +679,45 @@ type Dispute struct {
 	ReturnLabelURL         string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
 	// The return: where it stands, how the buyer sent it, and what the seller
 	// found when it came back.
-	ReturnStage         ReturnStage       `json:"returnStage,omitempty" db:"return_stage"`
-	ReturnCarrier       string            `json:"returnCarrier,omitempty" db:"return_carrier"`
-	ReturnShippedAt     *time.Time        `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
-	ReturnPhotoKeys     []string          `json:"returnPhotoKeys,omitempty" db:"-"`
-	ReturnCheck         *ReturnCheck      `json:"returnCheck,omitempty" db:"-"`
-	MediatorNotes       string            `json:"mediatorNotes,omitempty" db:"mediator_notes"`
-	BuyerNotes          string            `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
-	SellerResponseNotes string            `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
-	Evidence            []DisputeEvidence `json:"evidence,omitempty" db:"-"`
-	CreatedAt           time.Time         `json:"createdAt" db:"created_at"`
-	UpdatedAt           time.Time         `json:"updatedAt" db:"updated_at"`
-	DeletedAt           *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+	ReturnStage         ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
+	ReturnCarrier       string       `json:"returnCarrier,omitempty" db:"return_carrier"`
+	ReturnShippedAt     *time.Time   `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
+	ReturnPhotoKeys     []string     `json:"returnPhotoKeys,omitempty" db:"-"`
+	ReturnCheck         *ReturnCheck `json:"returnCheck,omitempty" db:"-"`
+	MediatorNotes       string       `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	BuyerNotes          string       `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
+	SellerResponseNotes string       `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
+	// Offer is the seller offering part of the item price back so the buyer
+	// keeps the device instead of returning it (D5).
+	Offer     *PartialRefundOffer `json:"offer,omitempty" db:"-"`
+	Evidence  []DisputeEvidence   `json:"evidence,omitempty" db:"-"`
+	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
+	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// OfferStatus is where a seller's partial refund offer stands.
+type OfferStatus string
+
+const (
+	OfferPending  OfferStatus = "pending"
+	OfferAccepted OfferStatus = "accepted"
+	OfferDeclined OfferStatus = "declined"
+	// OfferExpired: the buyer didn't answer in time, which counts as
+	// declining (the device goes back for a full refund).
+	OfferExpired OfferStatus = "expired"
+)
+
+// PartialRefundOffer is the seller answering a dispute by offering part of
+// the item price back. If the buyer accepts they keep the device; if they
+// decline (or don't answer) they return it for a full refund.
+type PartialRefundOffer struct {
+	Amount     float64     `json:"amount"`
+	Notes      string      `json:"notes,omitempty"`
+	Status     OfferStatus `json:"status"`
+	OfferedAt  time.Time   `json:"offeredAt"`
+	ExpiresAt  time.Time   `json:"expiresAt"`
+	AnsweredAt *time.Time  `json:"answeredAt,omitempty"`
 }
 
 // ReturnStage is where a return stands once the seller accepts fault.

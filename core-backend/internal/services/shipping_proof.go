@@ -112,6 +112,13 @@ type DeviceCheckDispute struct {
 	ReturnPhotoKeys        []string             `json:"returnPhotoKeys,omitempty"`
 	ReturnCheck            *db.ReturnCheck      `json:"returnCheck,omitempty"`
 	MediationOutcome       *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	// Offer is the seller's offer of part of the item price back (D5).
+	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
+	// ItemPrice is the order's item price, which an offer must stay under.
+	ItemPrice float64 `json:"itemPrice,omitempty"`
+	// OfferAllowed: the seller may answer with an offer (the buyer can keep
+	// the device for this problem).
+	OfferAllowed bool `json:"offerAllowed"`
 	// BuyerNotes is what the buyer wrote when opening the dispute.
 	BuyerNotes string `json:"buyerNotes,omitempty"`
 	// Evidence is what both sides have added, oldest first. Each item's
@@ -156,8 +163,9 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			ReturnStage: main.ReturnStage, ReturnDeadline: main.ReturnDeadline,
 			ReturnCarrier: main.ReturnCarrier, ReturnTrackingNumber: main.ReturnTrackingNumber,
 			ReturnShippedAt: main.ReturnShippedAt, ReturnPhotoKeys: append([]string(nil), main.ReturnPhotoKeys...),
-			MediationOutcome: main.MediationOutcome,
-			BuyerNotes:       main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
+			MediationOutcome: main.MediationOutcome, Offer: copyOffer(main.Offer),
+			ItemPrice: s.itemPrice(orderID), OfferAllowed: main.ParentDisputeID == nil && offerAllowedFor(main.IssueType),
+			BuyerNotes: main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
 		}
 		for _, item := range s.EvidenceByDsp[main.ID] {
 			if item.DeletedAt != nil {

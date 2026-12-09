@@ -205,3 +205,22 @@ func TestAccountActionsSurviveRestart(t *testing.T) {
 		t.Errorf("after restart: %+v history %d", detail.AdminUserSummary, len(detail.History))
 	}
 }
+
+func TestBoughtAndSoldCountOnlyTradesThatWentThrough(t *testing.T) {
+	f := newAdminUsersFixture(t)
+	add := func(state db.EscrowState) {
+		o := &db.Order{ID: uuid.New(), ListingID: f.listing.ID, BuyerID: f.buyer.ID, EscrowState: state}
+		f.orders.OrdersByID[o.ID] = o
+		f.orders.OrdersByBuyer[f.buyer.ID] = append(f.orders.OrdersByBuyer[f.buyer.ID], o.ID)
+		f.orders.OrdersBySeller[f.seller.ID] = append(f.orders.OrdersBySeller[f.seller.ID], o.ID)
+	}
+	for _, state := range []db.EscrowState{db.EscrowStateCancelled, db.EscrowStateCompleted, db.EscrowStateCreated,
+		db.EscrowStateRefunded, db.EscrowStateReleasedManual, db.EscrowStateInTransit} {
+		add(state)
+	}
+	seller := f.moderation.activityOf(f.seller.ID)
+	buyer := f.moderation.activityOf(f.buyer.ID)
+	if seller.OrdersAsSeller != 2 || buyer.OrdersAsBuyer != 2 || seller.OpenOrders != 1 || buyer.OpenOrders != 1 {
+		t.Errorf("seller = %+v, buyer = %+v; want 2 sold, 2 bought, 1 open", seller, buyer)
+	}
+}
