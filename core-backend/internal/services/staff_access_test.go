@@ -113,7 +113,7 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	verdict := DisputeVerdictInput{Outcome: db.MediationOutcomeSplit, Notes: "Battery misrepresented"}
+	verdict := DisputeVerdictInput{Outcome: db.MediationOutcomeSplit, Notes: "Battery misrepresented", RefundAmount: 1000}
 
 	if _, err := disputes.AssignDispute(ctx, dispute.ID, fixture.buyer.ID); err == nil {
 		t.Fatal("a case was assigned to a non-staff account")
@@ -182,7 +182,7 @@ func TestFailedSettlementRollsVerdictBack(t *testing.T) {
 		t.Fatalf("failed settlement left the dispute resolved: %+v", after)
 	}
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin,
-		DisputeVerdictInput{Outcome: db.MediationOutcomeSplit}); err != nil {
+		DisputeVerdictInput{Outcome: db.MediationOutcomeSplit, RefundAmount: 1000}); err != nil {
 		t.Fatalf("retrying the verdict after rollback: %v", err)
 	}
 }

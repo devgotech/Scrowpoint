@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **D5 follow-up: a declined offer goes to a mediator, and mediators set the amount instead of a 50/50 split.**
+  - **Declining the seller's offer, or not answering in 48 hours, now sends the case to a mediator** instead of starting a return. The seller can make another offer while the mediator has it.
+  - **A mediator can suggest an amount** from the case page. Both sides accept or decline in the escrow room within 48 hours; if both accept, the money is paid out and the dispute closes. Otherwise the mediator decides.
+  - **"Split 50/50" is now "Partial refund"**: the mediator types the amount back to the buyer, who keeps the device. Our fee is kept on a partial refund. A ruling closes any offer still waiting.
+  - Emails and notices name who made the offer and say a mediator decides on a decline. The terms, pricing FAQ and trust page no longer promise a 50/50 split.
+  - API: `POST /api/admin/disputes/{id}/suggest-offer`; `offer-answer` is for either side on a mediator's suggestion; the verdict takes `refundAmount` for `split`; `offer` gains `from`, `buyerAcceptedAt`, `sellerAcceptedAt`, `declinedBy` and status `withdrawn`; the admin case gains `offer`.
 - **Fixed: an account's "Bought" and "Sold" counts on the admin Users page counted every order, cancelled and unpaid ones too.** They now count only trades that went through (completed, or settled after a dispute with the seller paid). A seller with one cancelled order and one completed sale showed "Sold 2"; it now shows 1.
 - **Sellers can offer part of the money back on a dispute (D5).** A phone damaged in delivery could only be sent back or argued over in front of a mediator. Following what eBay does (and no fixed 50/50, which nobody else uses):
   - **The seller can answer a dispute with an offer** instead of accepting a return or contesting: part of the item price back, with 25%, 50% and 75% suggested, and an optional note. Not for "never arrived" or "counterfeit, locked or blacklisted".

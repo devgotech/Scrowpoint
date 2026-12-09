@@ -19,9 +19,9 @@ func TestOfferEmailsAndNotices(t *testing.T) {
 	}{
 		{services.Event{Kind: services.EventDisputeOfferMade, Order: order, UserID: buyerID, Amount: 75000, ExpiresAt: &due},
 			map[string][]string{"ada@example.com": {"dispute_offer_made"}}},
-		{services.Event{Kind: services.EventDisputeOfferAccepted, Order: order, UserID: sellerID, Amount: 75000, Reason: "accepted"},
+		{services.Event{Kind: services.EventDisputeOfferAccepted, Order: order, UserID: sellerID, Amount: 75000, Reason: "seller:accepted"},
 			map[string][]string{"tunde@example.com": {"dispute_offer_answered"}}},
-		{services.Event{Kind: services.EventDisputeOfferDeclined, Order: order, UserID: sellerID, Amount: 75000, Reason: "expired", ExpiresAt: &due},
+		{services.Event{Kind: services.EventDisputeOfferDeclined, Order: order, UserID: sellerID, Amount: 75000, Reason: "seller:expired"},
 			map[string][]string{"tunde@example.com": {"dispute_offer_answered"}}},
 	}
 	for _, tc := range cases {
@@ -39,8 +39,8 @@ func TestOfferEmailsAndNotices(t *testing.T) {
 	if len(notices) != 1 || notices[0].to != buyerID || !strings.Contains(notices[0].message, "₦75,000") {
 		t.Errorf("offer notice = %+v", notices)
 	}
-	notices = inAppNotices(services.Event{Kind: services.EventDisputeOfferDeclined, Order: order, UserID: sellerID, Amount: 75000, Reason: "expired"})
-	if len(notices) != 1 || notices[0].to != sellerID || !strings.Contains(notices[0].message, "didn't answer") {
+	notices = inAppNotices(services.Event{Kind: services.EventDisputeOfferDeclined, Order: order, UserID: sellerID, Amount: 75000, Reason: "seller:expired"})
+	if len(notices) != 1 || notices[0].to != sellerID || !strings.Contains(notices[0].message, "Nobody settled") {
 		t.Errorf("declined notice = %+v", notices)
 	}
 }

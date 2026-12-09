@@ -172,9 +172,12 @@ type MediationOutcome string
 const (
 	MediationOutcomeRefundBuyer     MediationOutcome = "refund_buyer"
 	MediationOutcomeReleaseToSeller MediationOutcome = "release_to_seller"
-	MediationOutcomeSplit           MediationOutcome = "split"
-	// MediationOutcomePartialRefund: the buyer accepted the seller's offer of
-	// part of the item price back and kept the device (D5).
+	// MediationOutcomeSplit: a mediator ruled a partial refund of an amount
+	// they set; the buyer keeps the device. (The name predates D5, when it
+	// was a fixed 50/50.)
+	MediationOutcomeSplit MediationOutcome = "split"
+	// MediationOutcomePartialRefund: both sides accepted an offer of part of
+	// the item price back and the buyer kept the device (D5).
 	MediationOutcomePartialRefund MediationOutcome = "partial_refund"
 )
 
@@ -696,29 +699,49 @@ type Dispute struct {
 	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
-// OfferStatus is where a seller's partial refund offer stands.
+// OfferStatus is where a partial refund offer stands.
 type OfferStatus string
 
 const (
 	OfferPending  OfferStatus = "pending"
 	OfferAccepted OfferStatus = "accepted"
 	OfferDeclined OfferStatus = "declined"
-	// OfferExpired: the buyer didn't answer in time, which counts as
-	// declining (the device goes back for a full refund).
+	// OfferExpired: not answered in time, which counts as declining (a
+	// mediator decides).
 	OfferExpired OfferStatus = "expired"
+	// OfferWithdrawn: a mediator ruled while the offer was open.
+	OfferWithdrawn OfferStatus = "withdrawn"
 )
 
-// PartialRefundOffer is the seller answering a dispute by offering part of
-// the item price back. If the buyer accepts they keep the device; if they
-// decline (or don't answer) they return it for a full refund.
+// Who made a partial refund offer.
+const (
+	OfferFromSeller   = "seller"
+	OfferFromMediator = "mediator"
+)
+
+// PartialRefundOffer is part of the item price back to the buyer, who keeps
+// the device (D5). The seller offers it and the buyer answers; or a mediator
+// suggests it and both sides answer. A no, or no answer by ExpiresAt, leaves
+// the case with a mediator.
 type PartialRefundOffer struct {
-	Amount     float64     `json:"amount"`
-	Notes      string      `json:"notes,omitempty"`
+	Amount float64 `json:"amount"`
+	Notes  string  `json:"notes,omitempty"`
+	// From is OfferFromSeller (also when empty, for older offers) or
+	// OfferFromMediator.
+	From       string      `json:"from,omitempty"`
 	Status     OfferStatus `json:"status"`
 	OfferedAt  time.Time   `json:"offeredAt"`
 	ExpiresAt  time.Time   `json:"expiresAt"`
 	AnsweredAt *time.Time  `json:"answeredAt,omitempty"`
+	// When each side said yes. A seller's offer counts as the seller's yes.
+	BuyerAcceptedAt  *time.Time `json:"buyerAcceptedAt,omitempty"`
+	SellerAcceptedAt *time.Time `json:"sellerAcceptedAt,omitempty"`
+	// DeclinedBy is "buyer" or "seller" when Status is declined.
+	DeclinedBy string `json:"declinedBy,omitempty"`
 }
+
+// FromMediator reports whether a mediator suggested the offer.
+func (o *PartialRefundOffer) FromMediator() bool { return o != nil && o.From == OfferFromMediator }
 
 // ReturnStage is where a return stands once the seller accepts fault.
 type ReturnStage string

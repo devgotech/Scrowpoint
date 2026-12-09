@@ -140,20 +140,35 @@ func inAppNotices(ev services.Event) []inAppNotice {
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
 	case services.EventDisputeOfferMade:
-		message := Money(ev.Amount, order.Currency) + " back if you keep " + item + ", or send it back for a full refund."
+		from, _ := services.OfferEventFrom(ev.Reason)
+		amount := Money(ev.Amount, order.Currency)
+		title, message := "The seller made you an offer", amount+" back if you keep "+item+". Decline it and a mediator decides."
+		if from == db.OfferFromMediator {
+			title, message = "A mediator suggested a settlement", amount+" back to the buyer, who keeps "+item+". If you both accept, the money is paid out."
+		}
 		if ev.ExpiresAt != nil {
 			message += " Answer by " + emails.When(*ev.ExpiresAt) + "."
 		}
-		add(buyer, "The seller made you an offer", message, room)
+		add(ev.UserID, title, message, room)
 	case services.EventDisputeOfferAccepted:
-		add(seller, "The buyer accepted your offer",
-			"They keep "+item+" and get "+Money(ev.Amount, order.Currency)+" back. The rest is paid out to you.", room)
-	case services.EventDisputeOfferDeclined:
-		lead := "The buyer declined your offer"
-		if ev.Reason == string(db.OfferExpired) {
-			lead = "The buyer didn't answer your offer in time"
+		message := "The buyer keeps " + item + " and gets " + Money(ev.Amount, order.Currency) + " back. "
+		if ev.UserID == seller {
+			message += "The rest is paid out to you."
+		} else {
+			message += "The refund is on its way."
 		}
-		add(seller, "The device is coming back", lead+", so they're sending "+item+" back for a full refund. Check it when it arrives.", room)
+		add(ev.UserID, "Settled by agreement", message, room)
+	case services.EventDisputeOfferDeclined:
+		from, status := services.OfferEventFrom(ev.Reason)
+		what := "your offer"
+		if from == db.OfferFromMediator {
+			what = "the mediator's suggestion"
+		}
+		lead := "The other side declined " + what
+		if status == db.OfferExpired {
+			lead = "Nobody settled " + what + " within 48 hours"
+		}
+		add(ev.UserID, "A mediator will decide", lead+", so a mediator decides. The money stays held until then.", room)
 	case services.EventDisputeResponseMissed:
 		message := "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have. The money stays held until then."
 		if ev.UserID == seller {

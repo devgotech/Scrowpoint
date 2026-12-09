@@ -14,6 +14,7 @@ import { EvidenceViewer, type EvidenceAsset } from "@/components/admin/EvidenceV
 import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
+import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
 import {
   adminApi,
   type AdminDisputeCaseDTO,
@@ -49,8 +50,8 @@ const STATUS_LABELS: Record<AdminDisputeCaseDTO["status"], string> = {
 const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]>, string> = {
   refund_buyer: "refund the buyer",
   release_to_seller: "release to the seller",
-  split: "split 50/50",
-  partial_refund: "the buyer accepted the seller's offer and kept the gadget",
+  split: "partial refund (the buyer kept the gadget)",
+  partial_refund: "both sides agreed a partial refund and the buyer kept the gadget",
 };
 
 /** Plain wording for the case history; anything else shows the server's text. */
@@ -72,9 +73,11 @@ const TIMELINE_LABELS: Record<string, string> = {
   APPEAL_OVERTURNED: "The appeal was accepted; the ruling was overturned.",
   REFUND_FAILED: "A refund failed and needs attention.",
   PARTIAL_REFUND_OFFERED: "The seller offered part of the price back if the buyer keeps the gadget.",
-  PARTIAL_REFUND_ACCEPTED: "The buyer accepted the offer and keeps the gadget; the agreed amount is refunded.",
-  PARTIAL_REFUND_DECLINED: "The buyer declined the offer and sends the gadget back for a full refund.",
-  PARTIAL_REFUND_EXPIRED: "The buyer didn't answer the offer in 48 hours; they send the gadget back for a full refund.",
+  PARTIAL_REFUND_SUGGESTED: "The mediator suggested part of the price back; both sides were asked to accept.",
+  PARTIAL_REFUND_ACCEPTED_BY_ONE: "One side accepted the suggestion; waiting for the other.",
+  PARTIAL_REFUND_ACCEPTED: "Both sides accepted; the buyer keeps the gadget and the agreed amount is refunded.",
+  PARTIAL_REFUND_DECLINED: "The offer was declined, so a mediator decides.",
+  PARTIAL_REFUND_EXPIRED: "Nobody settled the offer in 48 hours, so a mediator decides.",
 };
 
 const formatNaira = (val: number) =>
@@ -194,7 +197,7 @@ export default function ArbitrationRoomPage({
 
   const handleExecuteVerdict = async (
     type: VerdictType,
-    options: { refundFee: boolean; notes: string }
+    options: { refundFee: boolean; notes: string; refundAmount?: number }
   ) => {
     const outcomeMap = {
       refund_buyer: "refund_buyer" as const,
@@ -206,7 +209,8 @@ export default function ArbitrationRoomPage({
     const result = await adminApi.resolveDispute(caseId, {
       outcome: outcomeMap[type],
       notes: options.notes,
-      refundFee: type !== "release_seller" && options.refundFee,
+      refundFee: type === "refund_buyer" && options.refundFee,
+      ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
     });
     if (!result.ok) {
       setVerdictMessage(null);
@@ -228,9 +232,7 @@ export default function ArbitrationRoomPage({
       setVerdictMessage("Ruling recorded: the money is being paid to the seller's bank account.");
     } else {
       setVerdictMessage(
-        options.refundFee
-          ? "Ruling recorded: half the item price and our fee go back to the buyer; the rest goes to the seller."
-          : "Ruling recorded: half the item price goes back to the buyer; the rest goes to the seller."
+        `Ruling recorded: ₦${(options.refundAmount ?? 0).toLocaleString("en-NG")} goes back to the buyer, who keeps the device; the rest goes to the seller.`
       );
     }
     await load();
@@ -413,6 +415,16 @@ export default function ArbitrationRoomPage({
                   {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
                 </div>
               </div>
+
+              {c && !ruled && (
+                <SuggestOfferPanel
+                  caseId={caseId}
+                  itemPrice={c.itemPrice}
+                  offer={c.offer}
+                  canSuggest={c.status === "admin_mediation" && !c.returnStage}
+                  onDone={load}
+                />
+              )}
 
               <VerdictActionGroup
                 itemPrice={c?.itemPrice ?? 0}

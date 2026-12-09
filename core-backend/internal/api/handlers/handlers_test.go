@@ -800,7 +800,7 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	adminHandler.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/disputes/"+disputeID.String()+"/verdict",
-		strings.NewReader(`{"outcome":"split","notes":"Split verdict"}`)), admin.ID, db.RoleAdmin)
+		strings.NewReader(`{"outcome":"split","notes":"Split verdict","refundAmount":1000}`)), admin.ID, db.RoleAdmin)
 	// The return was already confirmed, which resolved the dispute with a
 	// refund; a second verdict would move escrow money twice, so it is refused.
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)

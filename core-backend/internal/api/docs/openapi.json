@@ -3010,7 +3010,7 @@
         ],
         "summary": "Seller offers part of the price back",
         "operationId": "offerPartialRefund",
-        "description": "Seller only, instead of accepting a return or contesting, while the dispute waits for the seller (`status` `seller_review`). Not for `not_received` or `counterfeit`. The amount is in naira, above 0 and below the item price. The seller's 24-hour clock stops; the buyer has 48 hours to answer. The dispute's `offer` is `{amount, notes, status, offeredAt, expiresAt, answeredAt}`, status `pending`, `accepted`, `declined` or `expired`.",
+        "description": "Seller only, instead of accepting a return or contesting while the dispute waits for the seller (`status` `seller_review`), or later while a mediator has it (`admin_mediation`, no ruling, no return under way). Not for `not_received` or `counterfeit`. The amount is in naira, above 0 and below the item price. In answer to the dispute, the seller's 24-hour clock stops. The buyer has 48 hours to answer. The dispute's `offer` is `{amount, notes, from, status, offeredAt, expiresAt, answeredAt, buyerAcceptedAt, sellerAcceptedAt, declinedBy}`; `from` is `seller` or `mediator`, status `pending`, `accepted`, `declined`, `expired` or `withdrawn` (a mediator ruled).",
         "security": [
           {
             "BearerAuth": []
@@ -3062,7 +3062,7 @@
             "description": "Caller is not the seller"
           },
           "409": {
-            "description": "The dispute isn't waiting for the seller, or an offer is already waiting"
+            "description": "An offer can't be made now (ruled, a return under way, or an offer already waiting)"
           }
         }
       }
@@ -3072,9 +3072,9 @@
         "tags": [
           "Disputes"
         ],
-        "summary": "Buyer accepts or declines the seller's offer",
+        "summary": "Accept or decline an offer",
         "operationId": "answerOffer",
-        "description": "Buyer only. `accept` true resolves the dispute with `mediationOutcome` `partial_refund`; the buyer keeps the device, the offer is refunded (fees aren't) and the seller is paid the rest with any delivery fee. `accept` false (or an offer that lapsed after 48 hours) starts a return for a full refund (`returnStage` `awaiting_return`, 72 hours).",
+        "description": "The buyer answers the seller's offer; either side answers a mediator's suggestion. Once both sides have accepted (a seller's offer counts as the seller's yes), the dispute resolves with `mediationOutcome` `partial_refund`; the buyer keeps the device, the amount is refunded (fees aren't) and the seller is paid the rest with any delivery fee. `accept` false, or no answer within 48 hours, leaves the case with a mediator (`status` `admin_mediation`).",
         "security": [
           {
             "BearerAuth": []
@@ -3113,10 +3113,10 @@
         },
         "responses": {
           "200": {
-            "description": "The dispute, resolved or awaiting the return"
+            "description": "The dispute, resolved, waiting for the other side, or with a mediator"
           },
           "403": {
-            "description": "Caller is not the buyer"
+            "description": "Caller is not the buyer or seller"
           },
           "409": {
             "description": "No offer is waiting"
@@ -5692,14 +5692,18 @@
                 "properties": {
                   "outcome": {
                     "type": "string",
-                    "description": "refund_buyer, release_to_seller or split"
+                    "description": "refund_buyer, release_to_seller or split (a partial refund of refundAmount; the buyer keeps the device)"
                   },
                   "notes": {
                     "type": "string"
                   },
                   "refundFee": {
                     "type": "boolean",
-                    "description": "Also refund the escrow fee and payment fee (refund_buyer or split), e.g. when the seller never shipped. Default false."
+                    "description": "Also refund the escrow fee and payment fee (refund_buyer only), e.g. when the seller never shipped. Default false."
+                  },
+                  "refundAmount": {
+                    "type": "number",
+                    "description": "For split, the part of the item price back to the buyer, above 0 and below the item price. Our fees aren't refunded."
                   }
                 },
                 "required": [
@@ -5712,6 +5716,74 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "400": {
+            "description": "A split without an amount above 0 and below the item price"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/suggest-offer": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Suggest a partial refund both sides can accept",
+        "operationId": "suggestOffer",
+        "description": "Admin or assigned mediator, while the case is in `admin_mediation` with no ruling, no return under way and no offer waiting. Sets the dispute's `offer` with `from` `mediator`; both sides answer through `/api/disputes/{disputeId}/offer-answer` within 48 hours. A no or no answer leaves the case with the mediator, who can still rule.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute with a pending `offer`"
+          },
+          "400": {
+            "description": "Amount not above 0 and below the item price, or the problem doesn't allow keeping the device"
+          },
+          "403": {
+            "description": "Not staff, or a mediator not assigned to the case"
+          },
+          "409": {
+            "description": "A suggestion can't be made now"
           }
         }
       }

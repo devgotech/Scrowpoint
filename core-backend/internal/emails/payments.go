@@ -135,9 +135,9 @@ func (e RefundIssued) Build(links Links) (string, Content) {
 func refundLead(e RefundIssued) string {
 	switch {
 	case e.Agreed:
-		return "You accepted the seller's offer and kept " + e.Order.itemOr("the device") + ". We're refunding the amount you agreed."
+		return "You and the seller agreed a partial refund and you kept " + e.Order.itemOr("the device") + ". We're refunding the amount you agreed."
 	case e.Partial:
-		return "The mediator split the price of " + e.Order.itemOr("this order") + " with the seller. We're refunding your share."
+		return "The mediator ruled a partial refund on " + e.Order.itemOr("this order") + ", which you keep. We're refunding the amount they set."
 	case e.FeeRefunded:
 		return "We're refunding everything you paid for " + e.Order.itemOr("this order") + "."
 	}

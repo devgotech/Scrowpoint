@@ -153,7 +153,7 @@ export default function PricingPage({
                 },
                 {
                   q: "What happens if the gadget is defective?",
-                  a: "The buyer taps 'Report a problem' before their 48 hours end. The payment stays held, both sides add photos and video, and a Scrowpoint mediator decides: refund, release, or a 50/50 split.",
+                  a: "The buyer taps 'Report a problem' before their 48 hours end. The payment stays held, both sides add photos and video, and a Scrowpoint mediator decides: refund, release, or a partial refund. The seller can also offer part of the money back to settle it sooner.",
                 },
                 {
                   q: "Can the buyer just change their mind?",

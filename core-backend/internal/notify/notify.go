@@ -195,23 +195,29 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
-		case services.EventDisputeOfferMade:
-			if ev.ExpiresAt != nil {
-				add(buyer, func(name string) emails.Email {
-					return emails.DisputeOfferMade{UserName: name, Order: buyerView, Amount: Money(ev.Amount, order.Currency), Note: ev.Text, Due: *ev.ExpiresAt}
-				})
+		case services.EventDisputeOfferMade, services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
+			from, status := services.OfferEventFrom(ev.Reason)
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
 			}
-		case services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
-			if seller != uuid.Nil {
-				var returnBy time.Time
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			amount, fromMediator := Money(ev.Amount, order.Currency), from == db.OfferFromMediator
+			if ev.Kind == services.EventDisputeOfferMade {
 				if ev.ExpiresAt != nil {
-					returnBy = *ev.ExpiresAt
+					due := *ev.ExpiresAt
+					add(to, func(name string) emails.Email {
+						return emails.DisputeOfferMade{UserName: name, Role: role, Order: view, Amount: amount, Note: ev.Text, FromMediator: fromMediator, Due: due}
+					})
 				}
-				add(seller, func(name string) emails.Email {
-					return emails.DisputeOfferAnswered{UserName: name, Order: sellerView, Amount: Money(ev.Amount, order.Currency),
-						Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: ev.Reason == string(db.OfferExpired), ReturnBy: returnBy}
-				})
+				break
 			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeOfferAnswered{UserName: name, Role: role, Order: view, Amount: amount, FromMediator: fromMediator,
+					Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: status == db.OfferExpired}
+			})
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {

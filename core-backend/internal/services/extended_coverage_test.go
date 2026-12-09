@@ -341,7 +341,7 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		t.Fatalf("OpenSubCase: %v", err)
 	}
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin, DisputeVerdictInput{
-		Outcome: db.MediationOutcomeSplit, Notes: "Split decision",
+		Outcome: db.MediationOutcomeSplit, Notes: "Split decision", RefundAmount: 1000,
 	}); err != nil {
 		t.Fatalf("IssueMediationVerdict: %v", err)
 	}
