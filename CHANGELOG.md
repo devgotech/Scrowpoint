@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Customers can delete their account (Settings > Delete my account).** The privacy policy promised it but there was no way to do it.
+  - **Blocked while money is moving:** an open trade (unpaid, paid, shipped, being checked or disputed), a payout not yet in the seller's bank, or a refund not yet with the buyer. The card lists what to settle first. Staff accounts are closed by an admin instead.
+  - **Confirmed by a code** emailed to the account (works for Google/Facebook accounts too), plus the authenticator code when 2FA is on. 5 tries, 15 minutes.
+  - **Erased:** name, email, phone, location, photo, store name, password, sessions (with their device and IP), Google/Facebook links, 2FA, saved cards, payout bank accounts, drafts and saved items. Live listings are taken down. The email can be used to sign up again as a new account.
+  - **Kept** (shown as "Deleted user"): orders, payments, payouts, refunds, disputes, trade chats, and identity checks (verified legal name and Smile ID results), which anti-fraud and anti-money-laundering rules require. A confirmation email says so.
+  - API: `GET/POST /api/users/me/deletion`, `POST /api/users/me/deletion/confirm`. New emails `account_deletion_code` and `account_deleted`.
 - **The seller pays the return delivery when they were at fault (D4).** A buyer who sent a device back paid the courier themselves, even when the seller was in the wrong.
   - **The buyer adds the receipt** in the escrow room once the device is on its way back: what they paid, 1-3 photos of the receipt and an optional note. One claim per dispute.
   - **An admin or mediator decides** on the Payouts page (a new **Return delivery costs** section, with the receipt): approve up to the amount claimed, only once the dispute has ended with the buyer refunded, or decline, with notes both sides see. An admin can waive an approved cost nothing has been taken for yet.

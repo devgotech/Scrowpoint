@@ -353,7 +353,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         items: [
           "give you a copy of your personal data;",
           "correct data that's wrong;",
-          "delete your data, except what the law requires us to keep;",
+          "delete your data, except what the law requires us to keep (you can delete your account yourself in Settings);",
           "stop or limit how we use it, or object to a use based on our legitimate interests;",
           "send your data to you or another service in a common format;",
           "withdraw a consent you gave, at any time.",

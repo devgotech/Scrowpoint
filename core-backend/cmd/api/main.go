@@ -258,7 +258,8 @@ func main() {
 		log.Fatalf("[FATAL] Initial PostgreSQL application state save failed: %v", err)
 	}
 
-	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog)
+	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog).
+		WithAccountDeletion(services.NewAccountDeletion(authService, listingService, orderService, paymentService))
 	userHandler := handlers.NewUserHandler(userService)
 	mediaHandler := handlers.NewMediaHandler()
 	kycHandler := handlers.NewKYCHandler(kycService).WithDocumentLinks(mediaHandler.IdentityDocumentURL)

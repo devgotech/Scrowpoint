@@ -28,6 +28,7 @@ type AuthHandler struct {
 	tokenGen    TokenGenerator
 	emailSender services.EmailSender
 	emailLog    *services.EmailLog
+	deletion    *services.AccountDeletion
 	// background tracks security alerts still being sent after a response.
 	background sync.WaitGroup
 }
