@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+
+---
+
+## [2.12.0] — 2026-12-09
+### Live payments, disputes end to end and account security
+
 - **Google and Facebook sign-ups can set a password.** Accounts made with Google or Facebook only had a random password nobody knew, so Settings > Change password asked for a "current password" they never had. Settings now says "Password: Not set" with a **Set a password** button: a 6-digit code is emailed to the account, and entering it with a new password sets it and signs other devices out. Anyone who forgot their password can use the same code from the Change form ("Use an email code instead"). Accounts made with Google or Facebook before today aren't marked, so they see the Change form, with that option under it.
   - API: `POST /api/auth/set-password/code` and `POST /api/auth/set-password` `{code, newPassword}`; users gain `passwordUnset`; `GET /api/auth/me` gains `facebookLinked`. New email: `password_set_code`.
 - **"Last used" on the sign-in page.** The sign-in page marks how this browser signed in last time (email and password, Google or Facebook) with a "Last used" badge. Only the method is remembered on the device, never the email address; the privacy policy mentions it.
