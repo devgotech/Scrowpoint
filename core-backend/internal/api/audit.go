@@ -1,0 +1,263 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"core-backend/internal/api/handlers"
+	"core-backend/internal/db"
+	"core-backend/internal/services"
+
+	"github.com/google/uuid"
+)
+
+// The staff audit log records what staff do with money and access: rulings
+// and their approval, appeal decisions, payout and refund retries, credits,
+// identity and bank-account reviews, suspensions, staff changes and report
+// outcomes. Support-chat actions have their own ticket history and dispute
+// case actions their case timeline, so they aren't repeated here.
+//
+// An entry is written after the action succeeds (a 2xx answer), from the
+// request: who, which route, the record in the path, and the fields they sent.
+
+// auditSpec says how one admin route is recorded.
+type auditSpec struct {
+	action     string
+	targetType string
+	// targetFromBody names the body field that identifies the target when the
+	// path has none (an invitation's email).
+	targetFromBody string
+	// refine picks a more precise action from what was sent and answered.
+	refine func(body, response map[string]interface{}) string
+}
+
+// auditSpecFor returns how a POST to an admin route is recorded, or nil when
+// it isn't.
+func auditSpecFor(method, path string, parts []string) *auditSpec {
+	if method != http.MethodPost || len(parts) < 3 || parts[1] != "admin" {
+		return nil
+	}
+	n := len(parts)
+	last := parts[n-1]
+	switch {
+	case path == "/api/admin/staff/invitations" || path == "/api/admin/mediators/invitations":
+		return &auditSpec{action: "staff.invited", targetType: "staff_invitation", targetFromBody: "email"}
+	case path == "/api/admin/staff/invitations/revoke":
+		return &auditSpec{action: "staff.invitation_revoked", targetType: "staff_invitation", targetFromBody: "email"}
+	case path == "/api/admin/email-suppressions/remove":
+		return &auditSpec{action: "email.unblocked", targetType: "email", targetFromBody: "email"}
+	}
+	if n == 5 {
+		switch parts[2] + "/" + last {
+		case "staff/deactivate":
+			return &auditSpec{action: "staff.deactivated", targetType: "user"}
+		case "staff/reactivate":
+			return &auditSpec{action: "staff.reactivated", targetType: "user"}
+		case "staff/ruling-limit":
+			return &auditSpec{action: "staff.ruling_limit_set", targetType: "user"}
+		case "disputes/verdict":
+			return &auditSpec{action: "dispute.ruled", targetType: "dispute", refine: func(_, resp map[string]interface{}) string {
+				if data, ok := resp["data"].(map[string]interface{}); ok {
+					if staff, ok := data["staff"].(map[string]interface{}); ok && staff["proposedRuling"] != nil {
+						return "dispute.ruling_proposed"
+					}
+				}
+				return ""
+			}}
+		case "disputes/review-ruling":
+			return &auditSpec{action: "dispute.ruling_sent_back", targetType: "dispute", refine: func(body, _ map[string]interface{}) string {
+				if approve, _ := body["approve"].(bool); approve {
+					return "dispute.ruling_approved"
+				}
+				return ""
+			}}
+		case "appeals/decide":
+			return &auditSpec{action: "appeal.overturned", targetType: "appeal", refine: func(body, _ map[string]interface{}) string {
+				if uphold, _ := body["uphold"].(bool); uphold {
+					return "appeal.upheld"
+				}
+				return ""
+			}}
+		case "return-costs/decide":
+			return &auditSpec{action: "return_cost.decided", targetType: "return_cost"}
+		case "return-costs/waive":
+			return &auditSpec{action: "return_cost.waived", targetType: "return_cost"}
+		case "reports/resolve":
+			return &auditSpec{action: "report.resolved", targetType: "report"}
+		case "reports/dismiss":
+			return &auditSpec{action: "report.dismissed", targetType: "report"}
+		case "users/suspend":
+			return &auditSpec{action: "account.suspended", targetType: "user"}
+		case "users/reinstate":
+			return &auditSpec{action: "account.reinstated", targetType: "user"}
+		case "users/credits":
+			return &auditSpec{action: "credit.granted", targetType: "user"}
+		case "kyc/review":
+			return &auditSpec{action: "identity.reviewed", targetType: "verification"}
+		case "payout-accounts/review":
+			return &auditSpec{action: "payout_account.reviewed", targetType: "payout_account"}
+		case "business-verifications/review":
+			return &auditSpec{action: "business.reviewed", targetType: "business_verification"}
+		case "recovery-requests/review":
+			return &auditSpec{action: "recovery.reviewed", targetType: "recovery_request"}
+		case "payouts/retry":
+			return &auditSpec{action: "payout.retried", targetType: "payout"}
+		case "refunds/retry":
+			return &auditSpec{action: "refund.retried", targetType: "refund"}
+		}
+	}
+	if n == 6 && parts[2] == "users" {
+		switch parts[4] + "/" + last {
+		case "credits/cancel":
+			return &auditSpec{action: "credit.cancelled", targetType: "user"}
+		case "kyc/reverify":
+			return &auditSpec{action: "identity.reverify_requested", targetType: "user"}
+		}
+	}
+	return nil
+}
+
+// auditSecretField matches body fields never written to the log.
+var auditSecretField = regexp.MustCompile(`(?i)(password|token|secret|otp|^(code|pin|bvn|nin)$|(code|pin)$|account_?number|card_?number|cvv)`)
+
+const (
+	auditMaxBody   = 64 << 10
+	auditMaxString = 1000
+)
+
+// auditDetails keeps the plain fields of a request body: text (shortened),
+// numbers, true/false and lists of those, minus anything secret.
+func auditDetails(body map[string]interface{}) map[string]interface{} {
+	out := map[string]interface{}{}
+	for k, v := range body {
+		if auditSecretField.MatchString(k) {
+			continue
+		}
+		if kept, ok := auditValue(v); ok {
+			out[k] = kept
+		}
+	}
+	return out
+}
+
+func auditValue(v interface{}) (interface{}, bool) {
+	switch t := v.(type) {
+	case string:
+		if len([]rune(t)) > auditMaxString {
+			return string([]rune(t)[:auditMaxString]) + "…", true
+		}
+		return t, true
+	case float64, bool:
+		return t, true
+	case []interface{}:
+		list := make([]interface{}, 0, len(t))
+		for _, item := range t {
+			if kept, ok := auditValue(item); ok {
+				if _, nested := kept.([]interface{}); !nested {
+					list = append(list, kept)
+				}
+			}
+		}
+		return list, true
+	}
+	return nil, false
+}
+
+// auditWriter passes the answer through and keeps its status and (the start
+// of) its body.
+type auditWriter struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *auditWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *auditWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if room := auditMaxBody - w.body.Len(); room > 0 {
+		if len(b) < room {
+			room = len(b)
+		}
+		w.body.Write(b[:room])
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// SetAuditStore turns on the staff audit log.
+func (rt *Router) SetAuditStore(store services.AuditStore) {
+	rt.audit = store
+}
+
+// auditRequest wraps an admin request that is recorded in the audit log. Call
+// the returned function after the handler; it writes the entry if the action
+// succeeded.
+func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []string, actorID uuid.UUID, role db.UserRole) (http.ResponseWriter, func()) {
+	if rt.audit == nil {
+		return w, func() {}
+	}
+	spec := auditSpecFor(r.Method, r.URL.Path, parts)
+	if spec == nil {
+		return w, func() {}
+	}
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, auditMaxBody))
+	_ = r.Body.Close()
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	recorder := &auditWriter{ResponseWriter: w}
+
+	return recorder, func() {
+		if recorder.status < 200 || recorder.status >= 300 {
+			return
+		}
+		body := map[string]interface{}{}
+		_ = json.Unmarshal(raw, &body)
+		action := spec.action
+		if spec.refine != nil {
+			response := map[string]interface{}{}
+			_ = json.Unmarshal(recorder.body.Bytes(), &response)
+			if refined := spec.refine(body, response); refined != "" {
+				action = refined
+			}
+		}
+		target := ""
+		if spec.targetFromBody != "" {
+			target, _ = body[spec.targetFromBody].(string)
+			target = strings.ToLower(strings.TrimSpace(target))
+		} else if len(parts) > 3 {
+			target = parts[3]
+		}
+		entry := db.AuditEntry{
+			ID:         uuid.New(),
+			At:         time.Now().UTC(),
+			ActorID:    actorID,
+			ActorName:  rt.staffName(r, actorID),
+			ActorRole:  string(role),
+			Action:     action,
+			TargetType: spec.targetType,
+			TargetID:   target,
+			Details:    auditDetails(body),
+			IPAddress:  handlers.RequestIP(r),
+		}
+		// The action already happened; a slow or failed write mustn't undo
+		// it, but must be noticed.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+		defer cancel()
+		if err := rt.audit.InsertAuditEntry(ctx, entry); err != nil {
+			log.Printf("[AUDIT] could not record %s by %s on %s: %v", entry.Action, actorID, target, err)
+		}
+	}
+}

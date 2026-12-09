@@ -34,6 +34,15 @@ type Router struct {
 	staffHandler   *handlers.StaffHandler
 	rewardsHandler *handlers.RewardsHandler
 	jwtMw          *middleware.AuthMiddleware
+	// audit is the staff audit log; nil records nothing.
+	audit services.AuditStore
+	// emailWebhook takes the email provider's delivery reports.
+	emailWebhook *handlers.EmailWebhookHandler
+}
+
+// SetEmailWebhook turns on POST /api/email/webhooks/resend.
+func (rt *Router) SetEmailWebhook(h *handlers.EmailWebhookHandler) {
+	rt.emailWebhook = h
 }
 
 func NewRouter(
@@ -345,6 +354,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.paymentHandler.PaystackWebhook(w, r)
 		return
 	}
+	if path == "/api/email/webhooks/resend" {
+		if rt.emailWebhook == nil {
+			handlers.JSONError(w, http.StatusServiceUnavailable, "Email delivery reports are not set up")
+			return
+		}
+		rt.emailWebhook.Handle(w, r)
+		return
+	}
 	if path == "/api/kyc/smile/webhook" {
 		rt.kycHandler.SmileIDWebhook(w, r)
 		return
@@ -602,7 +619,13 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case strings.HasPrefix(path, "/api/admin/"):
 			middleware.RequirePermission(adminRoutePermission(path, r.Method, parts))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w, recordAudit := rt.auditRequest(w, r, parts, userID, claims.Role)
+				defer recordAudit()
 				switch {
+				case path == "/api/admin/audit":
+					handlers.NewAuditHandler(rt.audit).List(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/email-suppressions/remove" && r.Method == http.MethodPost:
+					rt.identityAdmin.UnblockEmail(w, r)
 				case path == "/api/admin/mediators/invitations" || path == "/api/admin/staff/invitations":
 					rt.authHandler.CreateMediatorInvitation(w, r, userID)
 				case rt.staffHandler != nil && path == "/api/admin/staff":

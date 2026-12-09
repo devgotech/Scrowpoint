@@ -1432,13 +1432,79 @@ export interface AdminQueueStateDTO {
   queues: Partial<Record<string, QueueStateDTO>>;
 }
 
+/** GET /api/admin/summary: the platform at a glance (amounts in naira). */
 export interface AdminSummaryDTO {
-  total_escrow_locked_kobo: number;
-  active_orders_count: number;
-  open_disputes_count: number;
-  pending_kyc_count: number;
-  pending_payouts_count: number;
-  platform_revenue_kobo: number;
+  openDisputesCount: number;
+  pendingKycCount: number;
+  activeReportsCount: number;
+  /** What buyers paid on orders still in progress (paid, shipped, being checked, disputed). */
+  totalEscrowHeld: number;
+  activeOrdersCount: number;
+  suspendedUsersCount: number;
+  /** Our fee on completed orders. */
+  platformFeeEarned: number;
+  currency: string;
+}
+
+/** What happened to an email: sent or not by us, then what Resend reported. */
+export type EmailResult = "sent" | "preview" | "failed" | "suppressed" | "delivered" | "bounced" | "complained";
+
+export interface EmailEventDTO {
+  at: string;
+  category: string;
+  template: string;
+  result: EmailResult;
+  /** Masked: a***@example.com. */
+  to: string;
+  error?: string;
+}
+
+/** An address we stopped emailing. */
+export interface EmailSuppressionDTO {
+  email: string;
+  reason: "bounced" | "complained";
+  detail?: string;
+  category?: string;
+  template?: string;
+  at: string;
+}
+
+/** GET /api/admin/email-stats. */
+export interface EmailStatsDTO {
+  days: number;
+  totals: Partial<Record<EmailResult, number>>;
+  byCategory: Record<string, Partial<Record<EmailResult, number>>>;
+  byTemplate: Record<string, Partial<Record<EmailResult, number>>>;
+  daily: { day: string; category: string; template: string; result: EmailResult; count: number }[];
+  recent: EmailEventDTO[];
+  suppressed: EmailSuppressionDTO[];
+}
+
+/** One thing a staff member did with money or access. */
+export interface AuditEntryDTO {
+  id: string;
+  at: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  /** The fields they sent (amounts, reasons, outcomes), without secrets. */
+  details?: Record<string, unknown>;
+  ipAddress?: string;
+}
+
+export interface AuditQuery {
+  actor?: string;
+  action?: string;
+  target?: string;
+  /** YYYY-MM-DD */
+  from?: string;
+  /** YYYY-MM-DD, inclusive */
+  to?: string;
+  before?: string;
+  limit?: number;
 }
 
 export interface AdminDisputeEvidenceDTO {
@@ -1739,7 +1805,30 @@ export const reportsApi = {
 };
 
 export const adminApi = {
-  getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
+  getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary", { cache: "no-store" }),
+
+  /** Admin only: emails sent, delivered, bounced and complained about, and blocked addresses. */
+  getEmailStats: (days = 30) =>
+    apiFetch<EmailStatsDTO>(`/api/admin/email-stats?days=${encodeURIComponent(String(days))}`, { cache: "no-store" }),
+
+  /** Admin only: let a blocked address get emails again. */
+  unblockEmail: (email: string) =>
+    apiFetch<{ unblocked: boolean }>("/api/admin/email-suppressions/remove", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  /** Admin only: the staff audit log, newest first. */
+  listAudit: (query: AuditQuery = {}) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== "") params.set(key, String(value));
+    }
+    const qs = params.toString();
+    return apiFetch<{ entries: AuditEntryDTO[]; nextBefore?: string }>(`/api/admin/audit${qs ? `?${qs}` : ""}`, {
+      cache: "no-store",
+    });
+  },
 
   /**
    * Cheap "did any queue change?" check. Pass the last version: when nothing

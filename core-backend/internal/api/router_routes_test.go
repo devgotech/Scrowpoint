@@ -104,6 +104,8 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	)
 	router.RegisterExtendedHandlers(handlers.NewWaitlistHandler(services.NewWaitlistService()), nil)
 	router.SetStaffHandler(handlers.NewStaffHandler(auth, disputes))
+	auditLog := services.NewMemoryAuditStore()
+	router.SetAuditStore(auditLog)
 
 	type routeCase struct {
 		name   string
@@ -157,6 +159,11 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"seniors can't manage staff", http.MethodGet, "/api/admin/staff", "", seniorToken, http.StatusForbidden},
 		{"seniors see the dispute queue", http.MethodGet, "/api/admin/disputes", "", seniorToken, http.StatusOK},
 		{"admins set ruling limits", http.MethodPost, "/api/admin/staff/" + mediator.ID.String() + "/ruling-limit", `{"rulingLimit":250000}`, adminToken, http.StatusOK},
+		{"admins read the audit log", http.MethodGet, "/api/admin/audit?action=staff", "", adminToken, http.StatusOK},
+		{"audit log closed to seniors", http.MethodGet, "/api/admin/audit", "", seniorToken, http.StatusForbidden},
+		{"audit log closed to support", http.MethodGet, "/api/admin/audit", "", supportToken, http.StatusForbidden},
+		{"audit log checks dates", http.MethodGet, "/api/admin/audit?from=yesterday", "", adminToken, http.StatusBadRequest},
+		{"email reports need a secret", http.MethodPost, "/api/email/webhooks/resend", "{}", "", http.StatusServiceUnavailable},
 		{"admins invite senior mediators", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-senior@example.com","role":"senior_mediator"}`, adminToken, http.StatusCreated},
 		{"admins invite support agents", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-agent@example.com","role":"support"}`, adminToken, http.StatusCreated},
 		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
@@ -277,6 +284,27 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 				t.Fatalf("status = %d, want %d; body: %s", recorder.Code, test.want, recorder.Body.String())
 			}
 		})
+	}
+
+	// Successful money and access actions are in the audit log; failed ones
+	// (the suspension without a reason) aren't.
+	entries, _ := auditLog.ListAuditEntries(context.Background(), db.AuditFilter{Limit: 200})
+	found := map[string]db.AuditEntry{}
+	for _, e := range entries {
+		found[e.Action+" "+e.TargetID] = e
+	}
+	invite, ok := found["staff.invited new-senior@example.com"]
+	if !ok || invite.ActorID != admin.ID || invite.ActorName != "Router Admin" || invite.Details["role"] != "senior_mediator" {
+		t.Fatalf("senior invitation audit entry = %+v (all: %v)", invite, found)
+	}
+	limit, ok := found["staff.ruling_limit_set "+mediator.ID.String()]
+	if !ok || limit.Details["rulingLimit"] != float64(250000) || limit.TargetType != "user" {
+		t.Fatalf("ruling limit audit entry = %+v", limit)
+	}
+	for key := range found {
+		if strings.HasPrefix(key, "account.suspended") {
+			t.Fatalf("a failed suspension was recorded: %s", key)
+		}
 	}
 
 	// A signed-in customer's support ticket uses their account, not the body.

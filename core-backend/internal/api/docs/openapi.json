@@ -7775,7 +7775,7 @@
         ],
         "summary": "Email sends per category, template and result",
         "operationId": "emailStats",
-        "description": "Counts of emails the app sent (`sent`), previewed in development (`preview`) or failed to send (`failed`), by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day, plus the latest 50 sends with masked recipients.",
+        "description": "Counts of emails the app sent (`sent`), previewed in development (`preview`), failed to send (`failed`) or didn't send because the address is blocked (`suppressed`), and what Resend reported afterwards (`delivered`, `bounced`, `complained`), by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day. Also the latest 50 sends and problems with masked recipients, and `suppressed`, the addresses we stopped emailing (a hard bounce stops every email; a spam complaint all but security emails).",
         "security": [
           {
             "BearerAuth": []
@@ -7807,6 +7807,160 @@
           },
           "403": {
             "description": "Not an admin"
+          }
+        }
+      }
+    },
+    "/api/admin/email-suppressions/remove": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Let a blocked address get emails again",
+        "operationId": "unblockEmail",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unblocked"
+          },
+          "404": {
+            "description": "That address isn't blocked"
+          }
+        }
+      }
+    },
+    "/api/admin/audit": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Staff audit log",
+        "operationId": "listAuditLog",
+        "description": "What staff did with money and access, newest first: rulings and their approval, appeal decisions, payout and refund retries, credits, identity, bank-account, business and recovery reviews, suspensions, staff invitations, deactivations and ruling limits, report outcomes and email unblocks. Each entry has the person (actorId, actorName, actorRole), the action, the record (targetType, targetId), the fields they sent (details, without secrets) and their IP address. Entries are never changed or deleted. Admins only.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "description": "An action (dispute.ruled) or its group (dispute)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "description": "A record's id, or an email for invitations",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Inclusive",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "nextBefore from the previous page",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"entries\": [...], \"nextBefore\": \"...\"} (nextBefore only when there may be more)"
+          },
+          "400": {
+            "description": "A filter is malformed"
+          }
+        }
+      }
+    },
+    "/api/email/webhooks/resend": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Resend delivery reports (webhook)",
+        "operationId": "resendWebhook",
+        "description": "Resend calls this for delivered, bounced and complained emails, signed with RESEND_WEBHOOK_SECRET (Svix headers svix-id, svix-timestamp, svix-signature; at most 5 minutes old). Reports are matched to the email by its category and template tags. A hard bounce or a spam complaint blocks the address. Other events are accepted and ignored; a retried report is counted once.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Recorded, ignored or a duplicate"
+          },
+          "401": {
+            "description": "Missing, invalid or stale signature"
+          },
+          "503": {
+            "description": "RESEND_WEBHOOK_SECRET isn't set"
           }
         }
       }

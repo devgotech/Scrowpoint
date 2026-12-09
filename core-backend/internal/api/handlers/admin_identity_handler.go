@@ -231,6 +231,27 @@ func (h *AdminIdentityHandler) WithEmailLog(emailLog *services.EmailLog) *AdminI
 	return h
 }
 
+// UnblockEmail handles POST /api/admin/email-suppressions/remove {"email"}:
+// lets an address that bounced or complained get our emails again.
+func (h *AdminIdentityHandler) UnblockEmail(w http.ResponseWriter, r *http.Request) {
+	if h.emailLog == nil {
+		JSONError(w, http.StatusServiceUnavailable, "Email statistics are not enabled")
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Email) == "" {
+		JSONError(w, http.StatusBadRequest, "email is required")
+		return
+	}
+	if !h.emailLog.Unsuppress(req.Email) {
+		JSONError(w, http.StatusNotFound, "That address isn't blocked")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]bool{"unblocked": true})
+}
+
 // EmailStats handles GET /api/admin/email-stats?days=30: email sends per
 // category, template and result, per day, plus the latest sends (recipients
 // masked).

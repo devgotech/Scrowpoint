@@ -5,6 +5,11 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Admin summary, email statistics and an audit log.**
+  - The admin dashboard opens with a **summary**: money held in escrow, fees earned, orders in progress, open disputes, identity checks waiting, open reports, suspended accounts and email problems this week.
+  - A new **Emails** page shows what we sent and what happened to it (delivered, bounced, marked as spam), by email, for 7, 30 or 90 days, plus recent problems. It needs the Resend webhook (`RESEND_WEBHOOK_SECRET`; see `context_docs/7_email_architecture.md`).
+  - Addresses that **hard-bounce** stop getting our emails; people who **mark us as spam** only get security emails. Blocked addresses are listed on the Emails page with an **Unblock** button. A staff invitation to a blocked address says why it wasn't sent.
+  - A new **Audit log** page records everything staff do with money and access: rulings and their approval, appeal decisions, payout and refund retries, credits, identity and bank-account reviews, suspensions, staff invitations and limits, and report outcomes. It shows who, when, which record and what they entered, can be filtered, and can't be edited or deleted.
 
 ---
 

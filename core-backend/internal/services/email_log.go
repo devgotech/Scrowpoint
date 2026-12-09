@@ -44,11 +44,13 @@ type EmailLog struct {
 	mu     sync.RWMutex
 	counts map[string]int // key: day|category|template|result
 	recent []EmailEvent   // newest last, at most emailLogRecentLimit
-	now    func() time.Time
+	// suppressed: addresses we stopped emailing (key: lower-case address).
+	suppressed map[string]EmailSuppression
+	now        func() time.Time
 }
 
 func NewEmailLog() *EmailLog {
-	return &EmailLog{counts: map[string]int{}, now: time.Now}
+	return &EmailLog{counts: map[string]int{}, suppressed: map[string]EmailSuppression{}, now: time.Now}
 }
 
 // MaskEmail shows enough of an address to recognise it: j***@example.com.
@@ -98,6 +100,8 @@ type EmailStats struct {
 	ByTemplate map[string]map[string]int        `json:"byTemplate"` // template -> result -> count
 	Daily      []EmailDayCount                  `json:"daily"`
 	Recent     []EmailEvent                     `json:"recent"` // newest first, at most 50
+	// Suppressed: addresses we stopped emailing, newest first.
+	Suppressed []EmailSuppression `json:"suppressed"`
 }
 
 func (l *EmailLog) Stats(days int) EmailStats {
@@ -152,13 +156,19 @@ func (l *EmailLog) Stats(days int) EmailStats {
 	for i := len(l.recent) - 1; i >= 0 && len(stats.Recent) < 50; i-- {
 		stats.Recent = append(stats.Recent, l.recent[i])
 	}
+	stats.Suppressed = make([]EmailSuppression, 0, len(l.suppressed))
+	for _, s := range l.suppressed {
+		stats.Suppressed = append(stats.Suppressed, s)
+	}
+	sort.Slice(stats.Suppressed, func(i, j int) bool { return stats.Suppressed[i].At.After(stats.Suppressed[j].At) })
 	return stats
 }
 
 // emailLogState is the persisted form of the log.
 type emailLogState struct {
-	Counts map[string]int
-	Recent []EmailEvent
+	Counts     map[string]int
+	Recent     []EmailEvent
+	Suppressed map[string]EmailSuppression `json:",omitempty"`
 }
 
 func (l *EmailLog) exportState() emailLogState {
@@ -168,7 +178,11 @@ func (l *EmailLog) exportState() emailLogState {
 	for k, v := range l.counts {
 		counts[k] = v
 	}
-	return emailLogState{Counts: counts, Recent: append([]EmailEvent(nil), l.recent...)}
+	suppressed := make(map[string]EmailSuppression, len(l.suppressed))
+	for k, v := range l.suppressed {
+		suppressed[k] = v
+	}
+	return emailLogState{Counts: counts, Recent: append([]EmailEvent(nil), l.recent...), Suppressed: suppressed}
 }
 
 func (l *EmailLog) restoreState(state emailLogState) {
@@ -179,5 +193,8 @@ func (l *EmailLog) restoreState(state emailLogState) {
 	}
 	if state.Recent != nil {
 		l.recent = state.Recent
+	}
+	if state.Suppressed != nil {
+		l.suppressed = state.Suppressed
 	}
 }

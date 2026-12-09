@@ -74,6 +74,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET:-}
       # Optional per-category senders (see context_docs/7_email_architecture.md).
       SMTP_FROM_SECURITY: ${SMTP_FROM_SECURITY:-}
       SMTP_REPLY_TO_SECURITY: ${SMTP_REPLY_TO_SECURITY:-}
