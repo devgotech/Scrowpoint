@@ -6,6 +6,7 @@ import { Activity, HelpCircle, Keyboard, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { RELEASE } from "@/lib/release";
 
 /**
  * Strategy 3: The Compact Utility Bar (Dashboard / Protected Level)
@@ -19,7 +20,7 @@ import { cn } from "@/lib/utils";
  *
  * Key Components:
  * - System operational status indicator ("All systems operational • Escrow Vault 99.99%").
- * - App version number & build metadata ("v2.4.1 • Build 2026.10").
+ * - The release the site runs and its date ("v2.12.0 • 9 Dec 2026", from lib/release.ts).
  * - Interactive Keyboard Shortcuts dialog ("⌘K Shortcuts").
  * - Quick links to Platform Docs, Release Notes, and Live Support.
  */
@@ -38,8 +39,8 @@ type BackendHealth = {
 
 export function DashboardUtilityBar({
   className,
-  appVersion = "v2.4.1",
-  buildId = "Build 2026.10",
+  appVersion = `v${RELEASE.version}`,
+  buildId = RELEASE.date,
 }: DashboardUtilityBarProps) {
   const [health, setHealth] = useState<BackendHealth>({
     state: "checking",
@@ -370,7 +371,7 @@ export function DashboardUtilityBar({
       )}
 
       {/* ====================================================================
-          RELEASE NOTES MODAL (v2.4.1)
+          RELEASE NOTES MODAL (lib/release.ts)
           ==================================================================== */}
       {isReleaseNotesOpen && (
         <div className="fixed inset-0 z-50 bg-ink/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
@@ -381,7 +382,7 @@ export function DashboardUtilityBar({
                   NEW RELEASE
                 </span>
                 <h3 className="font-primary text-sm font-bold tracking-[-0.03em] text-ink mt-1">
-                  Scrowpoint {appVersion} Changelog
+                  Scrowpoint {appVersion}: {RELEASE.title}
                 </h3>
               </div>
               <button
@@ -394,35 +395,23 @@ export function DashboardUtilityBar({
             </div>
 
             <div className="space-y-3 text-xs font-secondary text-ink/75">
-              <div className="p-2.5 bg-paper border border-ink-faint rounded-card">
-                <div className="font-bold text-ink font-primary text-xs">
-                  Context-Aware Footer Architecture
+              {RELEASE.highlights.map((item) => (
+                <div key={item.title} className="p-2.5 bg-paper border border-ink-faint rounded-card">
+                  <div className="font-bold text-ink font-primary text-xs">{item.title}</div>
+                  <p className="mt-1 text-meta">{item.text}</p>
                 </div>
-                <p className="mt-1 text-meta">
-                  Deployed 3 distinct footer strategies: Marketing Directory for public pages, Minimalist for auth &amp; onboarding, and Compact Utility Bar for dashboards.
-                </p>
-              </div>
-
-              <div className="p-2.5 bg-paper border border-ink-faint rounded-card">
-                <div className="font-bold text-ink font-primary text-xs">
-                  Gadget Inspection Video Player
-                </div>
-                <p className="mt-1 text-meta">
-                  Added mandatory 30-second hardware diagnostic video sweeps to listing details and seller creation wizard.
-                </p>
-              </div>
-
-              <div className="p-2.5 bg-paper border border-ink-faint rounded-card">
-                <div className="font-bold text-ink font-primary text-xs">
-                  Adaptive Guest vs. Trader Navigation
-                </div>
-                <p className="mt-1 text-meta">
-                  Navbar dynamically updates based on session state with KYC status pills and unread notification alerts.
-                </p>
-              </div>
+              ))}
             </div>
 
-            <div className="pt-2 border-t border-ink-faint flex justify-end">
+            <div className="pt-2 border-t border-ink-faint flex items-center justify-between gap-3">
+              <a
+                href={RELEASE.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-ink underline underline-offset-2 hover:text-accent-orange"
+              >
+                All changes in this release
+              </a>
               <Button
                 variant="default"
                 size="sm"
