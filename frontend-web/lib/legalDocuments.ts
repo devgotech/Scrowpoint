@@ -364,7 +364,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
       {
         title: "9. Cookies and browser storage",
         body: [
-          "We only use what the site needs to work: a secure cookie that keeps you signed in (sp_token), a cookie that tells the site you're signed in (sp_session), and storage in your browser for your profile, referral code, and support chats. We don't use advertising or analytics cookies. Signing in with Google or Facebook, or verifying your identity with Smile ID, loads their scripts, which follow their own policies.",
+          "We only use what the site needs to work: a secure cookie that keeps you signed in (sp_token), a cookie that tells the site you're signed in (sp_session), and storage in your browser for your profile, referral code, support chats, and how you last signed in (email, Google or Facebook, so the sign-in page can point you to it). We don't use advertising or analytics cookies. Signing in with Google or Facebook, or verifying your identity with Smile ID, loads their scripts, which follow their own policies.",
         ],
       },
       {

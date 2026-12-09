@@ -131,6 +131,18 @@ export async function apiFetch<T = unknown>(
 // ============================================================================
 // 1. AUTHENTICATION & USER PROFILE API
 // ============================================================================
+/** GET /api/auth/sessions: one signed-in device. */
+export interface SignedInSessionDTO {
+  id: string;
+  /** e.g. "Chrome on Windows"; empty when the browser didn't say. */
+  device: string;
+  ipAddress?: string;
+  signedInAt: string;
+  lastActiveAt: string;
+  /** The device you're using now. */
+  current: boolean;
+}
+
 export interface AuthUserDTO {
   id: string;
   email: string;
@@ -145,6 +157,15 @@ export interface AuthUserDTO {
   location?: string;
   twoFactorEnabled?: boolean;
   sessionIdleLock?: boolean;
+  /** A Google account can sign in to this account (GET /api/auth/me only). */
+  googleLinked?: boolean;
+  /** A Facebook account can sign in to this account (GET /api/auth/me only). */
+  facebookLinked?: boolean;
+  /**
+   * Made by Google or Facebook sign-in and no password set yet. Accounts made
+   * before 9 Dec 2026 don't have this even when they have no real password.
+   */
+  passwordUnset?: boolean;
   /** Withdrawals and payout-account changes are frozen until then (after account recovery). */
   payoutHoldUntil?: string;
   /** After account recovery: the next ID check must match the legal name. */
@@ -1739,6 +1760,35 @@ export const securityApi = {
     apiFetch<{ message: string }>("/api/auth/2fa/disable", {
       method: "POST",
       body: JSON.stringify({ code }),
+    }),
+  /**
+   * Emails a 6-digit code for setting a password without the current one
+   * (Google and Facebook sign-ups, or a forgotten password).
+   */
+  setPasswordCode: () =>
+    apiFetch<{ message: string; codePreview?: string }>("/api/auth/set-password/code", { method: "POST" }),
+  /** Sets the password with the emailed code. Other devices are signed out. */
+  setPassword: (code: string, newPassword: string) =>
+    apiFetch<{ message: string }>("/api/auth/set-password", {
+      method: "POST",
+      body: JSON.stringify({ code, newPassword }),
+    }),
+  /** The account's signed-in devices, most recently active first. */
+  sessions: () => apiFetch<SignedInSessionDTO[]>("/api/auth/sessions"),
+  /** Signs one other device out. This device signs out with logout instead. */
+  endSession: (id: string) =>
+    apiFetch<{ message: string }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Signs every other device out. */
+  endOtherSessions: () =>
+    apiFetch<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
+  /**
+   * Lets the Google account behind this ID token sign in to the account,
+   * replacing any Google account linked before. The account is emailed.
+   */
+  linkGoogle: (credential: string) =>
+    apiFetch<{ message: string }>("/api/auth/link/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
     }),
   setSessionIdleLock: (sessionIdleLock: boolean) =>
     apiFetch<AuthUserDTO>("/api/auth/security", {

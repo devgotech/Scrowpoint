@@ -64,6 +64,26 @@ func (e AccountDeletionCode) Build(Links) (string, Content) {
 	}
 }
 
+// PasswordSetCode is the code for setting a password from Settings without
+// the current one.
+type PasswordSetCode struct {
+	security
+	Code string
+}
+
+func (PasswordSetCode) Name() string { return "password_set_code" }
+
+func (e PasswordSetCode) Build(Links) (string, Content) {
+	return "Your code to set a Scrowpoint password", Content{
+		Preheader:  "Enter this code in Settings to set your password.",
+		Heading:    "Set your password",
+		Paragraphs: []string{"Someone asked to set a new password for your Scrowpoint account. If it was you, enter this code in Settings."},
+		Code:       e.Code,
+		CodeNote:   "It expires in 15 minutes.",
+		Note:       "If it wasn't you, ignore this email: your password stays as it is. Someone may be signed in to your account, so check your signed-in devices in Settings.",
+	}
+}
+
 // AccountDeleted confirms the account is gone and says what we keep.
 type AccountDeleted struct {
 	security

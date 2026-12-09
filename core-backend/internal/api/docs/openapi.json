@@ -1022,8 +1022,9 @@
         "tags": [
           "Auth"
         ],
-        "summary": "List active sessions",
+        "summary": "List signed-in devices",
         "operationId": "listSessions",
+        "description": "The account's signed-in devices, most recently active first, as `[{id, device, ipAddress, signedInAt, lastActiveAt, current}]`. `device` is e.g. \"Chrome on Windows\" (empty when unknown); `current` marks the device making the request. Identity-check handoffs and unfinished two-step sign-ins aren't listed.",
         "security": [
           {
             "BearerAuth": []
@@ -1039,6 +1040,138 @@
         }
       }
     },
+    "/api/auth/set-password/code": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Email a code for setting a password",
+        "operationId": "setPasswordCode",
+        "description": "For setting a password without the current one (Google and Facebook sign-ups, whose `passwordUnset` is true, or a forgotten password). Emails `password_set_code`, a 6-digit code valid for 15 minutes; a new request replaces the last code. `codePreview` is returned only when email is off.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Code sent"
+          }
+        }
+      }
+    },
+    "/api/auth/set-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Set a password with the emailed code",
+        "operationId": "setPassword",
+        "description": "Sets the password, clears `passwordUnset`, signs every other device out and emails `password_changed`. Five wrong codes cancel it. Passwords are 8+ characters (12+ for staff), at most 72.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code",
+                  "newPassword"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "newPassword": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password set"
+          },
+          "400": {
+            "description": "Wrong or expired code, or the password breaks the rules"
+          }
+        }
+      }
+    },
+    "/api/auth/sessions/{sessionId}": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign one other device out",
+        "operationId": "endSession",
+        "description": "Ends another of the account's sessions. The current device signs out with `POST /api/auth/logout`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed out"
+          },
+          "400": {
+            "description": "That's the current device"
+          },
+          "404": {
+            "description": "No such session on this account"
+          }
+        }
+      }
+    },
+    "/api/auth/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Sign every other device out",
+        "operationId": "endOtherSessions",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{signedOut}`: how many sessions were ended"
+          }
+        }
+      }
+    },
     "/api/users/me": {
       "get": {
         "tags": [
@@ -1046,6 +1179,7 @@
         ],
         "summary": "Get my profile",
         "operationId": "getMe",
+        "description": "Also `GET /api/auth/me`. Includes `googleLinked` and `facebookLinked` (that account can sign in to this one) and `passwordUnset` (made by Google or Facebook sign-in, no password set yet).",
         "security": [
           {
             "BearerAuth": []
@@ -4565,6 +4699,7 @@
         ],
         "summary": "Link a Google identity to the signed-in account",
         "operationId": "linkGoogle",
+        "description": "Replaces any Google account linked before. The account is emailed (`google_linked`) when the linked Google account changes. 400 if that Google account is linked to another Scrowpoint account.",
         "security": [
           {
             "BearerAuth": []

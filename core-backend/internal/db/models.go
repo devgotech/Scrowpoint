@@ -266,10 +266,14 @@ type User struct {
 	Role         UserRole  `json:"role" db:"role"`
 	Email        string    `json:"email" db:"email"`
 	PasswordHash string    `json:"-" db:"password_hash"`
-	Name         string    `json:"name" db:"name"`
-	Phone        string    `json:"phone,omitempty" db:"phone"`
-	Location     string    `json:"location,omitempty" db:"location"`
-	AvatarURL    string    `json:"avatarUrl,omitempty" db:"avatar_url"`
+	// PasswordUnset: the account was made by Google or Facebook sign-in (or
+	// claimed by one) and has only a random password nobody knows, until the
+	// owner sets one. Accounts made before 9 Dec 2026 don't have this set.
+	PasswordUnset bool   `json:"passwordUnset,omitempty" db:"password_unset"`
+	Name          string `json:"name" db:"name"`
+	Phone         string `json:"phone,omitempty" db:"phone"`
+	Location      string `json:"location,omitempty" db:"location"`
+	AvatarURL     string `json:"avatarUrl,omitempty" db:"avatar_url"`
 	// LegalName is the name on the user's ID record, set from Smile ID when
 	// verification passes. Empty until then.
 	LegalName           string     `json:"legalName,omitempty" db:"legal_name"`
