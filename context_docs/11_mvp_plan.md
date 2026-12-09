@@ -37,7 +37,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | M5 | Escrow room shows the real order | Built | Real order, names, timeline times and chat (demo chat removed on the server too; the buyer's account no longer reaches the seller). |
 | M6 | Seller dashboard shows real orders | Built | Real orders and money in escrow, on its way and paid out; no sample orders or figures. |
 | M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
-| M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
+| M8 | Search and filters use the API | Built | Search, filters and paging run on the server. |
 | M9 | Check production data storage | Built | One server saves at a time (deploys can't overwrite newer data); money is saved before it's sent; hourly copies kept 7 days; `/health` reports saving. See `15_data_storage.md`. |
 | D1 | Remove the made-up delivery fee and courier picker from the listing form | Done | The form adds a fixed ₦4,500 "Insured Waybill" line and a GIG / DHL / Kwik picker; neither is saved or charged. See `16_delivery_methods.md`. |
 | D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
@@ -70,7 +70,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P5 | Saved items | Built | Hearts and Save save to the account; `/saved` lists them (account menu). Own listings, drafts and removed ones can't be saved. |
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Built | Sent once when a new account confirms its sign-up code, or when a Google/Facebook sign-in creates it. |
-| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer, the company's legal name and address, and an account-deletion process. |
+| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer and the company's legal name and address. Account deletion is built (Settings > Delete my account). |
 | P9 | Production email check (Resend) | Check | DNS checked (DKIM, SPF and DMARC on mail.scrowpoint.com are in place; add `rua` to its DMARC record). The API now warns at startup if email is off. No bounce or complaint handling yet. Delivery still to be tested on staging. |
 
 ## Launch checklist
@@ -88,7 +88,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Seller ratings and reviews
 - Return shipments in the website
 - Dispute appeals and sub-cases in the website
-- Active sessions list, link Google to an existing account, delete account
+- Active sessions list, link Google to an existing account (the API exists; no screens yet)
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)

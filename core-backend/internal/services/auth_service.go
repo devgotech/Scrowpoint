@@ -550,7 +550,7 @@ func (s *AuthService) ValidateSession(_ context.Context, userID, sessionID uuid.
 		return "", ErrSessionInvalid
 	}
 	user, exists := s.UsersByID[userID]
-	if !exists || user.IsSuspended {
+	if !exists || user.IsSuspended || user.DeletedAt != nil {
 		return "", ErrSessionInvalid
 	}
 	// Optional inactivity sign-out.

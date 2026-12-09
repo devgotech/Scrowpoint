@@ -775,6 +775,67 @@ paths:
       responses:
         '200':
           description: Saved listings
+  /api/users/me/deletion:
+    get:
+      tags:
+      - Users
+      summary: Can this account be deleted now?
+      description: Lists what stops deletion (open trades, payouts or refunds still on their way), whether the 2FA code is needed, and how many live listings will be taken down. Staff accounts get 403.
+      operationId: checkAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: '{canDelete, blockers[], twoFactorRequired, liveListings}'
+        '403':
+          description: Staff account (closed by an admin instead)
+    post:
+      tags:
+      - Users
+      summary: Start deleting the account (emails a code)
+      description: Emails a 6-digit code to the account address, valid for 15 minutes. In development without email, the response includes codePreview.
+      operationId: requestAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: Code sent; says whether a 2FA code is needed too
+        '409':
+          description: Something still blocks deletion
+  /api/users/me/deletion/confirm:
+    post:
+      tags:
+      - Users
+      summary: Delete the account
+      description: Checks the emailed code (5 tries) and the 2FA code when 2FA is on, then erases contact details, sign-in methods, saved cards and payout accounts, drafts and saved items, takes live listings down, and signs out everywhere. Orders, payments, disputes and identity checks are kept and show "Deleted user". Emails a confirmation to the old address.
+      operationId: confirmAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+                twoFactorCode:
+                  type: string
+      responses:
+        '200':
+          description: Deleted and signed out
+        '400':
+          description: Wrong or expired code
+        '409':
+          description: Something started blocking deletion after the code was sent
+        '428':
+          description: 2FA code needed
   /api/users/{userId}/public-profile:
     get:
       tags:

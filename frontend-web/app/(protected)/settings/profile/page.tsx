@@ -10,6 +10,7 @@ import { KYCStatusCard } from "@/components/settings/KYCStatusCard";
 import { ProfileDetailsForm } from "@/components/settings/ProfileDetailsForm";
 import { ReferralCard } from "@/components/settings/ReferralCard";
 import { SecuritySettings } from "@/components/settings/SecuritySettings";
+import { DeleteAccountCard } from "@/components/settings/DeleteAccountCard";
 
 /**
  * Screen: Dashboard Settings & Profile (Phase 5 §1)
@@ -72,6 +73,9 @@ export default function SettingsProfilePage({
 
           {/* 4. Security & 2FA */}
           <SecuritySettings />
+
+          {/* 5. Delete my account */}
+          <DeleteAccountCard />
         </div>
       </main>
 

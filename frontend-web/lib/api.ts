@@ -1718,7 +1718,28 @@ export const securityApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  /** What stops this account being deleted right now. */
+  deletionCheck: () =>
+    apiFetch<AccountDeletionCheckDTO>("/api/users/me/deletion", { cache: "no-store" }),
+  /** Emails a code that confirms deleting the account. */
+  requestDeletion: () =>
+    apiFetch<{ message: string; twoFactorRequired: boolean; codePreview?: string }>("/api/users/me/deletion", {
+      method: "POST",
+    }),
+  /** Deletes the account and signs it out everywhere. */
+  confirmDeletion: (payload: { code: string; twoFactorCode?: string }) =>
+    apiFetch<{ message: string }>("/api/users/me/deletion/confirm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
+
+export interface AccountDeletionCheckDTO {
+  canDelete: boolean;
+  blockers: string[];
+  twoFactorRequired: boolean;
+  liveListings: number;
+}
 
 // ============================================================================
 // PAYOUT BANK ACCOUNTS (server-verified against the legal name)
