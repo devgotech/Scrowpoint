@@ -55,7 +55,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | T4 | Tell users their identity result (email + in-app) | Built | All five identity emails plus in-app notices, once per status change; staff alert to `COMPLIANCE_INBOX_EMAIL`. |
 | T5 | Admin user management (find, suspend, reinstate) | Built | `/admin/users`: search by name, email, phone, store or ID; see orders, listings, disputes and reports; suspend or reinstate with a reason the user is emailed, kept in a history. A suspended seller's listings leave the marketplace. |
 | T6 | Handle user reports | Built | "Report this listing / the seller" on listings, with a category and details. `/admin/reports`: open reports oldest first; take the listing down (the seller can't relist it), suspend the account, resolve or dismiss with notes the seller is emailed. Reporters hear it was reviewed, never what was done. |
-| T7 | Real device checks (IMEI blacklist, iCloud lock) | Partial | Guesses removed: the listing form checks only the IMEI check digit and duplicates, and says stolen / iCloud status isn't checked; a seller who says the device is still locked can't publish. A provider (e.g. Sickw or IMEICheck.com, about $0.05–0.25 a device) is still to choose. |
+| T7 | Real device checks (IMEI blacklist, iCloud lock) | Done for MVP | Guesses removed: the listing form checks only the IMEI check digit and duplicates, and says stolen / iCloud status isn't checked; a seller who says the device is still locked can't publish. A real provider comes after launch (below). |
 | T8 | Payout queue for admins | Built | `/admin/payouts`: payouts and refunds, failed and held first with the reason, who it's for and which order; retry with a confirmation (records who retried); updates without reloading; the dashboard shows how many need attention. |
 | T9 | Seller can respond to a dispute | Built | Seller is emailed and notified, sees the claim and evidence in the escrow room, accepts a return or contests with photos; no answer in 24 hours sends it to a mediator. |
 
@@ -93,6 +93,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)
 - Courier partner: delivery quotes at checkout and automatic tracking (D6 in `16_delivery_methods.md`)
+- Device-check provider (IMEI blacklist, iCloud / Find My, Samsung Knox), checked when a listing is published. Options found Dec 2026: Sickw (blacklist $0.04, Find My free, iPhone bundle $0.10, iCloud clean/lost $0.17, Knox $0.30) or IMEICheck.com (Find My and basic blacklist $0.01, blacklist pro $0.06, Knox $0.10, MDM $0.25), both with APIs; about $10–25 a month at 100 checks and $100–250 at 1,000. Apple has no public Activation Lock API, so iCloud results are unofficial: a pre-screen, with the buyer's inspection still the real check. Later: GSMA Device Check (vetted businesses only) and NCC's Device Checker (*315#, no API yet). Avoid vendors that also sell iCloud removal.
 
 ## Already done (for the record)
 
