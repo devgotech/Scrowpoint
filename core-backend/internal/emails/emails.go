@@ -169,6 +169,9 @@ func (r *Renderer) Message(to string, email Email) (services.EmailMessage, error
 		Year:     r.now().Year(),
 		Internal: category == services.EmailInternal,
 	}
+	if !view.Internal {
+		view.Socials = socials
+	}
 	var html, text bytes.Buffer
 	if err := r.html.Execute(&html, view); err != nil {
 		return services.EmailMessage{}, fmt.Errorf("render %s: %w", email.Name(), err)
@@ -202,6 +205,7 @@ type layoutView struct {
 	Links    Links
 	Year     int
 	Internal bool
+	Socials  []Social // nil on staff alerts
 }
 
 type footer struct {

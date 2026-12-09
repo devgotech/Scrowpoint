@@ -139,6 +139,11 @@
     <a href="{{.Links.URL "/legal/privacy"}}" style="color:#111113;text-decoration:none;">Privacy</a>
   </p>
   {{- end}}
+  {{- with .Socials}}
+  <p style="margin:0 0 18px;font-size:13px;line-height:20px;color:#8C8A84;">Follow us:&nbsp;
+    {{- range $i, $s := .}}{{if $i}}<span style="color:#C8C5BC;">&nbsp;|&nbsp;</span>{{end}}<a href="{{$s.URL}}" style="color:#111113;text-decoration:none;">{{$s.Name}}</a>{{end}}
+  </p>
+  {{- end}}
   <p style="margin:0 0 6px;font-size:12px;line-height:18px;color:#8C8A84;">{{.Footer.Reason}}</p>
   <p style="margin:0;font-size:12px;line-height:18px;color:#8C8A84;">&copy; {{.Year}} Scrowpoint. Escrow for secondhand gadgets.</p>
 </td></tr>
