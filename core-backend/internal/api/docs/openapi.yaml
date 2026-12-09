@@ -452,13 +452,6 @@ components:
           description: 'Alias: claimSummary'
       required:
       - orderId
-    SubCaseRequest:
-      type: object
-      properties:
-        reason:
-          type: string
-        claimSummary:
-          type: string
     AddPaymentMethodRequest:
       type: object
       required:
@@ -699,20 +692,104 @@ paths:
     get:
       tags:
       - Auth
-      summary: List active sessions
+      summary: List signed-in devices
       operationId: listSessions
+      description: The account's signed-in devices, most recently active first, as `[{id, device, ipAddress,
+        signedInAt, lastActiveAt, current}]`. `device` is e.g. "Chrome on Windows" (empty when unknown); `current`
+        marks the device making the request. Identity-check handoffs and unfinished two-step sign-ins aren't listed.
       security:
       - BearerAuth: []
       - CookieAuth: []
       responses:
         '200':
           description: Sessions list
+  /api/auth/set-password/code:
+    post:
+      tags:
+      - Auth
+      summary: Email a code for setting a password
+      operationId: setPasswordCode
+      description: For setting a password without the current one (Google and Facebook sign-ups, whose `passwordUnset`
+        is true, or a forgotten password). Emails `password_set_code`, a 6-digit code valid for 15 minutes; a new
+        request replaces the last code. `codePreview` is returned only when email is off.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: Code sent
+  /api/auth/set-password:
+    post:
+      tags:
+      - Auth
+      summary: Set a password with the emailed code
+      operationId: setPassword
+      description: Sets the password, clears `passwordUnset`, signs every other device out and emails `password_changed`.
+        Five wrong codes cancel it. Passwords are 8+ characters (12+ for staff), at most 72.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              - newPassword
+              properties:
+                code:
+                  type: string
+                newPassword:
+                  type: string
+      responses:
+        '200':
+          description: Password set
+        '400':
+          description: Wrong or expired code, or the password breaks the rules
+  /api/auth/sessions/{sessionId}:
+    delete:
+      tags:
+      - Auth
+      summary: Sign one other device out
+      operationId: endSession
+      description: Ends another of the account's sessions. The current device signs out with `POST /api/auth/logout`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Signed out
+        '400':
+          description: That's the current device
+        '404':
+          description: No such session on this account
+  /api/auth/sessions/revoke-others:
+    post:
+      tags:
+      - Auth
+      summary: Sign every other device out
+      operationId: endOtherSessions
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: '`{signedOut}`: how many sessions were ended'
   /api/users/me:
     get:
       tags:
       - Users
       summary: Get my profile
       operationId: getMe
+      description: Also `GET /api/auth/me`. Includes `googleLinked` and `facebookLinked` (that account can sign in to this one) and `passwordUnset` (made by Google or Facebook sign-in, no password set yet).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -775,6 +852,67 @@ paths:
       responses:
         '200':
           description: Saved listings
+  /api/users/me/deletion:
+    get:
+      tags:
+      - Users
+      summary: Can this account be deleted now?
+      description: Lists what stops deletion (open trades, payouts or refunds still on their way), whether the 2FA code is needed, and how many live listings will be taken down. Staff accounts get 403.
+      operationId: checkAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: '{canDelete, blockers[], twoFactorRequired, liveListings}'
+        '403':
+          description: Staff account (closed by an admin instead)
+    post:
+      tags:
+      - Users
+      summary: Start deleting the account (emails a code)
+      description: Emails a 6-digit code to the account address, valid for 15 minutes. In development without email, the response includes codePreview.
+      operationId: requestAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: Code sent; says whether a 2FA code is needed too
+        '409':
+          description: Something still blocks deletion
+  /api/users/me/deletion/confirm:
+    post:
+      tags:
+      - Users
+      summary: Delete the account
+      description: Checks the emailed code (5 tries) and the 2FA code when 2FA is on, then erases contact details, sign-in methods, saved cards and payout accounts, drafts and saved items, takes live listings down, and signs out everywhere. Orders, payments, disputes and identity checks are kept and show "Deleted user". Emails a confirmation to the old address.
+      operationId: confirmAccountDeletion
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - code
+              properties:
+                code:
+                  type: string
+                twoFactorCode:
+                  type: string
+      responses:
+        '200':
+          description: Deleted and signed out
+        '400':
+          description: Wrong or expired code
+        '409':
+          description: Something started blocking deletion after the code was sent
+        '428':
+          description: 2FA code needed
   /api/users/{userId}/public-profile:
     get:
       tags:
@@ -1840,6 +1978,89 @@ paths:
       responses:
         '200':
           description: Finalized
+  /api/disputes/{disputeId}/offer:
+    post:
+      tags:
+      - Disputes
+      summary: Seller offers part of the price back
+      operationId: offerPartialRefund
+      description: Seller only, instead of accepting a return or contesting while the dispute waits for the seller
+        (`status` `seller_review`), or later while a mediator has it (`admin_mediation`, no ruling, no return under way).
+        Not for `not_received` or `counterfeit`. The amount is in naira, above 0 and below the item price. In answer to
+        the dispute, the seller's 24-hour clock stops. The buyer has 48 hours to answer. The dispute's `offer` is
+        `{amount, notes, from, status, offeredAt, expiresAt, answeredAt, buyerAcceptedAt, sellerAcceptedAt, declinedBy}`;
+        `from` is `seller` or `mediator`, status `pending`, `accepted`, `declined`, `expired` or `withdrawn` (a mediator
+        ruled).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - amount
+              properties:
+                amount:
+                  type: number
+                notes:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: The dispute with a pending `offer`
+        '400':
+          description: Amount not above 0 and below the item price, or the problem doesn't allow keeping the device
+        '403':
+          description: Caller is not the seller
+        '409':
+          description: An offer can't be made now (ruled, a return under way, or an offer already waiting)
+  /api/disputes/{disputeId}/offer-answer:
+    post:
+      tags:
+      - Disputes
+      summary: Accept or decline an offer
+      operationId: answerOffer
+      description: The buyer answers the seller's offer; either side answers a mediator's suggestion. Once both sides
+        have accepted (a seller's offer counts as the seller's yes), the dispute resolves with `mediationOutcome`
+        `partial_refund`; the buyer keeps the device, the amount is refunded (fees aren't) and the seller is paid the
+        rest with any delivery fee. `accept` false, or no answer within 48 hours, leaves the case with a mediator
+        (`status` `admin_mediation`).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - accept
+              properties:
+                accept:
+                  type: boolean
+      responses:
+        '200':
+          description: The dispute, resolved, waiting for the other side, or with a mediator
+        '403':
+          description: Caller is not the buyer or seller
+        '409':
+          description: No offer is waiting
   /api/disputes/{disputeId}/respond:
     post:
       tags:
@@ -2021,8 +2242,8 @@ paths:
       operationId: confirmReturn
       description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
-        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
-        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
+        (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2055,8 +2276,8 @@ paths:
       operationId: checkReturn
       description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
-        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
-        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
+        (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2081,12 +2302,16 @@ paths:
           description: Caller is not the seller
         '404':
           description: Dispute not found
-  /api/disputes/{disputeId}/subcases:
+  /api/disputes/{disputeId}/appeal:
     post:
       tags:
       - Disputes
-      summary: Open child sub-case
-      operationId: openSubCase
+      summary: Appeal a mediator's ruling
+      operationId: submitAppeal
+      description: Buyer or seller, once per case, within 24 hours of a mediator's ruling (the device check's
+        `canAppeal`). A ruling's money moves at `rulingSettlesAt` unless appealed; an appeal keeps it held (`status`
+        `appealed`) until staff decide, aiming for 48 hours (`decideBy`). Settlements both sides agreed to and refunds
+        after a checked return can't be appealed. `photoKeys` are proof uploads from the appellant's account, up to 3.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2097,49 +2322,31 @@ paths:
         schema:
           type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SubCaseRequest'
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 20
+                  maxLength: 2000
+                photoKeys:
+                  type: array
+                  items:
+                    type: string
       responses:
         '201':
-          description: Sub-case opened
-  /api/disputes/{disputeId}/sub-case:
-    post:
-      tags:
-      - Disputes
-      summary: Open sub-case (alias)
-      operationId: openSubCaseAlias
-      security:
-      - BearerAuth: []
-      - CookieAuth: []
-      parameters:
-      - name: disputeId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '201':
-          description: Sub-case opened
-  /api/disputes/{disputeId}/appeal:
-    post:
-      tags:
-      - Disputes
-      summary: Submit appeal
-      operationId: submitAppeal
-      security:
-      - BearerAuth: []
-      - CookieAuth: []
-      parameters:
-      - name: disputeId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Appeal submitted
+          description: The appeal
+        '400':
+          description: Reason too short or long, or a photo not uploaded by the caller
+        '403':
+          description: Caller is not the buyer or seller
+        '409':
+          description: Already appealed, the 24 hours have passed, or the case wasn't ruled by a mediator
   /api/notifications:
     get:
       tags:
@@ -2720,6 +2927,8 @@ paths:
       - Auth
       summary: Link a Google identity to the signed-in account
       operationId: linkGoogle
+      description: Replaces any Google account linked before. The account is emailed (`google_linked`) when the linked
+        Google account changes. 400 if that Google account is linked to another Scrowpoint account.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3441,6 +3650,9 @@ paths:
       - Mediation
       summary: Issue the verdict (admin or assigned mediator)
       operationId: issueVerdict
+      description: Records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless
+        the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer
+        still waiting.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3460,23 +3672,74 @@ paths:
               properties:
                 outcome:
                   type: string
-                  description: refund_buyer, release_to_seller or split
+                  description: refund_buyer, release_to_seller or split (a partial refund of refundAmount; the buyer keeps the device)
                 notes:
                   type: string
                 refundFee:
                   type: boolean
-                  description: "Also refund the escrow fee and payment fee (refund_buyer or split), e.g. when the seller never shipped. Default false."
+                  description: "Also refund the escrow fee and payment fee (refund_buyer only), e.g. when the seller never shipped. Default false."
+                refundAmount:
+                  type: number
+                  description: For split, the part of the item price back to the buyer, above 0 and below the item price. Our fees aren't refunded.
               required:
               - outcome
       responses:
         '200':
           description: OK
+        '400':
+          description: A split without an amount above 0 and below the item price
+  /api/admin/disputes/{disputeId}/suggest-offer:
+    post:
+      tags:
+      - Mediation
+      summary: Suggest a partial refund both sides can accept
+      operationId: suggestOffer
+      description: Admin or assigned mediator, while the case is in `admin_mediation` with no ruling, no return under way
+        and no offer waiting. Sets the dispute's `offer` with `from` `mediator`; both sides answer through
+        `/api/disputes/{disputeId}/offer-answer` within 48 hours. A no or no answer leaves the case with the mediator,
+        who can still rule.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - amount
+              properties:
+                amount:
+                  type: number
+                notes:
+                  type: string
+                  maxLength: 1000
+      responses:
+        '200':
+          description: The dispute with a pending `offer`
+        '400':
+          description: Amount not above 0 and below the item price, or the problem doesn't allow keeping the device
+        '403':
+          description: Not staff, or a mediator not assigned to the case
+        '409':
+          description: A suggestion can't be made now
   /api/admin/appeals/{appealId}/decide:
     post:
       tags:
       - Mediation
-      summary: Decide an appeal (admin or mediator)
+      summary: Decide an appeal (admin, or a mediator who didn't make the ruling)
       operationId: decideAppeal
+      description: Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount`
+        for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to
+        both sides.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3498,11 +3761,29 @@ paths:
                   type: boolean
                 notes:
                   type: string
+                ruling:
+                  type: object
+                  description: Required when uphold is false
+                  properties:
+                    outcome:
+                      type: string
+                      description: refund_buyer, release_to_seller or split
+                    refundAmount:
+                      type: number
+                    refundFee:
+                      type: boolean
               required:
               - uphold
+              - notes
       responses:
         '200':
-          description: OK
+          description: The decided appeal
+        '403':
+          description: A mediator deciding the appeal of their own ruling, or not assigned
+        '404':
+          description: No such appeal
+        '409':
+          description: Already decided
   /api/admin/reports/{reportId}/resolve:
     post:
       tags:

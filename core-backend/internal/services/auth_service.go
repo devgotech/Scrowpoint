@@ -66,6 +66,8 @@ type AuthService struct {
 	GoogleAccounts map[string]uuid.UUID
 	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
 	FacebookAccounts map[string]uuid.UUID
+	// passwordSets are codes emailed for Settings > Set a password (not saved).
+	passwordSets map[uuid.UUID]*pendingPasswordSet
 	// KYCHandoffs holds pending desktop-to-phone handoff codes, keyed by the
 	// code's SHA-256 hash. They're short-lived and not persisted.
 	KYCHandoffs map[string]*KYCHandoff
@@ -550,7 +552,7 @@ func (s *AuthService) ValidateSession(_ context.Context, userID, sessionID uuid.
 		return "", ErrSessionInvalid
 	}
 	user, exists := s.UsersByID[userID]
-	if !exists || user.IsSuspended {
+	if !exists || user.IsSuspended || user.DeletedAt != nil {
 		return "", ErrSessionInvalid
 	}
 	// Optional inactivity sign-out.
@@ -613,6 +615,7 @@ func (s *AuthService) OAuthLoginWithTerms(
 			Role:            db.RoleBuyer,
 			Email:           cleanEmail,
 			PasswordHash:    string(randomPassword),
+			PasswordUnset:   true,
 			Name:            strings.TrimSpace(name),
 			KYCStatus:       db.KYCPending,
 			RatingAvg:       5.00,
@@ -740,6 +743,7 @@ func (s *AuthService) claimUnverifiedAccountLocked(user *db.User) {
 	}
 	now := time.Now()
 	user.PasswordHash = randomPasswordHash()
+	user.PasswordUnset = true
 	user.EmailVerifiedAt = &now
 	user.UpdatedAt = now
 	s.revokeAllSessionsLocked(user.ID)
@@ -755,6 +759,7 @@ func (s *AuthService) newOAuthUserLocked(email, name, termsVersion string) *db.U
 		Role:            db.RoleBuyer,
 		Email:           email,
 		PasswordHash:    randomPasswordHash(),
+		PasswordUnset:   true,
 		Name:            strings.TrimSpace(name),
 		KYCStatus:       db.KYCPending,
 		RatingAvg:       5.00,
@@ -921,6 +926,7 @@ func (s *AuthService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 
 	now := time.Now()
 	user.PasswordHash = string(hashedPassword)
+	user.PasswordUnset = false
 	user.UpdatedAt = now
 	// The reset link was opened from this inbox, which proves the address.
 	if user.EmailVerifiedAt == nil {
@@ -960,15 +966,8 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, keepSessionID 
 		return ErrWrongPassword
 	}
 
-	min := MinPasswordLength
-	if user.Role == db.RoleAdmin || user.Role == db.RoleMediator || user.Role == db.RoleSupport {
-		min = MinStaffPasswordLength
-	}
-	if len(newPassword) < min {
-		return fmt.Errorf("your new password needs at least %d characters", min)
-	}
-	if len(newPassword) > MaxPasswordLength {
-		return fmt.Errorf("your new password can be at most %d characters", MaxPasswordLength)
+	if err := checkNewPassword(user, newPassword); err != nil {
+		return err
 	}
 	if newPassword == oldPassword {
 		return errors.New("choose a password different from your current one")
@@ -980,6 +979,7 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, keepSessionID 
 	}
 
 	user.PasswordHash = string(hashedPassword)
+	user.PasswordUnset = false
 	user.UpdatedAt = time.Now()
 	// Anyone else who had the old password is signed out.
 	for _, sid := range s.UserSessions[user.ID] {
@@ -1030,6 +1030,78 @@ func (s *AuthService) ListSessions(ctx context.Context, userID uuid.UUID) ([]Ses
 		}
 	}
 	return activeSessions, nil
+}
+
+// SignedInSessions lists the account's full sign-ins that are still valid,
+// newest first. Identity-check handoffs and half-finished two-step sign-ins
+// aren't devices the user would recognise, so they're left out.
+func (s *AuthService) SignedInSessions(userID uuid.UUID) []Session {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	now := time.Now()
+	var out []Session
+	for _, sid := range s.UserSessions[userID] {
+		sess, ok := s.Sessions[sid]
+		if !ok || sess.IsRevoked || !now.Before(sess.ExpiresAt) || sess.Scope != "" {
+			continue
+		}
+		out = append(out, *sess)
+	}
+	sort.Slice(out, func(i, j int) bool { return lastActive(out[i]).After(lastActive(out[j])) })
+	return out
+}
+
+func lastActive(s Session) time.Time {
+	if s.LastSeenAt.After(s.CreatedAt) {
+		return s.LastSeenAt
+	}
+	return s.CreatedAt
+}
+
+// RevokeOtherSessions signs the account out everywhere except keepSessionID
+// and returns how many sessions it ended.
+func (s *AuthService) RevokeOtherSessions(userID, keepSessionID uuid.UUID) int {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	n := 0
+	for _, sid := range s.UserSessions[userID] {
+		if sess, ok := s.Sessions[sid]; ok && sid != keepSessionID && !sess.IsRevoked {
+			sess.IsRevoked = true
+			n++
+		}
+	}
+	return n
+}
+
+// GoogleLinked reports whether a Google account can sign in to this account.
+func (s *AuthService) GoogleLinked(userID uuid.UUID) bool {
+	return s.linkedGoogleSubject(userID) != ""
+}
+
+// linkedGoogleSubject is the Google account ID linked to userID, or "".
+func (s *AuthService) linkedGoogleSubject(userID uuid.UUID) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	for sub, owner := range s.GoogleAccounts {
+		if owner == userID {
+			return sub
+		}
+	}
+	return ""
+}
+
+// LinkGoogleAccountChanged links identity like LinkGoogleAccount and reports
+// whether that changed anything: false when this Google account was already
+// the linked one. replaced: a different Google account was linked before.
+func (s *AuthService) LinkGoogleAccountChanged(userID uuid.UUID, identity *GoogleIdentity) (changed, replaced bool, err error) {
+	before := s.linkedGoogleSubject(userID)
+	if err := s.LinkGoogleAccount(userID, identity); err != nil {
+		return false, false, err
+	}
+	if before == identity.Subject {
+		return false, false, nil
+	}
+	return true, before != "", nil
 }
 
 func (s *AuthService) RevokeSession(ctx context.Context, userID, sessionID uuid.UUID) error {

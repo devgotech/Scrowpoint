@@ -234,6 +234,37 @@ func (e NewSignInAlert) Build(links Links) (string, Content) {
 	}
 }
 
+// GoogleLinked tells the user a Google account can now sign in to theirs.
+type GoogleLinked struct {
+	security
+	GoogleEmail string
+	// Replaced: a different Google account was linked before.
+	Replaced bool
+	At       time.Time
+}
+
+func (GoogleLinked) Name() string { return "google_linked" }
+
+func (e GoogleLinked) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.GoogleEmail != "" {
+		rows = append(rows, Detail{Label: "Google account", Value: e.GoogleEmail})
+	}
+	para := "You can now sign in to your Scrowpoint account with Google."
+	if e.Replaced {
+		para = "A different Google account can now sign in to your Scrowpoint account. The one linked before no longer can."
+	}
+	return "Google sign-in was linked to your Scrowpoint account", Content{
+		Preheader:  "Was this you? A Google account can now sign in to your account.",
+		Heading:    "Google sign-in linked",
+		Paragraphs: []string{para},
+		Details:    rows,
+		After:      []string{"If this was you, there's nothing to do."},
+		Action:     &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
+		Note:       notYou,
+	}
+}
+
 // TwoFactorChanged tells the user two-step sign-in was turned on or off. (Planned.)
 type TwoFactorChanged struct {
 	security

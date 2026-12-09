@@ -41,6 +41,21 @@ const (
 	// reported issue and ExpiresAt the seller's response deadline.
 	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
 	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
+	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
+	// when to answer by); OfferAccepted and OfferDeclined to the seller
+	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).
+	// Amount is the offer, Text the seller's note.
+	// Rulings and appeals. Ruled goes to both sides (Item: the outcome,
+	// ExpiresAt: when money moves unless appealed); Appealed to both (Reason:
+	// the appellant's side); AppealDecided to both (Reason: upheld or
+	// overturned, Item: the outcome now in force). Text is staff's notes,
+	// Amount a partial refund.
+	EventDisputeRuled         EventKind = "dispute_ruled"
+	EventDisputeAppealed      EventKind = "dispute_appealed"
+	EventDisputeAppealDecided EventKind = "dispute_appeal_decided"
+	EventDisputeOfferMade     EventKind = "dispute_offer_made"
+	EventDisputeOfferAccepted EventKind = "dispute_offer_accepted"
+	EventDisputeOfferDeclined EventKind = "dispute_offer_declined"
 
 	// EventReferralRewarded: a referred friend's first purchase completed and
 	// earned UserID fee credit.

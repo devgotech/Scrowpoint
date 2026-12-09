@@ -139,6 +139,63 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
+		if ev.UserID != buyer && ev.UserID != seller {
+			break
+		}
+		outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, ev.UserID == buyer)
+		switch ev.Kind {
+		case services.EventDisputeRuled:
+			message := outcome + "."
+			if ev.ExpiresAt != nil {
+				message += " The money moves on " + emails.When(*ev.ExpiresAt) + " unless either side appeals."
+			}
+			add(ev.UserID, "The mediator has decided", message, room)
+		case services.EventDisputeAppealed:
+			if (ev.Reason == "buyer") == (ev.UserID == buyer) {
+				add(ev.UserID, "We've received your appeal", "The money stays held until it's decided. That decision is final.", room)
+			} else {
+				add(ev.UserID, "The "+ev.Reason+" appealed the decision", "The money stays held until the appeal is decided. That decision is final.", room)
+			}
+		default:
+			title := "The appeal has been decided"
+			if ev.Reason == string(db.AppealStatusUpheld) {
+				title = "The appeal was turned down"
+			} else if ev.Reason == string(db.AppealStatusOverturned) {
+				title = "The decision was changed on appeal"
+			}
+			add(ev.UserID, title, outcome+". This is final.", room)
+		}
+	case services.EventDisputeOfferMade:
+		from, _ := services.OfferEventFrom(ev.Reason)
+		amount := Money(ev.Amount, order.Currency)
+		title, message := "The seller made you an offer", amount+" back if you keep "+item+". Decline it and a mediator decides."
+		if from == db.OfferFromMediator {
+			title, message = "A mediator suggested a settlement", amount+" back to the buyer, who keeps "+item+". If you both accept, the money is paid out."
+		}
+		if ev.ExpiresAt != nil {
+			message += " Answer by " + emails.When(*ev.ExpiresAt) + "."
+		}
+		add(ev.UserID, title, message, room)
+	case services.EventDisputeOfferAccepted:
+		message := "The buyer keeps " + item + " and gets " + Money(ev.Amount, order.Currency) + " back. "
+		if ev.UserID == seller {
+			message += "The rest is paid out to you."
+		} else {
+			message += "The refund is on its way."
+		}
+		add(ev.UserID, "Settled by agreement", message, room)
+	case services.EventDisputeOfferDeclined:
+		from, status := services.OfferEventFrom(ev.Reason)
+		what := "your offer"
+		if from == db.OfferFromMediator {
+			what = "the mediator's suggestion"
+		}
+		lead := "The other side declined " + what
+		if status == db.OfferExpired {
+			lead = "Nobody settled " + what + " within 48 hours"
+		}
+		add(ev.UserID, "A mediator will decide", lead+", so a mediator decides. The money stays held until then.", room)
 	case services.EventDisputeResponseMissed:
 		message := "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have. The money stays held until then."
 		if ev.UserID == seller {

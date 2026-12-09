@@ -8,11 +8,13 @@ import {
   PackageCheck,
   RotateCcw,
   ScanLine,
+  Scale,
   ShieldAlert,
   Video,
 } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
 import { ReturnCostPanel } from "@/components/escrow/ReturnCostPanel";
+import { OfferAnswer, OfferForm } from "@/components/escrow/OfferPanels";
 import {
   disputesApi,
   ordersApi,
@@ -20,6 +22,7 @@ import {
   SHIP_TRACKING_MAX_LENGTH,
   SHIP_TRACKING_PATTERN,
   type DeviceCheckDTO,
+  type PartialRefundOfferDTO,
   type DisputeEvidenceItemDTO,
   type ProofPhotoDTO,
 } from "@/lib/api";
@@ -43,6 +46,9 @@ const when = (iso?: string) =>
         hour12: true,
       })
     : "";
+
+const naira = (amount: number) =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(amount);
 
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
 
@@ -207,19 +213,226 @@ function ClaimSummary({
 }
 
 /** Seller: accept a return or contest the claim, with photos. */
+/** "The buyer declined the seller's offer of ₦40,000", from the viewer's side. */
+function offerEndedText(offer: PartialRefundOfferDTO, role: string): string {
+  const what = `${offer.from === "mediator" ? "the mediator's suggestion" : "the seller's offer"} of ${naira(offer.amount)}`;
+  if (offer.status === "expired") return `Nobody settled ${what} in 48 hours`;
+  const who = offer.declinedBy === role ? "You" : `The ${offer.declinedBy || "buyer"}`;
+  return `${who} declined ${what}`;
+}
+
+/** A ruling for one side, in words. */
+function rulingInWords(outcome: string | undefined, amount: number, fee: boolean, role: string): string {
+  const buyer = role === "buyer";
+  switch (outcome) {
+    case "refund_buyer":
+      return buyer
+        ? `Full refund to you${fee ? ", including our fee" : ""}`
+        : `Full refund to the buyer${fee ? ", including our fee" : ""}`;
+    case "release_to_seller":
+      return buyer ? "The payment is released to the seller" : "The payment is released to you";
+    case "split":
+      return buyer
+        ? `${naira(amount)} back to you; you keep the device`
+        : `${naira(amount)} back to the buyer, who keeps the device; you get the rest`;
+  }
+  return "Decided";
+}
+
+type DisputeView = NonNullable<DeviceCheckDTO["dispute"]>;
+
+/**
+ * A mediator's ruling: what was decided and why, when the money moves, and
+ * the appeal (once per case, within 24 hours; the money stays held until
+ * it's decided, and that decision is final).
+ */
+function RulingPanel({
+  dispute,
+  role,
+  orderId,
+  appealPhotos,
+  onDone,
+}: {
+  dispute: DisputeView;
+  role: string;
+  orderId: string;
+  appealPhotos: ProofPhotoDTO[];
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [photos, setPhotos] = useState<ProofPhoto[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const appeal = dispute.appeal;
+  const party = role === "buyer" || role === "seller" ? role : "";
+  const outcome = rulingInWords(dispute.mediationOutcome, dispute.rulingRefundAmount ?? 0, !!dispute.rulingRefundFee, party);
+  const trimmed = reason.trim();
+
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await disputesApi.appeal(dispute.id, { reason: trimmed, photoKeys: photos.map((p) => p.key) });
+    setBusy(false);
+    if (!res.ok) {
+      setConfirming(false);
+      setError(res.error || "That didn't go through. Please try again.");
+      return;
+    }
+    onDone();
+  };
+
+  return (
+    <div className="space-y-3">
+      <Note tone={dispute.rulingSettledAt ? "good" : "plain"}>
+        <div className="flex items-center gap-2 text-xs font-bold text-ink">
+          <Scale className="h-4 w-4" />
+          <span>{appeal && appeal.status !== "pending" ? "Decided on appeal" : "The mediator has decided"}</span>
+        </div>
+        <p className="font-secondary text-sm font-bold text-ink">{outcome}</p>
+        {dispute.mediatorNotes && (
+          <p className="font-secondary text-xs text-ink/80 leading-relaxed">&ldquo;{dispute.mediatorNotes}&rdquo;</p>
+        )}
+        <p className="font-secondary text-xs text-ink/70">
+          {dispute.rulingSettledAt
+            ? `Carried out on ${when(dispute.rulingSettledAt)}.`
+            : appeal?.status === "pending"
+              ? "The money stays held until the appeal is decided."
+              : appeal
+                ? "The money is being moved now."
+                : dispute.rulingSettlesAt
+                ? `The money moves on ${when(dispute.rulingSettlesAt)} unless either side appeals.`
+                : "The money is being moved."}
+        </p>
+      </Note>
+
+      {appeal && (
+        <Note tone={appeal.status === "pending" ? "warn" : "plain"}>
+          <p className="font-secondary text-xs font-bold text-ink">
+            {appeal.party === party ? "Your appeal" : `The ${appeal.party}'s appeal`} · {when(appeal.createdAt)}
+          </p>
+          <p className="font-secondary text-xs text-ink/80 leading-relaxed">&ldquo;{appeal.reason}&rdquo;</p>
+          <ProofPhotos photos={appealPhotos} label="Appeal photo" />
+          {appeal.status === "pending" ? (
+            <p className="font-secondary text-xs text-ink/70">
+              Someone who didn&apos;t make the ruling is reviewing it
+              {appeal.decideBy ? `, aiming to decide by ${when(appeal.decideBy)}` : ""}. Their decision is final.
+            </p>
+          ) : (
+            <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+              <span className="font-bold text-ink">
+                {appeal.status === "upheld" ? "Turned down: the ruling stands." : "Accepted: the ruling was changed."}
+              </span>
+              {appeal.notes && appeal.notes !== dispute.mediatorNotes ? ` “${appeal.notes}”` : ""} This is final.
+            </p>
+          )}
+        </Note>
+      )}
+
+      {dispute.canAppeal && !appeal && (
+        open ? (
+          <div className="border border-ink-faint bg-paper p-3 space-y-3 rounded-card">
+            <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+              Tell us what the mediator got wrong, and add anything new: photos, a receipt, the courier&apos;s
+              report. You can appeal once. Someone who didn&apos;t make the ruling reviews it and their decision is
+              final. The money stays held until then.
+            </p>
+            <label className="block space-y-1.5">
+              <span className={labelClass}>Why you&apos;re appealing</span>
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value.slice(0, 2000))}
+                rows={4}
+                className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink focus:outline-none focus:border-ink rounded-ui"
+              />
+              <span className="font-secondary text-meta text-ink/55">At least 20 characters ({trimmed.length}/2000).</span>
+            </label>
+            <ProofPhotoPicker
+              referenceId={orderId}
+              photos={photos}
+              onChange={setPhotos}
+              onBusyChange={setUploading}
+              label="New photos (optional)"
+              hint="Anything the mediator didn't see."
+            />
+            <ErrorText error={error} />
+            {confirming ? (
+              <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your appeal">
+                <p className="font-secondary text-xs text-ink leading-relaxed">
+                  Send your appeal? You can&apos;t appeal this case again, and the decision on it is final.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button type="button" disabled={busy} onClick={() => void send()} className={primaryButton}>
+                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    <span>Yes, send the appeal</span>
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={secondaryButton}>
+                    Go back
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  disabled={uploading || trimmed.length < 20}
+                  onClick={() => setConfirming(true)}
+                  className={primaryButton}
+                >
+                  Send appeal
+                </button>
+                <button type="button" onClick={() => setOpen(false)} className={secondaryButton}>
+                  Cancel
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <button type="button" onClick={() => setOpen(true)} className={secondaryButton}>
+            Appeal this decision
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Seller: make another offer while a mediator has the case. */
+function OfferAgain({ disputeId, itemPrice, onDone }: { disputeId: string; itemPrice: number; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return <OfferForm disputeId={disputeId} itemPrice={itemPrice} onCancel={() => setOpen(false)} onDone={onDone} />;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="w-full h-11 rounded-full border border-ink-faint bg-surface hover:bg-paper text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors"
+    >
+      Make another offer
+    </button>
+  );
+}
+
 function RespondForm({
   orderId,
   disputeId,
   deadline,
   notReceived,
+  offerItemPrice,
   onDone,
 }: {
   orderId: string;
   disputeId: string;
   deadline?: string;
   notReceived: boolean;
+  /** Set when the seller may offer part of the price back instead (D5). */
+  offerItemPrice?: number;
   onDone: () => void;
 }) {
+  const [offering, setOffering] = useState(false);
   const [notes, setNotes] = useState("");
   const [photos, setPhotos] = useState<ProofPhoto[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -258,6 +471,12 @@ function RespondForm({
     onDone();
   };
 
+  if (offering && offerItemPrice) {
+    return (
+      <OfferForm disputeId={disputeId} itemPrice={offerItemPrice} onCancel={() => setOffering(false)} onDone={onDone} />
+    );
+  }
+
   return (
     <div className="space-y-3">
       <p className="font-secondary text-xs text-ink/80 leading-relaxed">
@@ -276,6 +495,12 @@ function RespondForm({
           back within 72 hours. You check it&apos;s the same one, in the same condition, and then
           they&apos;re refunded.
         </li>
+        {offerItemPrice ? (
+          <li>
+            <span className="font-bold text-ink">Offer part of the money back:</span> the buyer keeps
+            the device if they accept. If not, a mediator decides.
+          </li>
+        ) : null}
         <li>
           <span className="font-bold text-ink">Contest the claim:</span> a mediator looks at both
           sides and decides. The money stays held until then.
@@ -336,6 +561,19 @@ function RespondForm({
             <RotateCcw className="h-4 w-4 text-accent-orange" />
             <span>Accept a return</span>
           </button>
+          {offerItemPrice ? (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => {
+                setError(null);
+                setOffering(true);
+              }}
+              className={secondaryButton}
+            >
+              Offer part back
+            </button>
+          ) : null}
           <button type="button" disabled={uploading} onClick={() => ask("contest")} className={secondaryButton}>
             Contest the claim
           </button>
@@ -710,7 +948,15 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
             <ClaimSummary dispute={dispute} evidence={check.evidence || []} role={role} />
           )}
 
-          {dispute.status === "open" || dispute.status === "evidence_collection" ? (
+          {dispute.rulingSettlesAt && dispute.mediationOutcome ? (
+            <RulingPanel
+              dispute={dispute}
+              role={role}
+              orderId={orderId}
+              appealPhotos={check.appealPhotos ?? []}
+              onDone={afterStep}
+            />
+          ) : dispute.status === "open" || dispute.status === "evidence_collection" ? (
             <Note>
               <p className="font-secondary text-xs text-ink/80 leading-relaxed">
                 {role === "buyer"
@@ -718,6 +964,30 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                   : "The buyer is adding evidence. You'll be asked to respond next."}
               </p>
             </Note>
+          ) : dispute.offer?.status === "pending" && !dispute.mediationOutcome ? (
+            (role === "buyer" && !dispute.offer.buyerAcceptedAt) ||
+            (role === "seller" && dispute.offer.from === "mediator" && !dispute.offer.sellerAcceptedAt) ? (
+              <OfferAnswer disputeId={dispute.id} offer={dispute.offer} role={role} onDone={afterStep} />
+            ) : (
+              <Note>
+                <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                  {dispute.offer.from === "mediator" ? (
+                    <>
+                      You accepted the mediator&apos;s suggestion of{" "}
+                      <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back to the buyer.
+                      Waiting for {role === "buyer" ? "the seller" : "the buyer"} to answer by{" "}
+                      {when(dispute.offer.expiresAt)}; if they don&apos;t, the mediator decides.
+                    </>
+                  ) : (
+                    <>
+                      You offered <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back if
+                      the buyer keeps it. Waiting for them to answer by {when(dispute.offer.expiresAt)}; if they
+                      don&apos;t, a mediator decides.
+                    </>
+                  )}
+                </p>
+              </Note>
+            )
           ) : dispute.status === "seller_review" ? (
             role === "seller" ? (
               <RespondForm
@@ -725,6 +995,7 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 disputeId={dispute.id}
                 deadline={dispute.sellerResponseDeadline}
                 notReceived={dispute.issueType === "not_received"}
+                offerItemPrice={dispute.offerAllowed && dispute.itemPrice ? dispute.itemPrice : undefined}
                 onDone={afterStep}
               />
             ) : (
@@ -811,10 +1082,34 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 A mediator will look at the photos from both sides and decide. The money stays held until then.
               </p>
             </Note>
+          ) : dispute.mediationOutcome === "partial_refund" && dispute.offer ? (
+            <Note tone="good">
+              <div className="flex items-center gap-2 text-xs font-bold text-trust-strong">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Settled by agreement: the buyer kept the device</span>
+              </div>
+              <p className="font-secondary text-xs text-ink/80">
+                {role === "buyer"
+                  ? `${naira(dispute.offer.amount)} is on its way back to you.`
+                  : `The buyer got ${naira(dispute.offer.amount)} back. The rest of the price is paid out to you.`}
+              </p>
+            </Note>
           ) : dispute.status === "resolved" ? (
             <Note>
               <p className="font-secondary text-xs text-ink/80">This dispute has been decided.</p>
             </Note>
+          ) : dispute.offer && (dispute.offer.status === "declined" || dispute.offer.status === "expired") ? (
+            <>
+              <Note>
+                <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                  {offerEndedText(dispute.offer, role)}, so a mediator decides with the evidence. The money stays held
+                  until then.
+                </p>
+              </Note>
+              {role === "seller" && dispute.offerAllowed && dispute.itemPrice ? (
+                <OfferAgain disputeId={dispute.id} itemPrice={dispute.itemPrice} onDone={afterStep} />
+              ) : null}
+            </>
           ) : dispute.sellerResponseMissedAt ? (
             <Note tone="warn">
               <p className="font-secondary text-xs text-ink/80 leading-relaxed">

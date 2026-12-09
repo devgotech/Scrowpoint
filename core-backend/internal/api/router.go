@@ -407,6 +407,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.authHandler.ResendVerification(w, r, userID)
 		case path == "/api/auth/verify-email":
 			rt.authHandler.VerifyEmail(w, r, userID)
+		case path == "/api/auth/set-password/code":
+			rt.authHandler.SetPasswordCode(w, r, userID)
+		case path == "/api/auth/set-password":
+			rt.authHandler.SetPassword(w, r, userID, claims.SessionID)
 		case path == "/api/auth/change-password":
 			rt.authHandler.ChangePassword(w, r, userID, claims.SessionID)
 		case path == "/api/auth/login/2fa":
@@ -436,7 +440,11 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/link/google":
 			rt.authHandler.LinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
-			rt.authHandler.ListSessions(w, r, userID)
+			rt.authHandler.ListSessions(w, r, userID, claims.SessionID)
+		case path == "/api/auth/sessions/revoke-others":
+			rt.authHandler.EndOtherSessions(w, r, userID, claims.SessionID)
+		case strings.HasPrefix(path, "/api/auth/sessions/"):
+			rt.authHandler.EndSession(w, r, userID, claims.SessionID)
 
 		case path == "/api/referrals/me" && rt.waitlistHandler != nil:
 			rt.waitlistHandler.ReferralStatus(w, r, userID)
@@ -451,6 +459,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.userHandler.UpdateAvatar(w, r, userID)
 		case path == "/api/users/me/saved-listings":
 			rt.listingHandler.GetSavedListings(w, r, userID)
+		case path == "/api/users/me/deletion":
+			rt.authHandler.AccountDeletion(w, r, userID)
+		case path == "/api/users/me/deletion/confirm":
+			rt.authHandler.ConfirmAccountDeletion(w, r, userID)
 
 		case path == "/api/users/me/payment-methods":
 			rt.paymentHandler.HandlePaymentMethods(w, r, userID)
@@ -565,14 +577,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.Respond(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-label":
 			rt.disputeHandler.GetReturnLabel(w, r, userID, claims.Role)
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "offer":
+			rt.disputeHandler.Offer(w, r, userID)
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "offer-answer":
+			rt.disputeHandler.AnswerOffer(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-cost":
 			rt.paymentHandler.ReturnCost(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
 			rt.disputeHandler.ConfirmReturn(w, r, userID)
-		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "sub-case" || parts[3] == "subcases"):
-			rt.disputeHandler.OpenSubCase(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "appeal":
 			rt.disputeHandler.SubmitAppeal(w, r, userID)
 		case len(parts) == 3 && parts[1] == "disputes" && r.Method == http.MethodGet:
@@ -615,6 +629,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.GetDisputeEvidence(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict":
 					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer":
+					rt.adminHandler.SuggestOffer(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
@@ -718,6 +734,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:

@@ -31,19 +31,19 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 | M1 | Buyer confirms receipt | Broken | Website calls `/api/orders/{id}/confirm`, which doesn't exist; it then shows "completed" anyway with a fixed code. Inspection window and auto-release never start. |
 | M2 | Mark delivered so the inspection window starts | Broken | `deliver` exists in the API, never called by the website. |
 | M3 | Real payouts to sellers (Paystack transfers) | Built (not live) | Each released order is sent to the seller's verified bank account automatically, on `feat/m3-m4-money`. Needs the live Paystack setup below before real money moves. |
-| M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and 50/50 splits go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
+| M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and partial refunds go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
 
 Paystack setup before M3 and M4 go live: settle payments to the Paystack balance (not straight to our bank), so there is money to transfer from; ask Paystack to enable transfers through the API; turn off the OTP for transfers (Settings > Preferences), or every payout waits for a code; point the live webhook at `/api/webhooks/paystack` (it now also handles `transfer.*` and `refund.*`). Sellers who added a bank account before this change must add it again so Paystack has a transfer recipient for it.
 | M5 | Escrow room shows the real order | Built | Real order, names, timeline times and chat (demo chat removed on the server too; the buyer's account no longer reaches the seller). |
 | M6 | Seller dashboard shows real orders | Built | Real orders and money in escrow, on its way and paid out; no sample orders or figures. |
 | M7 | Marketplace and listing page show only real listings | Built | API listings only; unknown ids show "not available"; price breakdown from the server's quote. |
-| M8 | Search and filters use the API | Partial | Filtering runs in the browser on the first page only. |
+| M8 | Search and filters use the API | Built | Search, filters and paging run on the server. |
 | M9 | Check production data storage | Built | One server saves at a time (deploys can't overwrite newer data); money is saved before it's sent; hourly copies kept 7 days; `/health` reports saving. See `15_data_storage.md`. |
 | D1 | Remove the made-up delivery fee and courier picker from the listing form | Done | The form adds a fixed ₦4,500 "Insured Waybill" line and a GIG / DHL / Kwik picker; neither is saved or charged. See `16_delivery_methods.md`. |
 | D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
 | D3 | Park / driver delivery | Built | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
 | D4 | Return costs | Built | The buyer uploads the return receipt in the escrow room; an admin or mediator approves it once the seller is found at fault (or declines it). It comes out of the seller's next payouts, then goes to the buyer's bank account. Unpaid costs stay owed and show on the admin Payouts page. |
-| D5 | Damage in delivery | To discuss | 50/50 split if both agree, otherwise mediation. Open questions in `16_delivery_methods.md`. |
+| D5 | Damage in delivery | Built | Decided 9 Dec 2026: no fixed 50/50. The seller can answer a dispute with an offer of part of the price back; the buyer keeps the device if they accept; if they decline or don't answer in 48 hours, a mediator decides. A mediator can suggest an amount both sides accept, or rule a partial refund of an amount they set. See `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin
 
@@ -70,7 +70,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P5 | Saved items | Built | Hearts and Save save to the account; `/saved` lists them (account menu). Own listings, drafts and removed ones can't be saved. |
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
 | P7 | Welcome email | Built | Sent once when a new account confirms its sign-up code, or when a Google/Facebook sign-in creates it. |
-| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer, the company's legal name and address, and an account-deletion process. |
+| P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer and the company's legal name and address. Account deletion is built (Settings > Delete my account). |
 | P9 | Production email check (Resend) | Check | DNS checked (DKIM, SPF and DMARC on mail.scrowpoint.com are in place; add `rua` to its DMARC record). The API now warns at startup if email is off. No bounce or complaint handling yet. Delivery still to be tested on staging. |
 
 ## Launch checklist
@@ -87,8 +87,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Listing inspection video
 - Seller ratings and reviews
 - Return shipments in the website
-- Dispute appeals and sub-cases in the website
-- Active sessions list, link Google to an existing account, delete account
+- ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)
@@ -96,6 +95,8 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Device-check provider (IMEI blacklist, iCloud / Find My, Samsung Knox), checked when a listing is published. Options found Dec 2026: Sickw (blacklist $0.04, Find My free, iPhone bundle $0.10, iCloud clean/lost $0.17, Knox $0.30) or IMEICheck.com (Find My and basic blacklist $0.01, blacklist pro $0.06, Knox $0.10, MDM $0.25), both with APIs; about $10–25 a month at 100 checks and $100–250 at 1,000. Apple has no public Activation Lock API, so iCloud results are unofficial: a pre-screen, with the buyer's inspection still the real check. Later: GSMA Device Check (vetted businesses only) and NCC's Device Checker (*315#, no API yet). Avoid vendors that also sell iCloud removal.
 
 ## Already done (for the record)
+
+- Settings > Security lists signed-in devices (sign one out, or all others) and links a Google account to sign in with; linking emails the account. Google and Facebook sign-ups can set a password with an emailed code. The sign-in page marks the method last used on that browser (9 Dec 2026).
 
 Email sign-up and sign-in, email verification, password reset, Google and
 Facebook sign-in, two-step sign-in, account recovery, continue-on-phone for

@@ -15,7 +15,7 @@ All database tables must use `uuid` for primary keys and include `created_at`, `
 *   `orders`: ID, listing_id, buyer_id, fulfillment_method, escrow_state, item_price, platform_fee, gateway_fee, total_amount, currency, inspection_expires_at, tracking_number.
 *   `payments`: ID, order_id, amount, currency, method, status, gateway_reference, paystack_access_code, paid_at.
 *   `escrow_transactions`: Immutable append-only ledger recording ID, order_id, amount, currency, transaction_type, from_user_id, to_user_id, balance_after, reference, notes, created_at.
-*   `disputes`: ID, order_id, parent_dispute_id (sub-cases), issue_type, status, mediation_outcome, assigned_admin_id, deadlines.
+*   `disputes`: ID, order_id, parent_dispute_id (old sub-cases only; no longer created), issue_type, status, mediation_outcome, assigned_admin_id, deadlines.
 *   `dispute_evidence`: ID, dispute_id, submitted_by, evidence_type, media_url, description.
 *   `appeals`: ID, dispute_id, appellant_id, reason, status, arbitrator_id, arbitrator_verdict_notes.
 *   `notifications`: ID, user_id, channel, trigger_event, title, message, data, is_read.

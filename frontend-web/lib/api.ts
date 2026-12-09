@@ -131,6 +131,18 @@ export async function apiFetch<T = unknown>(
 // ============================================================================
 // 1. AUTHENTICATION & USER PROFILE API
 // ============================================================================
+/** GET /api/auth/sessions: one signed-in device. */
+export interface SignedInSessionDTO {
+  id: string;
+  /** e.g. "Chrome on Windows"; empty when the browser didn't say. */
+  device: string;
+  ipAddress?: string;
+  signedInAt: string;
+  lastActiveAt: string;
+  /** The device you're using now. */
+  current: boolean;
+}
+
 export interface AuthUserDTO {
   id: string;
   email: string;
@@ -145,6 +157,15 @@ export interface AuthUserDTO {
   location?: string;
   twoFactorEnabled?: boolean;
   sessionIdleLock?: boolean;
+  /** A Google account can sign in to this account (GET /api/auth/me only). */
+  googleLinked?: boolean;
+  /** A Facebook account can sign in to this account (GET /api/auth/me only). */
+  facebookLinked?: boolean;
+  /**
+   * Made by Google or Facebook sign-in and no password set yet. Accounts made
+   * before 9 Dec 2026 don't have this even when they have no real password.
+   */
+  passwordUnset?: boolean;
   /** Withdrawals and payout-account changes are frozen until then (after account recovery). */
   payoutHoldUntil?: string;
   /** After account recovery: the next ID check must match the legal name. */
@@ -706,6 +727,33 @@ export interface ReturnCheckDTO {
   subCaseId?: string;
 }
 
+/**
+ * How a dispute ended. partial_refund: the buyer accepted the seller's offer
+ * and kept the device.
+ */
+export type MediationOutcome = "refund_buyer" | "release_to_seller" | "split" | "partial_refund";
+
+/**
+ * Part of the item price back while the buyer keeps the device (D5). The
+ * seller offers it (the buyer answers) or a mediator suggests it (both
+ * answer). Declined or expired (48 hours): a mediator decides. Withdrawn: a
+ * mediator ruled while it was open.
+ */
+export interface PartialRefundOfferDTO {
+  amount: number;
+  notes?: string;
+  /** "seller" (also when missing) or "mediator". */
+  from?: "seller" | "mediator";
+  status: "pending" | "accepted" | "declined" | "expired" | "withdrawn";
+  offeredAt: string;
+  expiresAt: string;
+  answeredAt?: string;
+  buyerAcceptedAt?: string;
+  sellerAcceptedAt?: string;
+  /** "buyer" or "seller" when declined. */
+  declinedBy?: string;
+}
+
 /** GET /api/orders/{id}/device-check */
 export interface DeviceCheckDTO {
   orderId: string;
@@ -716,6 +764,8 @@ export interface DeviceCheckDTO {
   packingPhotos: ProofPhotoDTO[];
   returnPhotos: ProofPhotoDTO[];
   returnCheckPhotos: ProofPhotoDTO[];
+  /** Photos sent with an appeal. */
+  appealPhotos?: ProofPhotoDTO[];
   dispute?: {
     id: string;
     status: string;
@@ -728,14 +778,67 @@ export interface DeviceCheckDTO {
     returnTrackingNumber?: string;
     returnShippedAt?: string;
     returnCheck?: ReturnCheckDTO;
-    mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+    mediationOutcome?: MediationOutcome;
+    /** The seller's offer of part of the item price back (the buyer keeps the device). */
+    offer?: PartialRefundOfferDTO;
+    /** The item price; an offer must be less. */
+    itemPrice?: number;
+    /** The seller may answer with an offer (not for "never arrived" or counterfeit). */
+    offerAllowed?: boolean;
     /** What the buyer wrote when opening the dispute. */
     buyerNotes?: string;
     /** Set when the seller let the 24 hours pass and a mediator took over. */
     sellerResponseMissedAt?: string;
+    /** The mediator's reasons, once they've ruled. */
+    mediatorNotes?: string;
+    /** A partial refund ruling's amount back to the buyer. */
+    rulingRefundAmount?: number;
+    /** A full refund ruling includes our fee. */
+    rulingRefundFee?: boolean;
+    /** When a mediator's ruling moves the money unless appealed (set only for rulings). */
+    rulingSettlesAt?: string;
+    /** When the ruling's money moved. */
+    rulingSettledAt?: string;
+    /** The case's appeal, if any. */
+    appeal?: DisputeAppealDTO;
+    /** The viewer may appeal the ruling now. */
+    canAppeal?: boolean;
   };
   /** What the buyer and seller added to the dispute, oldest first. */
   evidence?: DisputeEvidenceItemDTO[];
+}
+
+/** An appeal of a mediator's ruling, as both sides see it. */
+export interface DisputeAppealDTO {
+  /** "buyer" or "seller": who appealed. */
+  party: string;
+  reason: string;
+  /** pending; upheld (the ruling stands); overturned (a new ruling replaced it). */
+  status: "pending" | "upheld" | "overturned";
+  createdAt: string;
+  decideBy?: string;
+  decidedAt?: string;
+  /** Staff's reasons for the decision. */
+  notes?: string;
+  newOutcome?: MediationOutcome;
+  newRefundAmount?: number;
+}
+
+/** An appeal as staff see it, with the IDs to decide it. */
+export interface AdminAppealDTO {
+  id: string;
+  disputeId: string;
+  appellantId: string;
+  party?: string;
+  reason: string;
+  status: "pending" | "upheld" | "overturned";
+  decideBy?: string;
+  decidedAt?: string;
+  arbitratorId?: string;
+  arbitratorVerdictNotes?: string;
+  newOutcome?: MediationOutcome;
+  newRefundAmount?: number;
+  createdAt: string;
 }
 
 /** A piece of dispute evidence, with a 5-minute link to it. */
@@ -1071,7 +1174,7 @@ export interface BackendDisputeDTO {
   assignedAdminId?: string;
   /** Staff member who issued the verdict. */
   verdictIssuedBy?: string;
-  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  mediationOutcome?: MediationOutcome;
   evidence?: Array<{
     id: string;
     disputeId: string;
@@ -1155,6 +1258,27 @@ export const disputesApi = {
       `/api/disputes/${encodeURIComponent(id)}/return-cost`,
       { cache: "no-store" }
     ),
+
+  /** Seller only, instead of accepting a return or contesting: part of the item price back if the buyer keeps it. */
+  offer: (id: string, payload: { amount: number; notes?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Accept or decline an offer: the buyer answers the seller's; either side answers a mediator's suggestion. A decline goes to a mediator. */
+  answerOffer: (id: string, accept: boolean) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/offer-answer`, {
+      method: "POST",
+      body: JSON.stringify({ accept }),
+    }),
+
+  /** Buyer or seller: appeal a mediator's ruling within 24 hours, once per case. */
+  appeal: (id: string, payload: { reason: string; photoKeys?: string[] }) =>
+    apiFetch<AdminAppealDTO>(`/api/disputes/${encodeURIComponent(id)}/appeal`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   /** Buyer only: what it cost to send the device back, with a receipt photo. */
   claimReturnCost: (id: string, payload: { amount: number; receiptKeys: string[]; note?: string }) =>
@@ -1270,13 +1394,26 @@ export interface DisputeTimelineItemDTO {
 /** What a mediator sees about the trade behind a dispute. */
 export interface AdminDisputeCaseDTO {
   status: "open" | "evidence_collection" | "seller_review" | "admin_mediation" | "resolved" | "appealed";
-  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  mediationOutcome?: MediationOutcome;
   assignedAdminId?: string;
   openedAt: string;
   evidenceDeadline?: string;
   sellerResponseDeadline?: string;
   returnDeadline?: string;
   returnStage?: string;
+  /** The latest partial refund offer or suggestion. */
+  offer?: PartialRefundOfferDTO;
+  /** The ruling: a partial refund's amount, our fee back on a full refund, and when the money moves. */
+  rulingRefundAmount?: number;
+  rulingRefundFee?: boolean;
+  rulingSettlesAt?: string;
+  rulingSettledAt?: string;
+  /** Why moving the ruling's money failed; it's retried automatically. */
+  rulingSettleError?: string;
+  mediatorNotes?: string;
+  /** Who ruled; a mediator can't decide the appeal of their own ruling. */
+  verdictIssuedBy?: string;
+  appeal?: AdminAppealDTO;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -1542,13 +1679,36 @@ export const adminApi = {
     ),
 
   /** Admins can rule on any case; mediators only on cases assigned to them. A case can only be ruled on once. */
+  /** Mediator: suggest a partial refund both sides can accept (the buyer keeps the device). */
+  /** Decide an appeal: uphold the ruling, or replace it with a new one. Final; the money then moves. */
+  decideAppeal: (
+    appealId: string,
+    payload: {
+      uphold: boolean;
+      notes: string;
+      ruling?: { outcome: "refund_buyer" | "release_to_seller" | "split"; refundAmount?: number; refundFee?: boolean };
+    }
+  ) =>
+    apiFetch<AdminAppealDTO>(`/api/admin/appeals/${encodeURIComponent(appealId)}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  suggestOffer: (disputeId: string, payload: { amount: number; notes?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/suggest-offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   resolveDispute: (
     disputeId: string,
     payload: {
       outcome: "refund_buyer" | "release_to_seller" | "split";
       notes: string;
-      /** Refund the buyer our fee as well as the item price (refund_buyer and split only). */
+      /** Refund the buyer our fee as well as the item price (refund_buyer only). */
       refundFee?: boolean;
+      /** Partial refund ("split"): how much of the item price the buyer gets back. */
+      refundAmount?: number;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
@@ -1701,6 +1861,35 @@ export const securityApi = {
       method: "POST",
       body: JSON.stringify({ code }),
     }),
+  /**
+   * Emails a 6-digit code for setting a password without the current one
+   * (Google and Facebook sign-ups, or a forgotten password).
+   */
+  setPasswordCode: () =>
+    apiFetch<{ message: string; codePreview?: string }>("/api/auth/set-password/code", { method: "POST" }),
+  /** Sets the password with the emailed code. Other devices are signed out. */
+  setPassword: (code: string, newPassword: string) =>
+    apiFetch<{ message: string }>("/api/auth/set-password", {
+      method: "POST",
+      body: JSON.stringify({ code, newPassword }),
+    }),
+  /** The account's signed-in devices, most recently active first. */
+  sessions: () => apiFetch<SignedInSessionDTO[]>("/api/auth/sessions"),
+  /** Signs one other device out. This device signs out with logout instead. */
+  endSession: (id: string) =>
+    apiFetch<{ message: string }>(`/api/auth/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Signs every other device out. */
+  endOtherSessions: () =>
+    apiFetch<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
+  /**
+   * Lets the Google account behind this ID token sign in to the account,
+   * replacing any Google account linked before. The account is emailed.
+   */
+  linkGoogle: (credential: string) =>
+    apiFetch<{ message: string }>("/api/auth/link/google", {
+      method: "POST",
+      body: JSON.stringify({ credential }),
+    }),
   setSessionIdleLock: (sessionIdleLock: boolean) =>
     apiFetch<AuthUserDTO>("/api/auth/security", {
       method: "POST",
@@ -1718,7 +1907,28 @@ export const securityApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  /** What stops this account being deleted right now. */
+  deletionCheck: () =>
+    apiFetch<AccountDeletionCheckDTO>("/api/users/me/deletion", { cache: "no-store" }),
+  /** Emails a code that confirms deleting the account. */
+  requestDeletion: () =>
+    apiFetch<{ message: string; twoFactorRequired: boolean; codePreview?: string }>("/api/users/me/deletion", {
+      method: "POST",
+    }),
+  /** Deletes the account and signs it out everywhere. */
+  confirmDeletion: (payload: { code: string; twoFactorCode?: string }) =>
+    apiFetch<{ message: string }>("/api/users/me/deletion/confirm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
+
+export interface AccountDeletionCheckDTO {
+  canDelete: boolean;
+  blockers: string[];
+  twoFactorRequired: boolean;
+  liveListings: number;
+}
 
 // ============================================================================
 // PAYOUT BANK ACCOUNTS (server-verified against the legal name)

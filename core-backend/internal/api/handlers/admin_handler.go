@@ -203,16 +203,13 @@ func (h *AdminHandler) DecideAppeal(w http.ResponseWriter, r *http.Request, admi
 		return
 	}
 
-	var req struct {
-		Uphold bool   `json:"uphold"`
-		Notes  string `json:"notes"`
-	}
+	var req services.AppealDecisionInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
-	appeal, err := h.disputeService.DecideAppeal(r.Context(), appealID, adminID, role, req.Uphold, req.Notes)
+	appeal, err := h.disputeService.DecideAppeal(r.Context(), appealID, adminID, role, req)
 	if err != nil {
 		writeDisputeError(w, err)
 		return
@@ -229,4 +226,30 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSONSuccess(w, http.StatusOK, summary)
+}
+
+// SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
+// {refundAmount, note}: a mediator suggests an amount both sides can accept.
+func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.OfferInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	dispute, err := h.disputeService.SuggestPartialRefund(r.Context(), disputeID, adminID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
 }

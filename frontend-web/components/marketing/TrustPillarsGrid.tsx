@@ -81,7 +81,7 @@ export const TRUST_PILLARS: TrustPillar[] = [
     metricLabel: "Each side to add evidence",
     badge: "Payment stays held",
     description:
-      "If the buyer reports a problem, the payment stays held. Both sides add photos and video, and a Scrowpoint mediator decides: refund the buyer, release to the seller, or split it 50/50.",
+      "If the buyer reports a problem, the payment stays held. Both sides add photos and video, and a Scrowpoint mediator decides: refund the buyer, release to the seller, or a partial refund.",
     points: [
       "Photos and video as evidence",
       "24 hours for each side to add theirs",

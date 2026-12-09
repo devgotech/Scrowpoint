@@ -484,28 +484,28 @@ func TestTwoRefundsAtOnceRefundOnce(t *testing.T) {
 	}
 }
 
-func TestSplitPaysHalfToEachSide(t *testing.T) {
+func TestPartialRefundPaysEachSide(t *testing.T) {
 	f := newMoneyFixture(t, "sk_test_fake")
 	f.addAccount()
 	order := f.paidOrder(100001)
 	f.orders.Mu.Lock()
 	f.orders.OrdersByID[order.ID].EscrowState = db.EscrowStateDisputed
 	f.orders.Mu.Unlock()
-	split, err := f.escrow.SplitFunds(f.ctx, order.ID, false, "both at fault")
+	split, err := f.escrow.RefundPart(f.ctx, order.ID, 30000, false, "both at fault")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if split.EscrowState != db.EscrowStateReleasedManual || split.BuyerRefundAmount != 50000.5 || split.SellerPayoutAmount != 50000.5 {
+	if split.EscrowState != db.EscrowStateReleasedManual || split.BuyerRefundAmount != 30000 || split.SellerPayoutAmount != 70001 {
 		t.Fatalf("split = %s, refund %.2f, payout %.2f", split.EscrowState, split.BuyerRefundAmount, split.SellerPayoutAmount)
 	}
 	f.payments.SweepMoney(f.ctx, time.Now())
-	if p := f.payout(order.ID); p.Amount != 50000.5 || p.Status != db.PayoutStatusCompleted {
+	if p := f.payout(order.ID); p.Amount != 70001 || p.Status != db.PayoutStatusCompleted {
 		t.Fatalf("payout = %+v", p)
 	}
-	if r := f.refund(order.ID); r.Amount != 50000.5 {
+	if r := f.refund(order.ID); r.Amount != 30000 {
 		t.Fatalf("refund = %+v", r)
 	}
-	if _, err := f.escrow.SplitFunds(f.ctx, order.ID, false, "again"); err == nil {
+	if _, err := f.escrow.RefundPart(f.ctx, order.ID, 30000, false, "again"); err == nil {
 		t.Fatal("split twice")
 	}
 }

@@ -566,12 +566,25 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 	return &orderCopy, nil
 }
 
-// SplitFunds ends a dispute with half the item price to each side: the buyer
-// is refunded half (plus the escrow and processing fees when includeFee is
-// set) and the seller is paid the rest. The phone was delivered, so the
-// seller also keeps any delivery fee paid at checkout. The order ends
-// released_manual.
-func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
+// ErrPartialRefundAmount: a partial refund must be above zero and below the
+// item price.
+var ErrPartialRefundAmount = errors.New("the amount to refund must be above zero and less than the item price")
+
+// RefundPart settles a dispute with part of the item price back (D5): the
+// buyer keeps the device and gets buyerShare back; the seller gets the rest
+// of the item price and any delivery fee. Our fees aren't refunded, because
+// the trade went through. agreed is true when both sides accepted an offer,
+// false for a mediator's ruling. The order ends released_manual.
+func (s *EscrowService) RefundPart(ctx context.Context, orderID uuid.UUID, buyerShare float64, agreed bool, notes string) (*db.Order, error) {
+	if buyerShare <= 0 {
+		return nil, ErrPartialRefundAmount
+	}
+	return s.splitFunds(ctx, orderID, buyerShare, false, agreed, notes)
+}
+
+// splitFunds pays buyerShare of the item price back to the buyer and the
+// rest, with any delivery fee, to the seller.
+func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyerShare float64, includeFee, agreed bool, notes string) (*db.Order, error) {
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
 	if !exists {
@@ -583,7 +596,11 @@ func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, inclu
 		return nil, err
 	}
 	previousState := order.EscrowState
-	buyerHalf := db.RoundToKobo(order.ItemPrice / 2)
+	if buyerShare <= 0 || buyerShare >= order.ItemPrice {
+		s.orderService.Mu.Unlock()
+		return nil, ErrPartialRefundAmount
+	}
+	buyerHalf := db.RoundToKobo(buyerShare)
 	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf + order.DeliveryFee)
 	refund := buyerHalf
 	if includeFee {
@@ -592,6 +609,7 @@ func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, inclu
 	order.EscrowState = db.EscrowStateReleasedManual
 	order.BuyerRefundAmount = refund
 	order.RefundIncludesFee = includeFee
+	order.RefundAgreed = agreed
 	order.SellerPayoutAmount = sellerHalf
 	currency, buyerID := order.Currency, order.BuyerID
 	var sellerID uuid.UUID
@@ -605,17 +623,21 @@ func (s *EscrowService) SplitFunds(ctx context.Context, orderID uuid.UUID, inclu
 	undo := func(err error) (*db.Order, error) {
 		s.orderService.Mu.Lock()
 		order.EscrowState = previousState
-		order.BuyerRefundAmount, order.SellerPayoutAmount, order.RefundIncludesFee = 0, 0, false
+		order.BuyerRefundAmount, order.SellerPayoutAmount, order.RefundIncludesFee, order.RefundAgreed = 0, 0, false, false
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
 	short := orderID.String()[:8]
+	buyerNote, sellerNote := "Mediation ruling: partial refund to buyer, who keeps the device. ", "Mediation ruling: rest of the price paid to seller (with any delivery fee). "
+	if agreed {
+		buyerNote, sellerNote = "Agreed partial refund: buyer keeps the device. ", "Agreed partial refund: rest of the price paid to seller (with any delivery fee). "
+	}
 	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxSplit, buyerHalf, currency, nil, &buyerID,
-		fmt.Sprintf("SPLIT-BUYER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half refunded to buyer. "+notes); err != nil {
+		fmt.Sprintf("SPLIT-BUYER-%s-%s", short, uuid.New().String()[:8]), buyerNote+notes); err != nil {
 		return undo(err)
 	}
 	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxSplit, sellerHalf, currency, nil, &sellerID,
-		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), "Mediation split: half paid to seller (with any delivery fee). "+notes); err != nil {
+		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), sellerNote+notes); err != nil {
 		return undo(err)
 	}
 

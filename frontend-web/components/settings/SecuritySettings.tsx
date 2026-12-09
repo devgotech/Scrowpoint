@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { authApi, securityApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
 import { ChangePasswordForm } from "@/components/settings/ChangePasswordForm";
+import { GoogleLink, SignedInDevices } from "@/components/settings/SignInPanels";
 
 /**
  * SecuritySettings (Settings & Profile)
@@ -14,6 +15,7 @@ import { ChangePasswordForm } from "@/components/settings/ChangePasswordForm";
  * - Two-step sign-in with an authenticator app (Google Authenticator, Authy,
  *   1Password...). When on, sign-in and payouts ask for a 6-digit code.
  * - Inactivity lock: the backend ends sessions after 30 minutes idle.
+ * - Sign in with Google (link a Google account) and the signed-in devices.
  * Both are stored and enforced by the backend.
  */
 
@@ -59,6 +61,9 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
   const [loaded, setLoaded] = useState(false);
   const [twoFactorOn, setTwoFactorOn] = useState(false);
   const [idleLockOn, setIdleLockOn] = useState(false);
+  const [googleLinked, setGoogleLinked] = useState(false);
+  const [facebookLinked, setFacebookLinked] = useState(false);
+  const [passwordUnset, setPasswordUnset] = useState(false);
   const [step, setStep] = useState<TwoFactorStep>({ kind: "idle" });
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,6 +76,9 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
       if (cancelled || !res.ok || !res.data) return;
       setTwoFactorOn(Boolean(res.data.twoFactorEnabled));
       setIdleLockOn(Boolean(res.data.sessionIdleLock));
+      setGoogleLinked(Boolean(res.data.googleLinked));
+      setFacebookLinked(Boolean(res.data.facebookLinked));
+      setPasswordUnset(Boolean(res.data.passwordUnset));
       setLoaded(true);
     });
     return () => {
@@ -151,7 +159,15 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
         </p>
       </div>
 
-      <ChangePasswordForm />
+      {loaded ? (
+        <ChangePasswordForm
+          passwordUnset={passwordUnset}
+          signInWith={[googleLinked && "Google", facebookLinked && "Facebook"].filter(Boolean).join(" or ") || undefined}
+          onPasswordSet={() => setPasswordUnset(false)}
+        />
+      ) : (
+        <ChangePasswordForm />
+      )}
 
       {/* Two-step sign-in */}
       <div className="border border-ink-faint bg-paper p-4 space-y-4 rounded-card">
@@ -280,6 +296,10 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
           </div>
         )}
       </div>
+
+      {loaded && <GoogleLink linked={googleLinked} hasPassword={!passwordUnset} onLinked={() => setGoogleLinked(true)} />}
+
+      <SignedInDevices />
 
       {/* Inactivity lock */}
       <div className="border border-ink-faint bg-paper p-4 flex items-center justify-between gap-4 rounded-card">

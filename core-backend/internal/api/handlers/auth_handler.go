@@ -28,6 +28,7 @@ type AuthHandler struct {
 	tokenGen    TokenGenerator
 	emailSender services.EmailSender
 	emailLog    *services.EmailLog
+	deletion    *services.AccountDeletion
 	// background tracks security alerts still being sent after a response.
 	background sync.WaitGroup
 }
@@ -494,9 +495,15 @@ func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID 
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	if err := h.authService.LinkGoogleAccount(userID, identity); err != nil {
+	changed, replaced, err := h.authService.LinkGoogleAccountChanged(userID, identity)
+	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// A new way to sign in is worth telling the owner about: if someone else
+	// is in the account, this is how they would keep a way back in.
+	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil && changed {
+		h.sendLater(user.Email, emails.GoogleLinked{GoogleEmail: identity.Email, Replaced: replaced, At: time.Now()})
 	}
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Google account linked"})
 }
@@ -572,7 +579,12 @@ func (h *AuthHandler) GetCurrentUser(w http.ResponseWriter, r *http.Request, use
 		JSONError(w, http.StatusNotFound, "User not found")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, user)
+	JSONSuccess(w, http.StatusOK, struct {
+		*db.User
+		// GoogleLinked and FacebookLinked: that account can sign in to this one.
+		GoogleLinked   bool `json:"googleLinked"`
+		FacebookLinked bool `json:"facebookLinked"`
+	}{user, h.authService.GoogleLinked(userID), h.authService.FacebookLinked(userID)})
 }
 
 func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
@@ -748,13 +760,119 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, use
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password changed. Other devices were signed out."})
 }
 
-func (h *AuthHandler) ListSessions(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
-	sessions, err := h.authService.ListSessions(r.Context(), userID)
-	if err != nil {
-		JSONError(w, http.StatusInternalServerError, err.Error())
+// SetPasswordCode: POST /api/auth/set-password/code emails a 6-digit code
+// for setting a password without the current one (Google and Facebook
+// sign-ups, or a forgotten password).
+func (h *AuthHandler) SetPasswordCode(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, sessions)
+	email, code, err := h.authService.StartPasswordSet(userID)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	preview, err := h.deliverTemplate(r, email, emails.PasswordSetCode{Code: code})
+	if err != nil {
+		JSONError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	response := map[string]string{"message": "We emailed you a code."}
+	if preview {
+		response["codePreview"] = code
+	}
+	JSONSuccess(w, http.StatusOK, response)
+}
+
+// SetPassword: POST /api/auth/set-password {code, newPassword} sets the
+// password with the emailed code. Other devices are signed out.
+func (h *AuthHandler) SetPassword(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Code        string `json:"code"`
+		NewPassword string `json:"newPassword"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.Code) == "" {
+		JSONError(w, http.StatusBadRequest, "Enter the code we emailed you")
+		return
+	}
+	if err := h.authService.SetPasswordWithCode(userID, sessionID, req.Code, req.NewPassword); err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil {
+		h.sendLater(user.Email, emails.PasswordChanged{At: time.Now()})
+	}
+	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password set. Other devices were signed out."})
+}
+
+// SessionView is one signed-in device as Settings > Security shows it.
+type SessionView struct {
+	ID uuid.UUID `json:"id"`
+	// Device is the browser and system, e.g. "Chrome on Windows"; empty when
+	// the browser didn't say.
+	Device       string    `json:"device"`
+	IPAddress    string    `json:"ipAddress,omitempty"`
+	SignedInAt   time.Time `json:"signedInAt"`
+	LastActiveAt time.Time `json:"lastActiveAt"`
+	// Current is the device making this request.
+	Current bool `json:"current"`
+}
+
+// ListSessions: GET /api/auth/sessions, the account's signed-in devices,
+// most recently active first.
+func (h *AuthHandler) ListSessions(w http.ResponseWriter, r *http.Request, userID, currentSessionID uuid.UUID) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	sessions := h.authService.SignedInSessions(userID)
+	out := make([]SessionView, 0, len(sessions))
+	for _, s := range sessions {
+		last := s.LastSeenAt
+		if last.Before(s.CreatedAt) {
+			last = s.CreatedAt
+		}
+		out = append(out, SessionView{
+			ID: s.ID, Device: deviceName(s.UserAgent), IPAddress: s.IPAddress,
+			SignedInAt: s.CreatedAt, LastActiveAt: last, Current: s.ID == currentSessionID,
+		})
+	}
+	JSONSuccess(w, http.StatusOK, out)
+}
+
+// EndSession: DELETE /api/auth/sessions/{id} signs one other device out.
+// This device signs out with POST /api/auth/logout instead.
+func (h *AuthHandler) EndSession(w http.ResponseWriter, r *http.Request, userID, currentSessionID uuid.UUID) {
+	if r.Method != http.MethodDelete {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/api/auth/sessions/"))
+	if err != nil {
+		JSONError(w, http.StatusNotFound, "session not found")
+		return
+	}
+	if id == currentSessionID {
+		JSONError(w, http.StatusBadRequest, "that's this device; use Sign out instead")
+		return
+	}
+	h.RevokeSession(w, r, userID, id)
+}
+
+// EndOtherSessions: POST /api/auth/sessions/revoke-others signs every other
+// device out.
+func (h *AuthHandler) EndOtherSessions(w http.ResponseWriter, r *http.Request, userID, currentSessionID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	n := h.authService.RevokeOtherSessions(userID, currentSessionID)
+	JSONSuccess(w, http.StatusOK, map[string]int{"signedOut": n})
 }
 
 func (h *AuthHandler) RevokeSession(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {

@@ -157,25 +157,22 @@ func TestDeliveryFeeGoesWithTheItem(t *testing.T) {
 		t.Fatalf("full refund = %v, want %v", got, never.TotalAmount)
 	}
 
-	// Split: half the item each; the phone was delivered, so the seller keeps
-	// the delivery fee. With the fees, the buyer also gets the escrow and
-	// processing fees back, but not the delivery fee.
+	// Partial refund: the buyer keeps the phone and gets the amount back; the
+	// seller gets the rest of the item price and keeps the delivery fee. Our
+	// fees aren't refunded.
 	split := f.paidOrderWithDelivery(100000, 4000)
 	f.orders.Mu.Lock()
 	f.orders.OrdersByID[split.ID].EscrowState = db.EscrowStateDisputed
 	f.orders.Mu.Unlock()
-	got, err := f.escrow.SplitFunds(f.ctx, split.ID, true, "damaged in delivery")
+	if _, err := f.escrow.RefundPart(f.ctx, split.ID, 100000, false, "too much"); err == nil {
+		t.Fatal("refunded the whole item price as a partial refund")
+	}
+	got, err := f.escrow.RefundPart(f.ctx, split.ID, 30000, false, "damaged in delivery")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SellerPayoutAmount != 54000 {
-		t.Fatalf("split seller = %v, want 54000", got.SellerPayoutAmount)
-	}
-	if want := db.RoundToKobo(50000 + split.PlatformFee + split.GatewayFee); got.BuyerRefundAmount != want {
-		t.Fatalf("split buyer = %v, want %v", got.BuyerRefundAmount, want)
-	}
-	if total := db.RoundToKobo(got.SellerPayoutAmount + got.BuyerRefundAmount); total != split.TotalAmount {
-		t.Fatalf("split pays out %v of %v", total, split.TotalAmount)
+	if got.SellerPayoutAmount != 74000 || got.BuyerRefundAmount != 30000 || got.RefundIncludesFee || got.RefundAgreed {
+		t.Fatalf("partial refund: seller %v buyer %v fee %v agreed %v", got.SellerPayoutAmount, got.BuyerRefundAmount, got.RefundIncludesFee, got.RefundAgreed)
 	}
 }
 

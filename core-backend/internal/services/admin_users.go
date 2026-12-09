@@ -57,6 +57,10 @@ type AdminUserSummary struct {
 
 // AdminUserActivity counts what an account is involved in.
 type AdminUserActivity struct {
+	// OrdersAsBuyer and OrdersAsSeller count trades that went through: the
+	// seller was paid (completed, or released, split or settled by an
+	// accepted offer after a dispute). Cancelled, unpaid, fully refunded and
+	// open orders aren't counted.
 	OrdersAsBuyer  int `json:"ordersAsBuyer"`
 	OrdersAsSeller int `json:"ordersAsSeller"`
 	// OpenOrders have been paid for and not yet completed or refunded, with
@@ -249,13 +253,22 @@ func (s *ModerationService) activityOf(userID uuid.UUID) AdminUserActivity {
 	orderIDs := map[uuid.UUID]bool{}
 
 	s.orderService.Mu.RLock()
-	a.OrdersAsBuyer = len(s.orderService.OrdersByBuyer[userID])
-	a.OrdersAsSeller = len(s.orderService.OrdersBySeller[userID])
-	for _, list := range [][]uuid.UUID{s.orderService.OrdersByBuyer[userID], s.orderService.OrdersBySeller[userID]} {
+	for side, list := range [][]uuid.UUID{s.orderService.OrdersByBuyer[userID], s.orderService.OrdersBySeller[userID]} {
 		for _, id := range list {
 			orderIDs[id] = true
-			if o, ok := s.orderService.OrdersByID[id]; ok && openOrderStates[o.EscrowState] {
+			o, ok := s.orderService.OrdersByID[id]
+			if !ok {
+				continue
+			}
+			if openOrderStates[o.EscrowState] {
 				a.OpenOrders++
+			}
+			if wentThrough(o.EscrowState) {
+				if side == 0 {
+					a.OrdersAsBuyer++
+				} else {
+					a.OrdersAsSeller++
+				}
 			}
 		}
 	}
@@ -353,4 +366,10 @@ func (s *ModerationService) setSuspended(ctx context.Context, targetUserID, admi
 
 	s.events.emit(Event{Kind: eventKind, UserID: targetUserID, Reason: reason})
 	return s.GetUserForAdmin(ctx, targetUserID)
+}
+
+// wentThrough: the trade happened and the seller was paid, in full or in
+// part (completed, or released, split or an accepted offer after a dispute).
+func wentThrough(state db.EscrowState) bool {
+	return state == db.EscrowStateCompleted || state == db.EscrowStateReleasedManual
 }

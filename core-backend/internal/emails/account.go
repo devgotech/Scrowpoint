@@ -44,3 +44,64 @@ func (e AccountReinstated) Build(links Links) (string, Content) {
 		Note:       "Questions? Reply to this email.",
 	}
 }
+
+// AccountDeletionCode confirms the person asked to delete their account.
+type AccountDeletionCode struct {
+	security
+	Code string
+}
+
+func (AccountDeletionCode) Name() string { return "account_deletion_code" }
+
+func (e AccountDeletionCode) Build(Links) (string, Content) {
+	return "Confirm deleting your Scrowpoint account", Content{
+		Preheader:  "Enter this code to delete your account. This can't be undone.",
+		Heading:    "Delete your account?",
+		Paragraphs: []string{"Someone asked to delete your Scrowpoint account. If it was you, enter this code to confirm. Deleting can't be undone."},
+		Code:       e.Code,
+		CodeNote:   "It expires in 15 minutes.",
+		Note:       "If it wasn't you, ignore this email and change your password. Nothing is deleted without this code.",
+	}
+}
+
+// PasswordSetCode is the code for setting a password from Settings without
+// the current one.
+type PasswordSetCode struct {
+	security
+	Code string
+}
+
+func (PasswordSetCode) Name() string { return "password_set_code" }
+
+func (e PasswordSetCode) Build(Links) (string, Content) {
+	return "Your code to set a Scrowpoint password", Content{
+		Preheader:  "Enter this code in Settings to set your password.",
+		Heading:    "Set your password",
+		Paragraphs: []string{"Someone asked to set a new password for your Scrowpoint account. If it was you, enter this code in Settings."},
+		Code:       e.Code,
+		CodeNote:   "It expires in 15 minutes.",
+		Note:       "If it wasn't you, ignore this email: your password stays as it is. Someone may be signed in to your account, so check your signed-in devices in Settings.",
+	}
+}
+
+// AccountDeleted confirms the account is gone and says what we keep.
+type AccountDeleted struct {
+	security
+	UserName string
+}
+
+func (AccountDeleted) Name() string { return "account_deleted" }
+
+func (e AccountDeleted) Build(Links) (string, Content) {
+	return "Your Scrowpoint account is deleted", Content{
+		Preheader: "Your profile, sign-in and saved payment details are gone.",
+		Heading:   "Your account is deleted",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"We've deleted your Scrowpoint account. Your profile, sign-in, saved cards, bank accounts, saved items and listings are gone, and you've been signed out everywhere.",
+			"The law requires us to keep records of past orders, payments, disputes and identity checks for a few years. They show you as \"Deleted user\" and are only used for legal, tax and fraud purposes.",
+			"You can sign up again with this email whenever you like. It starts a new account.",
+		},
+		Note: "If you didn't delete your account, reply to this email straight away.",
+	}
+}

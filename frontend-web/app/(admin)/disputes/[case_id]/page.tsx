@@ -14,6 +14,8 @@ import { EvidenceViewer, type EvidenceAsset } from "@/components/admin/EvidenceV
 import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
+import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
+import { AppealPanel } from "@/components/admin/AppealPanel";
 import {
   adminApi,
   type AdminDisputeCaseDTO,
@@ -49,7 +51,8 @@ const STATUS_LABELS: Record<AdminDisputeCaseDTO["status"], string> = {
 const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]>, string> = {
   refund_buyer: "refund the buyer",
   release_to_seller: "release to the seller",
-  split: "split 50/50",
+  split: "partial refund (the buyer kept the gadget)",
+  partial_refund: "both sides agreed a partial refund and the buyer kept the gadget",
 };
 
 /** Plain wording for the case history; anything else shows the server's text. */
@@ -64,12 +67,20 @@ const TIMELINE_LABELS: Record<string, string> = {
   RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",
   CASE_ASSIGNED: "Case assigned to a mediator.",
   CASE_UNASSIGNED: "Case unassigned.",
-  VERDICT_ISSUED: "Ruling recorded.",
+  VERDICT_ISSUED: "Ruling recorded. The money moves in 24 hours unless either side appeals.",
+  RULING_SETTLED: "The ruling was carried out: the money moved.",
+  SETTLEMENT_FAILED: "Moving the ruling's money failed; it's retried automatically.",
   VERDICT_ROLLED_BACK: "The ruling's payment failed, so it was undone. The case can be ruled on again.",
   APPEAL_FILED: "An appeal was filed.",
   APPEAL_UPHELD: "The appeal was turned down; the ruling stands.",
   APPEAL_OVERTURNED: "The appeal was accepted; the ruling was overturned.",
   REFUND_FAILED: "A refund failed and needs attention.",
+  PARTIAL_REFUND_OFFERED: "The seller offered part of the price back if the buyer keeps the gadget.",
+  PARTIAL_REFUND_SUGGESTED: "The mediator suggested part of the price back; both sides were asked to accept.",
+  PARTIAL_REFUND_ACCEPTED_BY_ONE: "One side accepted the suggestion; waiting for the other.",
+  PARTIAL_REFUND_ACCEPTED: "Both sides accepted; the buyer keeps the gadget and the agreed amount is refunded.",
+  PARTIAL_REFUND_DECLINED: "The offer was declined, so a mediator decides.",
+  PARTIAL_REFUND_EXPIRED: "Nobody settled the offer in 48 hours, so a mediator decides.",
 };
 
 const formatNaira = (val: number) =>
@@ -151,7 +162,7 @@ export default function ArbitrationRoomPage({
 }: ArbitrationRoomPageProps = {}) {
   const routeParams = useParams<{ case_id?: string }>();
   const caseId = providedCaseId ?? routeParams.case_id ?? "";
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
   const [state, setState] = useState<CaseState>({ caseId: "", data: null, error: null });
@@ -189,7 +200,7 @@ export default function ArbitrationRoomPage({
 
   const handleExecuteVerdict = async (
     type: VerdictType,
-    options: { refundFee: boolean; notes: string }
+    options: { refundFee: boolean; notes: string; refundAmount?: number }
   ) => {
     const outcomeMap = {
       refund_buyer: "refund_buyer" as const,
@@ -201,7 +212,8 @@ export default function ArbitrationRoomPage({
     const result = await adminApi.resolveDispute(caseId, {
       outcome: outcomeMap[type],
       notes: options.notes,
-      refundFee: type !== "release_seller" && options.refundFee,
+      refundFee: type === "refund_buyer" && options.refundFee,
+      ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
     });
     if (!result.ok) {
       setVerdictMessage(null);
@@ -213,19 +225,19 @@ export default function ArbitrationRoomPage({
       return;
     }
 
+    const after = " in 24 hours, unless the buyer or seller appeals first.";
     if (type === "refund_buyer") {
       setVerdictMessage(
         options.refundFee
-          ? "Ruling recorded: the buyer is being refunded everything they paid."
-          : "Ruling recorded: the buyer is being refunded the item price."
+          ? "Ruling recorded: the buyer is refunded everything they paid" + after
+          : "Ruling recorded: the buyer is refunded the item price" + after
       );
     } else if (type === "release_seller") {
-      setVerdictMessage("Ruling recorded: the money is being paid to the seller's bank account.");
+      setVerdictMessage("Ruling recorded: the money is paid to the seller's bank account" + after);
     } else {
       setVerdictMessage(
-        options.refundFee
-          ? "Ruling recorded: half the item price and our fee go back to the buyer; the rest goes to the seller."
-          : "Ruling recorded: half the item price goes back to the buyer; the rest goes to the seller."
+        `Ruling recorded: ₦${(options.refundAmount ?? 0).toLocaleString("en-NG")} goes back to the buyer, who keeps the device, and the rest to the seller` +
+          after
       );
     }
     await load();
@@ -235,7 +247,17 @@ export default function ArbitrationRoomPage({
   const disabledReason = !c
     ? "The order behind this dispute couldn't be found, so it can't be ruled on here."
     : ruled
-    ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}. A ruling can only be made once.`
+    ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}.${
+        c.rulingSettleError
+          ? ` Moving the money failed (${c.rulingSettleError}); it's retried automatically.`
+          : c.rulingSettledAt
+            ? ` Carried out ${formatWhen(c.rulingSettledAt)}.`
+            : c.appeal?.status === "pending"
+              ? " Appealed: the money is held until the appeal is decided."
+              : c.rulingSettlesAt
+                ? ` The money moves ${formatWhen(c.rulingSettlesAt)} unless either side appeals.`
+                : ""
+      }`
     : null;
 
   // Older disputes kept the buyer's words only in mediatorNotes, which the
@@ -408,6 +430,29 @@ export default function ArbitrationRoomPage({
                   {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
                 </div>
               </div>
+
+              {c && !ruled && (
+                <SuggestOfferPanel
+                  caseId={caseId}
+                  itemPrice={c.itemPrice}
+                  offer={c.offer}
+                  canSuggest={c.status === "admin_mediation" && !c.returnStage}
+                  onDone={load}
+                />
+              )}
+
+              {c?.appeal && (
+                <AppealPanel
+                  appeal={c.appeal}
+                  itemPrice={c.itemPrice}
+                  deliveryFee={c.deliveryFee}
+                  fees={c.fees}
+                  caseId={caseId}
+                  ownRuling={!isAdmin && !!user && c.verdictIssuedBy === user.id}
+                  photos={dispute.deviceCheck?.appealPhotos}
+                  onDone={load}
+                />
+              )}
 
               <VerdictActionGroup
                 itemPrice={c?.itemPrice ?? 0}

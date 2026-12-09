@@ -112,11 +112,52 @@ type DeviceCheckDispute struct {
 	ReturnPhotoKeys        []string             `json:"returnPhotoKeys,omitempty"`
 	ReturnCheck            *db.ReturnCheck      `json:"returnCheck,omitempty"`
 	MediationOutcome       *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	// Offer is the seller's offer of part of the item price back (D5).
+	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
+	// ItemPrice is the order's item price, which an offer must stay under.
+	ItemPrice float64 `json:"itemPrice,omitempty"`
+	// OfferAllowed: the seller may answer with an offer (the buyer can keep
+	// the device for this problem).
+	OfferAllowed bool `json:"offerAllowed"`
 	// BuyerNotes is what the buyer wrote when opening the dispute.
 	BuyerNotes string `json:"buyerNotes,omitempty"`
+	// The mediator's ruling: their reasons, a partial refund's amount, and
+	// when the money moves (RulingSettlesAt) or moved (RulingSettledAt).
+	MediatorNotes      string     `json:"mediatorNotes,omitempty"`
+	RulingRefundAmount float64    `json:"rulingRefundAmount,omitempty"`
+	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty"`
+	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty"`
+	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty"`
+	// Appeal is the case's appeal, if any; CanAppeal says the viewer may
+	// appeal now.
+	Appeal    *DeviceCheckAppeal `json:"appeal,omitempty"`
+	CanAppeal bool               `json:"canAppeal"`
 	// Evidence is what both sides have added, oldest first. Each item's
 	// MediaKey is turned into a short-lived link by the handler.
 	Evidence []DeviceCheckEvidence `json:"-"`
+}
+
+// rulingNotes is the mediator's reasons once a ruling is made, and nothing
+// before (staff notes aren't shown to the parties mid-case).
+func rulingNotes(d *db.Dispute) string {
+	if d.MediationOutcome == nil || *d.MediationOutcome == db.MediationOutcomePartialRefund {
+		return ""
+	}
+	return d.MediatorNotes
+}
+
+// DeviceCheckAppeal is an appeal as both sides see it.
+type DeviceCheckAppeal struct {
+	Party           string               `json:"party"`
+	Reason          string               `json:"reason"`
+	Status          db.AppealStatus      `json:"status"`
+	CreatedAt       time.Time            `json:"createdAt"`
+	DecideBy        *time.Time           `json:"decideBy,omitempty"`
+	DecidedAt       *time.Time           `json:"decidedAt,omitempty"`
+	Notes           string               `json:"notes,omitempty"` // staff's reasons
+	NewOutcome      *db.MediationOutcome `json:"newOutcome,omitempty"`
+	NewRefundAmount float64              `json:"newRefundAmount,omitempty"`
+	PhotoKeys       []string             `json:"-"`
 }
 
 // DeviceCheckEvidence is one piece of dispute evidence and whose it is.
@@ -156,8 +197,20 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			ReturnStage: main.ReturnStage, ReturnDeadline: main.ReturnDeadline,
 			ReturnCarrier: main.ReturnCarrier, ReturnTrackingNumber: main.ReturnTrackingNumber,
 			ReturnShippedAt: main.ReturnShippedAt, ReturnPhotoKeys: append([]string(nil), main.ReturnPhotoKeys...),
-			MediationOutcome: main.MediationOutcome,
-			BuyerNotes:       main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
+			MediationOutcome: main.MediationOutcome, Offer: copyOffer(main.Offer),
+			ItemPrice: s.itemPrice(orderID), OfferAllowed: main.ParentDisputeID == nil && offerAllowedFor(main.IssueType),
+			BuyerNotes: main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
+			MediatorNotes: rulingNotes(main), RulingRefundAmount: main.RulingRefundAmount, RulingRefundFee: main.RulingRefundFee,
+			RulingSettlesAt: main.RulingSettlesAt, RulingSettledAt: main.RulingSettledAt,
+		}
+		if a, ok := s.AppealsByDsp[main.ID]; ok {
+			dispute.Appeal = &DeviceCheckAppeal{
+				Party: a.Party, Reason: a.Reason, Status: a.Status, CreatedAt: a.CreatedAt, DecideBy: a.DecideBy,
+				DecidedAt: a.DecidedAt, Notes: a.ArbitratorVerdictNotes, NewOutcome: a.NewOutcome,
+				NewRefundAmount: a.NewRefundAmount, PhotoKeys: append([]string(nil), a.PhotoKeys...),
+			}
+		} else if (viewer == partyBuyer || viewer == partySeller) && appealableLocked(main, time.Now()) {
+			dispute.CanAppeal = true
 		}
 		for _, item := range s.EvidenceByDsp[main.ID] {
 			if item.DeletedAt != nil {

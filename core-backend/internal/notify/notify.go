@@ -195,6 +195,62 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
+			to, view, isBuyer := buyer, buyerView, true
+			if ev.UserID == seller {
+				to, view, isBuyer = seller, sellerView, false
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, isBuyer)
+			switch ev.Kind {
+			case services.EventDisputeRuled:
+				var appealBy time.Time
+				if ev.ExpiresAt != nil {
+					appealBy = *ev.ExpiresAt
+				}
+				add(to, func(name string) emails.Email {
+					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy}
+				})
+			case services.EventDisputeAppealed:
+				var decideBy time.Time
+				if ev.ExpiresAt != nil {
+					decideBy = *ev.ExpiresAt
+				}
+				appellantIsBuyer := ev.Reason == "buyer"
+				add(to, func(name string) emails.Email {
+					return emails.DisputeAppealReceived{UserName: name, Order: view, ByOtherSide: appellantIsBuyer != isBuyer, Appellant: ev.Reason, DecideBy: decideBy}
+				})
+			default:
+				add(to, func(name string) emails.Email {
+					return emails.DisputeAppealDecided{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text,
+						Upheld: ev.Reason == string(db.AppealStatusUpheld), Overturned: ev.Reason == string(db.AppealStatusOverturned)}
+				})
+			}
+		case services.EventDisputeOfferMade, services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
+			from, status := services.OfferEventFrom(ev.Reason)
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			amount, fromMediator := Money(ev.Amount, order.Currency), from == db.OfferFromMediator
+			if ev.Kind == services.EventDisputeOfferMade {
+				if ev.ExpiresAt != nil {
+					due := *ev.ExpiresAt
+					add(to, func(name string) emails.Email {
+						return emails.DisputeOfferMade{UserName: name, Role: role, Order: view, Amount: amount, Note: ev.Text, FromMediator: fromMediator, Due: due}
+					})
+				}
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeOfferAnswered{UserName: name, Role: role, Order: view, Amount: amount, FromMediator: fromMediator,
+					Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: status == db.OfferExpired}
+			})
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
@@ -202,7 +258,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),
-					FeeRefunded: order.RefundIncludesFee, Partial: order.SellerPayoutAmount > 0}
+					FeeRefunded: order.RefundIncludesFee, Partial: order.SellerPayoutAmount > 0, Agreed: order.RefundAgreed}
 			})
 		}
 		return out
@@ -499,4 +555,27 @@ func Money(amount float64, currency string) string {
 	default:
 		return currency + " " + number
 	}
+}
+
+// RulingSummary is a ruling in words for one side: "Full refund to you",
+// "₦60,000 back to the buyer, who keeps the device".
+func RulingSummary(outcome string, amount float64, currency string, toBuyer bool) string {
+	switch db.MediationOutcome(outcome) {
+	case db.MediationOutcomeRefundBuyer:
+		if toBuyer {
+			return "Full refund to you"
+		}
+		return "Full refund to the buyer"
+	case db.MediationOutcomeReleaseToSeller:
+		if toBuyer {
+			return "The payment is released to the seller"
+		}
+		return "The payment is released to you"
+	case db.MediationOutcomeSplit:
+		if toBuyer {
+			return Money(amount, currency) + " back to you; you keep the device"
+		}
+		return Money(amount, currency) + " back to the buyer, who keeps the device; you get the rest"
+	}
+	return outcome
 }

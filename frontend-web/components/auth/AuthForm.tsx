@@ -10,6 +10,7 @@ import { MfaRequiredError } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
+import { lastSignInMethod, rememberSignInMethod, type SignInMethod } from "@/lib/lastSignIn";
 import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
 import { pendingInviteCode } from "@/components/referrals/ReferralCapture";
 import { markAuthSession } from "@/lib/api";
@@ -36,6 +37,15 @@ type RegistrationStage = "credentials" | "verify_email_otp" | "onboarding_ready"
 
 const inputClass =
   "w-full h-11 px-3 border border-ink/15 bg-surface text-sm font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui placeholder:text-ink/35";
+
+/** Marks the way this browser signed in last time. */
+function LastUsedBadge() {
+  return (
+    <span className="pointer-events-none absolute -top-2 right-3 z-10 rounded-full border border-trust-strong/30 bg-trust px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-xs">
+      Last used
+    </span>
+  );
+}
 
 function FacebookLogoSvg() {
   return (
@@ -85,6 +95,10 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [inviteCode, setInviteCode] = useState<string | undefined>(undefined);
   const [socialAvailable, setSocialAvailable] = useState({ google: false, facebook: false });
+  // How this browser last signed in, for the "Last used" badge (sign-in only).
+  const [lastUsed, setLastUsed] = useState<SignInMethod | null>(null);
+  // The method waiting on the two-step code, remembered once that succeeds.
+  const pendingMethod = useRef<SignInMethod>("email");
 
   // Email code step.
   const [otpDigits, setOtpDigits] = useState<string[]>(["", "", "", "", "", ""]);
@@ -94,6 +108,13 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
 
   const waitlistMode = isWaitlistMode();
   const { googleLogin, facebookLogin, verifyEmailToken, resendVerificationEmail, setUser, user } = useAuth();
+
+  // Read after mount so server and client render the same.
+  useEffect(() => {
+    if (isRegister) return;
+    const timer = window.setTimeout(() => setLastUsed(lastSignInMethod()), 0);
+    return () => window.clearTimeout(timer);
+  }, [isRegister]);
 
   // Read the link after mount so server and client render the same.
   useEffect(() => {
@@ -203,9 +224,12 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
   ) => {
     clearError();
     setIsOauthSubmitting(true);
+    const method: SignInMethod = providerName === "Google" ? "google" : "facebook";
+    pendingMethod.current = method;
     try {
       // Signing up with a provider accepts the terms shown under the buttons.
       const authenticatedUser = await signIn(token, isRegister, isRegister ? inviteCode : undefined);
+      rememberSignInMethod(method);
       setEmail(authenticatedUser.email);
       setFullName(authenticatedUser.name);
       if (isRegister) setRegStage("onboarding_ready");
@@ -298,6 +322,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
 
     // Two-factor sign-in: no session yet, ask for the authenticator code.
     if (payload.data?.mfaRequired && payload.data.mfaToken) {
+      pendingMethod.current = "email";
       setMfaToken(payload.data.mfaToken);
       setIsLoading(false);
       return;
@@ -310,6 +335,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       return;
     }
 
+    rememberSignInMethod("email");
     const backendRole: UserRole = normalizeRole(backendUser.role);
     const authenticatedEmail = typeof backendUser.email === "string" ? backendUser.email : cleanEmail;
     if (payload.data?.token) {
@@ -389,6 +415,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
         onCancel={() => setMfaToken(null)}
         onSignedIn={(signedIn) => {
           setMfaToken(null);
+          rememberSignInMethod(pendingMethod.current);
           if (!signedIn.emailVerifiedAt) {
             void continueAtEmailCodeStep(signedIn.email);
             return;
@@ -669,13 +696,16 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
               )}
             </div>
 
-            <Button type="submit" size="lg" disabled={busy} className="w-full h-12 rounded-full text-sm font-semibold gap-2">
-              {isLoading ? (isRegister ? "Creating account…" : "Signing in…") : (
-                <>
-                  {isRegister ? "Create account" : "Sign in"} <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </Button>
+            <div className="relative">
+              <Button type="submit" size="lg" disabled={busy} className="w-full h-12 rounded-full text-sm font-semibold gap-2">
+                {isLoading ? (isRegister ? "Creating account…" : "Signing in…") : (
+                  <>
+                    {isRegister ? "Create account" : "Sign in"} <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+              {lastUsed === "email" && <LastUsedBadge />}
+            </div>
           </form>
 
           {/* Google and Facebook, shown only where they're set up. */}
@@ -686,23 +716,29 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
               <div className="h-px flex-1 bg-ink-faint" />
             </div>
             <div className="space-y-2.5">
-              <GoogleSignInButton
-                mode={mode}
-                disabled={busy}
-                onCredential={(credential) => void handleVerifiedSocialSignIn("Google", googleLogin, credential)}
-                onError={showError}
-                onAvailabilityChange={(google) => setSocialAvailable((s) => (s.google === google ? s : { ...s, google }))}
-              />
-              <FacebookSignInButton
-                disabled={busy}
-                onAccessToken={(accessToken) => void handleVerifiedSocialSignIn("Facebook", facebookLogin, accessToken)}
-                onError={showError}
-                onAvailabilityChange={(facebook) => setSocialAvailable((s) => (s.facebook === facebook ? s : { ...s, facebook }))}
-                className="h-11 w-full px-4 border border-ink/15 bg-surface hover:border-ink text-ink transition-colors flex items-center justify-center gap-2.5 text-sm font-semibold rounded-ui disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <FacebookLogoSvg />
-                <span>Continue with Facebook</span>
-              </FacebookSignInButton>
+              <div className="relative">
+                <GoogleSignInButton
+                  mode={mode}
+                  disabled={busy}
+                  onCredential={(credential) => void handleVerifiedSocialSignIn("Google", googleLogin, credential)}
+                  onError={showError}
+                  onAvailabilityChange={(google) => setSocialAvailable((s) => (s.google === google ? s : { ...s, google }))}
+                />
+                {lastUsed === "google" && socialAvailable.google && <LastUsedBadge />}
+              </div>
+              <div className="relative">
+                <FacebookSignInButton
+                  disabled={busy}
+                  onAccessToken={(accessToken) => void handleVerifiedSocialSignIn("Facebook", facebookLogin, accessToken)}
+                  onError={showError}
+                  onAvailabilityChange={(facebook) => setSocialAvailable((s) => (s.facebook === facebook ? s : { ...s, facebook }))}
+                  className="h-11 w-full px-4 border border-ink/15 bg-surface hover:border-ink text-ink transition-colors flex items-center justify-center gap-2.5 text-sm font-semibold rounded-ui disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FacebookLogoSvg />
+                  <span>Continue with Facebook</span>
+                </FacebookSignInButton>
+                {lastUsed === "facebook" && socialAvailable.facebook && <LastUsedBadge />}
+              </div>
             </div>
           </div>
 
