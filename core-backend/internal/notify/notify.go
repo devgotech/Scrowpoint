@@ -233,6 +233,19 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventReportReviewed:
 		add(ev.UserID, func(name string) emails.Email { return emails.ReportReviewed{UserName: name} })
 		return out
+	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
+		if c := ev.ReturnCost; c != nil {
+			add(ev.UserID, func(name string) emails.Email {
+				switch ev.Kind {
+				case services.EventReturnCostApproved:
+					return emails.ReturnCostApproved{UserName: name, Amount: Money(c.Amount, c.Currency), Item: ev.Item}
+				case services.EventReturnCostDeclined:
+					return emails.ReturnCostDeclined{UserName: name, Amount: Money(c.ClaimedAmount, c.Currency), Item: ev.Item, Reason: ev.Reason}
+				}
+				return emails.ReturnCostCharged{UserName: name, Amount: Money(c.Amount, c.Currency), Item: ev.Item, Reason: ev.Reason}
+			})
+		}
+		return out
 	case services.EventListingTakenDown:
 		add(ev.UserID, func(name string) emails.Email {
 			return emails.ListingTakenDown{UserName: name, Item: ev.Item, Reason: ev.Reason}
@@ -243,6 +256,20 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	account := ev.Account
 	if account == nil {
 		return nil
+	}
+	if payout := ev.Payout; payout != nil && payout.Kind == db.PayoutKindReturnCost {
+		// Paying a buyer back their return delivery cost.
+		switch ev.Kind {
+		case services.EventPayoutSent:
+			add(payout.SellerID, func(name string) emails.Email {
+				return emails.ReturnCostRepaid{UserName: name, Amount: Money(payout.Amount, payout.Currency), Account: accountName(account)}
+			})
+		case services.EventPayoutHeld, services.EventPayoutFailed:
+			add(payout.SellerID, func(name string) emails.Email {
+				return emails.ReturnCostRepaid{UserName: name, Amount: Money(payout.Amount, payout.Currency), Held: true, Reason: ev.Reason}
+			})
+		}
+		return out
 	}
 	switch ev.Kind {
 	case services.EventPayoutSent:

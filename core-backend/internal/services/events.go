@@ -56,6 +56,15 @@ const (
 	// tells the seller (UserID) which listing (Item) came down and why (Reason).
 	EventReportReviewed   EventKind = "report_reviewed"
 	EventListingTakenDown EventKind = "listing_taken_down"
+
+	// Return delivery costs (D4). Approved and Declined go to the buyer
+	// (UserID); Charged tells the seller (UserID) the cost will come out of
+	// their next payouts. ReturnCost is the cost, Item the gadget, Reason the
+	// staff notes. Paying the buyer uses the payout events, with
+	// Payout.Kind "return_cost".
+	EventReturnCostApproved EventKind = "return_cost_approved"
+	EventReturnCostDeclined EventKind = "return_cost_declined"
+	EventReturnCostCharged  EventKind = "return_cost_charged"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -80,8 +89,9 @@ type Event struct {
 	// details already hidden.
 	SenderName string
 	Text       string
-	// EventListingTakenDown: the listing's brand and model.
-	Item string
+	// EventListingTakenDown and return costs: the gadget's brand and model.
+	Item       string
+	ReturnCost *db.ReturnCost
 }
 
 // IsIdentity reports whether ev is about an identity check.

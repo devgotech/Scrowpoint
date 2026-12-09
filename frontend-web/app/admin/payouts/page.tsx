@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { PayoutQueue } from "@/components/admin/PayoutQueue";
+import { ReturnCostsQueue } from "@/components/admin/ReturnCostsQueue";
 import { useAuth } from "@/components/providers/AuthContext";
 
 /** Route: /admin/payouts — payouts to sellers and refunds to buyers (admins only). */
@@ -25,7 +26,10 @@ export default function AdminPayoutsPage() {
             <span className="font-bold text-ink">Payouts</span>
           </div>
           {isAdmin ? (
-            <PayoutQueue />
+            <>
+              <PayoutQueue />
+              <ReturnCostsQueue canWaive />
+            </>
           ) : (
             <p className="text-sm text-ink/70">Payouts and refunds are for admins.</p>
           )}

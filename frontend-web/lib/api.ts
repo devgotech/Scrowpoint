@@ -946,11 +946,66 @@ export interface PayoutDTO {
   paidAt?: string;
   createdAt: string;
   updatedAt: string;
+  /** "return_cost": paying a buyer back the return delivery cost a seller owed. */
+  kind?: "" | "return_cost";
+  returnCostId?: string;
+  /** Before a return cost was taken out of it. */
+  gross?: number;
+  deductions?: { returnCostId: string; amount: number }[];
+}
+
+/**
+ * claimed → owed (approved, being taken from the seller's next payouts) →
+ * collected (being sent to the buyer) → repaid; or declined, or waived.
+ */
+export type ReturnCostStatus = "claimed" | "owed" | "collected" | "repaid" | "declined" | "waived";
+
+/** What the buyer paid to send a device back when the seller was at fault. */
+export interface ReturnCostDTO {
+  id: string;
+  disputeId: string;
+  orderId: string;
+  buyerId: string;
+  sellerId: string;
+  currency: string;
+  claimedAmount: number;
+  /** Buyer and staff only. */
+  receiptKeys?: string[];
+  buyerNote?: string;
+  status: ReturnCostStatus;
+  /** Approved amount. */
+  amount: number;
+  /** Taken from the seller's payouts so far. */
+  collected: number;
+  decisionNotes?: string;
+  decidedAt?: string;
+  collectedAt?: string;
+  repaidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A return cost on the admin Payouts page. */
+export interface AdminReturnCostDTO extends ReturnCostDTO {
+  buyerName: string;
+  buyerEmail?: string;
+  sellerName: string;
+  sellerEmail?: string;
+  gadget?: string;
+  decidedByName?: string;
+  /** The dispute ended with the buyer refunded, so it can be approved. */
+  sellerAtFault: boolean;
+  disputeOutcome?: string;
+  /** The transfer to the buyer, once collected. */
+  repayStatus?: MoneyStatus;
+  repayReason?: string;
+  receipts: ProofPhotoDTO[];
 }
 
 /** One row of the admin payout queue: a payout to a seller or a refund to a buyer. */
 export interface MoneyQueueItemDTO {
-  kind: "payout" | "refund";
+  /** return_cost: paying a buyer back the return delivery cost. */
+  kind: "payout" | "refund" | "return_cost";
   id: string;
   orderId: string;
   amount: number;
@@ -964,7 +1019,10 @@ export interface MoneyQueueItemDTO {
   attempts: number;
   /** Refunds only: the buyer's fees are given back too. */
   includesFee?: boolean;
-  /** The seller (payouts) or buyer (refunds). */
+  /** Payouts with a return cost taken out: the amount before, and what was taken. */
+  gross?: number;
+  deducted?: number;
+  /** The seller (payouts) or buyer (refunds and return costs). */
   personName: string;
   personEmail?: string;
   gadget?: string;
@@ -1087,6 +1145,20 @@ export const disputesApi = {
     payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer or seller: the return delivery cost claim on this dispute, if any. */
+  returnCost: (id: string) =>
+    apiFetch<{ returnCost: ReturnCostDTO | null; receipts?: ProofPhotoDTO[] }>(
+      `/api/disputes/${encodeURIComponent(id)}/return-cost`,
+      { cache: "no-store" }
+    ),
+
+  /** Buyer only: what it cost to send the device back, with a receipt photo. */
+  claimReturnCost: (id: string, payload: { amount: number; receiptKeys: string[]; note?: string }) =>
+    apiFetch<{ returnCost: ReturnCostDTO }>(`/api/disputes/${encodeURIComponent(id)}/return-cost`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1515,6 +1587,27 @@ export const adminApi = {
 
   /** Admin only: payouts and refunds, those needing attention first. */
   listMoney: () => apiFetch<MoneyQueueDTO>("/api/admin/payouts", { cache: "no-store" }),
+
+  /** Admin or mediator: return delivery costs, those to decide first. */
+  listReturnCosts: () =>
+    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number } }>(
+      "/api/admin/return-costs",
+      { cache: "no-store" }
+    ),
+
+  /** Admin or mediator: approve (with an amount up to the claim) or decline. */
+  decideReturnCost: (id: string, payload: { approve: boolean; amount?: number; notes: string }) =>
+    apiFetch<ReturnCostDTO>(`/api/admin/return-costs/${encodeURIComponent(id)}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Admin only: close an approved cost nothing has been taken for yet. */
+  waiveReturnCost: (id: string, notes: string) =>
+    apiFetch<ReturnCostDTO>(`/api/admin/return-costs/${encodeURIComponent(id)}/waive`, {
+      method: "POST",
+      body: JSON.stringify({ notes }),
+    }),
 
   /** Admin only: send a failed payout or refund again. */
   retryMoney: (kind: "payouts" | "refunds", id: string) =>

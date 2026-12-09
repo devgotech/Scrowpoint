@@ -32,7 +32,7 @@ function statusLabel(item: MoneyQueueItemDTO) {
     case "processing":
       return "Sending";
     case "completed":
-      return item.kind === "refund" ? "Refunded" : "Paid";
+      return item.kind === "payout" ? "Paid" : "Refunded";
     case "failed":
       return "Failed";
     case "held":
@@ -230,6 +230,7 @@ export function PayoutQueue() {
         {items.map((item) => {
           const canRetry = ATTENTION.has(item.status);
           const isRefund = item.kind === "refund";
+          const isReturnCost = item.kind === "return_cost";
           return (
             <li key={`${item.kind}-${item.id}`} className="border border-ink-faint bg-surface rounded-card p-4 sm:p-5">
               <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
@@ -237,7 +238,7 @@ export function PayoutQueue() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1 font-mono text-caption uppercase tracking-wider text-ink/60">
                       {isRefund ? <Undo2 className="h-3.5 w-3.5" /> : <Banknote className="h-3.5 w-3.5" />}
-                      {isRefund ? "Refund to buyer" : "Payout to seller"}
+                      {isRefund ? "Refund to buyer" : isReturnCost ? "Return cost to buyer" : "Payout to seller"}
                     </span>
                     <span
                       className={cn(
@@ -264,6 +265,12 @@ export function PayoutQueue() {
                         ? ` · ${item.account}`
                         : ""}
                   </p>
+                  {item.deducted ? (
+                    <p className="text-xs text-ink/65">
+                      {money(item.deducted, item.currency)} of {money(item.gross || item.amount + item.deducted, item.currency)}{" "}
+                      kept for a return delivery cost the seller owed.
+                    </p>
+                  ) : null}
                   {item.failureReason && canRetry && (
                     <p className="text-sm text-state-error-strong flex items-start gap-1.5">
                       <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />

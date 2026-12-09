@@ -17,7 +17,8 @@ const RecentPaidLimit = 50
 // MoneyQueueItem is one row of the admin payout queue: a payout to a seller
 // or a refund to a buyer, with who it's for and which order.
 type MoneyQueueItem struct {
-	// Kind is "payout" or "refund".
+	// Kind is "payout", "refund", or "return_cost" (paying a buyer back the
+	// return delivery cost a seller owed).
 	Kind     string    `json:"kind"`
 	ID       uuid.UUID `json:"id"`
 	OrderID  uuid.UUID `json:"orderId"`
@@ -33,6 +34,10 @@ type MoneyQueueItem struct {
 	Attempts      int    `json:"attempts"`
 	// IncludesFee is set on refunds that give back the buyer's fees too.
 	IncludesFee bool `json:"includesFee,omitempty"`
+	// Gross and Deducted are set on a seller payout that had a return cost
+	// taken out of it.
+	Gross    float64 `json:"gross,omitempty"`
+	Deducted float64 `json:"deducted,omitempty"`
 
 	// The seller (payouts) or buyer (refunds).
 	PersonName  string `json:"personName"`
@@ -86,9 +91,27 @@ func moneyGroup(status string) int {
 func (s *PaymentService) MoneyQueueView(ctx context.Context) MoneyQueueView {
 	raw := s.MoneyQueue()
 	items := make([]MoneyQueueItem, 0, len(raw.Payouts)+len(raw.Refunds))
+	s.mu.RLock()
+	costOrders := map[uuid.UUID]uuid.UUID{}
+	for id, c := range s.returnCosts {
+		costOrders[id] = c.OrderID
+	}
+	s.mu.RUnlock()
 	for _, p := range raw.Payouts {
+		kind, orderID := "payout", uuid.Nil
+		if p.OrderID != nil {
+			orderID = *p.OrderID
+		}
+		if p.ReturnCostID != nil {
+			kind, orderID = "return_cost", costOrders[*p.ReturnCostID]
+		}
+		deducted := 0.0
+		for _, d := range p.Deductions {
+			deducted += d.Amount
+		}
 		items = append(items, MoneyQueueItem{
-			Kind: "payout", ID: p.ID, OrderID: *p.OrderID, Amount: p.Amount, Currency: p.Currency,
+			Kind: kind, ID: p.ID, OrderID: orderID, Amount: p.Amount, Currency: p.Currency,
+			Gross: p.Gross, Deducted: roundNaira(deducted),
 			Status: string(p.Status), Reference: p.Reference, Account: p.Account,
 			FailureReason: p.FailureReason, Attempts: p.Attempts,
 			DoneAt: p.PaidAt, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, RetriedAt: p.RetriedAt,

@@ -12,6 +12,7 @@ import {
   Video,
 } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
+import { ReturnCostPanel } from "@/components/escrow/ReturnCostPanel";
 import {
   disputesApi,
   ordersApi,
@@ -830,6 +831,10 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 will review the evidence and decide. The money stays held until then.
               </p>
             </Note>
+          )}
+
+          {(stage === "shipped" || stage === "accepted" || stage === "rejected") && (
+            <ReturnCostPanel orderId={orderId} disputeId={dispute.id} role={role} />
           )}
         </div>
       )}

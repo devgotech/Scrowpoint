@@ -795,10 +795,84 @@ type Payout struct {
 	RetriedBy     *uuid.UUID `json:"retriedBy,omitempty" db:"retried_by"` // the admin who last sent it again
 	RetriedAt     *time.Time `json:"retriedAt,omitempty" db:"retried_at"`
 	// RecipientCode is the Paystack transfer recipient of the last attempt.
-	RecipientCode string     `json:"-" db:"recipient_code"`
+	RecipientCode string `json:"-" db:"recipient_code"`
+	// Kind is "" for a sale payout to a seller, or "return_cost" for paying
+	// a buyer back the return delivery cost a seller owed (SellerID is then
+	// the buyer being paid, and ReturnCostID says which cost).
+	Kind         PayoutKind `json:"kind,omitempty" db:"kind"`
+	ReturnCostID *uuid.UUID `json:"returnCostId,omitempty" db:"return_cost_id"`
+	// Gross is the sale amount before Deductions; Amount is what's sent.
+	// Both are set only when something was deducted.
+	Gross      float64           `json:"gross,omitempty" db:"gross"`
+	Deductions []PayoutDeduction `json:"deductions,omitempty" db:"-"`
+	CreatedAt  time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt  time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt  *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+type PayoutKind string
+
+const (
+	PayoutKindSale       PayoutKind = ""
+	PayoutKindReturnCost PayoutKind = "return_cost"
+)
+
+// PayoutDeduction is part of a seller's payout kept back to cover a return
+// delivery cost they owe a buyer.
+type PayoutDeduction struct {
+	ReturnCostID uuid.UUID `json:"returnCostId"`
+	Amount       float64   `json:"amount"`
+}
+
+// ReturnCostStatus is where a return delivery cost claim is.
+type ReturnCostStatus string
+
+const (
+	// ReturnCostClaimed: the buyer sent the receipt; staff haven't decided.
+	ReturnCostClaimed ReturnCostStatus = "claimed"
+	// ReturnCostOwed: approved; taken from the seller's next payouts.
+	ReturnCostOwed ReturnCostStatus = "owed"
+	// ReturnCostCollected: all of it was taken from the seller's payouts;
+	// the buyer's transfer is on its way (RepayPayoutID).
+	ReturnCostCollected ReturnCostStatus = "collected"
+	// ReturnCostRepaid: the buyer has been sent it.
+	ReturnCostRepaid ReturnCostStatus = "repaid"
+	// ReturnCostDeclined: staff turned the claim down (the seller wasn't at
+	// fault, or the receipt didn't hold up).
+	ReturnCostDeclined ReturnCostStatus = "declined"
+	// ReturnCostWaived: an admin closed it before anything was collected,
+	// e.g. settled outside Scrowpoint.
+	ReturnCostWaived ReturnCostStatus = "waived"
+)
+
+// ReturnCost is what a buyer paid to send a device back when the seller was
+// at fault. The seller owes it: it is taken from their next payouts, then
+// sent to the buyer's bank account.
+type ReturnCost struct {
+	ID        uuid.UUID `json:"id" db:"id"`
+	DisputeID uuid.UUID `json:"disputeId" db:"dispute_id"`
+	OrderID   uuid.UUID `json:"orderId" db:"order_id"`
+	BuyerID   uuid.UUID `json:"buyerId" db:"buyer_id"`
+	SellerID  uuid.UUID `json:"sellerId" db:"seller_id"`
+	Currency  string    `json:"currency" db:"currency"`
+	// ClaimedAmount is what the buyer says they paid; ReceiptKeys are their
+	// photos of the courier or park receipt.
+	ClaimedAmount float64          `json:"claimedAmount" db:"claimed_amount"`
+	ReceiptKeys   []string         `json:"receiptKeys,omitempty" db:"-"`
+	BuyerNote     string           `json:"buyerNote,omitempty" db:"buyer_note"`
+	Status        ReturnCostStatus `json:"status" db:"status"`
+	// Amount is what staff approved; Collected how much of it has been
+	// taken from the seller's payouts so far.
+	Amount        float64    `json:"amount,omitempty" db:"amount"`
+	Collected     float64    `json:"collected,omitempty" db:"collected"`
+	DecidedBy     *uuid.UUID `json:"decidedBy,omitempty" db:"decided_by"`
+	DecidedAt     *time.Time `json:"decidedAt,omitempty" db:"decided_at"`
+	DecisionNotes string     `json:"decisionNotes,omitempty" db:"decision_notes"`
+	CollectedAt   *time.Time `json:"collectedAt,omitempty" db:"collected_at"`
+	RepayPayoutID *uuid.UUID `json:"repayPayoutId,omitempty" db:"repay_payout_id"`
+	RepaidAt      *time.Time `json:"repaidAt,omitempty" db:"repaid_at"`
 	CreatedAt     time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt     time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt     *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type WaitlistEntry struct {

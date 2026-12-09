@@ -285,6 +285,9 @@ func (s *PaymentService) queueSettlements(now time.Time) bool {
 			changed = true
 		}
 	}
+	if s.collectReturnCostsLocked(now) {
+		changed = true
+	}
 	return changed
 }
 
@@ -354,7 +357,7 @@ func (s *PaymentService) sendPayouts(ctx context.Context, now time.Time) bool {
 	var due []db.Payout
 	for _, list := range s.payouts {
 		for _, p := range list {
-			if p.OrderID == nil {
+			if p.OrderID == nil && p.ReturnCostID == nil {
 				continue // a withdrawal from before automatic payouts
 			}
 			switch p.Status {
@@ -402,7 +405,7 @@ func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.T
 	}
 	before := *stored
 	stored.Attempts++
-	stored.Reference = fmt.Sprintf("SP-PO-%s-%d", shortRef(*stored.OrderID), stored.Attempts)
+	stored.Reference = payoutReference(*stored, stored.Attempts)
 	stored.Status = db.PayoutStatusProcessing
 	stored.FailureReason = ""
 	methodID := target.method.ID
@@ -436,7 +439,7 @@ func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.T
 	err := s.paystackCall(ctx, http.MethodPost, "/transfer", map[string]any{
 		"source": "balance", "amount": koboOf(claimed.Amount), "recipient": claimed.RecipientCode,
 		"reference": claimed.Reference, "currency": "NGN",
-		"reason": "Scrowpoint order #" + shortRef(*claimed.OrderID),
+		"reason": payoutTransferReason(claimed),
 	}, &data)
 	var refused *paystackError
 	switch {
@@ -501,6 +504,7 @@ func (s *PaymentService) finishPayout(reference, status, transferCode, reason st
 		stored.Status = db.PayoutStatusCompleted
 		stored.FailureReason = ""
 		stored.PaidAt = &now
+		s.markReturnCostRepaidLocked(stored, now)
 		emit = EventPayoutSent
 	case "failed", "reversed", "abandoned", "rejected", "blocked":
 		if stored.Status == db.PayoutStatusFailed {
@@ -855,7 +859,7 @@ func (s *PaymentService) MoneyQueue() MoneyQueue {
 	out := MoneyQueue{Payouts: []db.Payout{}, Refunds: []db.Refund{}}
 	for _, list := range s.payouts {
 		for _, p := range list {
-			if p.OrderID != nil {
+			if p.OrderID != nil || p.ReturnCostID != nil {
 				out.Payouts = append(out.Payouts, *p)
 			}
 		}
@@ -876,7 +880,7 @@ func (s *PaymentService) RetryPayout(adminID, id uuid.UUID) (*db.Payout, error) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.payoutByIDLocked(id)
-	if p == nil || p.OrderID == nil {
+	if p == nil || (p.OrderID == nil && p.ReturnCostID == nil) {
 		return nil, errors.New("payout not found")
 	}
 	if p.Status != db.PayoutStatusFailed && p.Status != db.PayoutStatusHeld {
