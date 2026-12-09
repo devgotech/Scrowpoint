@@ -4,26 +4,26 @@
  * same version as the git tag and the CHANGELOG heading).
  */
 export const RELEASE = {
-  version: "2.12.0",
+  version: "2.13.0",
   date: "9 Dec 2026",
-  title: "Live payments, disputes end to end and account security",
-  url: "https://github.com/devgotech/Scrowpoint/releases/tag/v2.12.0",
+  title: "Seller reviews, senior mediators and social links in emails",
+  url: "https://github.com/devgotech/Scrowpoint/releases/tag/v2.13.0",
   highlights: [
     {
-      title: "Payments and payouts are live",
-      text: "Buyers pay through Paystack and see the full total first. Sellers are paid and buyers refunded for real.",
+      title: "Rate the seller",
+      text: "Once a trade ends, rate the seller from 1 to 5 stars in the escrow room. Sellers can answer each review once.",
     },
     {
-      title: "Trades run start to finish",
-      text: "Sellers mark orders shipped with an IMEI check, buyers confirm delivery to release the money, and unpaid orders lapse after 24 hours.",
+      title: "Ratings on listings",
+      text: "Each listing shows the seller's rating, completed sales and their reviews. Reviews can be reported.",
     },
     {
-      title: "Disputes work end to end",
-      text: "Sellers answer disputes or offer part of the money back, pay the return delivery when at fault, and a mediator's ruling can be appealed once.",
+      title: "Senior mediators",
+      text: "Big and risky disputes go to a senior mediator, who approves large rulings and decides appeals of them.",
     },
     {
-      title: "Account security",
-      text: "Set or change your password, see and sign out signed-in devices, link Google, and turn on two-step sign-in.",
+      title: "Social links in emails",
+      text: "Customer emails now end with links to Scrowpoint's social profiles.",
     },
   ],
 } as const;

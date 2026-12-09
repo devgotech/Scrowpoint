@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+
+---
+
+## [2.13.0] — 2026-12-09
+### Seller reviews, senior mediators and social links in emails
+
 - **Seller ratings and reviews.** Buyers had no way to rate a seller, and the API gave every seller a 5.00 rating from no reviews. Once a paid trade ends (released to the seller, released by a mediator, or refunded), the escrow room asks the buyer to **rate the seller**: 1 to 5 stars and an optional comment, once, for 60 days. The seller is told and can **answer once, publicly**. The listing page's seller card shows the rating, completed sales, how many of each star rating, and the reviews (10 at a time, newest first, buyers named by first name, "Verified purchase"). A seller's rating is now the average of their reviews; accounts with none show "No reviews yet" (saved ratings are recounted at startup).
   - Anyone signed in can **report a review**; it goes to the admin Reports page, where **Hide review** hides its comment and the seller's answer. Its stars still count, so hiding can't raise a rating.
   - Fixed: `GET /api/users/{id}/public-profile` returned the account's full name to anyone; it now shows the store name or first name.
