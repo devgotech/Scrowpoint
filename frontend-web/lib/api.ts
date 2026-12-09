@@ -501,6 +501,17 @@ interface PaginatedDTO<T> {
 }
 
 export const listingsApi = {
+  /** The signed-in user's saved listings, newest saved first. */
+  saved: () => apiFetch<BackendListingDTO[] | null>("/api/users/me/saved-listings", { cache: "no-store" }),
+
+  /** Add a listing to the user's saved items (not their own, not a draft). */
+  save: (listingId: string) =>
+    apiFetch(`/api/listings/${encodeURIComponent(listingId)}/save`, { method: "POST" }),
+
+  /** Remove a listing from the user's saved items. */
+  unsave: (listingId: string) =>
+    apiFetch(`/api/listings/${encodeURIComponent(listingId)}/save`, { method: "DELETE" }),
+
   /**
    * Live listings, newest first, filtered on the server across every listing.
    * `total` counts all matches, for paging. Prices are in naira.

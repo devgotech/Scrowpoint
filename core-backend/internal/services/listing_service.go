@@ -888,19 +888,41 @@ func (s *ListingService) UnlockListing(ctx context.Context, listingID uuid.UUID)
 	return nil
 }
 
+// savable reports whether a listing can be on someone's saved list: one the
+// public can see (live, or in escrow or sold so the buyer sees what happened),
+// never a draft or one the seller took down.
+func savable(l *db.Listing) bool {
+	if l == nil || l.DeletedAt != nil {
+		return false
+	}
+	switch l.Status {
+	case db.ListingLive, db.ListingLocked, db.ListingSold:
+		return true
+	}
+	return false
+}
+
+// SaveListing adds a listing to the user's saved items. Saving twice keeps the
+// first time it was saved.
 func (s *ListingService) SaveListing(ctx context.Context, userID, listingID uuid.UUID) error {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
-	if _, exists := s.ListingsByID[listingID]; !exists {
+	listing, exists := s.ListingsByID[listingID]
+	if !exists || !savable(listing) {
 		return errors.New("listing not found")
+	}
+	if listing.SellerID == userID {
+		return errors.New("you can't save your own listing")
 	}
 
 	if _, ok := s.SavedListings[userID]; !ok {
 		s.SavedListings[userID] = make(map[uuid.UUID]time.Time)
 	}
 
-	s.SavedListings[userID][listingID] = time.Now()
+	if _, already := s.SavedListings[userID][listingID]; !already {
+		s.SavedListings[userID][listingID] = time.Now()
+	}
 	return nil
 }
 
@@ -919,14 +941,24 @@ func (s *ListingService) GetSavedListings(ctx context.Context, userID uuid.UUID)
 	defer s.Mu.RUnlock()
 
 	savedMap := s.SavedListings[userID]
-	items := []db.Listing{}
-
+	ids := make([]uuid.UUID, 0, len(savedMap))
 	for lid := range savedMap {
-		if l, exists := s.ListingsByID[lid]; exists && l.DeletedAt == nil {
+		ids = append(ids, lid)
+	}
+	// Newest saved first; listings saved at the same moment in a fixed order.
+	sort.Slice(ids, func(i, j int) bool {
+		if !savedMap[ids[i]].Equal(savedMap[ids[j]]) {
+			return savedMap[ids[i]].After(savedMap[ids[j]])
+		}
+		return ids[i].String() < ids[j].String()
+	})
+
+	items := []db.Listing{}
+	for _, lid := range ids {
+		if l, exists := s.ListingsByID[lid]; exists && savable(l) {
 			items = append(items, s.publicListing(ctx, l))
 		}
 	}
-
 	return items, nil
 }
 

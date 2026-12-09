@@ -341,6 +341,7 @@ func (h *AuthHandler) OAuth(w http.ResponseWriter, r *http.Request) {
 	if h.holdForSecondFactor(w, user, session) {
 		return
 	}
+	h.welcomeIfNew(user.ID, services.WelcomeNewSocialAccount)
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
@@ -404,6 +405,7 @@ func (h *AuthHandler) FacebookOAuth(w http.ResponseWriter, r *http.Request) {
 	if h.holdForSecondFactor(w, user, session) {
 		return
 	}
+	h.welcomeIfNew(user.ID, services.WelcomeNewSocialAccount)
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, "Failed to generate session token")
@@ -591,6 +593,7 @@ func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request, userID
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	h.welcomeIfNew(userID, services.WelcomeEmailWindow)
 
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Email verified successfully"})
 }
