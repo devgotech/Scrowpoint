@@ -42,7 +42,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | D1 | Remove the made-up delivery fee and courier picker from the listing form | Done | The form adds a fixed ₦4,500 "Insured Waybill" line and a GIG / DHL / Kwik picker; neither is saved or charged. See `16_delivery_methods.md`. |
 | D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
 | D3 | Park / driver delivery | Built | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
-| D4 | Return costs | Missing | The side at fault pays; the mediator records it and it comes out of the seller's next payouts. |
+| D4 | Return costs | Built | The buyer uploads the return receipt in the escrow room; an admin or mediator approves it once the seller is found at fault (or declines it). It comes out of the seller's next payouts, then goes to the buyer's bank account. Unpaid costs stay owed and show on the admin Payouts page. |
 | D5 | Damage in delivery | To discuss | 50/50 split if both agree, otherwise mediation. Open questions in `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin

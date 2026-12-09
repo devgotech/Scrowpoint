@@ -5,6 +5,13 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **The seller pays the return delivery when they were at fault (D4).** A buyer who sent a device back paid the courier themselves, even when the seller was in the wrong.
+  - **The buyer adds the receipt** in the escrow room once the device is on its way back: what they paid, 1-3 photos of the receipt and an optional note. One claim per dispute.
+  - **An admin or mediator decides** on the Payouts page (a new **Return delivery costs** section, with the receipt): approve up to the amount claimed, only once the dispute has ended with the buyer refunded, or decline, with notes both sides see. An admin can waive an approved cost nothing has been taken for yet.
+  - **It comes out of the seller's next payouts** that haven't been sent, oldest cost first. A payout that covers it fully isn't sent; the seller's wallet and the admin queue show what was kept. Until it's covered it stays owed (the seller can keep selling) and the Payouts page shows the total still to collect.
+  - **Then it's sent to the buyer's bank account** like a payout (`SP-RC-...` reference), which needs their identity verified and an account added in the wallet. They're told when it's approved, declined, held for an account or sent; the seller is told when they're charged.
+  - When the buyer's claim fails, they pay both ways, as before.
+  - API: `GET`/`POST /api/disputes/{id}/return-cost`; `GET /api/admin/return-costs`, `POST /api/admin/return-costs/{id}/decide` (admins and mediators), `POST /api/admin/return-costs/{id}/waive` (admins). Payouts gain `kind`, `returnCostId`, `gross` and `deductions`; the admin money queue has `return_cost` items. New emails: `return_cost_approved`, `return_cost_declined`, `return_cost_charged`, `return_cost_repaid`.
 - **People can report listings and sellers, and admins act on reports (T6)**. The report API existed, but nothing on the site sent a report, and admins had no screen to read or act on them.
   - **Report this listing / Report the seller** links under the seller card on a listing (not shown to the seller). The reporter picks what's wrong (might be stolen, fake, doesn't match the description, asked to pay outside Scrowpoint, abusive, something else) and writes at least 10 characters. Guests are sent to sign in first. One open report per listing or account per person, 10 a day; staff accounts and your own listings can't be reported.
   - **A Reports page** (`/admin/reports`, linked from the admin desk): open reports oldest first, with who reported, the listing and its seller (or the account), the listing's state and price, and how many open reports that account has. Tabs for open, acted on and dismissed.

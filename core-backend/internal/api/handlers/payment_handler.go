@@ -14,7 +14,12 @@ import (
 
 type PaymentHandler struct {
 	paymentService *services.PaymentService
+	// media links return-cost receipt photos for staff and the buyer.
+	media *MediaHandler
 }
+
+// SetMedia lets the handler link receipt photos.
+func (h *PaymentHandler) SetMedia(media *MediaHandler) { h.media = media }
 
 func NewPaymentHandler(paymentService *services.PaymentService) *PaymentHandler {
 	return &PaymentHandler{

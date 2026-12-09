@@ -3061,6 +3061,114 @@
         }
       }
     },
+    "/api/disputes/{disputeId}/return-cost": {
+      "get": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "The return delivery cost claim on a dispute",
+        "operationId": "getReturnCost",
+        "description": "Buyer or seller on the dispute. `returnCost` is null until the buyer claims. The seller doesn't see the receipt or the buyer's note. Status is `claimed`, then `owed` (approved; being taken from the seller's next payouts), `collected` (being sent to the buyer's bank account) and `repaid`; or `declined` or `waived`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{returnCost: {...} | null, receipts: [{key, url}]}"
+          },
+          "403": {
+            "description": "Caller is not the buyer or seller"
+          },
+          "404": {
+            "description": "Dispute not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "Buyer claims what it cost to send the device back",
+        "operationId": "claimReturnCost",
+        "description": "Buyer only, on the main dispute, once the return has shipped. One claim per dispute; the amount is in naira, above 0 and no more than the order total, with 1-3 receipt photos (shipping-proof uploads). Staff approve it only when the dispute ends with the buyer refunded; the approved amount is taken from the seller's next payouts and then sent to the buyer's bank account (which needs their identity verified).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "receiptKeys"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "receiptKeys": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "{returnCost: {...}}"
+          },
+          "400": {
+            "description": "Missing amount or receipt, or more than the order total"
+          },
+          "403": {
+            "description": "Caller is not the buyer"
+          },
+          "409": {
+            "description": "Already claimed, or the device hasn't been sent back"
+          }
+        }
+      }
+    },
     "/api/disputes/{disputeId}/confirm-return": {
       "post": {
         "tags": [
@@ -6639,7 +6747,7 @@
         ],
         "summary": "Payouts to sellers and refunds to buyers",
         "operationId": "adminMoneyQueue",
-        "description": "{items, counts}. items: failed and held first (oldest first), then pending and processing, then the 50 most recent completed. Each item has kind (payout or refund), id, orderId, amount, currency, status, reference, account (payouts), failureReason, attempts, includesFee (refunds), personName and personEmail (the seller or buyer), gadget, retriedByName, retriedAt, doneAt, createdAt and updatedAt. counts: needsAttention (failed and held), inFlight (pending and processing) and completed. Failed or held ones can be retried.",
+        "description": "{items, counts}. items: failed and held first (oldest first), then pending and processing, then the 50 most recent completed. Each item has kind (payout, refund, or return_cost: paying a buyer back a return delivery cost; orderId is then the disputed order), gross and deducted (payouts a return cost was taken from), id, orderId, amount, currency, status, reference, account (payouts), failureReason, attempts, includesFee (refunds), personName and personEmail (the seller or buyer), gadget, retriedByName, retriedAt, doneAt, createdAt and updatedAt. counts: needsAttention (failed and held), inFlight (pending and processing) and completed. Failed or held ones can be retried.",
         "security": [
           {
             "BearerAuth": []
@@ -6651,6 +6759,106 @@
         "responses": {
           "200": {
             "description": "{items: [...], counts: {needsAttention, inFlight, completed}}"
+          }
+        }
+      }
+    },
+    "/api/admin/return-costs": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Return delivery costs",
+        "operationId": "adminReturnCosts",
+        "description": "Admins and mediators. {items, counts}. items: claims to decide (oldest first), then costs owed or being sent, then the rest newest first. Each has the return cost fields plus buyerName, buyerEmail, sellerName, sellerEmail, gadget, decidedByName, sellerAtFault (the dispute ended with the buyer refunded), disputeOutcome, repayStatus and repayReason (the transfer to the buyer) and receipts [{key, url}]. counts: toDecide, owed and owedAmount (still to collect from sellers).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{items: [...], counts: {toDecide, owed, owedAmount}}"
+          }
+        }
+      }
+    },
+    "/api/admin/return-costs/{id}/decide": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Approve or decline a return delivery cost",
+        "operationId": "adminDecideReturnCost",
+        "description": "Admins and mediators. {approve, amount, notes}. Notes need 10+ characters; both sides are told. Approving needs the dispute resolved with the buyer refunded and an amount above 0, up to the claim; it then comes out of the seller's next payouts that haven't been sent.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return cost"
+          },
+          "400": {
+            "description": "Short notes or a bad amount"
+          },
+          "409": {
+            "description": "Already decided, or the seller isn't at fault"
+          }
+        }
+      }
+    },
+    "/api/admin/return-costs/{id}/waive": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Waive an approved return cost",
+        "operationId": "adminWaiveReturnCost",
+        "description": "Admins only. {notes} (10+ characters). Only while nothing has been taken from the seller yet, e.g. after they paid the buyer directly.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return cost, waived"
+          },
+          "409": {
+            "description": "Not owed, or some of it was already taken"
           }
         }
       }

@@ -147,6 +147,10 @@ type PaymentService struct {
 	businesses map[uuid.UUID]*db.BusinessVerification
 	// smileID checks businesses with CAC; nil or unconfigured means review.
 	smileID *SmileIDClient
+	// returnCosts are return delivery costs sellers owe buyers (D4), by ID.
+	returnCosts map[uuid.UUID]*db.ReturnCost
+	// disputes is read to check return cost claims.
+	disputes *DisputeService
 }
 
 // SetEvents makes the service report payout events (for customer emails).
@@ -197,6 +201,7 @@ func NewPaymentService(
 		refunds:         make(map[uuid.UUID]*db.Refund),
 		recipientCodes:  make(map[uuid.UUID]string),
 		businesses:      make(map[uuid.UUID]*db.BusinessVerification),
+		returnCosts:     make(map[uuid.UUID]*db.ReturnCost),
 		escrowService:   escrowService,
 		orderService:    orderService,
 		authService:     authService,

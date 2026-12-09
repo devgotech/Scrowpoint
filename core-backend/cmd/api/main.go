@@ -123,6 +123,7 @@ func main() {
 	escrowService.SetEvents(events)
 	paymentService.SetEvents(events)
 	paymentService.SetSmileID(smileClient)
+	paymentService.SetDisputes(disputeService)
 	kycService.SetEvents(events)
 	moderationService.SetEvents(events)
 	moderationService.SetListings(listingService)
