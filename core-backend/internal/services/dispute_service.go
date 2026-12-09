@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -36,11 +35,6 @@ type SellerResponseInput struct {
 	PhotoKeys []string `json:"photoKeys,omitempty"`
 }
 
-type SubCaseInput struct {
-	IssueType   string `json:"issueType"`
-	Description string `json:"description"`
-}
-
 type DisputeVerdictInput struct {
 	Outcome db.MediationOutcome `json:"outcome"`
 	Notes   string              `json:"notes"`
@@ -50,10 +44,6 @@ type DisputeVerdictInput struct {
 	// RefundAmount is how much of the item price goes back to the buyer on a
 	// "split" (partial refund) ruling; the buyer keeps the device.
 	RefundAmount float64 `json:"refundAmount,omitempty"`
-}
-
-type AppealInput struct {
-	Reason string `json:"reason"`
 }
 
 type DisputeTimelineItem struct {
@@ -504,22 +494,11 @@ func (s *DisputeService) CheckReturn(ctx context.Context, disputeID, sellerID uu
 		if !matches {
 			reason = fmt.Sprintf("Returned device doesn't match: IMEI/serial ending %s, listing ends %s", check.IMEIFoundLast4, imeiLast4(listingIMEI))
 		}
-		subCase := &db.Dispute{
-			ID:              uuid.New(),
-			OrderID:         dispute.OrderID,
-			ParentDisputeID: &dispute.ID,
-			IssueType:       "return_mismatch",
-			Status:          db.DisputeStatusAdminMediation,
-			MediatorNotes:   reason + ". Seller: " + notes,
-			CreatedAt:       now,
-			UpdatedAt:       now,
-		}
-		s.DisputesByID[subCase.ID] = subCase
-		check.SubCaseID = &subCase.ID
+		// The same case goes back to a mediator, with the seller's check
+		// and photos (no separate case, so it can only be ruled once).
 		dispute.ReturnStage = db.ReturnStageRejected
 		dispute.Status = db.DisputeStatusAdminMediation
-		s.appendTimelineLocked(dispute.ID, "seller", "RETURN_REJECTED", reason+". Refund held for a mediator.")
-		s.appendTimelineLocked(subCase.ID, "system", "SUB_CASE_INITIALIZED", fmt.Sprintf("Linked to parent dispute %s", dispute.ID))
+		s.appendTimelineLocked(dispute.ID, "seller", "RETURN_REJECTED", reason+". Seller: "+notes+". Refund held for a mediator.")
 		s.Mu.Unlock()
 		return dispute, nil
 	}
@@ -568,44 +547,6 @@ func (s *DisputeService) listingIMEI(orderID uuid.UUID) string {
 		return ""
 	}
 	return normalizeIMEI(listing.IMEI)
-}
-
-func (s *DisputeService) OpenSubCase(ctx context.Context, parentDisputeID, sellerID uuid.UUID, in SubCaseInput) (*db.Dispute, error) {
-	if _, err := s.requireParty(parentDisputeID, sellerID, partySeller); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(in.IssueType) == "" {
-		return nil, errors.New("issueType is required")
-	}
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-
-	parent, exists := s.DisputesByID[parentDisputeID]
-	if !exists {
-		return nil, errors.New("parent dispute not found")
-	}
-	if isClosed(parent) {
-		return nil, errors.New("this dispute is already closed")
-	}
-
-	now := time.Now()
-	subCase := &db.Dispute{
-		ID:              uuid.New(),
-		OrderID:         parent.OrderID,
-		ParentDisputeID: &parent.ID,
-		IssueType:       in.IssueType,
-		Status:          db.DisputeStatusAdminMediation,
-		MediatorNotes:   in.Description,
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
-
-	s.DisputesByID[subCase.ID] = subCase
-	s.appendTimelineLocked(parent.ID, "seller", "SUB_CASE_OPENED", fmt.Sprintf("Sub-case %s created: %s. Refund halted pending arbitration.", subCase.ID.String()[:8], in.IssueType))
-	s.appendTimelineLocked(subCase.ID, "system", "SUB_CASE_INITIALIZED", fmt.Sprintf("Linked to parent dispute %s", parent.ID))
-
-	return subCase, nil
 }
 
 func orDefault(value, fallback string) string {
@@ -657,6 +598,9 @@ func (s *DisputeService) CanStaffAccessDispute(disputeID, actorID uuid.UUID, rol
 	return exists && canHandleLocked(dispute, actorID, role)
 }
 
+// IssueMediationVerdict records a mediator's ruling. The money doesn't move
+// yet: the ruling waits AppealWindow, during which either side may appeal
+// once. SweepDisputes settles rulings whose window has passed.
 func (s *DisputeService) IssueMediationVerdict(
 	ctx context.Context,
 	disputeID uuid.UUID,
@@ -664,16 +608,8 @@ func (s *DisputeService) IssueMediationVerdict(
 	role db.UserRole,
 	in DisputeVerdictInput,
 ) (*db.Dispute, error) {
-	switch in.Outcome {
-	case db.MediationOutcomeRefundBuyer, db.MediationOutcomeReleaseToSeller, db.MediationOutcomeSplit:
-	default:
-		return nil, errors.New("outcome must be refund_buyer, release_to_seller, or split")
-	}
-	if in.Outcome == db.MediationOutcomeSplit {
-		in.RefundAmount = db.RoundToKobo(in.RefundAmount)
-		if math.IsNaN(in.RefundAmount) || in.RefundAmount <= 0 {
-			return nil, ErrPartialRefundAmount
-		}
+	if err := s.checkRuling(ctx, disputeID, &in); err != nil {
+		return nil, err
 	}
 
 	s.Mu.RLock()
@@ -684,187 +620,38 @@ func (s *DisputeService) IssueMediationVerdict(
 	}
 	s.Mu.RUnlock()
 	if !exists {
-		return nil, errors.New("dispute not found")
+		return nil, ErrDisputeNotFound
 	}
 	if s.isOrderParty(ctx, orderID, actorID) {
 		return nil, ErrDisputeForbidden
 	}
 
 	s.Mu.Lock()
+	defer s.Mu.Unlock()
 	dispute := s.DisputesByID[disputeID]
 	if !canHandleLocked(dispute, actorID, role) {
-		s.Mu.Unlock()
 		return nil, ErrDisputeForbidden
 	}
-	// A verdict moves escrow money, so it can only ever be issued once.
-	if dispute.Status == db.DisputeStatusResolved || dispute.MediationOutcome != nil {
-		s.Mu.Unlock()
+	// A ruling can only ever be made once (an appeal can replace it).
+	if dispute.Status == db.DisputeStatusResolved || dispute.Status == db.DisputeStatusAppealed || dispute.MediationOutcome != nil {
 		return nil, errors.New("a verdict has already been issued for this dispute")
 	}
 
-	// Reserve the verdict under the lock so two staff members cannot both rule;
-	// if the escrow movement below fails, the reservation is rolled back so the
-	// case can be ruled on again.
-	prevStatus, prevAssigned := dispute.Status, dispute.AssignedAdminID
-	prevNotes := dispute.MediatorNotes
-	prevOffer := copyOffer(dispute.Offer)
-	rollback := func(cause error) error {
-		s.Mu.Lock()
-		dispute.Status = prevStatus
-		dispute.MediationOutcome = nil
-		dispute.AssignedAdminID = prevAssigned
-		dispute.VerdictIssuedBy = nil
-		dispute.MediatorNotes = prevNotes
-		dispute.Offer = prevOffer
-		dispute.UpdatedAt = time.Now()
-		s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ROLLED_BACK", fmt.Sprintf("Escrow settlement failed; verdict not applied: %v", cause))
-		s.Mu.Unlock()
-		return cause
-	}
-
 	now := time.Now()
-	dispute.Status = db.DisputeStatusResolved
-	dispute.MediationOutcome = &in.Outcome
 	if dispute.AssignedAdminID == nil {
 		dispute.AssignedAdminID = &actorID
 	}
-	dispute.VerdictIssuedBy = &actorID
-	dispute.MediatorNotes = in.Notes
-	dispute.UpdatedAt = now
 	s.withdrawOfferLocked(dispute, now)
-	ruling := string(in.Outcome)
-	if in.Outcome == db.MediationOutcomeSplit {
-		ruling = fmt.Sprintf("partial refund of %.2f to the buyer, who keeps the device", in.RefundAmount)
-	}
-	s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ISSUED", fmt.Sprintf("Ruling: %s. Notes: %s", ruling, in.Notes))
-	s.Mu.Unlock()
-
-	switch in.Outcome {
-	case db.MediationOutcomeRefundBuyer:
-		_, err := s.escrowService.RefundBuyerWithFee(ctx, dispute.OrderID, in.RefundFee, "Admin arbitration ruling: refunded to buyer")
-		if err != nil {
-			return nil, rollback(err)
-		}
-	case db.MediationOutcomeReleaseToSeller:
-		_, err := s.escrowService.ReleaseFundsToSeller(ctx, dispute.OrderID, true, "Admin arbitration ruling: released to seller")
-		if err != nil {
-			return nil, rollback(err)
-		}
-	case db.MediationOutcomeSplit:
-		if _, err := s.escrowService.RefundPart(ctx, dispute.OrderID, in.RefundAmount, false, "Admin arbitration ruling: partial refund"); err != nil {
-			return nil, rollback(err)
-		}
-	}
-
-	return dispute, nil
-}
-
-func (s *DisputeService) SubmitAppeal(ctx context.Context, disputeID, appellantID uuid.UUID, in AppealInput) (*db.Appeal, error) {
-	if _, err := s.requireParty(disputeID, appellantID, ""); err != nil {
-		return nil, err
-	}
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-
-	dispute, exists := s.DisputesByID[disputeID]
-	if !exists {
-		return nil, errors.New("dispute not found")
-	}
-
-	if dispute.Status != db.DisputeStatusResolved {
-		return nil, errors.New("can only appeal a resolved dispute outcome")
-	}
-
-	if in.Reason == "" {
-		return nil, errors.New("appeal reason is required")
-	}
-
-	now := time.Now()
-	appeal := &db.Appeal{
-		ID:          uuid.New(),
-		DisputeID:   dispute.ID,
-		AppellantID: appellantID,
-		Reason:      in.Reason,
-		Status:      db.AppealStatusPending,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}
-
-	dispute.Status = db.DisputeStatusAppealed
-	dispute.UpdatedAt = now
-	s.AppealsByDsp[dispute.ID] = appeal
-	s.appendTimelineLocked(dispute.ID, "user", "APPEAL_FILED", fmt.Sprintf("Appeal filed by user: %s", in.Reason))
-
-	return appeal, nil
-}
-
-func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, arbitratorID uuid.UUID, role db.UserRole, uphold bool, notes string) (*db.Appeal, error) {
-	s.Mu.RLock()
-	var orderID uuid.UUID
-	found := false
-	for _, a := range s.AppealsByDsp {
-		if a.ID == appealID {
-			if d, ok := s.DisputesByID[a.DisputeID]; ok {
-				orderID = d.OrderID
-			}
-			found = true
-			break
-		}
-	}
-	s.Mu.RUnlock()
-	if !found {
-		return nil, errors.New("appeal record not found")
-	}
-	if s.isOrderParty(ctx, orderID, arbitratorID) {
-		return nil, ErrDisputeForbidden
-	}
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-
-	var targetAppeal *db.Appeal
-	for _, a := range s.AppealsByDsp {
-		if a.ID == appealID {
-			targetAppeal = a
-			break
-		}
-	}
-
-	if targetAppeal == nil {
-		return nil, errors.New("appeal record not found")
-	}
-	if targetAppeal.DecidedAt != nil {
-		return nil, errors.New("this appeal has already been decided")
-	}
-	if dispute, ok := s.DisputesByID[targetAppeal.DisputeID]; ok {
-		if !canHandleLocked(dispute, arbitratorID, role) {
-			return nil, ErrDisputeForbidden
-		}
-		// An appeal is a second look: a mediator cannot review their own verdict.
-		// Admins keep final authority so a single-admin team is never stuck.
-		if role == db.RoleMediator && dispute.VerdictIssuedBy != nil && *dispute.VerdictIssuedBy == arbitratorID {
-			return nil, ErrDisputeForbidden
-		}
-	} else if role != db.RoleAdmin {
-		return nil, ErrDisputeForbidden
-	}
-
-	now := time.Now()
-	targetAppeal.ArbitratorID = &arbitratorID
-	targetAppeal.ArbitratorVerdictNotes = notes
-	targetAppeal.DecidedAt = &now
-	targetAppeal.UpdatedAt = now
-
-	if uphold {
-		targetAppeal.Status = db.AppealStatusUpheld
-		s.appendTimelineLocked(targetAppeal.DisputeID, "admin", "APPEAL_UPHELD", fmt.Sprintf("Arbitration upheld original decision. Notes: %s", notes))
-	} else {
-		targetAppeal.Status = db.AppealStatusOverturned
-		s.appendTimelineLocked(targetAppeal.DisputeID, "admin", "APPEAL_OVERTURNED", fmt.Sprintf("Arbitration overturned original decision. Notes: %s", notes))
-	}
-
-	return targetAppeal, nil
+	s.recordRulingLocked(dispute, actorID, in, now)
+	settles := now.Add(AppealWindow)
+	dispute.RulingSettlesAt = &settles
+	s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ISSUED",
+		fmt.Sprintf("Ruling: %s. Notes: %s. The money moves at %s unless either side appeals.", rulingText(in), in.Notes, settles.Format(time.RFC3339)))
+	s.emitRulingEventLocked(EventDisputeRuled, dispute, partyBuyer, "")
+	s.emitRulingEventLocked(EventDisputeRuled, dispute, partySeller, "")
+	out := *dispute
+	out.Offer = copyOffer(dispute.Offer)
+	return &out, nil
 }
 
 func (s *DisputeService) GetDisputeByID(ctx context.Context, disputeID uuid.UUID) (*db.Dispute, error) {

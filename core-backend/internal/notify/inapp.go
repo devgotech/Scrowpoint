@@ -139,6 +139,33 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
+		if ev.UserID != buyer && ev.UserID != seller {
+			break
+		}
+		outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, ev.UserID == buyer)
+		switch ev.Kind {
+		case services.EventDisputeRuled:
+			message := outcome + "."
+			if ev.ExpiresAt != nil {
+				message += " The money moves on " + emails.When(*ev.ExpiresAt) + " unless either side appeals."
+			}
+			add(ev.UserID, "The mediator has decided", message, room)
+		case services.EventDisputeAppealed:
+			if (ev.Reason == "buyer") == (ev.UserID == buyer) {
+				add(ev.UserID, "We've received your appeal", "The money stays held until it's decided. That decision is final.", room)
+			} else {
+				add(ev.UserID, "The "+ev.Reason+" appealed the decision", "The money stays held until the appeal is decided. That decision is final.", room)
+			}
+		default:
+			title := "The appeal has been decided"
+			if ev.Reason == string(db.AppealStatusUpheld) {
+				title = "The appeal was turned down"
+			} else if ev.Reason == string(db.AppealStatusOverturned) {
+				title = "The decision was changed on appeal"
+			}
+			add(ev.UserID, title, outcome+". This is final.", room)
+		}
 	case services.EventDisputeOfferMade:
 		from, _ := services.OfferEventFrom(ev.Reason)
 		amount := Money(ev.Amount, order.Currency)

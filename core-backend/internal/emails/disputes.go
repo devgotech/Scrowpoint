@@ -125,26 +125,42 @@ func (e DisputeVerdict) Build(links Links) (string, Content) {
 		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
 	}
 	if !e.AppealBy.IsZero() {
-		c.Note = "If you disagree, you can appeal from the escrow room until " + When(e.AppealBy) + "."
+		c.Paragraphs = append(c.Paragraphs, "The money moves on "+When(e.AppealBy)+". Until then either side can appeal once from the escrow room, with new evidence; an appeal keeps the money held until it's decided.")
+		c.Note = "If you disagree, appeal before " + When(e.AppealBy) + "."
 	}
 	return "Decision on your dispute for order " + e.Order.ref(), c
 }
 
-// DisputeAppealReceived confirms an appeal.
+// DisputeAppealReceived confirms an appeal to the side that made it, or
+// tells the other side (ByOtherSide, naming the Appellant: "buyer" or
+// "seller").
 type DisputeAppealReceived struct {
 	disputes
-	UserName string
-	Order    Order
+	UserName    string
+	Order       Order
+	ByOtherSide bool
+	Appellant   string
+	DecideBy    time.Time
 }
 
 func (DisputeAppealReceived) Name() string { return "dispute_appeal_received" }
 
 func (e DisputeAppealReceived) Build(links Links) (string, Content) {
-	return "We've received your appeal", Content{
-		Preheader:  "A mediator will review the case again.",
-		Heading:    "We've received your appeal",
+	subject, heading := "We've received your appeal", "We've received your appeal"
+	lead := "Someone who didn't make the ruling will review the case again, with what you added."
+	if e.ByOtherSide {
+		subject, heading = "The "+e.Appellant+" appealed the decision on order "+e.Order.ref(), "The "+e.Appellant+" appealed the decision"
+		lead = "The " + e.Appellant + " disagrees with the mediator's decision. Someone who didn't make the ruling will review the case again. You can see their reasons in the escrow room."
+	}
+	paras := []string{lead, "The money stays held until the appeal is decided. That decision is final."}
+	if !e.DecideBy.IsZero() {
+		paras[1] = "The money stays held until the appeal is decided, which we aim to do by " + When(e.DecideBy) + ". That decision is final."
+	}
+	return subject, Content{
+		Preheader:  "The money stays held until the appeal is decided.",
+		Heading:    heading,
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"A mediator will review the case again. The money stays held until the appeal is decided."},
+		Paragraphs: paras,
 		Details:    e.Order.details(),
 		Action:     e.Order.room(links),
 	}
@@ -153,20 +169,28 @@ func (e DisputeAppealReceived) Build(links Links) (string, Content) {
 // DisputeAppealDecided gives the appeal's final decision.
 type DisputeAppealDecided struct {
 	disputes
-	UserName string
-	Order    Order
-	Outcome  string
-	Summary  string
+	UserName   string
+	Order      Order
+	Outcome    string
+	Summary    string
+	Upheld     bool // the ruling stands
+	Overturned bool // a new ruling replaced it
 }
 
 func (DisputeAppealDecided) Name() string { return "dispute_appeal_decided" }
 
 func (e DisputeAppealDecided) Build(links Links) (string, Content) {
+	lead := "The appeal on your dispute has been reviewed. The decision is final, and the money now moves as below."
+	if e.Upheld {
+		lead = "The appeal on your dispute has been reviewed and the original decision stands. This is final, and the money now moves as decided."
+	} else if e.Overturned {
+		lead = "The appeal on your dispute has been reviewed and the decision was changed. This is final, and the money now moves as below."
+	}
 	c := Content{
 		Preheader:  e.Outcome,
-		Heading:    "Your appeal has been decided",
+		Heading:    "The appeal has been decided",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"The mediator has reviewed your appeal. Here is the outcome."},
+		Paragraphs: []string{lead},
 		Details:    append(e.Order.details(), Detail{Label: "Decision", Value: e.Outcome}),
 		Action:     e.Order.room(links),
 	}

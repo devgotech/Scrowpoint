@@ -31,6 +31,10 @@ export interface VerdictActionGroupProps {
   ) => Promise<void> | void;
   /** Set when the case can't be ruled on, with the reason shown instead. */
   disabledReason?: string | null;
+  /** Heading; "Ruling" by default. */
+  title?: string;
+  /** The explanation above the form. */
+  intro?: string;
   className?: string;
 }
 
@@ -54,6 +58,8 @@ export function VerdictActionGroup({
   caseId,
   onExecuteVerdict,
   disabledReason,
+  title = "Ruling",
+  intro = "The money moves 24 hours after your ruling, unless the buyer or seller appeals first; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
   className,
 }: VerdictActionGroupProps) {
   const [refundFee, setRefundFee] = useState(false);
@@ -102,7 +108,7 @@ export function VerdictActionGroup({
         <div className="flex items-center gap-2">
           <Scale className="h-4 w-4 text-ink" />
           <h4 className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">
-            Ruling
+            {title}
           </h4>
         </div>
         <span className="font-mono text-xs font-bold text-ink">
@@ -119,10 +125,7 @@ export function VerdictActionGroup({
         </p>
       ) : (
         <>
-          <p className="font-secondary text-xs text-ink/65 leading-relaxed">
-            A ruling is final and the money moves straight away. Refunds go back to the buyer&apos;s card or
-            bank through Paystack; the seller&apos;s share is paid to their bank account.
-          </p>
+          <p className="font-secondary text-xs text-ink/65 leading-relaxed">{intro}</p>
 
           <label className="block space-y-1.5">
             <span className="font-primary text-xs font-bold text-ink">Reason for the ruling</span>

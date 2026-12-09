@@ -86,9 +86,19 @@ func (s *DisputeService) emitDisputeEventLocked(kind EventKind, dispute *db.Disp
 }
 
 // SweepDisputes sends to a mediator every dispute whose seller let the
-// 24-hour response window pass, and turns offers the buyer didn't answer in
-// time into returns. It reports whether anything changed.
+// 24-hour response window pass, sends unanswered offers to a mediator, and
+// carries out rulings whose appeal window has passed. It reports whether
+// anything changed.
 func (s *DisputeService) SweepDisputes(ctx context.Context, now time.Time) bool {
+	changed := s.sweepDeadlines(now)
+	if s.settleDueRulings(ctx, now) {
+		changed = true
+	}
+	return changed
+}
+
+// sweepDeadlines handles lapsed seller responses and offers.
+func (s *DisputeService) sweepDeadlines(now time.Time) bool {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 

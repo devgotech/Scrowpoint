@@ -743,6 +743,8 @@ export interface DeviceCheckDTO {
   packingPhotos: ProofPhotoDTO[];
   returnPhotos: ProofPhotoDTO[];
   returnCheckPhotos: ProofPhotoDTO[];
+  /** Photos sent with an appeal. */
+  appealPhotos?: ProofPhotoDTO[];
   dispute?: {
     id: string;
     status: string;
@@ -766,9 +768,56 @@ export interface DeviceCheckDTO {
     buyerNotes?: string;
     /** Set when the seller let the 24 hours pass and a mediator took over. */
     sellerResponseMissedAt?: string;
+    /** The mediator's reasons, once they've ruled. */
+    mediatorNotes?: string;
+    /** A partial refund ruling's amount back to the buyer. */
+    rulingRefundAmount?: number;
+    /** A full refund ruling includes our fee. */
+    rulingRefundFee?: boolean;
+    /** When a mediator's ruling moves the money unless appealed (set only for rulings). */
+    rulingSettlesAt?: string;
+    /** When the ruling's money moved. */
+    rulingSettledAt?: string;
+    /** The case's appeal, if any. */
+    appeal?: DisputeAppealDTO;
+    /** The viewer may appeal the ruling now. */
+    canAppeal?: boolean;
   };
   /** What the buyer and seller added to the dispute, oldest first. */
   evidence?: DisputeEvidenceItemDTO[];
+}
+
+/** An appeal of a mediator's ruling, as both sides see it. */
+export interface DisputeAppealDTO {
+  /** "buyer" or "seller": who appealed. */
+  party: string;
+  reason: string;
+  /** pending; upheld (the ruling stands); overturned (a new ruling replaced it). */
+  status: "pending" | "upheld" | "overturned";
+  createdAt: string;
+  decideBy?: string;
+  decidedAt?: string;
+  /** Staff's reasons for the decision. */
+  notes?: string;
+  newOutcome?: MediationOutcome;
+  newRefundAmount?: number;
+}
+
+/** An appeal as staff see it, with the IDs to decide it. */
+export interface AdminAppealDTO {
+  id: string;
+  disputeId: string;
+  appellantId: string;
+  party?: string;
+  reason: string;
+  status: "pending" | "upheld" | "overturned";
+  decideBy?: string;
+  decidedAt?: string;
+  arbitratorId?: string;
+  arbitratorVerdictNotes?: string;
+  newOutcome?: MediationOutcome;
+  newRefundAmount?: number;
+  createdAt: string;
 }
 
 /** A piece of dispute evidence, with a 5-minute link to it. */
@@ -1203,6 +1252,13 @@ export const disputesApi = {
       body: JSON.stringify({ accept }),
     }),
 
+  /** Buyer or seller: appeal a mediator's ruling within 24 hours, once per case. */
+  appeal: (id: string, payload: { reason: string; photoKeys?: string[] }) =>
+    apiFetch<AdminAppealDTO>(`/api/disputes/${encodeURIComponent(id)}/appeal`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   /** Buyer only: what it cost to send the device back, with a receipt photo. */
   claimReturnCost: (id: string, payload: { amount: number; receiptKeys: string[]; note?: string }) =>
     apiFetch<{ returnCost: ReturnCostDTO }>(`/api/disputes/${encodeURIComponent(id)}/return-cost`, {
@@ -1326,6 +1382,17 @@ export interface AdminDisputeCaseDTO {
   returnStage?: string;
   /** The latest partial refund offer or suggestion. */
   offer?: PartialRefundOfferDTO;
+  /** The ruling: a partial refund's amount, our fee back on a full refund, and when the money moves. */
+  rulingRefundAmount?: number;
+  rulingRefundFee?: boolean;
+  rulingSettlesAt?: string;
+  rulingSettledAt?: string;
+  /** Why moving the ruling's money failed; it's retried automatically. */
+  rulingSettleError?: string;
+  mediatorNotes?: string;
+  /** Who ruled; a mediator can't decide the appeal of their own ruling. */
+  verdictIssuedBy?: string;
+  appeal?: AdminAppealDTO;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -1592,6 +1659,20 @@ export const adminApi = {
 
   /** Admins can rule on any case; mediators only on cases assigned to them. A case can only be ruled on once. */
   /** Mediator: suggest a partial refund both sides can accept (the buyer keeps the device). */
+  /** Decide an appeal: uphold the ruling, or replace it with a new one. Final; the money then moves. */
+  decideAppeal: (
+    appealId: string,
+    payload: {
+      uphold: boolean;
+      notes: string;
+      ruling?: { outcome: "refund_buyer" | "release_to_seller" | "split"; refundAmount?: number; refundFee?: boolean };
+    }
+  ) =>
+    apiFetch<AdminAppealDTO>(`/api/admin/appeals/${encodeURIComponent(appealId)}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   suggestOffer: (disputeId: string, payload: { amount: number; notes?: string }) =>
     apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/suggest-offer`, {
       method: "POST",

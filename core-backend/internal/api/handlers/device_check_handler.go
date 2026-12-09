@@ -50,6 +50,7 @@ type deviceCheckView struct {
 	PackingPhotos     []proofPhoto `json:"packingPhotos"`
 	ReturnPhotos      []proofPhoto `json:"returnPhotos"`
 	ReturnCheckPhotos []proofPhoto `json:"returnCheckPhotos"`
+	AppealPhotos      []proofPhoto `json:"appealPhotos"`
 	// Evidence is what the buyer and seller added to the dispute.
 	Evidence []evidenceItem `json:"evidence"`
 }
@@ -60,6 +61,7 @@ func newDeviceCheckView(media *MediaHandler, r *http.Request, check *services.De
 		PackingPhotos:     proofPhotos(media, r, check.PackingPhotoKeys),
 		ReturnPhotos:      []proofPhoto{},
 		ReturnCheckPhotos: []proofPhoto{},
+		AppealPhotos:      []proofPhoto{},
 		Evidence:          []evidenceItem{},
 	}
 	if d := check.Dispute; d != nil {
@@ -69,6 +71,9 @@ func newDeviceCheckView(media *MediaHandler, r *http.Request, check *services.De
 		view.ReturnPhotos = proofPhotos(media, r, d.ReturnPhotoKeys)
 		if d.ReturnCheck != nil {
 			view.ReturnCheckPhotos = proofPhotos(media, r, d.ReturnCheck.PhotoKeys)
+		}
+		if d.Appeal != nil {
+			view.AppealPhotos = proofPhotos(media, r, d.Appeal.PhotoKeys)
 		}
 	}
 	return view

@@ -579,8 +579,6 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
 			rt.disputeHandler.ConfirmReturn(w, r, userID)
-		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "sub-case" || parts[3] == "subcases"):
-			rt.disputeHandler.OpenSubCase(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "appeal":
 			rt.disputeHandler.SubmitAppeal(w, r, userID)
 		case len(parts) == 3 && parts[1] == "disputes" && r.Method == http.MethodGet:
