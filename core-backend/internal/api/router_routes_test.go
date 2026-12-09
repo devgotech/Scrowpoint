@@ -70,6 +70,16 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generate support token: %v", err)
 	}
+	senior, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-senior@example.com", Password: "password-123", Name: "Router Senior", Role: db.RoleSeniorMediator,
+	})
+	if err != nil {
+		t.Fatalf("create senior mediator: %v", err)
+	}
+	seniorToken, err := tokenMiddleware.GenerateToken(senior, uuid.New(), time.Hour)
+	if err != nil {
+		t.Fatalf("generate senior token: %v", err)
+	}
 
 	listings := services.NewListingService(auth)
 	orders := services.NewOrderService(listings, auth)
@@ -93,6 +103,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		handlers.NewMediaHandler(),
 	)
 	router.RegisterExtendedHandlers(handlers.NewWaitlistHandler(services.NewWaitlistService()), nil)
+	router.SetStaffHandler(handlers.NewStaffHandler(auth, disputes))
 
 	type routeCase struct {
 		name   string
@@ -137,6 +148,16 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"support agent pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", supportToken, http.StatusForbidden},
 		{"support agent waitlist forbidden", http.MethodGet, "/api/admin/waitlist", "", supportToken, http.StatusForbidden},
 		{"support agent email stats forbidden", http.MethodGet, "/api/admin/email-stats", "", supportToken, http.StatusForbidden},
+		{"seniors list mediators to assign", http.MethodGet, "/api/admin/mediators", "", seniorToken, http.StatusOK},
+		{"mediators can't list mediators", http.MethodGet, "/api/admin/mediators", "", mediatorToken, http.StatusForbidden},
+		{"seniors assign cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/assign", "", seniorToken, http.StatusNotFound},
+		{"mediators can't assign cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/assign", "", mediatorToken, http.StatusForbidden},
+		{"mediators escalate", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/escalate", `{"reason":"fraud"}`, mediatorToken, http.StatusNotFound},
+		{"seniors review rulings", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/review-ruling", `{"approve":true}`, seniorToken, http.StatusNotFound},
+		{"seniors can't manage staff", http.MethodGet, "/api/admin/staff", "", seniorToken, http.StatusForbidden},
+		{"seniors see the dispute queue", http.MethodGet, "/api/admin/disputes", "", seniorToken, http.StatusOK},
+		{"admins set ruling limits", http.MethodPost, "/api/admin/staff/" + mediator.ID.String() + "/ruling-limit", `{"rulingLimit":250000}`, adminToken, http.StatusOK},
+		{"admins invite senior mediators", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-senior@example.com","role":"senior_mediator"}`, adminToken, http.StatusCreated},
 		{"admins invite support agents", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-agent@example.com","role":"support"}`, adminToken, http.StatusCreated},
 		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
 		{"support thread not found", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", adminToken, http.StatusNotFound},
@@ -224,7 +245,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"admin mediator invitation", http.MethodPost, "/api/admin/mediators/invitations", `{"email":"new-mediator@example.com"}`, adminToken, http.StatusCreated},
 		{"mediator invitation acceptance invalid token", http.MethodPost, "/api/auth/mediator-invitations/accept", `{"token":"invalid","name":"New Mediator","password":"mediator-password-123"}`, "", http.StatusBadRequest},
 		{"admin disputes", http.MethodGet, "/api/admin/disputes", "", adminToken, http.StatusOK},
-		{"admin assign", http.MethodPost, "/api/admin/disputes/" + id + "/assign", "", adminToken, http.StatusBadRequest},
+		{"admin assign", http.MethodPost, "/api/admin/disputes/" + id + "/assign", "", adminToken, http.StatusNotFound},
 		{"admin evidence", http.MethodGet, "/api/admin/disputes/" + id + "/evidence", "", adminToken, http.StatusNotFound},
 		{"admin verdict", http.MethodPost, "/api/admin/disputes/" + id + "/verdict", "{}", adminToken, http.StatusBadRequest},
 		{"mediator verdict", http.MethodPost, "/api/admin/disputes/" + id + "/verdict", "{}", mediatorToken, http.StatusBadRequest},

@@ -5,12 +5,21 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
-- **Customer emails link to Scrowpoint's social profiles.** The footer of every customer email now has a "Follow us" line with Instagram, X, TikTok, Facebook and LinkedIn, as plain text links in the HTML and `Name: URL` lines in the plain-text version. Staff alerts don't show it. The handles are placeholders (`scrowpoint` on every network) until the real ones are confirmed; they're one list, `socials` in `core-backend/internal/emails/social.go`.
 - **Seller ratings and reviews.** Buyers had no way to rate a seller, and the API gave every seller a 5.00 rating from no reviews. Once a paid trade ends (released to the seller, released by a mediator, or refunded), the escrow room asks the buyer to **rate the seller**: 1 to 5 stars and an optional comment, once, for 60 days. The seller is told and can **answer once, publicly**. The listing page's seller card shows the rating, completed sales, how many of each star rating, and the reviews (10 at a time, newest first, buyers named by first name, "Verified purchase"). A seller's rating is now the average of their reviews; accounts with none show "No reviews yet" (saved ratings are recounted at startup).
   - Anyone signed in can **report a review**; it goes to the admin Reports page, where **Hide review** hides its comment and the seller's answer. Its stars still count, so hiding can't raise a rating.
   - Fixed: `GET /api/users/{id}/public-profile` returned the account's full name to anyone; it now shows the store name or first name.
   - The privacy policy says reviews are public and stay after a buyer closes their account (as "A Scrowpoint buyer"); the terms add the rules for reviews.
   - API: `GET`/`POST /api/orders/{id}/review`, `POST /api/orders/{id}/review/reply`, public `GET /api/sellers/{id}/reviews?page=N`; reports take `targetType: "review"` and the `hide_review` action. New in-app notices: "How did the trade go?" for the buyer when the money is released, and "New review" for the seller.
+- **Customer emails link to Scrowpoint's social profiles.** The footer of every customer email now has a "Follow us" line with Instagram, X, TikTok, Facebook and LinkedIn, as plain text links in the HTML and `Name: URL` lines in the plain-text version. Staff alerts don't show it. The handles are placeholders (`scrowpoint` on every network) until the real ones are confirmed; they're one list, `socials` in `core-backend/internal/emails/social.go`.
+
+- **Senior mediators, ruling limits and emailed staff invitations.** Seniors now handle the big and risky cases, so ordinary mediators can decide the rest alone.
+  - **New role: senior mediator.** Sees the whole dispute queue, assigns cases, takes escalated and flagged cases, approves big rulings and decides appeals of them. Admins can still do everything.
+  - **Each mediator has a ruling limit** (item price, ₦500,000 by default), set when inviting them and changeable in Staff access. Above it, a mediator's ruling is only a proposal until a senior approves it or sends it back with a note. The buyer and seller hear nothing until it's approved.
+  - **Escalate:** a mediator can hand a case or an appeal to a senior with a reason (too complex, suspected fraud, police or a lawyer involved, other).
+  - **Flagged cases go to a senior automatically:** a reported fake or stolen device, a returned IMEI that doesn't match, a buyer or seller with 3+ disputes in 90 days, or an overdue case (appeal past its decide-by time, or a week in mediation).
+  - **Appeals:** whoever made or approved a ruling never decides its appeal, and the case is unassigned from them. Small rulings are appealed to another mediator; senior-approved, escalated or flagged ones to a senior.
+  - **Staff invitations are emailed** (new `staff_invitation` email) and the link is still shown to copy. The queue marks cases that need a senior.
+  - API: role `senior_mediator`; invitations take `rulingLimit` and return `emailed`/`emailError`; `POST /api/admin/disputes/{id}/escalate`, `POST /api/admin/disputes/{id}/review-ruling`, `GET /api/admin/mediators`, `POST /api/admin/staff/{id}/ruling-limit`; the admin case gains `staff`, `flags`, `appealNeedsSenior`, `viewerRulingLimit`; queue rows gain `flags`, `needsSenior`. Assigning a missing dispute now returns 404.
 
 ---
 

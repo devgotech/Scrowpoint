@@ -12,6 +12,8 @@ func Samples() []Email {
 		EmailVerification{UserName: "Ada Obi", Code: "482913"},
 		EmailVerification{UserName: "Ada Obi", Code: "120577", Resend: true},
 		PasswordReset{ResetURL: "https://www.scrowpoint.com/forgot-password?token=example"},
+		StaffInvitation{InviterName: "Jerry", Role: "mediator", Limit: "₦500,000", URL: "https://www.scrowpoint.com/mediator-invite?token=example", ExpiresAt: at.Add(24 * time.Hour)},
+		StaffInvitation{InviterName: "Jerry", Role: "senior_mediator", URL: "https://www.scrowpoint.com/mediator-invite?token=example", ExpiresAt: at.Add(24 * time.Hour)},
 		EmailChangeCurrent{Code: "731044"},
 		EmailChangeNew{Code: "602918"},
 		EmailChangedAlert{NewEmail: "ada.obi@example.com", At: at},

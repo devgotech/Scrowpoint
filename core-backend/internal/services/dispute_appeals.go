@@ -163,6 +163,12 @@ func (s *DisputeService) SubmitAppeal(ctx context.Context, disputeID, appellantI
 	dispute.Status = db.DisputeStatusAppealed
 	dispute.UpdatedAt = now
 	s.appendTimelineLocked(dispute.ID, party, "APPEAL_FILED", fmt.Sprintf("The %s appealed the ruling: %s", party, reason))
+	// Someone other than whoever ruled decides the appeal, so the case goes
+	// back to the queue.
+	if dispute.AssignedAdminID != nil && dispute.VerdictIssuedBy != nil && *dispute.AssignedAdminID == *dispute.VerdictIssuedBy {
+		dispute.AssignedAdminID = nil
+		s.appendTimelineLocked(dispute.ID, "system", "CASE_UNASSIGNED", "Returned to the queue so someone who didn't make the ruling decides the appeal")
+	}
 	s.emitRulingEventLocked(EventDisputeAppealed, dispute, partyBuyer, party)
 	s.emitRulingEventLocked(EventDisputeAppealed, dispute, partySeller, party)
 	out := *appeal
@@ -219,6 +225,10 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 			return nil, err
 		}
 	}
+	// An ordinary mediator decides only appeals of a mediator's own small
+	// ruling on an unflagged case, within their limit.
+	mediatorBlocked := role == db.RoleMediator &&
+		(len(s.SeniorFlags(ctx, disputeID, time.Now())) > 0 || s.overLimit(disputeID, s.rulingLimitFor(ctx, staffID, role)))
 
 	s.Mu.Lock()
 	dispute, ok := s.DisputesByID[disputeID]
@@ -230,10 +240,17 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 		s.Mu.Unlock()
 		return nil, ErrAppealDecided
 	}
-	if !canHandleLocked(dispute, staffID, role) ||
-		(role == db.RoleMediator && dispute.VerdictIssuedBy != nil && *dispute.VerdictIssuedBy == staffID) {
+	// Nobody but an admin decides the appeal of a ruling they made or
+	// approved (an admin may, so a one-admin team isn't stuck).
+	ownRuling := dispute.VerdictIssuedBy != nil && *dispute.VerdictIssuedBy == staffID
+	approvedIt := dispute.Staff != nil && dispute.Staff.RulingApprovedBy != nil && *dispute.Staff.RulingApprovedBy == staffID
+	if !canHandleLocked(dispute, staffID, role) || (role != db.RoleAdmin && (ownRuling || approvedIt)) {
 		s.Mu.Unlock()
 		return nil, ErrDisputeForbidden
+	}
+	if mediatorBlocked || (role == db.RoleMediator && appealNeedsSeniorLocked(dispute)) {
+		s.Mu.Unlock()
+		return nil, ErrNeedsSenior
 	}
 
 	now := time.Now()
@@ -251,6 +268,7 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 		outcome := in.Ruling.Outcome
 		appeal.NewOutcome, appeal.NewRefundAmount = &outcome, in.Ruling.RefundAmount
 		s.recordRulingLocked(dispute, staffID, *in.Ruling, now)
+		staffStateLocked(dispute).RulingByRole = role
 		s.appendTimelineLocked(dispute.ID, "admin", "APPEAL_OVERTURNED",
 			fmt.Sprintf("Appeal accepted; new ruling: %s. Notes: %s", rulingText(*in.Ruling), in.Notes))
 	}

@@ -14,8 +14,65 @@ import { useAuth } from "@/components/providers/AuthContext";
 const STAFF_ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
   mediator: "Mediator",
+  senior_mediator: "Senior mediator",
   support: "Support agent",
 };
+
+const naira = (amount: number) =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
+
+/** A mediator's ruling limit, with a small form to change it. */
+function RulingLimit({ member, onSaved }: { member: StaffMemberDTO; onSaved: (message: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(String(member.rulingLimit ?? ""));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    const amount = Number(value.replace(/[^0-9.]/g, "")) || 0;
+    const result = await adminApi.setRulingLimit(member.id, amount);
+    setBusy(false);
+    if (!result.ok || !result.data) {
+      setError(result.error || "Could not save the limit.");
+      return;
+    }
+    setEditing(false);
+    onSaved(`${member.name} can now rule on cases up to ${naira(result.data.staff.rulingLimit ?? amount)}.`);
+  };
+  if (!editing) {
+    return (
+      <p className="text-meta text-ink/60">
+        Rules up to {naira(member.rulingLimit ?? 0)} ·{" "}
+        <button type="button" onClick={() => setEditing(true)} className="underline hover:text-ink">
+          Change
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <label className="sr-only" htmlFor={`limit-${member.id}`}>
+        Ruling limit for {member.name}
+      </label>
+      <input
+        id={`limit-${member.id}`}
+        inputMode="numeric"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        className="w-32 border border-ink/20 px-2 py-1 text-xs outline-none focus:border-accent-orange"
+      />
+      <Button size="sm" disabled={busy} onClick={() => void save()}>
+        Save
+      </Button>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+        Cancel
+      </Button>
+      <span className="text-meta text-ink/55 w-full">0 restores the default (₦500,000).</span>
+      {error && <span role="alert" className="text-meta text-state-error-strong w-full">{error}</span>}
+    </div>
+  );
+}
 
 /**
  * Admin-only list of staff (admins, mediators, support agents). Deactivating someone signs them out
@@ -100,7 +157,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
         <div>
           <h2 className="font-primary text-base font-bold tracking-[-0.03em]">Staff access</h2>
           <p className="mt-1 text-xs text-ink/65">
-            Admins, mediators and support agents. Deactivating someone signs them out
+            Admins, senior mediators, mediators and support agents. Deactivating someone signs them out
             everywhere and returns any open dispute cases to the queue.
           </p>
         </div>
@@ -131,6 +188,15 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
                   )}
                 </div>
                 <p className="font-mono text-xs text-ink/65 truncate">{member.email}</p>
+                {member.role === "mediator" && (
+                  <RulingLimit
+                    member={member}
+                    onSaved={(message) => {
+                      setNotice(message);
+                      void load();
+                    }}
+                  />
+                )}
               </div>
               {!isSelf && (
                 <Button
@@ -165,7 +231,9 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
                 <div className="min-w-0">
                   <p className="font-mono text-xs text-ink truncate">{inv.email}</p>
                   <p className="text-meta text-ink/60">
-                    {STAFF_ROLE_LABELS[inv.role] ?? "Mediator"} · Expires {new Date(inv.expiresAt).toLocaleString("en-NG")}
+                    {STAFF_ROLE_LABELS[inv.role] ?? "Mediator"}
+                    {inv.rulingLimit ? ` · rules up to ${naira(inv.rulingLimit)}` : ""} · Expires{" "}
+                    {new Date(inv.expiresAt).toLocaleString("en-NG")}
                   </p>
                 </div>
                 <Button
