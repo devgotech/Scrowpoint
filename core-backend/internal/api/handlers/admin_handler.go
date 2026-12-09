@@ -161,7 +161,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 	}
 	// The case: the gadget, the money held, the two sides, deadlines, the
 	// dispute timeline and the trade chat.
-	if c, err := h.disputeService.Case(r.Context(), disputeID, actorID); err == nil {
+	if c, err := h.disputeService.Case(r.Context(), disputeID, actorID, role); err == nil {
 		response["case"] = c
 	}
 	// The device check: IMEI/serial at listing, at packing and on the
@@ -230,6 +230,60 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 
 // SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
 // {refundAmount, note}: a mediator suggests an amount both sides can accept.
+// Escalate handles POST /api/admin/disputes/{id}/escalate: a mediator hands
+// the case to a senior mediator ({"reason": "complex|fraud|legal|other",
+// "note": "..."}).
+func (h *AdminHandler) Escalate(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.EscalateInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	dispute, err := h.disputeService.Escalate(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// ReviewRuling handles POST /api/admin/disputes/{id}/review-ruling: a senior
+// mediator approves a mediator's proposed ruling or sends it back
+// ({"approve": true|false, "note": "..."}).
+func (h *AdminHandler) ReviewRuling(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.RulingReviewInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	dispute, err := h.disputeService.ReviewRuling(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
 func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, role db.UserRole) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

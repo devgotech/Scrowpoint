@@ -57,7 +57,7 @@ func (h *DisputeHandler) OpenDispute(w http.ResponseWriter, r *http.Request, buy
 		return
 	}
 
-	JSONSuccess(w, http.StatusCreated, dispute)
+	JSONSuccess(w, http.StatusCreated, forParty(dispute))
 }
 
 // disputeIDFromPath reads the dispute ID from /api/disputes/{id}/...
@@ -80,16 +80,29 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, services.ErrDisputeNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden):
+	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden),
+		errors.Is(err, services.ErrNeedsSenior):
 		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrAppealNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrOfferNotAllowed), errors.Is(err, services.ErrNoPendingOffer),
-		errors.Is(err, services.ErrAppealClosed), errors.Is(err, services.ErrAppealExists), errors.Is(err, services.ErrAppealDecided):
+		errors.Is(err, services.ErrAppealClosed), errors.Is(err, services.ErrAppealExists), errors.Is(err, services.ErrAppealDecided),
+		errors.Is(err, services.ErrRulingAwaitingApproval), errors.Is(err, services.ErrNoProposedRuling), errors.Is(err, services.ErrAlreadyEscalated):
 		JSONError(w, http.StatusConflict, err.Error())
 	default:
 		JSONError(w, http.StatusBadRequest, err.Error())
 	}
+}
+
+// forParty is a dispute as the buyer or seller may see it: without the
+// staff-only side.
+func forParty(d *db.Dispute) *db.Dispute {
+	if d == nil {
+		return nil
+	}
+	out := *d
+	out.Staff = nil
+	return &out
 }
 
 // canView answers 404 for a dispute the user may not see, so its existence
@@ -114,7 +127,7 @@ func (h *DisputeHandler) GetDispute(w http.ResponseWriter, r *http.Request, user
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 func (h *DisputeHandler) GetTimeline(w http.ResponseWriter, r *http.Request, userID uuid.UUID, role db.UserRole) {
@@ -169,7 +182,7 @@ func (h *DisputeHandler) FinalizeEvidence(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 func (h *DisputeHandler) Respond(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
@@ -192,7 +205,7 @@ func (h *DisputeHandler) Respond(w http.ResponseWriter, r *http.Request, sellerI
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 // GetReturnLabel returns the return's deadline and stage (and a label, if
@@ -258,7 +271,7 @@ func (h *DisputeHandler) MarkReturnShipped(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 // ConfirmReturn is the seller checking the returned item against the IMEI
@@ -288,7 +301,7 @@ func (h *DisputeHandler) ConfirmReturn(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 // maxReturnNotesLength bounds the seller's note on a returned item.
@@ -338,7 +351,7 @@ func (h *DisputeHandler) Offer(w http.ResponseWriter, r *http.Request, sellerID 
 		writeDisputeError(w, err)
 		return
 	}
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }
 
 // AnswerOffer is POST /api/disputes/{id}/offer-answer with {accept}: the
@@ -363,5 +376,5 @@ func (h *DisputeHandler) AnswerOffer(w http.ResponseWriter, r *http.Request, buy
 		writeDisputeError(w, err)
 		return
 	}
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, forParty(dispute))
 }

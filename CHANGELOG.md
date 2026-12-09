@@ -6,6 +6,15 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 
 ## [Unreleased]
 
+- **Senior mediators, ruling limits and emailed staff invitations.** Seniors now handle the big and risky cases, so ordinary mediators can decide the rest alone.
+  - **New role: senior mediator.** Sees the whole dispute queue, assigns cases, takes escalated and flagged cases, approves big rulings and decides appeals of them. Admins can still do everything.
+  - **Each mediator has a ruling limit** (item price, ₦500,000 by default), set when inviting them and changeable in Staff access. Above it, a mediator's ruling is only a proposal until a senior approves it or sends it back with a note. The buyer and seller hear nothing until it's approved.
+  - **Escalate:** a mediator can hand a case or an appeal to a senior with a reason (too complex, suspected fraud, police or a lawyer involved, other).
+  - **Flagged cases go to a senior automatically:** a reported fake or stolen device, a returned IMEI that doesn't match, a buyer or seller with 3+ disputes in 90 days, or an overdue case (appeal past its decide-by time, or a week in mediation).
+  - **Appeals:** whoever made or approved a ruling never decides its appeal, and the case is unassigned from them. Small rulings are appealed to another mediator; senior-approved, escalated or flagged ones to a senior.
+  - **Staff invitations are emailed** (new `staff_invitation` email) and the link is still shown to copy. The queue marks cases that need a senior.
+  - API: role `senior_mediator`; invitations take `rulingLimit` and return `emailed`/`emailError`; `POST /api/admin/disputes/{id}/escalate`, `POST /api/admin/disputes/{id}/review-ruling`, `GET /api/admin/mediators`, `POST /api/admin/staff/{id}/ruling-limit`; the admin case gains `staff`, `flags`, `appealNeedsSenior`, `viewerRulingLimit`; queue rows gain `flags`, `needsSenior`. Assigning a missing dispute now returns 404.
+
 ---
 
 ## [2.12.0] — 2026-12-09

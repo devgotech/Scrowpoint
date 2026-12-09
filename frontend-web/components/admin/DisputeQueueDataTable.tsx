@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Clock, Scale } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
 
 /**
  * DisputeQueueDataTable (Phase 6 §2 - Dispute Triage)
@@ -32,6 +33,10 @@ export interface DisputeQueueRecord {
   /** When the case was opened (ISO). */
   openedAt: string;
   assigneeName?: string;
+  /** Why the case needs a senior mediator. */
+  flags?: SeniorFlag[];
+  /** Flagged, a ruling to approve, or an appeal for a senior. */
+  needsSenior?: boolean;
 }
 
 const HOUR = 3_600_000;
@@ -243,6 +248,14 @@ export function DisputeQueueDataTable({
 
                     <td className="p-3.5 align-top">
                       <span className="font-secondary font-medium text-ink block">{c.stage}</span>
+                      {c.needsSenior && (
+                        <span
+                          className="mt-1 inline-block font-mono text-caption uppercase tracking-wider bg-accent-orange/15 text-ink px-1.5 py-0.5 rounded-ui"
+                          title={(c.flags ?? []).map((f) => SENIOR_FLAG_LABELS[f] ?? f).join(", ") || undefined}
+                        >
+                          Senior{c.flags && c.flags.length > 0 ? `: ${SENIOR_FLAG_LABELS[c.flags[0]] ?? c.flags[0]}` : ""}
+                        </span>
+                      )}
                       {c.waitingOn && (
                         <span className="font-mono text-caption uppercase tracking-wider text-ink/55 block">
                           {WAITING_LABEL[c.waitingOn]}

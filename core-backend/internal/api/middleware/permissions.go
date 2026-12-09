@@ -22,12 +22,15 @@ const (
 	PermDisputes Permission = "disputes"
 	// PermSupport is reading and answering customer support tickets.
 	PermSupport Permission = "support"
+	// PermCaseRouting is assigning dispute cases to mediators.
+	PermCaseRouting Permission = "case_routing"
 )
 
 var rolePermissions = map[db.UserRole][]Permission{
-	db.RoleAdmin:    {PermAdmin, PermDisputes, PermSupport},
-	db.RoleMediator: {PermDisputes},
-	db.RoleSupport:  {PermSupport},
+	db.RoleAdmin:          {PermAdmin, PermDisputes, PermSupport, PermCaseRouting},
+	db.RoleMediator:       {PermDisputes},
+	db.RoleSeniorMediator: {PermDisputes, PermCaseRouting},
+	db.RoleSupport:        {PermSupport},
 }
 
 // HasPermission reports whether a role grants a permission.

@@ -35,6 +35,48 @@ func (h *StaffHandler) ListStaff(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ListAssignable handles GET /api/admin/mediators: everyone a case can be
+// assigned to, for admins and senior mediators.
+func (h *StaffHandler) ListAssignable(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"staff": h.authService.AssignableStaff(r.Context())})
+}
+
+// SetRulingLimit handles POST /api/admin/staff/{id}/ruling-limit
+// {"rulingLimit": 500000}: a mediator's ruling limit (0: the default).
+func (h *StaffHandler) SetRulingLimit(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusBadRequest, "Staff member ID is required")
+		return
+	}
+	targetID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid staff member UUID")
+		return
+	}
+	var req struct {
+		RulingLimit float64 `json:"rulingLimit"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	member, err := h.authService.SetRulingLimit(r.Context(), targetID, req.RulingLimit)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{"staff": member})
+}
+
 // SetActive handles POST /api/admin/staff/{id}/deactivate and /reactivate.
 func (h *StaffHandler) SetActive(w http.ResponseWriter, r *http.Request, actorID uuid.UUID, active bool) {
 	if r.Method != http.MethodPost {

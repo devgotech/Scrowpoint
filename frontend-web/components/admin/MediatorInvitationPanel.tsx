@@ -1,14 +1,21 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { adminApi, type InvitableStaffRole } from "@/lib/api";
+import { adminApi, DEFAULT_RULING_LIMIT, type InvitableStaffRole } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 
 const ROLE_OPTIONS: { value: InvitableStaffRole; label: string; description: string }[] = [
   {
     value: "mediator",
     label: "Mediator",
-    description: "Reviews and resolves the dispute cases assigned to them. No access to accounts, identity checks or support.",
+    description:
+      "Decides the dispute cases assigned to them, up to their ruling limit; a senior mediator approves rulings above it. No access to accounts, identity checks or support.",
+  },
+  {
+    value: "senior_mediator",
+    label: "Senior mediator",
+    description:
+      "Everything a mediator does, with no ruling limit, plus: sees the whole queue, assigns cases, takes escalated and flagged cases, approves big rulings and decides appeals of them.",
   },
   {
     value: "support",
@@ -29,6 +36,8 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [limit, setLimit] = useState(String(DEFAULT_RULING_LIMIT));
+  const limitValue = Number(limit.replace(/[^0-9.]/g, "")) || 0;
   const selected = ROLE_OPTIONS.find((option) => option.value === role) ?? ROLE_OPTIONS[0];
 
   const createInvitation = async (event: FormEvent<HTMLFormElement>) => {
@@ -38,7 +47,11 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
     setInviteUrl("");
     setIsSubmitting(true);
 
-    const result = await adminApi.createMediatorInvitation({ email, role });
+    const result = await adminApi.createMediatorInvitation({
+      email,
+      role,
+      ...(role === "mediator" ? { rulingLimit: limitValue } : {}),
+    });
     setIsSubmitting(false);
     if (!result.ok || !result.data) {
       setError(result.error || "Unable to create the invitation.");
@@ -50,7 +63,15 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
     setInviteUrl(url.toString());
     setEmail("");
     const invitedAs = ROLE_OPTIONS.find((option) => option.value === result.data!.role)?.label ?? "staff member";
-    setMessage(`One-time ${invitedAs.toLowerCase()} invitation created for ${result.data.email}. It expires in 24 hours.`);
+    if (result.data.emailed) {
+      setMessage(`We've emailed a one-time ${invitedAs.toLowerCase()} invitation to ${result.data.email}. It expires in 24 hours.`);
+    } else {
+      setMessage(
+        `One-time ${invitedAs.toLowerCase()} invitation created for ${result.data.email}, but it couldn't be emailed${
+          result.data.emailError ? ` (${result.data.emailError})` : ""
+        }. Copy the link below and send it to them.`
+      );
+    }
     onInvited?.();
   };
 
@@ -71,7 +92,8 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
           Invite staff
         </h2>
         <p className="mt-1 text-xs text-ink/65">
-          Each person gets their own account. The invitation link is single-use and expires after 24 hours.
+          Each person gets their own account. We email them a single-use link that expires after 24 hours; you can also
+          copy it below.
         </p>
       </div>
 
@@ -98,6 +120,20 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
           ))}
         </fieldset>
         <p className="text-xs text-ink/65">{selected.description}</p>
+        {role === "mediator" && (
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-ink">Ruling limit (item price, ₦)</span>
+            <input
+              inputMode="numeric"
+              value={limit}
+              onChange={(event) => setLimit(event.target.value)}
+              className="w-48 border border-ink/20 px-3 py-2 text-sm outline-none focus:border-accent-orange"
+            />
+            <span className="block text-meta text-ink/55">
+              Cases above this need a senior mediator to approve the ruling. You can change it later.
+            </span>
+          </label>
+        )}
         <div className="flex flex-col sm:flex-row gap-3">
           <label className="sr-only" htmlFor="staff-invite-email">
             Email of the person to invite

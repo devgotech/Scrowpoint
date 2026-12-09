@@ -605,6 +605,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, false)
 				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "reactivate":
 					rt.staffHandler.SetActive(w, r, userID, true)
+				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "ruling-limit":
+					rt.staffHandler.SetRulingLimit(w, r)
+				case rt.staffHandler != nil && path == "/api/admin/mediators" && r.Method == http.MethodGet:
+					rt.staffHandler.ListAssignable(w, r)
 				case rt.queueState != nil && path == "/api/admin/queue-state":
 					rt.queueState.Get(w, r, userID, claims.Role, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/summary":
@@ -631,6 +635,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer":
 					rt.adminHandler.SuggestOffer(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate":
+					rt.adminHandler.Escalate(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling":
+					rt.adminHandler.ReviewRuling(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
@@ -735,10 +743,15 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:
 		return middleware.PermDisputes
+	case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign" && method == http.MethodPost,
+		path == "/api/admin/mediators" && method == http.MethodGet:
+		return middleware.PermCaseRouting
 	default:
 		return middleware.PermAdmin
 	}

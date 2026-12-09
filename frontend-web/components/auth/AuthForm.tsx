@@ -169,7 +169,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       return;
     }
     const defaultPath =
-      authenticatedRole === "admin"
+      authenticatedRole === "admin" || authenticatedRole === "mediator" || authenticatedRole === "senior_mediator"
         ? "/admin/dashboard"
         : authenticatedRole === "support"
           ? "/admin/support"
@@ -182,7 +182,11 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       safeRequestedPath && /^\/(dashboard|admin|disputes)(\/|$)/.test(safeRequestedPath)
     );
     const roleMatchesPath =
-      authenticatedRole === "admin" || authenticatedRole === "mediator" || authenticatedRole === "support" || !isAdminPath;
+      authenticatedRole === "admin" ||
+      authenticatedRole === "mediator" ||
+      authenticatedRole === "senior_mediator" ||
+      authenticatedRole === "support" ||
+      !isAdminPath;
     router.push(roleMatchesPath && safeRequestedPath ? safeRequestedPath : defaultPath);
   };
 

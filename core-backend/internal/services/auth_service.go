@@ -48,6 +48,8 @@ type VerificationToken struct {
 type MediatorInvitation struct {
 	Email      string      `json:"email"`
 	Role       db.UserRole `json:"role,omitempty"`
+	// RulingLimit is the new mediator's ruling limit (0: the default).
+	RulingLimit float64 `json:"rulingLimit,omitempty"`
 	InvitedBy  uuid.UUID   `json:"invitedBy"`
 	ExpiresAt  time.Time   `json:"expiresAt"`
 	AcceptedAt *time.Time  `json:"acceptedAt,omitempty"`
@@ -261,8 +263,10 @@ func InvitableStaffRole(role string) (db.UserRole, error) {
 		return db.RoleMediator, nil
 	case db.RoleSupport:
 		return db.RoleSupport, nil
+	case db.RoleSeniorMediator:
+		return db.RoleSeniorMediator, nil
 	default:
-		return "", errors.New("role must be mediator or support")
+		return "", errors.New("role must be mediator, senior_mediator or support")
 	}
 }
 
@@ -281,8 +285,20 @@ func (s *AuthService) CreateMediatorInvitation(ctx context.Context, invitedBy uu
 
 // CreateStaffInvitation invites someone to join as a mediator or support agent.
 func (s *AuthService) CreateStaffInvitation(ctx context.Context, invitedBy uuid.UUID, email string, role db.UserRole) (string, time.Time, error) {
-	if role != db.RoleMediator && role != db.RoleSupport {
-		return "", time.Time{}, errors.New("role must be mediator or support")
+	return s.InviteStaff(ctx, invitedBy, email, role, 0)
+}
+
+// InviteStaff invites someone to join as staff. rulingLimit applies to
+// mediators (0: the default).
+func (s *AuthService) InviteStaff(ctx context.Context, invitedBy uuid.UUID, email string, role db.UserRole, rulingLimit float64) (string, time.Time, error) {
+	if role != db.RoleMediator && role != db.RoleSupport && role != db.RoleSeniorMediator {
+		return "", time.Time{}, errors.New("role must be mediator, senior_mediator or support")
+	}
+	if rulingLimit < 0 || rulingLimit > MaxRulingLimit {
+		return "", time.Time{}, errors.New("the ruling limit must be between 0 and 100,000,000")
+	}
+	if role != db.RoleMediator {
+		rulingLimit = 0
 	}
 	cleanEmail := strings.ToLower(strings.TrimSpace(email))
 	parsedEmail, err := mail.ParseAddress(cleanEmail)
@@ -311,10 +327,11 @@ func (s *AuthService) CreateStaffInvitation(ctx context.Context, invitedBy uuid.
 		}
 	}
 	s.MediatorInvitations[tokenHash] = &MediatorInvitation{
-		Email:     cleanEmail,
-		Role:      role,
-		InvitedBy: invitedBy,
-		ExpiresAt: expiresAt,
+		Email:       cleanEmail,
+		Role:        role,
+		RulingLimit: rulingLimit,
+		InvitedBy:   invitedBy,
+		ExpiresAt:   expiresAt,
 	}
 	return token, expiresAt, nil
 }
@@ -348,9 +365,65 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	if err != nil {
 		return nil, err
 	}
+	user.RulingLimit = invitation.RulingLimit
 	now := time.Now()
 	invitation.AcceptedAt = &now
 	return user, nil
+}
+
+// DefaultRulingLimit is the highest item price a mediator can rule on
+// without a senior mediator's approval, unless an admin sets another.
+const DefaultRulingLimit = 500000
+
+// MaxRulingLimit bounds a ruling limit an admin can set.
+const MaxRulingLimit = 100000000
+
+// RulingLimitOf is a mediator's ruling limit: theirs, or the default.
+func RulingLimitOf(u *db.User) float64 {
+	if u != nil && u.RulingLimit > 0 {
+		return u.RulingLimit
+	}
+	return DefaultRulingLimit
+}
+
+// SetRulingLimit sets a mediator's ruling limit (0: the default).
+func (s *AuthService) SetRulingLimit(_ context.Context, targetID uuid.UUID, limit float64) (*StaffMember, error) {
+	if limit < 0 || limit > MaxRulingLimit {
+		return nil, errors.New("the ruling limit must be between 0 and 100,000,000")
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	target, ok := s.UsersByID[targetID]
+	if !ok || target.Role != db.RoleMediator {
+		return nil, errors.New("only a mediator has a ruling limit")
+	}
+	target.RulingLimit = db.RoundToKobo(limit)
+	target.UpdatedAt = time.Now()
+	member := staffMember(target)
+	return &member, nil
+}
+
+// AssignableStaff is everyone a case can be assigned to: active mediators,
+// senior mediators and admins.
+func (s *AuthService) AssignableStaff(_ context.Context) []StaffMember {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	out := make([]StaffMember, 0)
+	for _, u := range s.UsersByID {
+		if u.DeletedAt == nil && !u.IsSuspended && (db.IsMediatorRole(u.Role) || u.Role == db.RoleAdmin) {
+			out = append(out, staffMember(u))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func staffMember(u *db.User) StaffMember {
+	m := StaffMember{ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role, IsActive: !u.IsSuspended, CreatedAt: u.CreatedAt}
+	if u.Role == db.RoleMediator {
+		m.RulingLimit = RulingLimitOf(u)
+	}
+	return m
 }
 
 // StaffMember is the admin-facing view of a staff account (admin, mediator or support).
@@ -361,6 +434,8 @@ type StaffMember struct {
 	Role      db.UserRole `json:"role"`
 	IsActive  bool        `json:"isActive"`
 	CreatedAt time.Time   `json:"createdAt"`
+	// RulingLimit is a mediator's ruling limit (mediators only).
+	RulingLimit float64 `json:"rulingLimit,omitempty"`
 }
 
 // PendingStaffInvitation is an unaccepted, unexpired staff invitation.
@@ -369,6 +444,8 @@ type PendingStaffInvitation struct {
 	Role      db.UserRole `json:"role"`
 	InvitedBy uuid.UUID   `json:"invitedBy"`
 	ExpiresAt time.Time   `json:"expiresAt"`
+	// RulingLimit for an invited mediator.
+	RulingLimit float64 `json:"rulingLimit,omitempty"`
 }
 
 // ListStaff returns every staff account plus pending invitations.
@@ -380,10 +457,7 @@ func (s *AuthService) ListStaff(_ context.Context) ([]StaffMember, []PendingStaf
 		if !db.IsStaffRole(u.Role) {
 			continue
 		}
-		staff = append(staff, StaffMember{
-			ID: u.ID, Name: u.Name, Email: u.Email, Role: u.Role,
-			IsActive: !u.IsSuspended, CreatedAt: u.CreatedAt,
-		})
+		staff = append(staff, staffMember(u))
 	}
 	sort.Slice(staff, func(i, j int) bool {
 		if staff[i].Role != staff[j].Role {
@@ -395,7 +469,14 @@ func (s *AuthService) ListStaff(_ context.Context) ([]StaffMember, []PendingStaf
 	pending := make([]PendingStaffInvitation, 0)
 	for _, inv := range s.MediatorInvitations {
 		if inv.AcceptedAt == nil && inv.ExpiresAt.After(now) {
-			pending = append(pending, PendingStaffInvitation{Email: inv.Email, Role: invitationRole(inv), InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt})
+			p := PendingStaffInvitation{Email: inv.Email, Role: invitationRole(inv), InvitedBy: inv.InvitedBy, ExpiresAt: inv.ExpiresAt}
+			if p.Role == db.RoleMediator {
+				p.RulingLimit = inv.RulingLimit
+				if p.RulingLimit == 0 {
+					p.RulingLimit = DefaultRulingLimit
+				}
+			}
+			pending = append(pending, p)
 		}
 	}
 	sort.Slice(pending, func(i, j int) bool { return pending[i].ExpiresAt.Before(pending[j].ExpiresAt) })
