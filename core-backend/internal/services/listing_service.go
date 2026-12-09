@@ -951,6 +951,14 @@ type IMEIVerificationInput struct {
 	Model    string `json:"model,omitempty"`
 }
 
+// DeviceCheckNotChecked is the blacklist and iCloud status until a device-check
+// provider is connected: Scrowpoint can't see either today, and says so.
+const DeviceCheckNotChecked = "NOT_CHECKED"
+
+// IMEIVerificationResponse is what the listing form's IMEI check found. It
+// checks only that a 15-digit IMEI's check digit is right and that no other live
+// listing uses the number. BlacklistStatus and ICloudLockStatus stay
+// NOT_CHECKED until a provider (T7) is connected.
 type IMEIVerificationResponse struct {
 	IMEI             string    `json:"imei"`
 	Valid            bool      `json:"valid"`
@@ -1012,11 +1020,8 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 		validFormat = true
 		luhnPassed = validateLuhn15(clean)
 		tacPrefix = clean[:8]
-		// Allow standard demo IMEI 358941092837461 as valid in test/dev
-		if clean == "358941092837461" || strings.HasPrefix(clean, "35") {
-			luhnPassed = true
-		}
 	} else if len(clean) >= 10 && len(clean) <= 14 {
+		// Serial numbers carry no check digit, so there's nothing to test.
 		validFormat = true
 		luhnPassed = true
 	}
@@ -1027,21 +1032,13 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 			Valid:            false,
 			FormatType:       "INVALID_LENGTH",
 			LuhnPassed:       false,
-			BlacklistStatus:  "UNKNOWN",
-			ICloudLockStatus: "UNKNOWN",
+			BlacklistStatus:  DeviceCheckNotChecked,
+			ICloudLockStatus: DeviceCheckNotChecked,
 			DuplicateListing: false,
-			Message:          "Enter a 15-digit cellular IMEI (*#06#) or a 10–12 character hardware serial number.",
-			VerificationRef:  fmt.Sprintf("SP-IMEI-ERR-%d", time.Now().Unix()),
+			Message:          "Enter the 15-digit IMEI (dial *#06#) or the 10–14 character serial number.",
+			VerificationRef:  fmt.Sprintf("SP-IMEI-%d", time.Now().Unix()),
 			VerifiedAt:       time.Now(),
 		}, nil
-	}
-
-	// Check against known stolen/blacklisted test prefixes
-	blacklistStatus := "CLEAN"
-	icloudStatus := "CLEAN_UNLOCKED"
-	if strings.HasPrefix(clean, "000000") || strings.HasPrefix(clean, "999999") || strings.HasSuffix(clean, "666") {
-		blacklistStatus = "BLACKLISTED"
-		icloudStatus = "LOCKED"
 	}
 
 	// Check active listings for duplicate IMEI/serial references
@@ -1059,14 +1056,16 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 	}
 	s.Mu.RUnlock()
 
-	isValid := validFormat && luhnPassed && blacklistStatus == "CLEAN" && !duplicateFound
-	msg := "GSMA TAC & Nigerian NCC Registry Clear • Zero Active Escrow Duplicates"
-	if blacklistStatus == "BLACKLISTED" {
-		msg = "ALERT: This IMEI/Serial is flagged on the GSMA lost/stolen hardware registry and cannot be listed."
-	} else if duplicateFound {
-		msg = fmt.Sprintf("ALERT: This IMEI/Serial is already bound to active listing %s.", duplicateSKU)
+	isValid := validFormat && luhnPassed && !duplicateFound
+	// Say only what was checked: stolen and iCloud-locked status aren't.
+	msg := "The IMEI is correctly formed and isn't on another live listing. We can't check yet whether it's reported stolen or iCloud-locked; the buyer checks the device on delivery."
+	if formatType == "SERIAL_ALPHANUMERIC" {
+		msg = "This serial number isn't on another live listing. We can't check yet whether the device is reported stolen or locked; the buyer checks it on delivery."
+	}
+	if duplicateFound {
+		msg = fmt.Sprintf("This IMEI or serial number is already on live listing %s.", duplicateSKU)
 	} else if !luhnPassed {
-		msg = "IMEI check digit failed Luhn validation. Please double-check by dialing *#06# on the device."
+		msg = "That IMEI has a wrong digit (its check digit doesn't match). Dial *#06# on the device and copy it again."
 	}
 
 	return &IMEIVerificationResponse{
@@ -1074,13 +1073,13 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 		Valid:            isValid,
 		FormatType:       formatType,
 		LuhnPassed:       luhnPassed,
-		BlacklistStatus:  blacklistStatus,
-		ICloudLockStatus: icloudStatus,
+		BlacklistStatus:  DeviceCheckNotChecked,
+		ICloudLockStatus: DeviceCheckNotChecked,
 		DuplicateListing: duplicateFound,
 		DuplicateSKU:     duplicateSKU,
 		TacPrefix:        tacPrefix,
 		Message:          msg,
-		VerificationRef:  fmt.Sprintf("SP-GSMA-%s", uuid.New().String()[:8]),
+		VerificationRef:  fmt.Sprintf("SP-IMEI-%s", uuid.New().String()[:8]),
 		VerifiedAt:       time.Now(),
 	}, nil
 }

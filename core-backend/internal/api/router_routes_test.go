@@ -141,7 +141,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
 		{"support thread not found", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", adminToken, http.StatusNotFound},
 		{"support reply needs text", http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", `{"text":""}`, adminToken, http.StatusBadRequest},
-		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837461"}`, "", http.StatusOK},
+		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837460"}`, "", http.StatusOK},
 		{"public bank resolution", http.MethodGet, "/api/payments/paystack/resolve-account?account_number=0123456789", "", "", http.StatusOK},
 		{"public profile", http.MethodGet, "/api/users/" + id + "/public-profile", "", "", http.StatusNotFound},
 		{"paystack webhook", http.MethodPost, "/api/payments/webhook", "{}", "", http.StatusBadRequest},

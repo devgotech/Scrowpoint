@@ -952,7 +952,7 @@ func TestHandlerValidationResponses(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusMethodNotAllowed)
 	recorder = httptest.NewRecorder()
 	listings.VerifyIMEI(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/verify-imei",
-		strings.NewReader(`{"imei":"358941092837461"}`)))
+		strings.NewReader(`{"imei":"358941092837460"}`)))
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	listings.VerifyIMEI(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/verify-imei", strings.NewReader("{")))
