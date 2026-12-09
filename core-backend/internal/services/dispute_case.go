@@ -39,6 +39,15 @@ type DisputeCase struct {
 	VerdictIssuedBy *uuid.UUID `json:"verdictIssuedBy,omitempty"`
 	// Appeal is the case's appeal, if any.
 	Appeal *db.Appeal `json:"appeal,omitempty"`
+	// Staff is escalation, a proposed ruling and its approval.
+	Staff *db.DisputeStaffState `json:"staff,omitempty"`
+	// Flags say why the case needs a senior mediator (FlagEscalated, ...).
+	Flags []string `json:"flags"`
+	// AppealNeedsSenior: an appeal of this case goes to a senior mediator.
+	AppealNeedsSenior bool `json:"appealNeedsSenior"`
+	// ViewerRulingLimit is the viewer's ruling limit; 0 means none (senior
+	// mediators and admins). A ruling above it waits for a senior.
+	ViewerRulingLimit float64 `json:"viewerRulingLimit"`
 
 	Gadget      string         `json:"gadget"`
 	EscrowState db.EscrowState `json:"escrowState"`
@@ -57,9 +66,9 @@ type DisputeCase struct {
 	Chat     []db.OrderChatMessage `json:"chat"`
 }
 
-// Case builds the DisputeCase for staff member actorID. The caller checks
-// CanStaffAccessDispute first.
-func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID) (*DisputeCase, error) {
+// Case builds the DisputeCase for staff member actorID (with role). The
+// caller checks CanStaffAccessDispute first.
+func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID, role db.UserRole) (*DisputeCase, error) {
 	dispute, err := s.GetDisputeByID(ctx, disputeID)
 	if err != nil {
 		return nil, err
@@ -82,6 +91,10 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID)
 		MediatorNotes:          dispute.MediatorNotes,
 		VerdictIssuedBy:        dispute.VerdictIssuedBy,
 		Appeal:                 s.AppealFor(disputeID),
+		Staff:                  dispute.Staff,
+		Flags:                  s.SeniorFlags(ctx, disputeID, time.Now()),
+		AppealNeedsSenior:      s.AppealNeedsSenior(ctx, disputeID),
+		ViewerRulingLimit:      s.rulingLimitFor(ctx, actorID, role),
 		Timeline:               []DisputeTimelineItem{},
 		Chat:                   []db.OrderChatMessage{},
 	}

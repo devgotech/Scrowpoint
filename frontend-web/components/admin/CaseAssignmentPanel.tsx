@@ -5,11 +5,20 @@ import { UserCog } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { adminApi, type StaffMemberDTO } from "@/lib/api";
 
+const ROLE_LABELS: Record<string, string> = {
+  admin: "admin",
+  mediator: "mediator",
+  senior_mediator: "senior mediator",
+};
+
+const naira = (amount: number) =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
+
 /**
- * Admin-only control to hand a dispute to a specific mediator (or admin).
- * Mediators can only see and rule on cases assigned to them.
+ * Admins and senior mediators hand a dispute to a mediator, senior mediator
+ * or admin. Mediators can only see and rule on cases assigned to them.
  */
-export function CaseAssignmentPanel({ caseId }: { caseId: string }) {
+export function CaseAssignmentPanel({ caseId, onAssigned }: { caseId: string; onAssigned?: () => void }) {
   const [staff, setStaff] = useState<StaffMemberDTO[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -17,7 +26,7 @@ export function CaseAssignmentPanel({ caseId }: { caseId: string }) {
 
   useEffect(() => {
     let active = true;
-    adminApi.listStaff().then((result) => {
+    adminApi.listAssignableStaff().then((result) => {
       if (!active || !result.ok || !result.data) return;
       setStaff(result.data.staff.filter((member) => member.isActive));
     });
@@ -37,6 +46,7 @@ export function CaseAssignmentPanel({ caseId }: { caseId: string }) {
         ? { tone: "ok", text: `Case assigned to ${assignee?.name ?? "the selected staff member"}.` }
         : { tone: "error", text: result.error || "Could not assign this case." }
     );
+    if (result.ok) onAssigned?.();
   };
 
   return (
@@ -62,7 +72,8 @@ export function CaseAssignmentPanel({ caseId }: { caseId: string }) {
           <option value="">Choose a mediator…</option>
           {staff.map((member) => (
             <option key={member.id} value={member.id}>
-              {member.name} ({member.role})
+              {member.name} ({ROLE_LABELS[member.role] ?? member.role}
+              {member.rulingLimit ? `, up to ${naira(member.rulingLimit)}` : ""})
             </option>
           ))}
         </select>

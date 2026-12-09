@@ -561,10 +561,11 @@ func orDefault(value, fallback string) string {
 var ErrDisputeForbidden = errors.New("forbidden: you are not permitted to act on this dispute")
 
 // canHandleLocked reports whether staff member actorID (with role) may view or
-// act on the dispute. Admins can handle any case; mediators only their own.
+// act on the dispute. Admins and senior mediators can handle any case;
+// mediators only their own.
 func canHandleLocked(d *db.Dispute, actorID uuid.UUID, role db.UserRole) bool {
 	switch role {
-	case db.RoleAdmin:
+	case db.RoleAdmin, db.RoleSeniorMediator:
 		return true
 	case db.RoleMediator:
 		return d.AssignedAdminID != nil && *d.AssignedAdminID == actorID
@@ -625,6 +626,18 @@ func (s *DisputeService) IssueMediationVerdict(
 	if s.isOrderParty(ctx, orderID, actorID) {
 		return nil, ErrDisputeForbidden
 	}
+	// An ordinary mediator can't rule on a flagged or escalated case, and a
+	// ruling above their limit waits for a senior mediator's approval.
+	propose := false
+	if role == db.RoleMediator {
+		if len(s.SeniorFlags(ctx, disputeID, time.Now())) > 0 {
+			if !s.CanStaffAccessDispute(disputeID, actorID, role) {
+				return nil, ErrDisputeForbidden
+			}
+			return nil, ErrNeedsSenior
+		}
+		propose = s.overLimit(disputeID, s.rulingLimitFor(ctx, actorID, role))
+	}
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -641,6 +654,26 @@ func (s *DisputeService) IssueMediationVerdict(
 	if dispute.AssignedAdminID == nil {
 		dispute.AssignedAdminID = &actorID
 	}
+	st := staffStateLocked(dispute)
+	if st.ProposedRuling != nil {
+		if !isSeniorRole(role) {
+			return nil, ErrRulingAwaitingApproval
+		}
+		// A senior ruling directly replaces the proposal.
+		st.ProposedRuling = nil
+	}
+	if propose {
+		st.ProposedRuling = &db.ProposedRuling{
+			Outcome: in.Outcome, RefundAmount: in.RefundAmount, RefundFee: in.RefundFee, Notes: in.Notes, By: actorID, At: now,
+		}
+		st.SentBackNote, st.SentBackAt, st.SentBackBy = "", nil, nil
+		dispute.UpdatedAt = now
+		s.appendTimelineLocked(dispute.ID, "admin", "RULING_PROPOSED",
+			fmt.Sprintf("Proposed ruling, above the mediator's limit, waiting for a senior mediator: %s. Notes: %s", rulingText(in), in.Notes))
+		return copyDisputeLocked(dispute), nil
+	}
+	st.RulingByRole = role
+	st.RulingApprovedBy, st.RulingApprovedAt = nil, nil
 	s.withdrawOfferLocked(dispute, now)
 	s.recordRulingLocked(dispute, actorID, in, now)
 	settles := now.Add(AppealWindow)
@@ -649,9 +682,7 @@ func (s *DisputeService) IssueMediationVerdict(
 		fmt.Sprintf("Ruling: %s. Notes: %s. The money moves at %s unless either side appeals.", rulingText(in), in.Notes, settles.Format(time.RFC3339)))
 	s.emitRulingEventLocked(EventDisputeRuled, dispute, partyBuyer, "")
 	s.emitRulingEventLocked(EventDisputeRuled, dispute, partySeller, "")
-	out := *dispute
-	out.Offer = copyOffer(dispute.Offer)
-	return &out, nil
+	return copyDisputeLocked(dispute), nil
 }
 
 func (s *DisputeService) GetDisputeByID(ctx context.Context, disputeID uuid.UUID) (*db.Dispute, error) {
@@ -663,9 +694,9 @@ func (s *DisputeService) GetDisputeByID(ctx context.Context, disputeID uuid.UUID
 		return nil, errors.New("dispute not found")
 	}
 
-	disputeCopy := *dispute
+	disputeCopy := copyDisputeLocked(dispute)
 	disputeCopy.Evidence = s.EvidenceByDsp[dispute.ID]
-	return &disputeCopy, nil
+	return disputeCopy, nil
 }
 
 func (s *DisputeService) ListDisputes(ctx context.Context, status string, page, limit int) ([]db.Dispute, int, error) {
@@ -696,9 +727,9 @@ func (s *DisputeService) listDisputes(status string, page, limit int, include fu
 		if !include(d) {
 			continue
 		}
-		item := *d
+		item := copyDisputeLocked(d)
 		item.Evidence = s.EvidenceByDsp[d.ID]
-		list = append(list, item)
+		list = append(list, *item)
 	}
 
 	sort.Slice(list, func(i, j int) bool {
@@ -756,16 +787,16 @@ func (s *DisputeService) UnassignOpenCases(_ context.Context, staffID uuid.UUID)
 	return count
 }
 
-// AssignDispute hands a case to a staff member (a mediator or admin). Only
-// admins call this; the assignee must be active staff and not a party to the
-// order being disputed.
+// AssignDispute hands a case to a staff member (a mediator, senior mediator
+// or admin). Admins and senior mediators call this; the assignee must be
+// active staff and not a party to the order being disputed.
 func (s *DisputeService) AssignDispute(ctx context.Context, disputeID, assigneeID uuid.UUID) (*db.Dispute, error) {
 	if s.authService != nil {
 		assignee, err := s.authService.GetUserByID(ctx, assigneeID)
 		if err != nil {
 			return nil, errors.New("assignee not found")
 		}
-		if assignee.Role != db.RoleMediator && assignee.Role != db.RoleAdmin {
+		if !db.IsMediatorRole(assignee.Role) && assignee.Role != db.RoleAdmin {
 			return nil, errors.New("cases can only be assigned to mediators or admins")
 		}
 		if assignee.IsSuspended {
@@ -781,7 +812,7 @@ func (s *DisputeService) AssignDispute(ctx context.Context, disputeID, assigneeI
 	}
 	s.Mu.RUnlock()
 	if !exists {
-		return nil, errors.New("dispute not found")
+		return nil, ErrDisputeNotFound
 	}
 	if s.isOrderParty(ctx, orderID, assigneeID) {
 		return nil, errors.New("cannot assign a case to the buyer or seller on the order")

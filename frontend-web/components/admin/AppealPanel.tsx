@@ -17,8 +17,8 @@ export interface AppealPanelProps {
   deliveryFee: number;
   fees: number;
   caseId: string;
-  /** Set when this person made the ruling: they can't decide its appeal. */
-  ownRuling: boolean;
+  /** Why this person can't decide the appeal (they made or approved the ruling, or it's for a senior). */
+  blockedReason?: string | null;
   /** New photos sent with the appeal. */
   photos?: ProofPhotoDTO[];
   onDone: () => void;
@@ -28,7 +28,7 @@ export interface AppealPanelProps {
  * An appeal of a ruling: the reason, and (while pending) uphold the ruling or
  * replace it with a new one. Either is final and moves the money at once.
  */
-export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, ownRuling, photos = [], onDone }: AppealPanelProps) {
+export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, blockedReason, photos = [], onDone }: AppealPanelProps) {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -99,13 +99,13 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, ownR
         )}
       </div>
 
-      {pending && ownRuling && (
+      {pending && blockedReason && (
         <p className="font-secondary text-xs text-ink/75 p-3 border border-ink-faint bg-paper rounded-card">
-          You made this ruling, so an admin or another mediator decides the appeal.
+          {blockedReason}
         </p>
       )}
 
-      {pending && !ownRuling && (
+      {pending && !blockedReason && (
         <>
           <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-3">
             <h3 className="font-primary text-sm font-bold text-ink">Keep the ruling</h3>

@@ -16,6 +16,7 @@ import (
 
 	"core-backend/internal/db"
 	"core-backend/internal/emails"
+	"core-backend/internal/notify"
 	"core-backend/internal/services"
 )
 
@@ -86,8 +87,10 @@ type ChangePasswordRequest struct {
 
 type CreateMediatorInvitationRequest struct {
 	Email string `json:"email"`
-	// Role is mediator (default) or support.
+	// Role is mediator (default), senior_mediator or support.
 	Role string `json:"role,omitempty"`
+	// RulingLimit is a mediator's ruling limit (0: the default).
+	RulingLimit float64 `json:"rulingLimit,omitempty"`
 }
 
 type AcceptMediatorInvitationRequest struct {
@@ -199,16 +202,44 @@ func (h *AuthHandler) CreateMediatorInvitation(w http.ResponseWriter, r *http.Re
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	token, expiresAt, err := h.authService.CreateStaffInvitation(r.Context(), adminID, req.Email, role)
+	token, expiresAt, err := h.authService.InviteStaff(r.Context(), adminID, req.Email, role, req.RulingLimit)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	inviteURL := frontendBaseURL() + "/mediator-invite?token=" + url.QueryEscape(token)
+	invite := emails.StaffInvitation{Role: string(role), URL: inviteURL, ExpiresAt: expiresAt}
+	if inviter, err := h.authService.GetUserByID(r.Context(), adminID); err == nil {
+		invite.InviterName = strings.Fields(inviter.Name + " ")[0]
+	}
+	limit := 0.0
+	if role == db.RoleMediator {
+		limit = req.RulingLimit
+		if limit <= 0 {
+			limit = services.DefaultRulingLimit
+		}
+		invite.Limit = notify.Money(limit, "NGN")
+	}
+	// The link is also returned, so the admin can send it another way if
+	// the email doesn't arrive.
+	emailed, emailError := false, ""
+	if _, err := h.deliverTemplate(r, email, invite); err != nil {
+		emailError = err.Error()
+	} else {
+		emailed = h.emailSender != nil && h.emailSender.Configured()
+		if !emailed {
+			emailError = "email isn't set up on this server"
+		}
+	}
 	JSONSuccess(w, http.StatusCreated, map[string]interface{}{
-		"token":     token,
-		"email":     strings.ToLower(strings.TrimSpace(req.Email)),
-		"role":      role,
-		"expiresAt": expiresAt,
+		"token":       token,
+		"email":       email,
+		"role":        role,
+		"rulingLimit": limit,
+		"expiresAt":   expiresAt,
+		"emailed":     emailed,
+		"emailError":  emailError,
 	})
 }
 
@@ -674,6 +705,14 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	JSONSuccess(w, http.StatusOK, response)
+}
+
+// frontendBaseURL is the website's address, for links in emails.
+func frontendBaseURL() string {
+	if base := strings.TrimRight(os.Getenv("FRONTEND_BASE_URL"), "/"); base != "" {
+		return base
+	}
+	return "http://localhost:3000"
 }
 
 // deliverEmail sends msg and records the result in the email log. In

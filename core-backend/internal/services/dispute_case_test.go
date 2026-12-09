@@ -36,7 +36,7 @@ func TestDisputeCaseShowsTheRealTrade(t *testing.T) {
 		t.Errorf("BuyerNotes = %q, want the buyer's words kept apart from the mediator's notes", dispute.BuyerNotes)
 	}
 
-	c, err := service.Case(ctx, dispute.ID, adminID)
+	c, err := service.Case(ctx, dispute.ID, adminID, db.RoleAdmin)
 	if err != nil {
 		t.Fatalf("Case: %v", err)
 	}

@@ -9,11 +9,15 @@ as someone else.
 | Role | Who | Can | Lands on |
 |---|---|---|---|
 | `admin` | Founders / operations leads (the first admin is bootstrapped) | Everything: users, identity checks, staff, payouts, reports, disputes, support | `/admin/dashboard` |
-| `mediator` | Dispute mediators | Work the dispute cases assigned to them (evidence, verdicts, appeals) | `/admin/dashboard` (mediation desk) |
+| `senior_mediator` | Experienced mediators | Everything a mediator does with no ruling limit, plus: see the whole queue, assign cases, take escalated and flagged cases, approve or send back rulings above a mediator's limit, decide appeals of senior rulings | `/admin/dashboard` (senior mediation desk) |
+| `mediator` | Dispute mediators | Work the dispute cases assigned to them (evidence, rulings, appeals) up to their ruling limit; escalate a case to a senior | `/admin/dashboard` (mediation desk) |
 | `support` | Customer support agents | Read and answer support tickets, claim and take over tickets, close and reopen them, see their own ratings | `/admin/support` (support desk) |
 
-Admins invite mediators and support agents from **Admin dashboard → Invite
-staff** (single-use link, valid 24 hours). The link opens `/mediator-invite`
+Admins invite senior mediators, mediators and support agents from **Admin
+dashboard → Invite staff**. The single-use link (valid 24 hours) is emailed to
+them (`staff_invitation`, security category) and also shown to the admin to
+copy, in case the email doesn't arrive. A mediator's invitation carries their
+**ruling limit**. The link opens `/mediator-invite`
 (the path name is historical; the token decides the role). Admins deactivate or
 reactivate staff in **Staff access**; deactivating signs the person out
 everywhere at once.
@@ -28,7 +32,8 @@ and each role grants a set of permissions
 | Permission | Covers | Granted to |
 |---|---|---|
 | `admin` | Everything under `/api/admin` not listed below | admin |
-| `disputes` | Dispute list, evidence, verdicts, appeal decisions | admin, mediator |
+| `disputes` | Dispute list, evidence, verdicts, appeal decisions, escalating, reviewing a proposed ruling | admin, senior_mediator, mediator |
+| `case_routing` | Assigning cases (`POST .../assign`), `GET /api/admin/mediators` | admin, senior_mediator |
 | `support` | `/api/admin/support/...` | admin, support |
 
 The frontend mirrors this to decide what to show (`AdminRouteGuard` keeps
@@ -44,6 +49,39 @@ support agents on the support desk), but the API is what enforces it.
    (`lib/api.ts`), the invite panel's role options, `AdminRouteGuard` and the
    sign-in landing page (`AuthForm.tsx`).
 5. Add router tests: allowed routes return 2xx/4xx-from-handler, everything else 403.
+
+## Mediator seniority
+
+Most cases are small and an ordinary mediator decides them alone. Seniors only
+get what needs them, so their queue stays short.
+
+- **Ruling limit.** Each mediator has one (item price; ₦500,000 unless the admin
+  sets another, up to ₦100,000,000), set on the invitation and changed in
+  **Staff access**. Seniors and admins have none.
+- **Over the limit, the ruling is a proposal.** It's saved on the case
+  (`staff.proposedRuling`) and nobody is told. A senior who didn't propose it
+  **approves** it (it becomes the ruling: both sides are told and the usual
+  24-hour appeal window starts) or **sends it back** with a note the mediator
+  sees, and the mediator rules again.
+- **Escalate.** A mediator can hand any undecided case, or one under appeal, to
+  a senior with a reason (too complex, suspected fraud, police or a lawyer
+  involved, other). They give the case up; it goes back to the queue.
+- **Automatic flags** put a case with seniors: `counterfeit` (the buyer reported
+  a fake, locked or blacklisted device), `imei_mismatch` (the returned device's
+  IMEI isn't the one the seller packed), `repeat_party` (the buyer or seller has
+  3 or more disputes in 90 days), `overdue` (an appeal past its decide-by time,
+  or a case still with a mediator 7 days after it opened), and `escalated`.
+  A mediator can read a flagged case but can't rule on it.
+- **Appeals.** Whoever made or approved a ruling never decides its appeal (only
+  an admin can override that), and on appeal the case is unassigned from them.
+  A small mediator ruling is appealed to another mediator. An appeal of a ruling
+  a senior or admin made or approved, or of an escalated or flagged case, goes
+  to a senior.
+- **The queue** marks cases that need a senior (`needsSenior`, `flags`), and a
+  proposed ruling shows as "Ruling waiting for a senior's approval".
+
+Staff-only case details live in `Dispute.Staff` and are removed from what the
+buyer and seller get. Code: `core-backend/internal/services/dispute_seniority.go`.
 
 ## Accountability
 

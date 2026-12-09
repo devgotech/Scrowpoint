@@ -821,7 +821,7 @@ func (s *OrderService) chatRoleOf(orderIDKey string, userID uuid.UUID, accountRo
 			return "seller"
 		}
 	}
-	if accountRole == db.RoleAdmin || accountRole == db.RoleMediator {
+	if accountRole == db.RoleAdmin || db.IsMediatorRole(accountRole) {
 		return "admin"
 	}
 	return "buyer"
@@ -885,7 +885,7 @@ func (s *OrderService) checkOrderChatAccess(ctx context.Context, orderIDKey stri
 	}
 	if s.authService != nil {
 		if u, err := s.authService.GetUserByID(ctx, userID); err == nil && u != nil &&
-			(u.Role == db.RoleAdmin || u.Role == db.RoleMediator) {
+			(u.Role == db.RoleAdmin || db.IsMediatorRole(u.Role)) {
 			return nil
 		}
 	}

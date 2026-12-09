@@ -42,7 +42,7 @@ export default function AdminDashboardPage({
   onNavigateHome,
 }: AdminDashboardPageProps) {
   const router = useRouter();
-  const { isAdmin, isMediator } = useAuth();
+  const { isAdmin, isMediator, isSeniorMediator } = useAuth();
   const [kycActionNotice, setKycActionNotice] = useState<string | null>(null);
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
@@ -73,6 +73,8 @@ export default function AdminDashboardPage({
       amountHeld: d.summary?.amountHeld ?? 0,
       stage: d.summary?.stage || d.status,
       waitingOn: d.summary?.waitingOn,
+      flags: d.summary?.flags,
+      needsSenior: d.summary?.needsSenior,
       dueAt: d.summary?.dueAt,
       openedAt: d.createdAt || new Date(0).toISOString(),
       assigneeName: d.summary?.assigneeName,
@@ -213,13 +215,17 @@ export default function AdminDashboardPage({
                 </span>
               </div>
               <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                {isMediator
+                {isSeniorMediator
+                  ? "SENIOR MEDIATION DESK"
+                  : isMediator
                   ? "MEDIATION DESK"
                   : "SENIOR MEDIATION & COMPLIANCE DESK"}
                 <span className="text-accent-orange">.</span>
               </h1>
               <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                {isMediator
+                {isSeniorMediator
+                  ? "The whole dispute queue: assign cases, take escalated and flagged ones, approve big rulings and decide appeals."
+                  : isMediator
                   ? "Review evidence and resolve assigned customer disputes."
                   : "Execute binding arbitration, review disputes, and clear manual SmileID identity verifications."}
               </p>
