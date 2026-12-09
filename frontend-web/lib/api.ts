@@ -648,6 +648,8 @@ export interface BackendOrderDTO {
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
+  /** Paid to the seller when escrow ended. */
+  sellerPayoutAmount?: number;
   /** Rewards fixed when the order was made: platformFee is after them. */
   feeBeforeDiscount?: number;
   feeDiscount?: number;
