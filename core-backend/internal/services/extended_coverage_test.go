@@ -160,7 +160,7 @@ func TestExtendedListingServiceFlows(t *testing.T) {
 		t.Fatalf("ReorderDraftMedia: %v", err)
 	}
 
-	for _, imei := range []string{"358941092837461", "ABC123456789"} {
+	for _, imei := range []string{"358941092837460", "ABC123456789"} {
 		result, err := fixture.listings.VerifyIMEI(ctx, IMEIVerificationInput{IMEI: imei})
 		if err != nil || !result.Valid {
 			t.Errorf("VerifyIMEI(%q) = %+v, error %v", imei, result, err)
