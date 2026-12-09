@@ -49,6 +49,16 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventPayoutAccountHeld, services.EventPayoutAccountApproved, services.EventPayoutAccountRejected:
 		payoutAccountNotices(ev, add)
 		return out
+	case services.EventReportReviewed:
+		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
+		return out
+	case services.EventListingTakenDown:
+		item := ev.Item
+		if item == "" {
+			item = "One of your listings"
+		}
+		add(ev.UserID, "We took down a listing", withReason(item+" was removed from the marketplace after a report.", ev.Reason), "/seller/listings")
+		return out
 	}
 
 	order := ev.Order

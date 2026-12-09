@@ -46,6 +46,7 @@ export interface GadgetListingData {
   imeiLast4?: string;
   /** The IMEI passed its check-digit test (not a blacklist check). */
   imeiVerified?: boolean;
+  sellerId?: string;
   sellerName?: string;
   sellerVerified?: boolean;
   videoUrl?: string;

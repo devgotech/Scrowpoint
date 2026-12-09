@@ -614,8 +614,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
 					rt.adminHandler.ListReports(w, r)
-				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && parts[4] == "dismiss":
-					rt.adminHandler.DismissReport(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && (parts[4] == "resolve" || parts[4] == "dismiss") && r.Method == http.MethodPost:
+					rt.adminHandler.ResolveReport(w, r, userID, parts[3], parts[4] == "dismiss")
 				case path == "/api/admin/users" && r.Method == http.MethodGet:
 					rt.adminHandler.ListUsers(w, r)
 				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "users" && r.Method == http.MethodGet:

@@ -2115,14 +2115,47 @@ paths:
     post:
       tags:
       - Admin
-      summary: Create user report (authenticated)
+      summary: Report a listing or an account to the Scrowpoint team
+      description: A listing report is also filed against the listing's seller.
+        You can't report yourself, your own listing or a staff account; one open
+        report per thing you report; at most 10 reports a day.
       operationId: createReport
       security:
       - BearerAuth: []
       - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId, category, reason]
+              properties:
+                targetType:
+                  type: string
+                  enum: [listing, user]
+                targetId:
+                  type: string
+                  format: uuid
+                category:
+                  type: string
+                  enum: [stolen, counterfeit, misleading, off_platform, abusive, other]
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 1000
+                  description: What happened, in the reporter's words (cut to 1000 characters)
       responses:
         '201':
-          description: Report created
+          description: Report created (open)
+        '400':
+          description: Missing category, details under 10 characters, reporting yourself or a staff account
+        '404':
+          description: The listing or account doesn't exist
+        '409':
+          description: You already have an open report on this
+        '429':
+          description: More than 10 reports in 24 hours
   /api/admin/summary:
     get:
       tags:
@@ -2196,14 +2229,38 @@ paths:
     get:
       tags:
       - Admin
-      summary: List moderation reports
+      summary: User reports for the admin queue (open ones oldest first, others newest first)
       operationId: adminListReports
       security:
       - BearerAuth: []
       - CookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [open, reviewed, dismissed]
+        description: Leave out for every report
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
       responses:
         '200':
-          description: Reports
+          description: '`data` has items, total, page, limit and counts {open, reviewed, dismissed}.
+            Each item is the report with reporterName, reporterEmail, targetName (listing brand
+            and model, or account name), targetUserId/Name/Email/Suspended, listingStatus,
+            listingTakenDown, listingPrice, openReportsOnUser and reviewedByName.'
+        '400':
+          description: Unknown status
   /api/admin/kyc/{verificationId}/review:
     post:
       tags:
@@ -3375,11 +3432,57 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/reports/{reportId}/resolve:
+    post:
+      tags:
+      - Admin
+      summary: Act on a user report
+      description: '`dismiss` and `resolve` close this report. `remove_listing` takes the
+        listing down for good (the seller can''t relist it; not while a buyer has an open
+        order) and closes every open report on it. `suspend_user` suspends the reported
+        account (or the listing''s seller) and closes every open report about them. Notes
+        are kept with the report; for a take-down or suspension they''re emailed to the
+        seller as the reason. Each reporter is told their report was reviewed, never what
+        was done.'
+      operationId: resolveReport
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, notes]
+              properties:
+                action:
+                  type: string
+                  enum: [dismiss, resolve, remove_listing, suspend_user]
+                notes:
+                  type: string
+                  minLength: 10
+      responses:
+        '200':
+          description: '`data` is {report, alsoResolved}: the decided report and how many other open reports closed with it'
+        '400':
+          description: Notes under 10 characters, or an action that doesn't fit the report
+        '404':
+          description: No such report
+        '409':
+          description: Already handled, or the listing is in an open order or sold
   /api/admin/reports/{reportId}/dismiss:
     post:
       tags:
       - Admin
-      summary: Dismiss a moderation report
+      summary: Dismiss a user report (same as resolve with action dismiss)
       operationId: dismissReport
       security:
       - BearerAuth: []
@@ -3397,9 +3500,11 @@ paths:
           application/json:
             schema:
               type: object
+              required: [notes]
               properties:
                 notes:
                   type: string
+                  minLength: 10
       responses:
         '200':
           description: OK

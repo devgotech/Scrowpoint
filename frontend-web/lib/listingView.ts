@@ -51,6 +51,7 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
     color: listing.color || undefined,
     imeiLast4: listing.imeiLast4 || undefined,
     imeiVerified: Boolean(listing.imeiVerified),
+    sellerId: listing.seller?.id || listing.sellerId,
     sellerName: listing.seller?.displayName,
     sellerVerified: Boolean(listing.seller?.verified),
     description: listing.description?.trim() ?? "",

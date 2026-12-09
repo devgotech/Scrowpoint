@@ -223,7 +223,7 @@ func (s *ModerationService) GetUserForAdmin(_ context.Context, userID uuid.UUID)
 	}
 	openReports := 0
 	for _, r := range s.reportsByID {
-		if r.Status == db.ReportStatusOpen && r.TargetType == db.ReportTargetUser && r.TargetID == userID {
+		if r.Status == db.ReportStatusOpen && r.TargetUserID == userID {
 			openReports++
 		}
 	}
