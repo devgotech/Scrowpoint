@@ -50,6 +50,12 @@ const (
 	// wrote, which the user is emailed.
 	EventAccountSuspended  EventKind = "account_suspended"
 	EventAccountReinstated EventKind = "account_reinstated"
+
+	// Reports. EventReportReviewed tells the reporter (UserID) an admin has
+	// looked at their report; it never says what was done. EventListingTakenDown
+	// tells the seller (UserID) which listing (Item) came down and why (Reason).
+	EventReportReviewed   EventKind = "report_reviewed"
+	EventListingTakenDown EventKind = "listing_taken_down"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -74,6 +80,8 @@ type Event struct {
 	// details already hidden.
 	SenderName string
 	Text       string
+	// EventListingTakenDown: the listing's brand and model.
+	Item string
 }
 
 // IsIdentity reports whether ev is about an identity check.

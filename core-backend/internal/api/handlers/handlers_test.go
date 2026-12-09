@@ -1085,7 +1085,7 @@ func TestHandlerValidationResponses(t *testing.T) {
 	admin.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/appeals/not-a-uuid/decision", strings.NewReader("{}")), userID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.DismissReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID)
+	admin.ResolveReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID, "not-a-uuid", true)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	admin.SuspendUser(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/users/not-a-uuid/suspend", nil), userID, "not-a-uuid")
@@ -1350,7 +1350,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	adminHandler := NewAdminHandler(disputes, moderation, &MediaHandler{})
 	recorder = httptest.NewRecorder()
 	adminHandler.CreateReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports",
-		strings.NewReader(`{"targetType":"user","targetId":"`+seller.ID.String()+`","reason":"suspicious listing"}`)), buyer.ID)
+		strings.NewReader(`{"targetType":"user","targetId":"`+seller.ID.String()+`","category":"stolen","reason":"suspicious listing"}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	var reportResponse struct {
 		Data db.Report `json:"data"`
@@ -1365,8 +1365,8 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	adminHandler.ListReports(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/reports", nil))
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	adminHandler.DismissReport(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/reports/"+reportResponse.Data.ID.String()+"/dismiss", strings.NewReader(`{"notes":"reviewed"}`)), adminUser.ID)
+	adminHandler.ResolveReport(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/admin/reports/"+reportResponse.Data.ID.String()+"/dismiss", strings.NewReader(`{"notes":"Nothing wrong found"}`)), adminUser.ID, reportResponse.Data.ID.String(), true)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.SuspendUser(recorder, httptest.NewRequest(http.MethodPost,

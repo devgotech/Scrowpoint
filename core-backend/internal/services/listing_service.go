@@ -775,6 +775,9 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	if err != nil {
 		return nil, err
 	}
+	if listing.TakenDownAt != nil {
+		return nil, ErrListingTakenDown
+	}
 	switch listing.Status {
 	case db.ListingSold:
 		return nil, ErrListingSold
@@ -795,6 +798,35 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	listing.UpdatedAt = time.Now()
 	listingCopy := *listing
 	listingCopy.Media = s.getMediaListLocked(listing.ID)
+	return &listingCopy, nil
+}
+
+// ErrListingTakenDown: an admin took the listing down after a report.
+var ErrListingTakenDown = errors.New("our team took this listing down after a report, so it can't go back on sale; reply to the email we sent if you think that's wrong")
+
+// TakeDownListing is an admin taking a listing off the marketplace after a
+// report. The seller can't relist it. A listing with an open order can't be
+// taken down: that order is settled through the dispute desk first.
+func (s *ListingService) TakeDownListing(_ context.Context, listingID uuid.UUID, reason string) (*db.Listing, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	listing, ok := s.ListingsByID[listingID]
+	if !ok || listing.DeletedAt != nil {
+		return nil, errors.New("listing not found")
+	}
+	switch listing.Status {
+	case db.ListingLocked:
+		return nil, ErrListingInEscrow
+	case db.ListingSold:
+		return nil, ErrListingSold
+	}
+	now := time.Now()
+	listing.Status = db.ListingRemoved
+	listing.TakenDownAt = &now
+	listing.TakeDownReason = reason
+	listing.UpdatedAt = now
+	listingCopy := *listing
 	return &listingCopy, nil
 }
 

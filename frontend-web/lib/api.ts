@@ -1328,6 +1328,63 @@ export interface AdminUserDetailDTO extends AdminUserSummaryDTO {
   history: AccountActionDTO[];
 }
 
+export type ReportCategory = "stolen" | "counterfeit" | "misleading" | "off_platform" | "abusive" | "other";
+export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved";
+export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve";
+
+/** What the reporter picks, in their words. */
+export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: string }[] = [
+  { value: "stolen", label: "Might be stolen", hint: "Blacklisted IMEI, locked to someone else, or no proof of ownership" },
+  { value: "counterfeit", label: "Fake or not original", hint: "A copy, or refurbished sold as new" },
+  { value: "misleading", label: "Doesn't match the description", hint: "Photos, specs or condition aren't true" },
+  { value: "off_platform", label: "Asked to pay outside Scrowpoint", hint: "Bank transfer, cash or chat off the app" },
+  { value: "abusive", label: "Abusive or threatening", hint: "Harassment, threats or hate" },
+  { value: "other", label: "Something else", hint: "" },
+];
+
+/** A user report as an admin sees it in the queue. */
+export interface AdminReportDTO {
+  id: string;
+  reportedBy: string;
+  targetType: "listing" | "user";
+  targetId: string;
+  targetUserId?: string;
+  category?: ReportCategory;
+  reason: string;
+  status: "open" | "reviewed" | "dismissed";
+  outcome?: ReportOutcome;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  resolutionNotes?: string;
+  createdAt: string;
+  reporterName: string;
+  reporterEmail: string;
+  targetName: string;
+  targetUserName: string;
+  targetUserEmail: string;
+  targetUserSuspended: boolean;
+  listingStatus?: string;
+  listingTakenDown?: boolean;
+  listingPrice?: number;
+  openReportsOnUser: number;
+  reviewedByName?: string;
+}
+
+export interface ReportCountsDTO {
+  open: number;
+  reviewed: number;
+  dismissed: number;
+}
+
+/** Signed in: report a listing or an account to the Scrowpoint team. */
+export const reportsApi = {
+  create: (input: { targetType: "listing" | "user"; targetId: string; category: ReportCategory; reason: string }) =>
+    apiFetch<{ id: string; status: string }>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+};
+
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
 
@@ -1489,6 +1546,29 @@ export const adminApi = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+
+  /** Admin only: user reports. Open ones come oldest first. */
+  listReports: (params: { status?: "open" | "reviewed" | "dismissed"; page?: number; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return apiFetch<{ items: AdminReportDTO[]; total: number; page: number; limit: number; counts: ReportCountsDTO }>(
+      `/api/admin/reports${query ? `?${query}` : ""}`
+    );
+  },
+
+  /**
+   * Admin only: act on a report. Notes (10+ characters) are kept with it; for a
+   * take-down or suspension they're emailed to the seller as the reason. The
+   * reporter is told it was reviewed, never what was done.
+   */
+  resolveReport: (reportId: string, action: ReportAction, notes: string) =>
+    apiFetch<{ report: AdminReportDTO; alsoResolved: number }>(
+      `/api/admin/reports/${encodeURIComponent(reportId)}/resolve`,
+      { method: "POST", body: JSON.stringify({ action, notes }) }
+    ),
 };
 
 

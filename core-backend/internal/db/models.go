@@ -209,8 +209,30 @@ type ReportStatus string
 
 const (
 	ReportStatusOpen      ReportStatus = "open"
-	ReportStatusReviewed  ReportStatus = "reviewed"
+	ReportStatusReviewed  ReportStatus = "reviewed" // an admin acted on it
 	ReportStatusDismissed ReportStatus = "dismissed"
+)
+
+// ReportCategory is what a report is about.
+type ReportCategory string
+
+const (
+	ReportStolen      ReportCategory = "stolen"       // the device may be stolen
+	ReportCounterfeit ReportCategory = "counterfeit"  // fake or refurbished sold as original
+	ReportMisleading  ReportCategory = "misleading"   // photos or details don't match the device
+	ReportOffPlatform ReportCategory = "off_platform" // asked to pay or talk outside Scrowpoint
+	ReportAbusive     ReportCategory = "abusive"      // threats, harassment or hate
+	ReportOther       ReportCategory = "other"
+)
+
+// ReportOutcome is what an admin did about a report.
+type ReportOutcome string
+
+const (
+	ReportOutcomeDismissed      ReportOutcome = "dismissed"       // nothing wrong found
+	ReportOutcomeListingRemoved ReportOutcome = "listing_removed" // the listing was taken down
+	ReportOutcomeUserSuspended  ReportOutcome = "user_suspended"  // the account was suspended
+	ReportOutcomeResolved       ReportOutcome = "resolved"        // handled another way, e.g. the seller fixed the listing
 )
 
 type PayoutStatus string
@@ -392,9 +414,13 @@ type Listing struct {
 	DeliveryFeeOtherState float64             `json:"deliveryFeeOtherState,omitempty" db:"-"`
 	Media                 []ListingMedia      `json:"media,omitempty" db:"-"`
 	Seller                *PublicSeller       `json:"seller,omitempty" db:"-"`
-	CreatedAt             time.Time           `json:"createdAt" db:"created_at"`
-	UpdatedAt             time.Time           `json:"updatedAt" db:"updated_at"`
-	DeletedAt             *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+	// TakenDownAt is set when an admin takes the listing down after a
+	// report; the seller sees TakeDownReason and can't relist it.
+	TakenDownAt    *time.Time `json:"takenDownAt,omitempty" db:"taken_down_at"`
+	TakeDownReason string     `json:"takeDownReason,omitempty" db:"take_down_reason"`
+	CreatedAt      time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt      time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt      *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // Methods returns the delivery methods the listing accepts.
@@ -728,17 +754,23 @@ type Notification struct {
 }
 
 type Report struct {
-	ID              uuid.UUID        `json:"id" db:"id"`
-	ReportedBy      uuid.UUID        `json:"reportedBy" db:"reported_by"`
-	TargetType      ReportTargetType `json:"targetType" db:"target_type"`
-	TargetID        uuid.UUID        `json:"targetId" db:"target_id"`
-	Reason          string           `json:"reason" db:"reason"`
-	Status          ReportStatus     `json:"status" db:"status"`
-	ReviewedBy      *uuid.UUID       `json:"reviewedBy,omitempty" db:"reviewed_by"`
-	ResolutionNotes string           `json:"resolutionNotes,omitempty" db:"resolution_notes"`
-	CreatedAt       time.Time        `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time        `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time       `json:"deletedAt,omitempty" db:"deleted_at"`
+	ID         uuid.UUID        `json:"id" db:"id"`
+	ReportedBy uuid.UUID        `json:"reportedBy" db:"reported_by"`
+	TargetType ReportTargetType `json:"targetType" db:"target_type"`
+	TargetID   uuid.UUID        `json:"targetId" db:"target_id"`
+	// TargetUserID is the reported account: the user, or a listing's seller.
+	TargetUserID uuid.UUID      `json:"targetUserId,omitempty" db:"target_user_id"`
+	Category     ReportCategory `json:"category,omitempty" db:"category"`
+	// Reason is what the reporter wrote.
+	Reason          string        `json:"reason" db:"reason"`
+	Status          ReportStatus  `json:"status" db:"status"`
+	Outcome         ReportOutcome `json:"outcome,omitempty" db:"outcome"`
+	ReviewedBy      *uuid.UUID    `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	ReviewedAt      *time.Time    `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	ResolutionNotes string        `json:"resolutionNotes,omitempty" db:"resolution_notes"`
+	CreatedAt       time.Time     `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time     `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time    `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Payout struct {

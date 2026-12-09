@@ -415,6 +415,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		return err
 	}
 	if reports != nil {
+		// Reports saved before T6 have no TargetUserID; an account report's
+		// target is the account itself.
+		for _, r := range reports {
+			if r.TargetUserID == uuid.Nil && r.TargetType == db.ReportTargetUser {
+				r.TargetUserID = r.TargetID
+			}
+		}
 		s.Moderation.reportsByID = reports
 	}
 	var accountActions map[uuid.UUID][]*db.AccountAction

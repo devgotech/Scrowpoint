@@ -24,6 +24,8 @@ func Samples() []Email {
 		PasswordChanged{At: at},
 		AccountSuspended{UserName: "Tunde Bakare", Reason: "Three buyers reported phones that didn't match the listing photos."},
 		AccountReinstated{UserName: "Tunde Bakare"},
+		ReportReviewed{UserName: "Ada Obi"},
+		ListingTakenDown{UserName: "Tunde Bakare", Item: "Apple iPhone 14 Pro", Reason: "The IMEI is on a stolen-phone list."},
 
 		OrderPlaced{BuyerName: "Ada Obi", Order: order},
 		OrderFundsHeld{BuyerName: "Ada Obi", Order: order},

@@ -230,6 +230,14 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventAccountReinstated:
 		add(ev.UserID, func(name string) emails.Email { return emails.AccountReinstated{UserName: name} })
 		return out
+	case services.EventReportReviewed:
+		add(ev.UserID, func(name string) emails.Email { return emails.ReportReviewed{UserName: name} })
+		return out
+	case services.EventListingTakenDown:
+		add(ev.UserID, func(name string) emails.Email {
+			return emails.ListingTakenDown{UserName: name, Item: ev.Item, Reason: ev.Reason}
+		})
+		return out
 	}
 
 	account := ev.Account

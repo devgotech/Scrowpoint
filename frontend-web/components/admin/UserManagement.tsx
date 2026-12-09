@@ -47,7 +47,10 @@ function StatusBadges({ user }: { user: AdminUserSummaryDTO }) {
  * with a reason the user is emailed. Staff accounts live in the staff panel.
  */
 export function UserManagement() {
-  const [query, setQuery] = useState("");
+  // /admin/users?q=<account ID> (from the reports queue) opens that account.
+  const [query, setQuery] = useState(() =>
+    typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") ?? ""
+  );
   const [status, setStatus] = useState<StatusFilter>("");
   const [role, setRole] = useState<RoleFilter>("");
   const [users, setUsers] = useState<AdminUserSummaryDTO[]>([]);
@@ -120,6 +123,14 @@ export function UserManagement() {
     }
     setSelected(result.data);
   };
+
+  useEffect(() => {
+    const linked = new URLSearchParams(window.location.search).get("q") ?? "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linked)) return;
+    const timer = window.setTimeout(() => void openUser(linked), 0);
+    return () => window.clearTimeout(timer);
+    // Only the link the page was opened with.
+  }, []);
 
   const act = async () => {
     if (!selected) return;
