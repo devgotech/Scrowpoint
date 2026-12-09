@@ -18,7 +18,7 @@ import (
 var (
 	ErrReportCategory      = errors.New("choose what's wrong")
 	ErrReportDetails       = errors.New("tell us what happened in at least 10 characters")
-	ErrReportTargetMissing = errors.New("that listing or account doesn't exist")
+	ErrReportTargetMissing = errors.New("that listing, account or review doesn't exist")
 	ErrReportSelf          = errors.New("you can't report yourself or your own listing")
 	ErrReportStaff         = errors.New("staff accounts can't be reported here; contact support instead")
 	ErrReportDuplicate     = errors.New("you've already reported this and our team hasn't finished looking at it")
@@ -72,8 +72,18 @@ func (s *ModerationService) CreateReport(ctx context.Context, reporterID uuid.UU
 		targetUserID = listing.SellerID
 	case db.ReportTargetUser:
 		targetUserID = in.TargetID
+	case db.ReportTargetReview:
+		// Filed against the buyer who wrote it.
+		if s.orderService == nil {
+			return nil, ErrReportTargetMissing
+		}
+		review, ok := s.orderService.reviewByID(in.TargetID)
+		if !ok {
+			return nil, ErrReportTargetMissing
+		}
+		targetUserID = review.BuyerID
 	default:
-		return nil, errors.New("targetType must be listing or user")
+		return nil, errors.New("targetType must be listing, user or review")
 	}
 	if targetUserID == reporterID {
 		return nil, ErrReportSelf
@@ -150,6 +160,10 @@ type AdminReportView struct {
 	ListingStatus    db.ListingStatus `json:"listingStatus,omitempty"`
 	ListingTakenDown bool             `json:"listingTakenDown,omitempty"`
 	ListingPrice     float64          `json:"listingPrice,omitempty"`
+	// Review is a reported review as it was written (comment and reply
+	// included, even once hidden), and ReviewSellerName who it is about.
+	Review           *db.Review `json:"review,omitempty"`
+	ReviewSellerName string     `json:"reviewSellerName,omitempty"`
 	// OpenReportsOnUser counts every open report about the same account.
 	OpenReportsOnUser int    `json:"openReportsOnUser"`
 	ReviewedByName    string `json:"reviewedByName,omitempty"`
@@ -211,6 +225,11 @@ func (s *ModerationService) ListReportsForAdmin(_ context.Context, status string
 				listings[r.TargetID] = l
 			}
 		}
+		if r.TargetType == db.ReportTargetReview && s.orderService != nil {
+			if review, ok := s.orderService.reviewByID(r.TargetID); ok {
+				views[i].Review = &review
+			}
+		}
 	}
 
 	s.authService.Mu.RLock()
@@ -228,7 +247,12 @@ func (s *ModerationService) ListReportsForAdmin(_ context.Context, status string
 				v.ReviewedByName = u.Name
 			}
 		}
-		if l, ok := listings[v.TargetID]; ok {
+		if v.Review != nil {
+			if u, ok := s.authService.UsersByID[v.Review.SellerID]; ok {
+				v.ReviewSellerName = u.Name
+			}
+			v.TargetName = "Review by " + v.TargetUserName
+		} else if l, ok := listings[v.TargetID]; ok {
 			v.TargetName = strings.TrimSpace(l.Brand + " " + l.Model)
 			v.ListingStatus, v.ListingTakenDown, v.ListingPrice = l.Status, l.TakenDownAt != nil, l.Price
 		} else {
@@ -260,6 +284,7 @@ const (
 	ReportActionRemoveListing ReportAction = "remove_listing" // take the listing down (listing reports)
 	ReportActionSuspendUser   ReportAction = "suspend_user"   // suspend the reported account
 	ReportActionResolve       ReportAction = "resolve"        // handled another way
+	ReportActionHideReview    ReportAction = "hide_review"    // hide a review's words (review reports)
 )
 
 // ResolveReportInput is an admin's decision. Notes explain it; for a
@@ -320,6 +345,17 @@ func (s *ModerationService) ResolveReport(ctx context.Context, adminID, reportID
 		}
 		s.events.emit(Event{Kind: EventListingTakenDown, UserID: listing.SellerID, Reason: notes,
 			Item: strings.TrimSpace(listing.Brand + " " + listing.Model)})
+	case ReportActionHideReview:
+		if report.TargetType != db.ReportTargetReview || s.orderService == nil {
+			return nil, ErrReportAction
+		}
+		if _, err := s.orderService.HideReview(report.TargetID, adminID, notes); err != nil {
+			return nil, err
+		}
+		outcome = db.ReportOutcomeReviewHidden
+		sameTarget = func(o *db.Report) bool {
+			return o.TargetType == db.ReportTargetReview && o.TargetID == report.TargetID
+		}
 	case ReportActionSuspendUser:
 		if _, err := s.SuspendUserForAdmin(ctx, report.TargetUserID, adminID, notes); err != nil && !errors.Is(err, ErrAccountAlready) {
 			return nil, err

@@ -34,7 +34,10 @@ const OUTCOME_LABELS: Record<string, string> = {
   listing_removed: "Listing taken down",
   user_suspended: "Account suspended",
   resolved: "Resolved",
+  review_hidden: "Review hidden",
 };
+
+const TARGET_LABELS: Record<string, string> = { listing: "Listing", user: "Account", review: "Review" };
 
 /** What each action does, shown before the admin confirms. */
 const ACTIONS: Record<ReportAction, { label: string; confirm: (r: AdminReportDTO) => string }> = {
@@ -50,6 +53,11 @@ const ACTIONS: Record<ReportAction, { label: string; confirm: (r: AdminReportDTO
     label: "Take down listing",
     confirm: (r) =>
       `Take down "${r.targetName}"? It leaves the marketplace for good and ${r.targetUserName || "the seller"} is emailed your notes as the reason. Every open report on this listing closes.`,
+  },
+  hide_review: {
+    label: "Hide review",
+    confirm: (r) =>
+      `Hide the comment on ${r.targetUserName || "the buyer"}'s review (and the seller's answer)? Its stars still count towards the seller's rating. Every open report on this review closes.`,
   },
   suspend_user: {
     label: "Suspend account",
@@ -232,7 +240,7 @@ export function ReportsQueue() {
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span className={cn(badge, "bg-surface-muted text-ink/70")}>
-                      {r.targetType === "listing" ? "Listing" : "Account"}
+                      {TARGET_LABELS[r.targetType] ?? "Report"}
                     </span>
                     <span className={cn(badge, "bg-state-error/10 text-state-error-strong")}>
                       {CATEGORY_LABELS[r.category ?? ""] ?? "Report"}
@@ -278,7 +286,7 @@ export function ReportsQueue() {
           <>
             <div className="space-y-1">
               <span className="label block">
-                {selected.targetType === "listing" ? "Reported listing" : "Reported account"}
+                {`Reported ${(TARGET_LABELS[selected.targetType] ?? "account").toLowerCase()}`}
               </span>
               <h2 className="font-primary text-lg font-bold tracking-[-0.02em] text-ink break-words">
                 {selected.targetName || "Unknown"}
@@ -309,7 +317,7 @@ export function ReportsQueue() {
               <Detail label="Reported" value={formatDate(selected.createdAt)} />
               <Detail label="From" value={`${selected.reporterName || "Unknown"}${selected.reporterEmail ? ` (${selected.reporterEmail})` : ""}`} />
               <Detail
-                label={selected.targetType === "listing" ? "Seller" : "Account"}
+                label={selected.targetType === "listing" ? "Seller" : selected.targetType === "review" ? "Written by" : "Account"}
                 value={`${selected.targetUserName || "Unknown"}${selected.targetUserEmail ? ` (${selected.targetUserEmail})` : ""}`}
               />
               {selected.targetType === "listing" && (
@@ -325,6 +333,32 @@ export function ReportsQueue() {
               <Detail label="Account" value={selected.targetUserSuspended ? "Suspended" : "Active"} />
               <Detail label="Open reports on account" value={String(selected.openReportsOnUser)} />
             </dl>
+
+            {selected.review && (
+              <div className="space-y-1.5">
+                <h3 className="label block">
+                  The review{selected.reviewSellerName ? ` of ${selected.reviewSellerName}` : ""}
+                </h3>
+                <div className="border-l-2 border-ink/15 pl-3 space-y-1.5 text-sm text-ink">
+                  <p className="font-mono text-xs">
+                    {"★".repeat(selected.review.rating)}
+                    {"☆".repeat(5 - selected.review.rating)} · {formatDate(selected.review.createdAt)}
+                    {selected.review.item ? ` · ${selected.review.item}` : ""}
+                  </p>
+                  <p className="whitespace-pre-wrap break-words">{selected.review.comment || <em className="text-ink/55">No comment</em>}</p>
+                  {selected.review.reply && (
+                    <p className="text-xs text-ink/75 whitespace-pre-wrap break-words">
+                      <span className="font-bold">Seller&apos;s answer:</span> {selected.review.reply}
+                    </p>
+                  )}
+                  {selected.review.hiddenAt && (
+                    <p className="text-xs text-state-warning-strong">
+                      Hidden {formatDate(selected.review.hiddenAt)}: {selected.review.hiddenReason}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div>
               <h3 className="label block mb-1.5">What they said</h3>
@@ -345,9 +379,9 @@ export function ReportsQueue() {
               <div className="border-t border-ink-faint pt-4 space-y-3">
                 <h3 className="font-primary text-sm font-bold text-ink">Decide</h3>
                 <p className="text-xs text-ink/65">
-                  Your notes are kept with the report. If you take the listing down or suspend the account, the seller
-                  is emailed them as the reason, so write them for the seller to read. The reporter only hears that
-                  their report was reviewed.
+                  Your notes are kept with the report. If you take the listing down or suspend the account, its owner is
+                  emailed them as the reason, so write them for that person to read. Hiding a review emails nobody. The
+                  reporter only hears that their report was reviewed.
                 </p>
                 {selected.listingStatus === "locked" && (
                   <p className="flex gap-2 text-xs text-state-warning-strong">
@@ -368,6 +402,17 @@ export function ReportsQueue() {
                 />
                 {!notesOk && <p className="text-meta text-ink/55">At least {MIN_NOTES} characters</p>}
                 <div className="flex flex-wrap gap-2">
+                  {selected.targetType === "review" && selected.review && !selected.review.hiddenAt && (
+                    <button
+                      type="button"
+                      disabled={busy || !notesOk}
+                      onClick={() => void act("hide_review")}
+                      className={cn(pill, "inline-flex items-center gap-1.5 bg-state-error-strong text-white")}
+                    >
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      {ACTIONS.hide_review.label}
+                    </button>
+                  )}
                   {selected.targetType === "listing" && !selected.listingTakenDown && (
                     <button
                       type="button"

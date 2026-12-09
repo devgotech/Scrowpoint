@@ -63,6 +63,7 @@ type orderState struct {
 	OrdersByBuyer   map[uuid.UUID][]uuid.UUID
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
+	Reviews         map[uuid.UUID]*db.Review `json:",omitempty"`
 }
 
 type paymentState struct {
@@ -164,7 +165,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyOrder.Buyer = nil
 		orderCopies[id] = &copyOrder
 	}
-	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder})
+	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews})
 	s.Orders.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -347,6 +348,12 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if orders.MessagesByOrder != nil {
 		s.Orders.MessagesByOrder = orders.MessagesByOrder
 	}
+	if orders.Reviews != nil {
+		s.Orders.Reviews = orders.Reviews
+	}
+	// Ratings come from reviews: accounts saved before reviews existed showed
+	// 5.00 from none.
+	s.Orders.RecountSellerRatings()
 
 	var ledger map[uuid.UUID][]db.EscrowTransaction
 	if err := restore("escrow", &ledger); err != nil {

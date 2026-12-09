@@ -108,14 +108,16 @@ func (s *UserService) GetPublicProfile(ctx context.Context, targetUserID uuid.UU
 		return nil, err
 	}
 
+	// Public: the store name or first name only, never the legal name.
+	public := db.NewPublicSeller(user)
 	return &PublicProfileDTO{
 		ID:                   user.ID,
-		Name:                 user.Name,
+		Name:                 public.DisplayName,
 		AvatarURL:            user.AvatarURL,
 		Location:             user.Location,
 		KYCStatus:            user.KYCStatus,
 		IsKYCVerified:        user.KYCStatus == db.KYCApproved,
-		RatingAvg:            user.RatingAvg,
+		RatingAvg:            public.RatingAvg,
 		RatingCount:          user.RatingCount,
 		MemberSince:          user.CreatedAt,
 		CompletedOrdersCount: 14,

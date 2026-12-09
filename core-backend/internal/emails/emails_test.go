@@ -114,3 +114,27 @@ func TestInternalEmailsHideCustomerFooter(t *testing.T) {
 		t.Fatal("footer links should show on customer emails only")
 	}
 }
+
+func TestCustomerEmailsLinkEverySocialProfile(t *testing.T) {
+	if len(socials) == 0 {
+		t.Skip("no social profiles configured")
+	}
+	renderer := MustNew("https://www.scrowpoint.test")
+	for _, email := range Samples() {
+		msg, err := renderer.Message("a@example.com", email)
+		if err != nil {
+			t.Fatalf("%s: %v", email.Name(), err)
+		}
+		internal := msg.Category == services.EmailInternal
+		for _, s := range socials {
+			inHTML := strings.Contains(msg.HTML, `<a href="`+s.URL+`"`) && strings.Contains(msg.HTML, ">"+s.Name+"</a>")
+			inText := strings.Contains(msg.Body, s.Name+": "+s.URL)
+			if internal && (inHTML || inText) {
+				t.Errorf("%s: staff alert links to %s", email.Name(), s.Name)
+			}
+			if !internal && (!inHTML || !inText) {
+				t.Errorf("%s: footer lacks %s (html %v, text %v)", email.Name(), s.Name, inHTML, inText)
+			}
+		}
+	}
+}

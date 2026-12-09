@@ -311,14 +311,14 @@ type User struct {
 	ReferralCode string `json:"referralCode,omitempty" db:"referral_code"`
 	// ReferredByCode is the invite code this account signed up with. It is
 	// set once, in the account's first days, and never changed.
-	ReferredByCode  string     `json:"referredByCode,omitempty" db:"referred_by_code"`
-	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
-	RatingAvg       float64    `json:"ratingAvg" db:"rating_avg"`
-	RatingCount     int        `json:"ratingCount" db:"rating_count"`
-	IsSuspended     bool       `json:"isSuspended" db:"is_suspended"`
+	ReferredByCode string    `json:"referredByCode,omitempty" db:"referred_by_code"`
+	KYCStatus      KYCStatus `json:"kycStatus" db:"kyc_status"`
+	RatingAvg      float64   `json:"ratingAvg" db:"rating_avg"`
+	RatingCount    int       `json:"ratingCount" db:"rating_count"`
+	IsSuspended    bool      `json:"isSuspended" db:"is_suspended"`
 	// RulingLimit is the highest item price a mediator can rule on without
 	// a senior mediator's approval (0 means the default). Mediators only.
-	RulingLimit float64 `json:"rulingLimit,omitempty" db:"-"`
+	RulingLimit     float64    `json:"rulingLimit,omitempty" db:"-"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty" db:"email_verified_at"`
 	// WelcomeEmailSentAt is when the welcome email went out (once per account).
 	WelcomeEmailSentAt *time.Time `json:"welcomeEmailSentAt,omitempty" db:"-"`
@@ -540,7 +540,7 @@ func NewPublicSeller(u *User) *PublicSeller {
 		ID:          u.ID,
 		DisplayName: name,
 		Verified:    u.KYCStatus == KYCApproved && !u.IsSuspended,
-		RatingAvg:   u.RatingAvg,
+		RatingAvg:   publicRating(u),
 		RatingCount: u.RatingCount,
 		MemberSince: u.CreatedAt,
 	}
@@ -722,11 +722,11 @@ type Dispute struct {
 	// Staff is what only staff see: escalation, a ruling waiting for a
 	// senior's approval, who approved it. Cleared before a dispute is sent
 	// to the buyer or seller.
-	Staff *DisputeStaffState `json:"staff,omitempty" db:"-"`
-	Evidence           []DisputeEvidence `json:"evidence,omitempty" db:"-"`
-	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
-	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
-	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+	Staff     *DisputeStaffState `json:"staff,omitempty" db:"-"`
+	Evidence  []DisputeEvidence  `json:"evidence,omitempty" db:"-"`
+	CreatedAt time.Time          `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time          `json:"updatedAt" db:"updated_at"`
+	DeletedAt *time.Time         `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // DisputeStaffState is the staff-only side of a case.
@@ -826,11 +826,11 @@ type ReturnCheck struct {
 	// IMEIFoundLast4 is the last 4 digits of the IMEI or serial on the device
 	// that came back; IMEIMatches says whether the whole number matched the
 	// one recorded at listing.
-	IMEIFoundLast4 string     `json:"imeiFoundLast4"`
-	IMEIMatches    bool       `json:"imeiMatches"`
-	ConditionOK    bool       `json:"conditionOk"`
-	Notes          string     `json:"notes,omitempty"`
-	PhotoKeys      []string   `json:"photoKeys,omitempty"`
+	IMEIFoundLast4 string   `json:"imeiFoundLast4"`
+	IMEIMatches    bool     `json:"imeiMatches"`
+	ConditionOK    bool     `json:"conditionOk"`
+	Notes          string   `json:"notes,omitempty"`
+	PhotoKeys      []string `json:"photoKeys,omitempty"`
 	// SubCaseID is the separate case older checks opened; new checks keep
 	// everything on the dispute itself.
 	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
@@ -865,9 +865,9 @@ type Appeal struct {
 	// When overturned: the ruling that replaced the original one.
 	NewOutcome      *MediationOutcome `json:"newOutcome,omitempty" db:"-"`
 	NewRefundAmount float64           `json:"newRefundAmount,omitempty" db:"-"`
-	CreatedAt              time.Time    `json:"createdAt" db:"created_at"`
-	UpdatedAt              time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt              *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	CreatedAt       time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Notification struct {

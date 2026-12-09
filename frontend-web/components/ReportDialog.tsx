@@ -2,14 +2,21 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Flag, Loader2, X, CheckCircle2 } from "lucide-react";
-import { reportsApi, REPORT_CATEGORIES, type ReportCategory } from "@/lib/api";
+import { reportsApi, REPORT_CATEGORIES, type ReportCategory, type ReportTargetType } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const MIN_DETAILS = 10;
 const MAX_DETAILS = 1000;
 
+/** What can be wrong with a review: a narrower list than for listings. */
+const REVIEW_CATEGORIES: { value: ReportCategory; label: string; hint: string }[] = [
+  { value: "abusive", label: "Abusive or threatening", hint: "Insults, threats, hate, or someone's private details" },
+  { value: "misleading", label: "Not about this trade", hint: "Untrue, or about a different order or person" },
+  { value: "other", label: "Something else", hint: "" },
+];
+
 interface ReportDialogProps {
-  targetType: "listing" | "user";
+  targetType: ReportTargetType;
   targetId: string;
   /** What's being reported, e.g. "Apple iPhone 13" or the seller's name. */
   targetName: string;
@@ -56,7 +63,8 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
     }
   };
 
-  const what = targetType === "listing" ? "listing" : "seller";
+  const what = targetType === "listing" ? "listing" : targetType === "review" ? "review" : "seller";
+  const categories = targetType === "review" ? REVIEW_CATEGORIES : REPORT_CATEGORIES;
 
   return (
     <div
@@ -120,7 +128,7 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
           <form onSubmit={submit} className="space-y-5">
             <fieldset className="space-y-2">
               <legend className="text-sm font-bold text-ink mb-2">What&apos;s wrong?</legend>
-              {REPORT_CATEGORIES.map((c) => (
+              {categories.map((c) => (
                 <label
                   key={c.value}
                   className={cn(
@@ -153,7 +161,11 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
                 value={details}
                 onChange={(e) => setDetails(e.target.value.slice(0, MAX_DETAILS))}
                 rows={4}
-                placeholder="What did you notice? Include anything that helps us check, like what the seller said."
+                placeholder={
+                  targetType === "review"
+                    ? "What's wrong with this review? Tell us which words, and why."
+                    : "What did you notice? Include anything that helps us check, like what the seller said."
+                }
                 className="w-full border border-ink-faint bg-paper p-3 text-sm text-ink rounded-lg focus:outline-none focus:border-ink"
               />
               <div className="flex justify-between text-xs text-ink/60">
@@ -164,10 +176,17 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
               </div>
             </div>
 
-            <p className="text-xs text-ink/65">
-              The seller won&apos;t see who reported them. If you&apos;ve already paid for an order and something&apos;s
-              wrong with it, open a dispute from your escrow room instead: that keeps your money held.
-            </p>
+            {targetType === "review" ? (
+              <p className="text-xs text-ink/65">
+                The buyer won&apos;t see who reported their review. If it breaks our rules, we hide its comment; its
+                stars still count towards the rating.
+              </p>
+            ) : (
+              <p className="text-xs text-ink/65">
+                The seller won&apos;t see who reported them. If you&apos;ve already paid for an order and something&apos;s
+                wrong with it, open a dispute from your escrow room instead: that keeps your money held.
+              </p>
+            )}
 
             {error && (
               <p role="alert" className="text-sm text-state-error-strong">
