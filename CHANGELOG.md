@@ -5,6 +5,11 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Emails at the dispute steps that had none.** When the seller answered a dispute or the buyer sent a return, nobody was told.
+  - The seller **accepts a return**: the buyer is emailed (`dispute_return`, which existed but was never sent) and notified in the app to send it back within 72 hours.
+  - The seller **contests**, or **doesn't respond within 24 hours**: both sides are emailed that a mediator will decide (`dispute_sent_to_mediator`). A missed response was only an in-app notice before.
+  - The buyer **sends the return**: the seller is emailed with the courier and tracking (`dispute_return_shipped`) and notified in the app.
+  - New events `dispute_contested`, `dispute_return_accepted`, `dispute_return_shipped`.
 - **Admin summary, email statistics and an audit log.**
   - The admin dashboard opens with a **summary**: money held in escrow, fees earned, orders in progress, open disputes, identity checks waiting, open reports, suspended accounts and email problems this week.
   - A new **Emails** page shows what we sent and what happened to it (delivered, bounced, marked as spam), by email, for 7, 30 or 90 days, plus recent problems. It needs the Resend webhook (`RESEND_WEBHOOK_SECRET`; see `context_docs/7_email_architecture.md`).

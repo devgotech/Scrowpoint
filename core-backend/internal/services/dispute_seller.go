@@ -78,7 +78,15 @@ func (s *DisputeService) emitDisputeEventLocked(kind EventKind, dispute *db.Disp
 	if ev.UserID == uuid.Nil {
 		return
 	}
-	if dispute.SellerResponseDeadline != nil {
+	switch {
+	case kind == EventDisputeReturnAccepted:
+		if dispute.ReturnDeadline != nil {
+			due := *dispute.ReturnDeadline
+			ev.ExpiresAt = &due
+		}
+	case kind == EventDisputeReturnShipped:
+		ev.Text, ev.Item = dispute.ReturnTrackingNumber, dispute.ReturnCarrier
+	case dispute.SellerResponseDeadline != nil:
 		due := *dispute.SellerResponseDeadline
 		ev.ExpiresAt = &due
 	}

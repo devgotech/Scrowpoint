@@ -41,6 +41,9 @@ const (
 	// reported issue and ExpiresAt the seller's response deadline.
 	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
 	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
+	EventDisputeContested      EventKind = "dispute_contested"       // the seller disagreed; a mediator decides (both sides)
+	EventDisputeReturnAccepted EventKind = "dispute_return_accepted" // the seller accepted a return (buyer; ExpiresAt: send it back by)
+	EventDisputeReturnShipped  EventKind = "dispute_return_shipped"  // the buyer sent it back (seller; Text: tracking, Item: courier)
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).

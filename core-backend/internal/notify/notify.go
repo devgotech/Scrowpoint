@@ -195,6 +195,31 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeContested, services.EventDisputeResponseMissed:
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			missed := ev.Kind == services.EventDisputeResponseMissed
+			add(to, func(name string) emails.Email {
+				return emails.DisputeSentToMediator{UserName: name, Role: role, Order: view, Missed: missed}
+			})
+		case services.EventDisputeReturnAccepted:
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				due := *ev.ExpiresAt
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due}
+				})
+			}
+		case services.EventDisputeReturnShipped:
+			if ev.UserID == seller && seller != uuid.Nil {
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeReturnShipped{UserName: name, Order: sellerView, Carrier: ev.Item, Tracking: ev.Text}
+				})
+			}
 		case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
 			to, view, isBuyer := buyer, buyerView, true
 			if ev.UserID == seller {
