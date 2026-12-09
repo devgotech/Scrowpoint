@@ -706,6 +706,25 @@ export interface ReturnCheckDTO {
   subCaseId?: string;
 }
 
+/**
+ * How a dispute ended. partial_refund: the buyer accepted the seller's offer
+ * and kept the device.
+ */
+export type MediationOutcome = "refund_buyer" | "release_to_seller" | "split" | "partial_refund";
+
+/**
+ * The seller's offer of part of the item price back. Accepted: the buyer
+ * keeps the device. Declined or expired (48 hours): it goes back for a full refund.
+ */
+export interface PartialRefundOfferDTO {
+  amount: number;
+  notes?: string;
+  status: "pending" | "accepted" | "declined" | "expired";
+  offeredAt: string;
+  expiresAt: string;
+  answeredAt?: string;
+}
+
 /** GET /api/orders/{id}/device-check */
 export interface DeviceCheckDTO {
   orderId: string;
@@ -728,7 +747,13 @@ export interface DeviceCheckDTO {
     returnTrackingNumber?: string;
     returnShippedAt?: string;
     returnCheck?: ReturnCheckDTO;
-    mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+    mediationOutcome?: MediationOutcome;
+    /** The seller's offer of part of the item price back (the buyer keeps the device). */
+    offer?: PartialRefundOfferDTO;
+    /** The item price; an offer must be less. */
+    itemPrice?: number;
+    /** The seller may answer with an offer (not for "never arrived" or counterfeit). */
+    offerAllowed?: boolean;
     /** What the buyer wrote when opening the dispute. */
     buyerNotes?: string;
     /** Set when the seller let the 24 hours pass and a mediator took over. */
@@ -1071,7 +1096,7 @@ export interface BackendDisputeDTO {
   assignedAdminId?: string;
   /** Staff member who issued the verdict. */
   verdictIssuedBy?: string;
-  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  mediationOutcome?: MediationOutcome;
   evidence?: Array<{
     id: string;
     disputeId: string;
@@ -1155,6 +1180,20 @@ export const disputesApi = {
       `/api/disputes/${encodeURIComponent(id)}/return-cost`,
       { cache: "no-store" }
     ),
+
+  /** Seller only, instead of accepting a return or contesting: part of the item price back if the buyer keeps it. */
+  offer: (id: string, payload: { amount: number; notes?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only: accept the seller's offer (keep the device) or decline it (send it back for a full refund). */
+  answerOffer: (id: string, accept: boolean) =>
+    apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/offer-answer`, {
+      method: "POST",
+      body: JSON.stringify({ accept }),
+    }),
 
   /** Buyer only: what it cost to send the device back, with a receipt photo. */
   claimReturnCost: (id: string, payload: { amount: number; receiptKeys: string[]; note?: string }) =>
@@ -1270,7 +1309,7 @@ export interface DisputeTimelineItemDTO {
 /** What a mediator sees about the trade behind a dispute. */
 export interface AdminDisputeCaseDTO {
   status: "open" | "evidence_collection" | "seller_review" | "admin_mediation" | "resolved" | "appealed";
-  mediationOutcome?: "refund_buyer" | "release_to_seller" | "split";
+  mediationOutcome?: MediationOutcome;
   assignedAdminId?: string;
   openedAt: string;
   evidenceDeadline?: string;

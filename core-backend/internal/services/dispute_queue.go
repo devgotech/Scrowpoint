@@ -108,6 +108,11 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 	case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection:
 		out.Stage, out.WaitingOn, out.DueAt = "Buyer adding evidence", WaitingOnBuyer, d.EvidenceDeadline
 	case db.DisputeStatusSellerReview:
+		if d.Offer != nil && d.Offer.Status == db.OfferPending {
+			due := d.Offer.ExpiresAt
+			out.Stage, out.WaitingOn, out.DueAt = "Buyer answering the seller's offer", WaitingOnBuyer, &due
+			break
+		}
 		out.Stage, out.WaitingOn, out.DueAt = "Waiting for the seller", WaitingOnSeller, d.SellerResponseDeadline
 	case db.DisputeStatusAdminMediation:
 		switch {

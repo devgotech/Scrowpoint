@@ -565,6 +565,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.Respond(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-label":
 			rt.disputeHandler.GetReturnLabel(w, r, userID, claims.Role)
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "offer":
+			rt.disputeHandler.Offer(w, r, userID)
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "offer-answer":
+			rt.disputeHandler.AnswerOffer(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-cost":
 			rt.paymentHandler.ReturnCost(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":

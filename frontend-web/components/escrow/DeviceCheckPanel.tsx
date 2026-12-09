@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
 import { ReturnCostPanel } from "@/components/escrow/ReturnCostPanel";
+import { OfferAnswer, OfferForm } from "@/components/escrow/OfferPanels";
 import {
   disputesApi,
   ordersApi,
@@ -43,6 +44,9 @@ const when = (iso?: string) =>
         hour12: true,
       })
     : "";
+
+const naira = (amount: number) =>
+  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(amount);
 
 const collapse = (value: string) => value.trim().replace(/\s+/g, " ");
 
@@ -212,14 +216,18 @@ function RespondForm({
   disputeId,
   deadline,
   notReceived,
+  offerItemPrice,
   onDone,
 }: {
   orderId: string;
   disputeId: string;
   deadline?: string;
   notReceived: boolean;
+  /** Set when the seller may offer part of the price back instead (D5). */
+  offerItemPrice?: number;
   onDone: () => void;
 }) {
+  const [offering, setOffering] = useState(false);
   const [notes, setNotes] = useState("");
   const [photos, setPhotos] = useState<ProofPhoto[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -258,6 +266,12 @@ function RespondForm({
     onDone();
   };
 
+  if (offering && offerItemPrice) {
+    return (
+      <OfferForm disputeId={disputeId} itemPrice={offerItemPrice} onCancel={() => setOffering(false)} onDone={onDone} />
+    );
+  }
+
   return (
     <div className="space-y-3">
       <p className="font-secondary text-xs text-ink/80 leading-relaxed">
@@ -276,6 +290,12 @@ function RespondForm({
           back within 72 hours. You check it&apos;s the same one, in the same condition, and then
           they&apos;re refunded.
         </li>
+        {offerItemPrice ? (
+          <li>
+            <span className="font-bold text-ink">Offer part of the money back:</span> the buyer keeps
+            the device if they accept. If not, it comes back for a full refund.
+          </li>
+        ) : null}
         <li>
           <span className="font-bold text-ink">Contest the claim:</span> a mediator looks at both
           sides and decides. The money stays held until then.
@@ -336,6 +356,19 @@ function RespondForm({
             <RotateCcw className="h-4 w-4 text-accent-orange" />
             <span>Accept a return</span>
           </button>
+          {offerItemPrice ? (
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => {
+                setError(null);
+                setOffering(true);
+              }}
+              className={secondaryButton}
+            >
+              Offer part back
+            </button>
+          ) : null}
           <button type="button" disabled={uploading} onClick={() => ask("contest")} className={secondaryButton}>
             Contest the claim
           </button>
@@ -718,6 +751,18 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                   : "The buyer is adding evidence. You'll be asked to respond next."}
               </p>
             </Note>
+          ) : dispute.status === "seller_review" && dispute.offer?.status === "pending" ? (
+            role === "buyer" ? (
+              <OfferAnswer disputeId={dispute.id} offer={dispute.offer} onDone={afterStep} />
+            ) : (
+              <Note>
+                <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                  You offered <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back if the
+                  buyer keeps it. Waiting for them to answer by {when(dispute.offer.expiresAt)}; if they don&apos;t,
+                  they send it back for a full refund.
+                </p>
+              </Note>
+            )
           ) : dispute.status === "seller_review" ? (
             role === "seller" ? (
               <RespondForm
@@ -725,6 +770,7 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 disputeId={dispute.id}
                 deadline={dispute.sellerResponseDeadline}
                 notReceived={dispute.issueType === "not_received"}
+                offerItemPrice={dispute.offerAllowed && dispute.itemPrice ? dispute.itemPrice : undefined}
                 onDone={afterStep}
               />
             ) : (
@@ -738,6 +784,14 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
             )
           ) : stage === "awaiting_return" ? (
             role === "buyer" ? (
+              <>
+              {dispute.offer && dispute.offer.status !== "accepted" && (
+                <p className="font-secondary text-xs text-ink/70">
+                  {dispute.offer.status === "expired"
+                    ? "The seller's offer lapsed, so the device goes back for a full refund."
+                    : "You chose to send it back for a full refund instead of the seller's offer."}
+                </p>
+              )}
               <ReturnShipForm
                 orderId={orderId}
                 disputeId={dispute.id}
@@ -745,6 +799,7 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 deadline={dispute.returnDeadline}
                 onDone={afterStep}
               />
+              </>
             ) : (
               <Note>
                 <p className="font-secondary text-xs text-ink/80 leading-relaxed">
@@ -809,6 +864,18 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
               <ProofPhotos photos={check.returnCheckPhotos} label="Seller's photo of the return" />
               <p className="font-secondary text-xs text-ink/80">
                 A mediator will look at the photos from both sides and decide. The money stays held until then.
+              </p>
+            </Note>
+          ) : dispute.mediationOutcome === "partial_refund" && dispute.offer ? (
+            <Note tone="good">
+              <div className="flex items-center gap-2 text-xs font-bold text-trust-strong">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Settled: the buyer kept the device</span>
+              </div>
+              <p className="font-secondary text-xs text-ink/80">
+                {role === "buyer"
+                  ? `You accepted the seller's offer. ${naira(dispute.offer.amount)} is on its way back to you.`
+                  : `The buyer accepted your offer of ${naira(dispute.offer.amount)} back. The rest is paid out to you.`}
               </p>
             </Note>
           ) : dispute.status === "resolved" ? (

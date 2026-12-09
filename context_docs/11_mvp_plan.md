@@ -43,7 +43,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
 | D3 | Park / driver delivery | Built | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
 | D4 | Return costs | Built | The buyer uploads the return receipt in the escrow room; an admin or mediator approves it once the seller is found at fault (or declines it). It comes out of the seller's next payouts, then goes to the buyer's bank account. Unpaid costs stay owed and show on the admin Payouts page. |
-| D5 | Damage in delivery | To discuss | 50/50 split if both agree, otherwise mediation. Open questions in `16_delivery_methods.md`. |
+| D5 | Damage in delivery | Built | Decided 9 Dec 2026: no fixed 50/50. The seller can answer a dispute with an offer of part of the price back; the buyer keeps the device if they accept, or sends it back for a full refund if they decline or don't answer in 48 hours. See `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin
 

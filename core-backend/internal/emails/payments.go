@@ -114,6 +114,8 @@ type RefundIssued struct {
 	// split with the seller.
 	FeeRefunded bool
 	Partial     bool
+	// Agreed: the buyer accepted the seller's offer and kept the device.
+	Agreed bool
 }
 
 func (RefundIssued) Name() string { return "refund_issued" }
@@ -132,6 +134,8 @@ func (e RefundIssued) Build(links Links) (string, Content) {
 
 func refundLead(e RefundIssued) string {
 	switch {
+	case e.Agreed:
+		return "You accepted the seller's offer and kept " + e.Order.itemOr("the device") + ". We're refunding the amount you agreed."
 	case e.Partial:
 		return "The mediator split the price of " + e.Order.itemOr("this order") + " with the seller. We're refunding your share."
 	case e.FeeRefunded:

@@ -195,6 +195,23 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeOfferMade:
+			if ev.ExpiresAt != nil {
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeOfferMade{UserName: name, Order: buyerView, Amount: Money(ev.Amount, order.Currency), Note: ev.Text, Due: *ev.ExpiresAt}
+				})
+			}
+		case services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
+			if seller != uuid.Nil {
+				var returnBy time.Time
+				if ev.ExpiresAt != nil {
+					returnBy = *ev.ExpiresAt
+				}
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeOfferAnswered{UserName: name, Order: sellerView, Amount: Money(ev.Amount, order.Currency),
+						Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: ev.Reason == string(db.OfferExpired), ReturnBy: returnBy}
+				})
+			}
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
@@ -202,7 +219,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),
-					FeeRefunded: order.RefundIncludesFee, Partial: order.SellerPayoutAmount > 0}
+					FeeRefunded: order.RefundIncludesFee, Partial: order.SellerPayoutAmount > 0, Agreed: order.RefundAgreed}
 			})
 		}
 		return out

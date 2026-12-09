@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Fixed: an account's "Bought" and "Sold" counts on the admin Users page counted every order, cancelled and unpaid ones too.** They now count only trades that went through (completed, or settled after a dispute with the seller paid). A seller with one cancelled order and one completed sale showed "Sold 2"; it now shows 1.
+- **Sellers can offer part of the money back on a dispute (D5).** A phone damaged in delivery could only be sent back or argued over in front of a mediator. Following what eBay does (and no fixed 50/50, which nobody else uses):
+  - **The seller can answer a dispute with an offer** instead of accepting a return or contesting: part of the item price back, with 25%, 50% and 75% suggested, and an optional note. Not for "never arrived" or "counterfeit, locked or blacklisted".
+  - **The buyer accepts or sends it back.** Accepting keeps the device: the offer is refunded to their card or bank and the dispute ends, and the seller is paid the rest with any delivery fee. Our fees aren't refunded. Declining, or not answering within 48 hours, starts the usual return for a full refund, with the seller paying the return delivery.
+  - Both sides are emailed and notified; the admin dispute queue shows "Buyer answering the seller's offer" and the case history shows each step.
+  - API: `POST /api/disputes/{id}/offer` (seller) and `POST /api/disputes/{id}/offer-answer` (buyer). Disputes gain `offer`; the device check gains `offer`, `itemPrice` and `offerAllowed`; a new outcome `partial_refund`; orders gain `refundAgreed`. New emails: `dispute_offer_made`, `dispute_offer_answered`.
 - **The seller pays the return delivery when they were at fault (D4).** A buyer who sent a device back paid the courier themselves, even when the seller was in the wrong.
   - **The buyer adds the receipt** in the escrow room once the device is on its way back: what they paid, 1-3 photos of the receipt and an optional note. One claim per dispute.
   - **An admin or mediator decides** on the Payouts page (a new **Return delivery costs** section, with the receipt): approve up to the amount claimed, only once the dispute has ended with the buyer refunded, or decline, with notes both sides see. An admin can waive an approved cost nothing has been taken for yet.
