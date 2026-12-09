@@ -203,16 +203,13 @@ func (h *AdminHandler) DecideAppeal(w http.ResponseWriter, r *http.Request, admi
 		return
 	}
 
-	var req struct {
-		Uphold bool   `json:"uphold"`
-		Notes  string `json:"notes"`
-	}
+	var req services.AppealDecisionInput
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
 
-	appeal, err := h.disputeService.DecideAppeal(r.Context(), appealID, adminID, role, req.Uphold, req.Notes)
+	appeal, err := h.disputeService.DecideAppeal(r.Context(), appealID, adminID, role, req)
 	if err != nil {
 		writeDisputeError(w, err)
 		return

@@ -5,6 +5,13 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Dispute appeals: a mediator's ruling waits 24 hours, and either side can appeal once.**
+  - **A ruling no longer moves money straight away.** The buyer and seller are emailed the decision, the mediator's reasons and the time the money moves (24 hours later). The escrow room shows the same.
+  - **Either side can appeal once in those 24 hours** from the escrow room, with a reason and optional new photos. The money stays held. An admin, or a mediator who didn't make the ruling, keeps the ruling or replaces it with a new one from the case page, aiming for 48 hours. That decision is final and the money moves at once. Both sides get an email and a notice at each step.
+  - Settlements both sides agreed to, and refunds after a checked return, can't be appealed.
+  - If moving a ruling's money fails, the case shows the error in the queue and it's retried on the next sweep instead of undoing the ruling.
+  - **Sub-cases are gone.** A failed return check sends the same dispute back to a mediator, with the seller's findings in its history. The `/sub-case` endpoints are removed.
+  - The Dispute Rules in the terms explain appeals.
 - **D5 follow-up: a declined offer goes to a mediator, and mediators set the amount instead of a 50/50 split.**
   - **Declining the seller's offer, or not answering in 48 hours, now sends the case to a mediator** instead of starting a return. The seller can make another offer while the mediator has it.
   - **A mediator can suggest an amount** from the case page. Both sides accept or decline in the escrow room within 48 hours; if both accept, the money is paid out and the dispute closes. Otherwise the mediator decides.

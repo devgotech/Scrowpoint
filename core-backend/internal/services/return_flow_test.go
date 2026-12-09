@@ -200,8 +200,6 @@ func TestDisputeStepsAreForTheRightParty(t *testing.T) {
 	forbidden("buyer responds", err)
 	_, err = f.disputes.RespondToDispute(f.ctx, dispute.ID, f.stranger.ID, SellerResponseInput{Decision: DecisionAcceptFault})
 	forbidden("stranger responds", err)
-	_, err = f.disputes.OpenSubCase(f.ctx, dispute.ID, f.buyer.ID, SubCaseInput{IssueType: "x"})
-	forbidden("buyer sub-case", err)
 	_, err = f.disputes.SubmitAppeal(f.ctx, dispute.ID, f.stranger.ID, AppealInput{Reason: "x"})
 	forbidden("stranger appeal", err)
 
@@ -332,12 +330,19 @@ func TestSwappedDeviceHoldsTheRefundForAMediator(t *testing.T) {
 		t.Fatalf("CheckReturn: %v", err)
 	}
 	if checked.ReturnStage != db.ReturnStageRejected || checked.Status != db.DisputeStatusAdminMediation ||
-		checked.ReturnCheck.IMEIMatches || checked.ReturnCheck.IMEIFoundLast4 != "3809" || checked.ReturnCheck.SubCaseID == nil {
+		checked.ReturnCheck.IMEIMatches || checked.ReturnCheck.IMEIFoundLast4 != "3809" || checked.ReturnCheck.SubCaseID != nil {
 		t.Fatalf("checked dispute = %+v (check %+v)", checked, checked.ReturnCheck)
 	}
-	sub, err := f.disputes.GetDisputeByID(f.ctx, *checked.ReturnCheck.SubCaseID)
-	if err != nil || sub.ParentDisputeID == nil || *sub.ParentDisputeID != dispute.ID || !strings.Contains(sub.MediatorNotes, "3809") {
-		t.Fatalf("sub-case = %+v, %v", sub, err)
+	if n := len(f.disputes.DisputesByID); n != 1 {
+		t.Fatalf("%d cases for one order, want 1", n)
+	}
+	timeline, _ := f.disputes.GetTimeline(f.ctx, dispute.ID)
+	found := false
+	for _, item := range timeline {
+		found = found || strings.Contains(item.Description, "3809")
+	}
+	if !found {
+		t.Fatalf("the mismatch isn't in the case history: %+v", timeline)
 	}
 	if got := f.state(t); got != db.EscrowStateDisputed {
 		t.Fatalf("order state = %s, want still disputed", got)

@@ -87,7 +87,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Listing inspection video
 - Seller ratings and reviews
 - Return shipments in the website
-- Dispute appeals and sub-cases in the website
+- ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
 - Active sessions list, link Google to an existing account (the API exists; no screens yet)
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations

@@ -15,6 +15,7 @@ import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
+import { AppealPanel } from "@/components/admin/AppealPanel";
 import {
   adminApi,
   type AdminDisputeCaseDTO,
@@ -66,7 +67,9 @@ const TIMELINE_LABELS: Record<string, string> = {
   RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",
   CASE_ASSIGNED: "Case assigned to a mediator.",
   CASE_UNASSIGNED: "Case unassigned.",
-  VERDICT_ISSUED: "Ruling recorded.",
+  VERDICT_ISSUED: "Ruling recorded. The money moves in 24 hours unless either side appeals.",
+  RULING_SETTLED: "The ruling was carried out: the money moved.",
+  SETTLEMENT_FAILED: "Moving the ruling's money failed; it's retried automatically.",
   VERDICT_ROLLED_BACK: "The ruling's payment failed, so it was undone. The case can be ruled on again.",
   APPEAL_FILED: "An appeal was filed.",
   APPEAL_UPHELD: "The appeal was turned down; the ruling stands.",
@@ -159,7 +162,7 @@ export default function ArbitrationRoomPage({
 }: ArbitrationRoomPageProps = {}) {
   const routeParams = useParams<{ case_id?: string }>();
   const caseId = providedCaseId ?? routeParams.case_id ?? "";
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
   const [state, setState] = useState<CaseState>({ caseId: "", data: null, error: null });
@@ -222,17 +225,19 @@ export default function ArbitrationRoomPage({
       return;
     }
 
+    const after = " in 24 hours, unless the buyer or seller appeals first.";
     if (type === "refund_buyer") {
       setVerdictMessage(
         options.refundFee
-          ? "Ruling recorded: the buyer is being refunded everything they paid."
-          : "Ruling recorded: the buyer is being refunded the item price."
+          ? "Ruling recorded: the buyer is refunded everything they paid" + after
+          : "Ruling recorded: the buyer is refunded the item price" + after
       );
     } else if (type === "release_seller") {
-      setVerdictMessage("Ruling recorded: the money is being paid to the seller's bank account.");
+      setVerdictMessage("Ruling recorded: the money is paid to the seller's bank account" + after);
     } else {
       setVerdictMessage(
-        `Ruling recorded: ₦${(options.refundAmount ?? 0).toLocaleString("en-NG")} goes back to the buyer, who keeps the device; the rest goes to the seller.`
+        `Ruling recorded: ₦${(options.refundAmount ?? 0).toLocaleString("en-NG")} goes back to the buyer, who keeps the device, and the rest to the seller` +
+          after
       );
     }
     await load();
@@ -242,7 +247,17 @@ export default function ArbitrationRoomPage({
   const disabledReason = !c
     ? "The order behind this dispute couldn't be found, so it can't be ruled on here."
     : ruled
-    ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}. A ruling can only be made once.`
+    ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}.${
+        c.rulingSettleError
+          ? ` Moving the money failed (${c.rulingSettleError}); it's retried automatically.`
+          : c.rulingSettledAt
+            ? ` Carried out ${formatWhen(c.rulingSettledAt)}.`
+            : c.appeal?.status === "pending"
+              ? " Appealed: the money is held until the appeal is decided."
+              : c.rulingSettlesAt
+                ? ` The money moves ${formatWhen(c.rulingSettlesAt)} unless either side appeals.`
+                : ""
+      }`
     : null;
 
   // Older disputes kept the buyer's words only in mediatorNotes, which the
@@ -422,6 +437,19 @@ export default function ArbitrationRoomPage({
                   itemPrice={c.itemPrice}
                   offer={c.offer}
                   canSuggest={c.status === "admin_mediation" && !c.returnStage}
+                  onDone={load}
+                />
+              )}
+
+              {c?.appeal && (
+                <AppealPanel
+                  appeal={c.appeal}
+                  itemPrice={c.itemPrice}
+                  deliveryFee={c.deliveryFee}
+                  fees={c.fees}
+                  caseId={caseId}
+                  ownRuling={!isAdmin && !!user && c.verdictIssuedBy === user.id}
+                  photos={dispute.deviceCheck?.appealPhotos}
                   onDone={load}
                 />
               )}

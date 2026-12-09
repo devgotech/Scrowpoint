@@ -452,13 +452,6 @@ components:
           description: 'Alias: claimSummary'
       required:
       - orderId
-    SubCaseRequest:
-      type: object
-      properties:
-        reason:
-          type: string
-        claimSummary:
-          type: string
     AddPaymentMethodRequest:
       type: object
       required:
@@ -2165,8 +2158,8 @@ paths:
       operationId: confirmReturn
       description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
-        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
-        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
+        (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2199,8 +2192,8 @@ paths:
       operationId: checkReturn
       description: Seller only, once the return has shipped. The IMEI or serial on the returned device is compared with
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
-        (`returnStage` `accepted`). Otherwise notes and photos are required; a `return_mismatch` sub-case is opened for a
-        mediator, the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
+        (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2225,12 +2218,16 @@ paths:
           description: Caller is not the seller
         '404':
           description: Dispute not found
-  /api/disputes/{disputeId}/subcases:
+  /api/disputes/{disputeId}/appeal:
     post:
       tags:
       - Disputes
-      summary: Open child sub-case
-      operationId: openSubCase
+      summary: Appeal a mediator's ruling
+      operationId: submitAppeal
+      description: Buyer or seller, once per case, within 24 hours of a mediator's ruling (the device check's
+        `canAppeal`). A ruling's money moves at `rulingSettlesAt` unless appealed; an appeal keeps it held (`status`
+        `appealed`) until staff decide, aiming for 48 hours (`decideBy`). Settlements both sides agreed to and refunds
+        after a checked return can't be appealed. `photoKeys` are proof uploads from the appellant's account, up to 3.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2241,49 +2238,31 @@ paths:
         schema:
           type: string
       requestBody:
+        required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SubCaseRequest'
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 20
+                  maxLength: 2000
+                photoKeys:
+                  type: array
+                  items:
+                    type: string
       responses:
         '201':
-          description: Sub-case opened
-  /api/disputes/{disputeId}/sub-case:
-    post:
-      tags:
-      - Disputes
-      summary: Open sub-case (alias)
-      operationId: openSubCaseAlias
-      security:
-      - BearerAuth: []
-      - CookieAuth: []
-      parameters:
-      - name: disputeId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '201':
-          description: Sub-case opened
-  /api/disputes/{disputeId}/appeal:
-    post:
-      tags:
-      - Disputes
-      summary: Submit appeal
-      operationId: submitAppeal
-      security:
-      - BearerAuth: []
-      - CookieAuth: []
-      parameters:
-      - name: disputeId
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: Appeal submitted
+          description: The appeal
+        '400':
+          description: Reason too short or long, or a photo not uploaded by the caller
+        '403':
+          description: Caller is not the buyer or seller
+        '409':
+          description: Already appealed, the 24 hours have passed, or the case wasn't ruled by a mediator
   /api/notifications:
     get:
       tags:
@@ -3585,6 +3564,9 @@ paths:
       - Mediation
       summary: Issue the verdict (admin or assigned mediator)
       operationId: issueVerdict
+      description: Records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless
+        the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer
+        still waiting.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3667,8 +3649,11 @@ paths:
     post:
       tags:
       - Mediation
-      summary: Decide an appeal (admin or mediator)
+      summary: Decide an appeal (admin, or a mediator who didn't make the ruling)
       operationId: decideAppeal
+      description: Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount`
+        for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to
+        both sides.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3690,11 +3675,29 @@ paths:
                   type: boolean
                 notes:
                   type: string
+                ruling:
+                  type: object
+                  description: Required when uphold is false
+                  properties:
+                    outcome:
+                      type: string
+                      description: refund_buyer, release_to_seller or split
+                    refundAmount:
+                      type: number
+                    refundFee:
+                      type: boolean
               required:
               - uphold
+              - notes
       responses:
         '200':
-          description: OK
+          description: The decided appeal
+        '403':
+          description: A mediator deciding the appeal of their own ruling, or not assigned
+        '404':
+          description: No such appeal
+        '409':
+          description: Already decided
   /api/admin/reports/{reportId}/resolve:
     post:
       tags:

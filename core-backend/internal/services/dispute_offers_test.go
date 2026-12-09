@@ -240,6 +240,11 @@ func TestPartialRefundRulingSetsTheAmountAndWithdrawsAnOffer(t *testing.T) {
 	if d.Offer.Status != db.OfferWithdrawn || d.Status != db.DisputeStatusResolved {
 		t.Fatalf("offer %+v status %s", d.Offer, d.Status)
 	}
+	// The money waits for the appeal window.
+	if f.orders.OrdersByID[f.order.ID].EscrowState == db.EscrowStateReleasedManual {
+		t.Fatal("money moved before the appeal window ended")
+	}
+	f.disputes.SweepDisputes(f.ctx, time.Now().Add(AppealWindow+time.Minute))
 	order := f.orders.OrdersByID[f.order.ID]
 	if order.BuyerRefundAmount != 70000 || order.RefundAgreed || order.RefundIncludesFee ||
 		order.SellerPayoutAmount != order.ItemPrice-70000+order.DeliveryFee {

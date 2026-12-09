@@ -692,8 +692,17 @@ type Dispute struct {
 	SellerResponseNotes string       `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	// Offer is the seller offering part of the item price back so the buyer
 	// keeps the device instead of returning it (D5).
-	Offer     *PartialRefundOffer `json:"offer,omitempty" db:"-"`
-	Evidence  []DisputeEvidence   `json:"evidence,omitempty" db:"-"`
+	Offer *PartialRefundOffer `json:"offer,omitempty" db:"-"`
+	// A mediator's ruling waits for the appeal window before money moves.
+	// RulingSettlesAt is when it moves if nobody appeals; RulingSettledAt is
+	// when it moved. RulingRefundAmount (partial refund) and RulingRefundFee
+	// (full refund) say how. RulingSettleError is why the last try failed.
+	RulingRefundAmount float64    `json:"rulingRefundAmount,omitempty" db:"-"`
+	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty" db:"-"`
+	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
+	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
+	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
+	Evidence           []DisputeEvidence `json:"evidence,omitempty" db:"-"`
 	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
 	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
 	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
@@ -768,7 +777,9 @@ type ReturnCheck struct {
 	ConditionOK    bool       `json:"conditionOk"`
 	Notes          string     `json:"notes,omitempty"`
 	PhotoKeys      []string   `json:"photoKeys,omitempty"`
-	SubCaseID      *uuid.UUID `json:"subCaseId,omitempty"`
+	// SubCaseID is the separate case older checks opened; new checks keep
+	// everything on the dispute itself.
+	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
 }
 
 type DisputeEvidence struct {
@@ -792,6 +803,14 @@ type Appeal struct {
 	ArbitratorID           *uuid.UUID   `json:"arbitratorId,omitempty" db:"arbitrator_id"`
 	ArbitratorVerdictNotes string       `json:"arbitratorVerdictNotes,omitempty" db:"arbitrator_verdict_notes"`
 	DecidedAt              *time.Time   `json:"decidedAt,omitempty" db:"decided_at"`
+	// Party is "buyer" or "seller"; PhotoKeys are new evidence with the
+	// appeal; DecideBy is when staff should answer by.
+	Party     string     `json:"party,omitempty" db:"-"`
+	PhotoKeys []string   `json:"photoKeys,omitempty" db:"-"`
+	DecideBy  *time.Time `json:"decideBy,omitempty" db:"-"`
+	// When overturned: the ruling that replaced the original one.
+	NewOutcome      *MediationOutcome `json:"newOutcome,omitempty" db:"-"`
+	NewRefundAmount float64           `json:"newRefundAmount,omitempty" db:"-"`
 	CreatedAt              time.Time    `json:"createdAt" db:"created_at"`
 	UpdatedAt              time.Time    `json:"updatedAt" db:"updated_at"`
 	DeletedAt              *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`

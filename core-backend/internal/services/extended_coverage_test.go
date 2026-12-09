@@ -335,21 +335,16 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 	if _, err := disputes.AssignDispute(ctx, dispute.ID, fixture.admin.ID); err != nil {
 		t.Fatalf("AssignDispute: %v", err)
 	}
-	if _, err := disputes.OpenSubCase(ctx, dispute.ID, fixture.seller.ID, SubCaseInput{
-		IssueType: "missing accessory", Description: "Charger not returned",
-	}); err != nil {
-		t.Fatalf("OpenSubCase: %v", err)
-	}
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin, DisputeVerdictInput{
 		Outcome: db.MediationOutcomeSplit, Notes: "Split decision", RefundAmount: 1000,
 	}); err != nil {
 		t.Fatalf("IssueMediationVerdict: %v", err)
 	}
-	appeal, err := disputes.SubmitAppeal(ctx, dispute.ID, fixture.buyer.ID, AppealInput{Reason: "New evidence"})
+	appeal, err := disputes.SubmitAppeal(ctx, dispute.ID, fixture.buyer.ID, AppealInput{Reason: "New evidence: the charger was in the box"})
 	if err != nil {
 		t.Fatalf("SubmitAppeal: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, true, "Decision upheld"); err != nil {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, AppealDecisionInput{Uphold: true, Notes: "Decision upheld"}); err != nil {
 		t.Fatalf("DecideAppeal: %v", err)
 	}
 }

@@ -141,6 +141,14 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         ],
       },
       {
+        title: "3a. Appealing a mediator's decision",
+        items: [
+          "The money moves 24 hours after a mediator decides. Until then, the buyer or the seller can appeal once from the escrow room, saying what was missed and adding any new photos.",
+          "An appeal keeps the payment held. Someone who didn't make the first decision reviews the case, aiming to decide within 48 hours. They either keep the decision or replace it, and that decision is final: the money then moves straight away.",
+          "A settlement both sides accepted, and a refund after the seller has checked a returned gadget, can't be appealed.",
+        ],
+      },
+      {
         title: "4. Damage or loss in delivery",
         body: [
           "If a gadget is lost on the way, the seller carries the loss: the buyer is refunded, and the seller takes it up with their courier or driver.",
