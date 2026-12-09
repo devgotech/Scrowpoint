@@ -257,7 +257,10 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 		defer cancel()
 		if err := rt.audit.InsertAuditEntry(ctx, entry); err != nil {
-			log.Printf("[AUDIT] could not record %s by %s on %s: %v", entry.Action, actorID, target, err)
+			// The target comes from the request: drop line breaks so it can't
+			// forge log lines.
+			safeTarget := strings.ReplaceAll(strings.ReplaceAll(target, "\n", ""), "\r", "")
+			log.Printf("[AUDIT] could not record %s by %s on %s: %v", entry.Action, actorID, safeTarget, err)
 		}
 	}
 }
