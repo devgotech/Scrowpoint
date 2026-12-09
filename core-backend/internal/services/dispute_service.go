@@ -357,9 +357,12 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		dispute.ReturnStage = db.ReturnStageAwaitingReturn
 		dispute.Status = db.DisputeStatusAdminMediation
 		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_FAULT", "Seller accepted a return. The buyer has 72 hours to send the item back.")
+		s.emitDisputeEventLocked(EventDisputeReturnAccepted, dispute, partyBuyer)
 	} else {
 		dispute.Status = db.DisputeStatusAdminMediation
 		s.appendTimelineLocked(dispute.ID, "seller", "DENIED_FAULT", fmt.Sprintf("Seller contested claim: %s. Case routed to Admin mediation queue.", notes))
+		s.emitDisputeEventLocked(EventDisputeContested, dispute, partyBuyer)
+		s.emitDisputeEventLocked(EventDisputeContested, dispute, partySeller)
 	}
 
 	return dispute, nil
@@ -412,6 +415,7 @@ func (s *DisputeService) MarkReturnShipped(ctx context.Context, disputeID, buyer
 	dispute.UpdatedAt = now
 
 	s.appendTimelineLocked(dispute.ID, "buyer", "RETURN_SHIPPED", fmt.Sprintf("Buyer sent the item back with %s. Tracking: %s", orDefault(carrier, "a courier"), tracking))
+	s.emitDisputeEventLocked(EventDisputeReturnShipped, dispute, partySeller)
 	return dispute, nil
 }
 

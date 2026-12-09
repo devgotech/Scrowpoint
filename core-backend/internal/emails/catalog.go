@@ -79,6 +79,9 @@ func Samples() []Email {
 		DisputeAppealReceived{UserName: "Tunde Bakare", Order: order, DecideBy: at.Add(48 * time.Hour)},
 		DisputeAppealReceived{UserName: "Ada Obi", Order: order, ByOtherSide: true, Appellant: "seller", DecideBy: at.Add(48 * time.Hour)},
 		DisputeAppealDecided{UserName: "Tunde Bakare", Order: order, Outcome: "Full refund to the buyer", Summary: "The evidence supports the original decision.", Upheld: true},
+		DisputeSentToMediator{UserName: "Ada Obi", Role: Buyer, Order: order},
+		DisputeSentToMediator{UserName: "Tunde Bakare", Role: Seller, Order: order, Missed: true},
+		DisputeReturnShipped{UserName: "Tunde Bakare", Order: order, Carrier: "GIG Logistics", Tracking: "GIG-7741-3310"},
 		DisputeReturn{UserName: "Ada Obi", Order: order, ReturnBy: at.Add(72 * time.Hour), Instructions: "Send it with GIG Logistics to:\nTunde Bakare\n14 Allen Avenue, Ikeja, Lagos"},
 
 		SupportTicketReceived{UserName: "Ada Obi", Ticket: "SUP-1042"},
