@@ -1,0 +1,82 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestAuditCoversMoneyAndAccessRoutesOnly(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         string
+	}{
+		{http.MethodPost, "/api/admin/disputes/d1/verdict", "dispute.ruled"},
+		{http.MethodPost, "/api/admin/appeals/a1/decide", "appeal.overturned"},
+		{http.MethodPost, "/api/admin/payouts/p1/retry", "payout.retried"},
+		{http.MethodPost, "/api/admin/refunds/r1/retry", "refund.retried"},
+		{http.MethodPost, "/api/admin/users/u1/suspend", "account.suspended"},
+		{http.MethodPost, "/api/admin/users/u1/credits/cancel", "credit.cancelled"},
+		{http.MethodPost, "/api/admin/users/u1/kyc/reverify", "identity.reverify_requested"},
+		{http.MethodPost, "/api/admin/kyc/v1/review", "identity.reviewed"},
+		{http.MethodPost, "/api/admin/reports/x/dismiss", "report.dismissed"},
+		{http.MethodPost, "/api/admin/staff/invitations", "staff.invited"},
+		// Reads, support and case routing aren't recorded.
+		{http.MethodGet, "/api/admin/users/u1", ""},
+		{http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", ""},
+		{http.MethodPost, "/api/admin/disputes/d1/assign", ""},
+		{http.MethodPost, "/api/admin/disputes/d1/escalate", ""},
+	}
+	for _, c := range cases {
+		spec := auditSpecFor(c.method, c.path, splitPath(c.path))
+		got := ""
+		if spec != nil {
+			got = spec.action
+		}
+		if got != c.want {
+			t.Errorf("%s %s: action %q, want %q", c.method, c.path, got, c.want)
+		}
+	}
+}
+
+func TestAuditDetailsDropSecretsAndShortenText(t *testing.T) {
+	long := make([]rune, 1500)
+	for i := range long {
+		long[i] = 'a'
+	}
+	got := auditDetails(map[string]interface{}{
+		"reason": string(long), "amount": float64(5000), "approve": true,
+		"password": "x", "otpCode": "123456", "accountNumber": "0123456789", "pin": "1234",
+		"shippingFee": float64(3000), "nested": map[string]interface{}{"a": 1},
+		"photoKeys": []interface{}{"k1", "k2"},
+	})
+	for _, secret := range []string{"password", "otpCode", "accountNumber", "pin", "nested"} {
+		if _, ok := got[secret]; ok {
+			t.Errorf("%s was kept", secret)
+		}
+	}
+	if got["shippingFee"] != float64(3000) || got["approve"] != true || len(got["photoKeys"].([]interface{})) != 2 {
+		t.Errorf("plain fields lost: %v", got)
+	}
+	if r := []rune(got["reason"].(string)); len(r) != auditMaxString+1 {
+		t.Errorf("reason kept %d characters", len(r))
+	}
+}
+
+func TestAuditRefinesTheAction(t *testing.T) {
+	verdict := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/verdict", splitPath("/api/admin/disputes/d1/verdict"))
+	proposed := map[string]interface{}{"data": map[string]interface{}{"staff": map[string]interface{}{"proposedRuling": map[string]interface{}{}}}}
+	if got := verdict.refine(nil, proposed); got != "dispute.ruling_proposed" {
+		t.Errorf("proposal recorded as %q", got)
+	}
+	review := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/review-ruling", splitPath("/api/admin/disputes/d1/review-ruling"))
+	if got := review.refine(map[string]interface{}{"approve": true}, nil); got != "dispute.ruling_approved" {
+		t.Errorf("approval recorded as %q", got)
+	}
+	appeal := auditSpecFor(http.MethodPost, "/api/admin/appeals/a1/decide", splitPath("/api/admin/appeals/a1/decide"))
+	if got := appeal.refine(map[string]interface{}{"uphold": true}, nil); got != "appeal.upheld" {
+		t.Errorf("uphold recorded as %q", got)
+	}
+}
+
+func splitPath(path string) []string { return strings.Split(strings.Trim(path, "/"), "/") }

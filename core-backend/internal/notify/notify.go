@@ -454,6 +454,10 @@ func (n *Notifier) send(ctx context.Context, out outgoing) {
 		n.record(msg, services.EmailResultFailed, errors.New("email delivery is not configured"))
 		return
 	}
+	if blocked, why := n.log.Blocked(msg); blocked {
+		n.record(msg, services.EmailResultSuppressed, errors.New(why))
+		return
+	}
 	if err := n.mailer.SendMessage(ctx, msg); err != nil {
 		n.record(msg, services.EmailResultFailed, err)
 		log.Printf("[EMAIL] %s to %s failed: %v", msg.Template, services.MaskEmail(msg.To), err)

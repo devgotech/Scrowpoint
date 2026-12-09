@@ -118,6 +118,30 @@ mailbox password; removing someone from the group stops their alerts. Agents
 reply in the app: the reply appears in the customer's chat and is emailed to
 them automatically.
 
+## Audit log
+
+Everything staff do with money and access is recorded in its own table
+(`staff_audit_log`), which is only ever added to: entries are never changed or
+deleted. The admin **Audit log** page (`/admin/audit`, admins only) lists it
+newest first, filtered by kind of action, person, dates or record ID.
+
+Recorded: rulings (and proposed rulings, their approval or sending back),
+appeal decisions, return-cost decisions and waivers, payout and refund retries,
+account credits, identity, bank-account, business and account-recovery reviews,
+re-verification requests, suspensions and reinstatements, staff invitations and
+their cancellation, deactivation, reactivation and ruling limits, report
+outcomes (including listing takedowns), and email unblocks.
+
+Each entry has who did it (name and role at the time), what, which record, the
+fields they entered (outcome, amounts, reasons; passwords, codes and account
+numbers are never stored) and their IP address. Only actions that succeeded are
+recorded. It's written in one place, the admin routes in `api/audit.go`: a new
+admin action that changes money or access needs a line there (the test
+`TestAuditCoversMoneyAndAccessRoutesOnly` lists them).
+
+Not recorded here: support-chat steps (on the ticket's Activity) and case
+routing, suggestions and escalations (on the case's timeline).
+
 ## Deliberately left for later
 
 These add on top of the current design without reworking it:
@@ -126,7 +150,5 @@ These add on top of the current design without reworking it:
 - **Read-only order lookup** for agents (status and timeline, no payout or identity details).
 - **More than one role per person** (e.g. support + finance): store a list of
   roles per user; permissions already combine per role.
-- **A platform-wide staff audit log** (identity reviews, suspensions, payouts),
-  extending the ticket activity idea to every admin action.
 - **Email replies into the ticket**, canned answers, response-time targets, or a
   help-desk tool (Freshdesk, Zendesk) at higher volume.

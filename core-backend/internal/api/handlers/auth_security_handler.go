@@ -324,3 +324,7 @@ func maskEmail(email string) string {
 	}
 	return email[:1] + "***" + email[at:]
 }
+
+// RequestIP is the caller's address as the rest of the API sees it (behind
+// the proxy, the forwarded address).
+func RequestIP(r *http.Request) string { return requestIP(r) }

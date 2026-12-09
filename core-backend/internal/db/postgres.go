@@ -20,6 +20,9 @@ var applicationStateMigration string
 //go:embed migrations/002_writer_and_history.sql
 var writerAndHistoryMigration string
 
+//go:embed migrations/003_staff_audit_log.sql
+var staffAuditLogMigration string
+
 // ErrWriterReplaced means another server has taken over saving application
 // state: this one must stop saving and stop sending money.
 var ErrWriterReplaced = errors.New("another server has taken over saving application state")
@@ -79,7 +82,7 @@ func OpenPostgres(ctx context.Context, runtimeURL, migrationURL string) (*Postgr
 		defer migrationPool.Close()
 	}
 
-	for _, migration := range []string{applicationStateMigration, writerAndHistoryMigration} {
+	for _, migration := range []string{applicationStateMigration, writerAndHistoryMigration, staffAuditLogMigration} {
 		if _, err := migrationPool.ExecContext(ctx, migration); err != nil {
 			_ = pool.Close()
 			return nil, errors.New("apply PostgreSQL application-state migration")

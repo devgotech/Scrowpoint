@@ -295,6 +295,12 @@ func main() {
 		WithEmailLog(emailLog))
 	router.RegisterQueueState(handlers.NewAdminQueueStateHandler(disputeService, kycService, supportService, paymentService, authService))
 	router.SetStaffHandler(handlers.NewStaffHandler(authService, disputeService))
+	router.SetAuditStore(postgres)
+	emailWebhook := handlers.NewEmailWebhookHandler(emailLog)
+	if !emailWebhook.Configured() {
+		log.Printf("[WARN] RESEND_WEBHOOK_SECRET is not set; bounces and spam complaints aren't tracked")
+	}
+	router.SetEmailWebhook(emailWebhook)
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}

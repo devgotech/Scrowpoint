@@ -37,6 +37,40 @@ type resendEmailRequest struct {
 	HTML        string             `json:"html,omitempty"`
 	ReplyTo     string             `json:"reply_to,omitempty"`
 	Attachments []resendAttachment `json:"attachments,omitempty"`
+	// Tags come back in Resend's webhook, so a bounce or complaint can be
+	// matched to the email that caused it.
+	Tags []resendTag `json:"tags,omitempty"`
+}
+
+type resendTag struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// resendTagValue keeps the characters Resend allows in a tag (ASCII letters,
+// digits, underscores and dashes).
+func resendTagValue(v string) string {
+	var b strings.Builder
+	for _, r := range v {
+		if r == '_' || r == '-' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() > 256 {
+		return b.String()[:256]
+	}
+	return b.String()
+}
+
+func resendTags(msg EmailMessage) []resendTag {
+	var tags []resendTag
+	if v := resendTagValue(string(msg.Category)); v != "" {
+		tags = append(tags, resendTag{Name: "category", Value: v})
+	}
+	if v := resendTagValue(msg.Template); v != "" {
+		tags = append(tags, resendTag{Name: "template", Value: v})
+	}
+	return tags
 }
 
 // resendAttachment is an inline image: Resend embeds an attachment that has a
@@ -55,6 +89,7 @@ func sendViaResendAPI(ctx context.Context, apiKey string, from *mail.Address, to
 		Subject: msg.Subject,
 		Text:    strings.ReplaceAll(msg.Body, "\r\n", "\n"),
 		ReplyTo: replyTo,
+		Tags:    resendTags(msg),
 	}
 	if msg.HTML != "" {
 		request.HTML = msg.HTML
