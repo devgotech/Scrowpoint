@@ -451,6 +451,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.userHandler.UpdateAvatar(w, r, userID)
 		case path == "/api/users/me/saved-listings":
 			rt.listingHandler.GetSavedListings(w, r, userID)
+		case path == "/api/users/me/deletion":
+			rt.authHandler.AccountDeletion(w, r, userID)
+		case path == "/api/users/me/deletion/confirm":
+			rt.authHandler.ConfirmAccountDeletion(w, r, userID)
 
 		case path == "/api/users/me/payment-methods":
 			rt.paymentHandler.HandlePaymentMethods(w, r, userID)

@@ -24,6 +24,8 @@ func Samples() []Email {
 		PasswordChanged{At: at},
 		AccountSuspended{UserName: "Tunde Bakare", Reason: "Three buyers reported phones that didn't match the listing photos."},
 		AccountReinstated{UserName: "Tunde Bakare"},
+		AccountDeletionCode{Code: "550271"},
+		AccountDeleted{UserName: "Ada Obi"},
 		ReportReviewed{UserName: "Ada Obi"},
 		ReturnCostApproved{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13"},
 		ReturnCostDeclined{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The receipt is for a different date and route."},
