@@ -2976,7 +2976,7 @@ paths:
     post:
       tags:
       - Listings
-      summary: Check an IMEI/serial (Luhn, blacklist, duplicates)
+      summary: Check an IMEI/serial (check digit and duplicates; stolen and iCloud status are NOT_CHECKED)
       operationId: verifyImei
       security: []
       requestBody:
