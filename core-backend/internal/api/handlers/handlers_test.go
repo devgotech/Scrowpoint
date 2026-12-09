@@ -471,13 +471,18 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/listings/"+listing.ID.String()+"/save", nil), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusBadRequest) // can't save your own
+	shopper := uuid.New()
+	recorder = httptest.NewRecorder()
+	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/listings/"+listing.ID.String()+"/save", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	handler.GetSavedListings(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/saved", nil), seller.ID)
+	handler.GetSavedListings(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/saved", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodDelete,
-		"/api/listings/"+listing.ID.String()+"/save", nil), seller.ID)
+		"/api/listings/"+listing.ID.String()+"/save", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPut,

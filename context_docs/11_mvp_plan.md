@@ -67,9 +67,9 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | P2 | Avatar change saves | Built | Photo (cropped, location data removed) or icon saved to the account. |
 | P3 | Change password screen + "password changed" / "new sign-in" emails | Built | Settings → Security; other devices signed out; both emails sent. |
 | P4 | Seller "My listings": edit, unpublish, delete | Built | `/seller/listings`: edit (price, condition, details, location, delivery), unpublish / relist, delete. Photos and the device itself can't be edited. |
-| P5 | Saved items | Partial | Save button doesn't call the API. |
+| P5 | Saved items | Built | Hearts and Save save to the account; `/saved` lists them (account menu). Own listings, drafts and removed ones can't be saved. |
 | P6 | Cancel an unpaid order | Done | Buyer cancels from the escrow room; unpaid orders lapse after 24 hours. Both free the listing. |
-| P7 | Welcome email | Partial | Template only. |
+| P7 | Welcome email | Built | Sent once when a new account confirms its sign-up code, or when a Google/Facebook sign-in creates it. |
 | P8 | Full privacy policy and terms (Nigeria data-protection rules) | Drafted | Rewritten from the code (`frontend-web/lib/legalDocuments.ts`). Needs a lawyer, the company's legal name and address, and an account-deletion process. |
 | P9 | Production email check (Resend) | Check | DNS checked (DKIM, SPF and DMARC on mail.scrowpoint.com are in place; add `rua` to its DMARC record). The API now warns at startup if email is off. No bounce or complaint handling yet. Delivery still to be tested on staging. |
 

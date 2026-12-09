@@ -7,6 +7,7 @@ import {
   Bell,
   CheckCircle2,
   ChevronDown,
+  Heart,
   LayoutDashboard,
   Lock,
   LogOut,
@@ -98,6 +99,7 @@ export function Navbar({
   const isWalletActive =
     currentPath === "/seller/wallet" || currentPath.startsWith("/seller/wallet");
   const isEscrowActive = currentPath.startsWith("/escrow");
+  const isSavedActive = currentPath.startsWith("/saved");
   const isKYCActive =
     currentPath.startsWith("/verify-identity") || currentPath.startsWith("/kyc");
   const isAdminActive = currentPath.startsWith("/admin");
@@ -499,6 +501,25 @@ export function Navbar({
                         {openTradeCount > 0 && (
                           <span className="font-mono text-caption">{openTradeCount} open</span>
                         )}
+                      </Link>
+
+                      <Link
+                        href="/saved"
+                        onClick={() => {
+                          setIsDropdownOpen(false);
+                          onNavigate?.("/saved");
+                        }}
+                        className={cn(
+                          "flex items-center justify-between px-3 py-2 text-sm transition-colors",
+                          isSavedActive
+                            ? "bg-ink text-white font-semibold"
+                            : "text-ink hover:bg-paper font-medium"
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Heart className="h-4 w-4" />
+                          <span>Saved items</span>
+                        </div>
                       </Link>
 
                       <Link
