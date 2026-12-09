@@ -84,7 +84,6 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 ## After launch (not MVP)
 
-- Listing inspection video
 - Return shipments in the website
 - ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
 - Admin dashboard summary, email stats, audit log
@@ -95,6 +94,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 ## Already done (for the record)
 
+- Listing inspection video: optional, 30 to 90 seconds, recorded on the sell or edit page with guided prompts and a stamped listing code and date; shown on the listing page with a "Video inspected" badge on cards (9 Dec 2026).
 - Seller ratings and reviews: once a paid trade ends, the buyer rates the seller once (1 to 5 stars, optional comment) for 60 days; the seller can answer once; ratings, star counts and reviews show on listings; reviews can be reported and an admin can hide the comment (the stars still count) (9 Dec 2026).
 - Settings > Security lists signed-in devices (sign one out, or all others) and links a Google account to sign in with; linking emails the account. Google and Facebook sign-ups can set a password with an emailed code. The sign-in page marks the method last used on that browser (9 Dec 2026).
 

@@ -9,6 +9,7 @@ import {
   type BackendListingDTO,
   type DeliveryFeeMode,
   type DeliveryMethod,
+  type ListingMediaDTO,
 } from "@/lib/api";
 import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
 import { uploadToPresignedUrl } from "@/lib/s3";
@@ -29,7 +30,6 @@ import {
   Smartphone,
   Trash2,
   Upload,
-  Video,
   Zap,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
@@ -37,6 +37,8 @@ import { MinimalistAuthFooter } from "@/components/footers";
 import { useAuth } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
 import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/seller/DeliverySettingsFields";
+import ListingVideoField from "@/components/listing/ListingVideoField";
+import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 
 /**
  * Screen: Post a Gadget / Sell Device Flow (Phase 3 §3)
@@ -159,6 +161,9 @@ export default function PostGadgetPage({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  // The optional inspection video, recorded in the browser.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [video, setVideo] = useState<ListingMediaDTO | undefined>(undefined);
   const MAX_PHOTOS = 10;
 
   // Step 4: Pricing (stored strictly in integer kobo per NEVER Rule #6) & Logistics
@@ -190,6 +195,8 @@ export default function PostGadgetPage({
       setDraftLoaded(true);
       const draft = result.data;
       if (!result.ok || !draft) return;
+      setDraftId(draft.id);
+      setVideo(listingVideo(draft));
       setPhotos(
         [...(draft.media ?? [])]
           .filter((item) => item.mediaType === "photo")
@@ -460,7 +467,7 @@ export default function PostGadgetPage({
                   num: 3,
                   code: "[03] PROOF",
                   title: "Photos",
-                  desc: "1 to 10 device photos",
+                  desc: "1 to 10 photos, optional video",
                 },
                 {
                   num: 4,
@@ -1001,13 +1008,13 @@ export default function PostGadgetPage({
                 </div>
               )}
 
-              {/* STEP 3: MEDIA & MANDATORY INSPECTION VIDEO */}
+              {/* STEP 3: PHOTOS AND THE OPTIONAL INSPECTION VIDEO */}
               {currentStep === 3 && (
                 <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
                   <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                     <div>
                       <span className="label block mb-1">
-                        [03] Device Photos
+                        [03] Photos and video
                       </span>
                       <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
                         Photos of the Actual Device
@@ -1123,22 +1130,18 @@ export default function PostGadgetPage({
                     </p>
                   </div>
 
-                  {/* Listing video: not available yet */}
-                  <div className="border border-ink/15 bg-surface-muted p-5 sm:p-6 rounded-card flex items-start gap-3">
-                    <div className="h-9 w-9 shrink-0 bg-ink text-white flex items-center justify-center">
-                      <Video className="h-4 w-4 text-accent-orange" />
-                    </div>
-                    <div>
-                      <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-                        Inspection video: coming soon
-                      </h3>
-                      <p className="text-xs text-ink/65 font-secondary mt-0.5">
-                        Listing videos are on the way. Until then, show the
-                        screen, the IMEI page (Settings &gt; General &gt; About)
-                        and the battery health in your photos.
-                      </p>
-                    </div>
-                  </div>
+                  {/* Optional inspection video, recorded here */}
+                  {draftId && (
+                    <ListingVideoField
+                      video={video}
+                      code={videoCodeFor(draftId)}
+                      attach={(url, seconds) => listingsApi.setDraftVideo(url, seconds)}
+                      remove={() =>
+                        video ? listingsApi.removeDraftMedia(video.id) : Promise.resolve({ ok: true, data: null })
+                      }
+                      onChange={setVideo}
+                    />
+                  )}
                 </div>
               )}
 

@@ -403,6 +403,8 @@ export interface ListingMediaDTO {
   mediaUrl: string;
   mediaType: string;
   sortOrder: number;
+  /** A video's length in seconds. */
+  durationSec?: number;
 }
 
 /** A buyer's review of a seller, as anyone sees it (hidden ones keep only their stars). */
@@ -667,6 +669,29 @@ export const listingsApi = {
     apiFetch<ListingMediaDTO>("/api/listings/draft/media", {
       method: "POST",
       body: JSON.stringify({ mediaUrl, mediaType: "photo" }),
+    }),
+
+  /**
+   * Put an inspection video on the draft (replacing any earlier one). Upload it
+   * first with `uploadToPresignedUrl(..., { purpose: "listing_video" })`.
+   */
+  setDraftVideo: (mediaUrl: string, durationSec: number) =>
+    apiFetch<ListingMediaDTO>("/api/listings/draft/media", {
+      method: "POST",
+      body: JSON.stringify({ mediaUrl, mediaType: "video", durationSec }),
+    }),
+
+  /** Add or replace the inspection video on a published listing. */
+  setVideo: (id: string, mediaUrl: string, durationSec: number) =>
+    apiFetch<ListingMediaDTO>(`/api/listings/${encodeURIComponent(id)}/video`, {
+      method: "POST",
+      body: JSON.stringify({ mediaUrl, mediaType: "video", durationSec }),
+    }),
+
+  /** Take the inspection video off a published listing. */
+  removeVideo: (id: string) =>
+    apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}/video`, {
+      method: "DELETE",
     }),
 
   removeDraftMedia: (mediaId: string) =>

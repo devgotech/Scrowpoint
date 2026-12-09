@@ -512,6 +512,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				rt.listingHandler.HandleSaveListing(w, r, userID)
 			}
+		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "video":
+			rt.listingHandler.HandleListingVideo(w, r, userID)
 		case len(parts) == 4 && parts[1] == "listings" && (parts[3] == "unpublish" || parts[3] == "relist"):
 			rt.listingHandler.HandleListingVisibility(w, r, userID)
 		case len(parts) == 3 && parts[1] == "listings" && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
