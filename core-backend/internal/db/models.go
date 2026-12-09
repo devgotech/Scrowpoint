@@ -527,7 +527,7 @@ func NewPublicSeller(u *User) *PublicSeller {
 		ID:          u.ID,
 		DisplayName: name,
 		Verified:    u.KYCStatus == KYCApproved && !u.IsSuspended,
-		RatingAvg:   u.RatingAvg,
+		RatingAvg:   publicRating(u),
 		RatingCount: u.RatingCount,
 		MemberSince: u.CreatedAt,
 	}
@@ -701,15 +701,15 @@ type Dispute struct {
 	// RulingSettlesAt is when it moves if nobody appeals; RulingSettledAt is
 	// when it moved. RulingRefundAmount (partial refund) and RulingRefundFee
 	// (full refund) say how. RulingSettleError is why the last try failed.
-	RulingRefundAmount float64    `json:"rulingRefundAmount,omitempty" db:"-"`
-	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty" db:"-"`
-	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
-	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
-	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
+	RulingRefundAmount float64           `json:"rulingRefundAmount,omitempty" db:"-"`
+	RulingRefundFee    bool              `json:"rulingRefundFee,omitempty" db:"-"`
+	RulingSettlesAt    *time.Time        `json:"rulingSettlesAt,omitempty" db:"-"`
+	RulingSettledAt    *time.Time        `json:"rulingSettledAt,omitempty" db:"-"`
+	RulingSettleError  string            `json:"rulingSettleError,omitempty" db:"-"`
 	Evidence           []DisputeEvidence `json:"evidence,omitempty" db:"-"`
-	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
-	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
-	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+	CreatedAt          time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt          time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt          *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // OfferStatus is where a partial refund offer stands.
@@ -776,11 +776,11 @@ type ReturnCheck struct {
 	// IMEIFoundLast4 is the last 4 digits of the IMEI or serial on the device
 	// that came back; IMEIMatches says whether the whole number matched the
 	// one recorded at listing.
-	IMEIFoundLast4 string     `json:"imeiFoundLast4"`
-	IMEIMatches    bool       `json:"imeiMatches"`
-	ConditionOK    bool       `json:"conditionOk"`
-	Notes          string     `json:"notes,omitempty"`
-	PhotoKeys      []string   `json:"photoKeys,omitempty"`
+	IMEIFoundLast4 string   `json:"imeiFoundLast4"`
+	IMEIMatches    bool     `json:"imeiMatches"`
+	ConditionOK    bool     `json:"conditionOk"`
+	Notes          string   `json:"notes,omitempty"`
+	PhotoKeys      []string `json:"photoKeys,omitempty"`
 	// SubCaseID is the separate case older checks opened; new checks keep
 	// everything on the dispute itself.
 	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
@@ -815,9 +815,9 @@ type Appeal struct {
 	// When overturned: the ruling that replaced the original one.
 	NewOutcome      *MediationOutcome `json:"newOutcome,omitempty" db:"-"`
 	NewRefundAmount float64           `json:"newRefundAmount,omitempty" db:"-"`
-	CreatedAt              time.Time    `json:"createdAt" db:"created_at"`
-	UpdatedAt              time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt              *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	CreatedAt       time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Notification struct {

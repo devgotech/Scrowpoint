@@ -30,6 +30,7 @@ import { ChatMessageList } from "@/components/escrow/ChatMessageList";
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { DeviceCheckPanel } from "@/components/escrow/DeviceCheckPanel";
+import { OrderReviewPanel } from "@/components/reviews/Reviews";
 import { useAuth } from "@/components/providers/AuthContext";
 import { paymentsApi } from "@/lib/api";
 import { ordersApi, type BackendOrderDTO, type DeliveryMethod, type ParkDeliveryDTO } from "@/lib/api";
@@ -492,6 +493,9 @@ export default function EscrowRoomPage({
             <div className="lg:col-span-5 space-y-6">
               {/* Order Summary Card */}
               <OrderSummaryCard order={orderData} />
+
+              {/* Rating the seller once the trade has ended */}
+              <OrderReviewPanel orderId={orderId} isSeller={isSeller} refreshKey={currentState} />
 
               {/* Seller Shipping Desk: add courier & tracking once paid */}
               {isSeller && (

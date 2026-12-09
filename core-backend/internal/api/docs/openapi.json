@@ -1390,6 +1390,7 @@
           "Users"
         ],
         "summary": "Public seller / buyer profile",
+        "description": "The store name or first name, never the full name.",
         "operationId": "getPublicProfile",
         "parameters": [
           {
@@ -2620,6 +2621,207 @@
         }
       }
     },
+    "/api/orders/{orderId}/review": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "The order's review of the seller",
+        "description": "For the order's buyer, seller or staff. `canReview` is true while the buyer can still rate the seller (once the paid order has ended, for 60 days, until `reviewableUntil`); `canReply` while the seller can still answer the review.",
+        "operationId": "getOrderReview",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{review?, canReview, reviewableUntil?, canReply}`"
+          },
+          "403": {
+            "description": "Not the order's buyer, seller or staff"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Rate the seller",
+        "description": "The buyer rates the seller once, 1 to 5 stars with an optional comment (cut to 1000 characters), after a paid order has ended (completed, released by a mediator, or refunded) and within 60 days. The seller's rating is the average of all their reviews, and they are told about it.",
+        "operationId": "reviewOrder",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rating"
+                ],
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The review as the public sees it"
+          },
+          "400": {
+            "description": "Rating not 1 to 5"
+          },
+          "403": {
+            "description": "Not the order's buyer"
+          },
+          "409": {
+            "description": "Already reviewed, the trade hasn't ended, or more than 60 days have passed"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/review/reply": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Answer a review",
+        "description": "The seller's one public answer to the review of their order (cut to 1000 characters). Not possible once the review has been hidden.",
+        "operationId": "replyToReview",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The review with the answer"
+          },
+          "403": {
+            "description": "Not the seller"
+          },
+          "404": {
+            "description": "No review yet"
+          },
+          "409": {
+            "description": "Already answered, or the review was hidden"
+          }
+        }
+      }
+    },
+    "/api/sellers/{sellerId}/reviews": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "A seller's rating and reviews",
+        "description": "Public. The seller (store name or first name, verified, rating), completed sales, the average rating, how many of each star rating (`stars[0]` is 1 star), and 10 reviews a page, newest first. Reviews name the buyer by first name; a hidden review shows its stars without its comment or the seller's answer.",
+        "operationId": "sellerReviews",
+        "parameters": [
+          {
+            "name": "sellerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rating and a page of reviews"
+          },
+          "404": {
+            "description": "No such seller"
+          }
+        }
+      }
+    },
     "/api/payments/paystack/initialize": {
       "post": {
         "tags": [
@@ -3797,12 +3999,14 @@
                     "type": "string",
                     "enum": [
                       "listing",
-                      "user"
+                      "user",
+                      "review"
                     ]
                   },
                   "targetId": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "description": "The listing, account or review (a review's `id`)"
                   },
                   "category": {
                     "type": "string",
@@ -5963,7 +6167,7 @@
           "Admin"
         ],
         "summary": "Act on a user report",
-        "description": "`dismiss` and `resolve` close this report. `remove_listing` takes the listing down for good (the seller can't relist it; not while a buyer has an open order) and closes every open report on it. `suspend_user` suspends the reported account (or the listing's seller) and closes every open report about them. Notes are kept with the report; for a take-down or suspension they're emailed to the seller as the reason. Each reporter is told their report was reviewed, never what was done.",
+        "description": "`dismiss` and `resolve` close this report. `remove_listing` takes the listing down for good (the seller can't relist it; not while a buyer has an open order) and closes every open report on it. `suspend_user` suspends the reported account (or the listing's seller) and closes every open report about them. `hide_review` hides a reported review's comment and the seller's answer (its stars still count) and closes every open report on it. Notes are kept with the report; for a take-down or suspension they're emailed to the seller as the reason. Each reporter is told their report was reviewed, never what was done.",
         "operationId": "resolveReport",
         "security": [
           {
@@ -6001,7 +6205,8 @@
                       "dismiss",
                       "resolve",
                       "remove_listing",
-                      "suspend_user"
+                      "suspend_user",
+                      "hide_review"
                     ]
                   },
                   "notes": {

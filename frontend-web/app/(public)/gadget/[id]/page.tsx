@@ -35,6 +35,7 @@ import { DeliveryOptionsSummary } from "@/components/delivery/DeliveryOptionsSum
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 import { ReportDialog } from "@/components/ReportDialog";
+import { SellerReviews } from "@/components/reviews/Reviews";
 import { useAuth } from "@/components/providers/AuthContext";
 import { useSavedListings } from "@/components/providers/useSavedListings";
 
@@ -805,6 +806,8 @@ export default function GadgetDetailPage({
                       </span>
                     )}
                   </div>
+
+                  {isRegisteredListing && gadget.sellerId && <SellerReviews sellerId={gadget.sellerId} />}
 
                 </div>
 

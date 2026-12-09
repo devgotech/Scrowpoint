@@ -326,6 +326,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         title: "4. What other users see",
         body: [
           "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see only the buyer's first name. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email, phone number or bank details.",
+          "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
         ],
       },
       {
@@ -350,6 +351,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         title: "7. How long we keep it",
         items: [
           "Account details: while your account is open.",
+          "Reviews: while the seller's account is open. If you close your account, reviews you wrote stay but show \"A Scrowpoint buyer\" instead of your name.",
           "Trades, payments and payouts: as long as the law requires us to keep financial and transaction records, even after you close your account.",
           "Backups: we keep hourly copies of our data for 7 days.",
           "When we no longer need data, we delete it or remove what identifies you.",
@@ -462,6 +464,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
           "Give false information, use someone else's identity or bank account, or open accounts to get around a suspension.",
           "Make false claims in a dispute, or swap a device before returning it.",
           "Harass other users, or try to break into or overload our systems.",
+          "Write a review that's untrue or not about the trade, or that includes insults, threats or anyone's private details. We can hide a review's comment and the seller's answer; its stars still count.",
         ],
       },
       {

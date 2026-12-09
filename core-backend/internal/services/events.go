@@ -72,6 +72,10 @@ const (
 	EventReportReviewed   EventKind = "report_reviewed"
 	EventListingTakenDown EventKind = "listing_taken_down"
 
+	// EventReviewPosted tells the seller (UserID) the buyer of Order rated
+	// them Amount stars, with the comment in Text.
+	EventReviewPosted EventKind = "review_posted"
+
 	// Return delivery costs (D4). Approved and Declined go to the buyer
 	// (UserID); Charged tells the seller (UserID) the cost will come out of
 	// their next payouts. ReturnCost is the cost, Item the gadget, Reason the

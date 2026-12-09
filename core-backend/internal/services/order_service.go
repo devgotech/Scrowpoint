@@ -137,9 +137,11 @@ type OrderService struct {
 	OrdersByBuyer   map[uuid.UUID][]uuid.UUID
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
-	listingService  *ListingService
-	authService     *AuthService
-	events          *Events
+	// Reviews are buyers' reviews of sellers, by order (see reviews.go).
+	Reviews        map[uuid.UUID]*db.Review
+	listingService *ListingService
+	authService    *AuthService
+	events         *Events
 	// escrow moves money; NewEscrowService sets it, so releases always go
 	// through the ledger.
 	escrow *EscrowService
@@ -234,6 +236,7 @@ func NewOrderService(listingService *ListingService, authService *AuthService) *
 		OrdersByBuyer:   make(map[uuid.UUID][]uuid.UUID),
 		OrdersBySeller:  make(map[uuid.UUID][]uuid.UUID),
 		MessagesByOrder: make(map[string][]*db.OrderChatMessage),
+		Reviews:         make(map[uuid.UUID]*db.Review),
 		listingService:  listingService,
 		authService:     authService,
 	}

@@ -333,6 +333,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasPrefix(path, "/api/sellers/") && strings.HasSuffix(path, "/reviews") {
+		rt.orderHandler.SellerReviews(w, r)
+		return
+	}
 	if strings.HasPrefix(path, "/api/users/") && strings.HasSuffix(path, "/public-profile") {
 		rt.userHandler.GetPublicProfile(w, r)
 		return
@@ -535,6 +539,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.orderHandler.GetOrderDetail(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "receipt":
 			rt.orderHandler.GetReceipt(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "review":
+			rt.orderHandler.HandleOrderReview(w, r, userID)
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "review" && parts[4] == "reply":
+			rt.orderHandler.ReplyToReview(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "messages":
 			rt.orderHandler.HandleOrderMessages(w, r, userID)
 		case path == "/api/orders" && r.Method == http.MethodPost:

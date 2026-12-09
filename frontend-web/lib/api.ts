@@ -405,6 +405,61 @@ export interface ListingMediaDTO {
   sortOrder: number;
 }
 
+/** A buyer's review of a seller, as anyone sees it (hidden ones keep only their stars). */
+export interface PublicReviewDTO {
+  id: string;
+  rating: number;
+  comment?: string;
+  item?: string;
+  buyerName: string;
+  reply?: string;
+  repliedAt?: string;
+  hidden?: boolean;
+  createdAt: string;
+}
+
+/** An order's review in the escrow room. */
+export interface OrderReviewDTO {
+  review?: PublicReviewDTO;
+  /** The buyer can still rate the seller (until reviewableUntil). */
+  canReview: boolean;
+  reviewableUntil?: string;
+  /** The seller can still answer the review, once. */
+  canReply: boolean;
+}
+
+/** A seller's rating and a page of their reviews, newest first. */
+export interface SellerReviewsDTO {
+  sellerId: string;
+  seller: PublicSellerDTO;
+  completedSales: number;
+  ratingAvg: number;
+  ratingCount: number;
+  /** How many reviews gave 1 to 5 stars: stars[0] is 1 star. */
+  stars: [number, number, number, number, number];
+  reviews: PublicReviewDTO[];
+  total: number;
+  page: number;
+}
+
+/** Seller ratings and reviews. */
+export const reviewsApi = {
+  forOrder: (orderId: string) =>
+    apiFetch<OrderReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review`, { cache: "no-store" }),
+  submit: (orderId: string, input: { rating: number; comment?: string }) =>
+    apiFetch<PublicReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  reply: (orderId: string, text: string) =>
+    apiFetch<PublicReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review/reply`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  forSeller: (sellerId: string, page = 1) =>
+    apiFetch<SellerReviewsDTO>(`/api/sellers/${encodeURIComponent(sellerId)}/reviews?page=${page}`, { cache: "no-store" }),
+};
+
 /** What buyers see about a seller (never contact details). */
 export interface PublicSellerDTO {
   id: string;
@@ -1549,8 +1604,9 @@ export interface AdminUserDetailDTO extends AdminUserSummaryDTO {
 }
 
 export type ReportCategory = "stolen" | "counterfeit" | "misleading" | "off_platform" | "abusive" | "other";
-export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved";
-export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve";
+export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved" | "review_hidden";
+export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve" | "hide_review";
+export type ReportTargetType = "listing" | "user" | "review";
 
 /** What the reporter picks, in their words. */
 export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: string }[] = [
@@ -1566,7 +1622,7 @@ export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: st
 export interface AdminReportDTO {
   id: string;
   reportedBy: string;
-  targetType: "listing" | "user";
+  targetType: ReportTargetType;
   targetId: string;
   targetUserId?: string;
   category?: ReportCategory;
@@ -1588,6 +1644,19 @@ export interface AdminReportDTO {
   listingPrice?: number;
   openReportsOnUser: number;
   reviewedByName?: string;
+  /** A reported review as written (comment and answer even once hidden). */
+  review?: {
+    id: string;
+    rating: number;
+    comment?: string;
+    item?: string;
+    reply?: string;
+    hiddenAt?: string;
+    hiddenReason?: string;
+    createdAt: string;
+  };
+  /** Who the reported review is about. */
+  reviewSellerName?: string;
 }
 
 export interface ReportCountsDTO {
@@ -1598,7 +1667,7 @@ export interface ReportCountsDTO {
 
 /** Signed in: report a listing or an account to the Scrowpoint team. */
 export const reportsApi = {
-  create: (input: { targetType: "listing" | "user"; targetId: string; category: ReportCategory; reason: string }) =>
+  create: (input: { targetType: ReportTargetType; targetId: string; category: ReportCategory; reason: string }) =>
     apiFetch<{ id: string; status: string }>("/api/reports", {
       method: "POST",
       body: JSON.stringify(input),

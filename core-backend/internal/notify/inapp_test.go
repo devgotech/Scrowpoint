@@ -71,7 +71,7 @@ func TestTradeUpdatesShowOnTheNotificationsPage(t *testing.T) {
 		{services.EventOrderShipped, func(o *db.Order) { o.TrackingCarrier, o.TrackingNumber = "GIG", "GIG-123" },
 			map[uuid.UUID]string{buyerID: "Your gadget is on its way"}},
 		{services.EventOrderDelivered, func(o *db.Order) { o.InspectionExpiresAt = &inspectionEnds }, map[uuid.UUID]string{buyerID: "Check your gadget"}},
-		{services.EventOrderReleased, nil, map[uuid.UUID]string{sellerID: "Your funds are released"}},
+		{services.EventOrderReleased, nil, map[uuid.UUID]string{sellerID: "Your funds are released", buyerID: "How did the trade go?"}},
 		{services.EventOrderRefunded, nil, map[uuid.UUID]string{buyerID: "Your refund is on its way"}},
 		{services.EventOrderPlaced, nil, map[uuid.UUID]string{}},
 	}
