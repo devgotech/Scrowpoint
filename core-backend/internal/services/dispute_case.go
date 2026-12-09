@@ -24,6 +24,21 @@ type DisputeCase struct {
 	SellerResponseDeadline *time.Time `json:"sellerResponseDeadline,omitempty"`
 	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty"`
 	ReturnStage            string     `json:"returnStage,omitempty"`
+	// Offer is the latest partial refund offer or suggestion (D5).
+	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
+	// The ruling: a partial refund's amount, whether our fee goes back, and
+	// when the money moves (or moved, or why moving it failed).
+	RulingRefundAmount float64    `json:"rulingRefundAmount,omitempty"`
+	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty"`
+	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty"`
+	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty"`
+	RulingSettleError  string     `json:"rulingSettleError,omitempty"`
+	MediatorNotes      string     `json:"mediatorNotes,omitempty"`
+	// VerdictIssuedBy is who ruled; a mediator can't decide the appeal of
+	// their own ruling.
+	VerdictIssuedBy *uuid.UUID `json:"verdictIssuedBy,omitempty"`
+	// Appeal is the case's appeal, if any.
+	Appeal *db.Appeal `json:"appeal,omitempty"`
 
 	Gadget      string         `json:"gadget"`
 	EscrowState db.EscrowState `json:"escrowState"`
@@ -58,6 +73,15 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID)
 		SellerResponseDeadline: dispute.SellerResponseDeadline,
 		ReturnDeadline:         dispute.ReturnDeadline,
 		ReturnStage:            string(dispute.ReturnStage),
+		Offer:                  copyOffer(dispute.Offer),
+		RulingRefundAmount:     dispute.RulingRefundAmount,
+		RulingRefundFee:        dispute.RulingRefundFee,
+		RulingSettlesAt:        dispute.RulingSettlesAt,
+		RulingSettledAt:        dispute.RulingSettledAt,
+		RulingSettleError:      dispute.RulingSettleError,
+		MediatorNotes:          dispute.MediatorNotes,
+		VerdictIssuedBy:        dispute.VerdictIssuedBy,
+		Appeal:                 s.AppealFor(disputeID),
 		Timeline:               []DisputeTimelineItem{},
 		Chat:                   []db.OrderChatMessage{},
 	}

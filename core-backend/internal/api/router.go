@@ -587,8 +587,6 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
 			rt.disputeHandler.ConfirmReturn(w, r, userID)
-		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "sub-case" || parts[3] == "subcases"):
-			rt.disputeHandler.OpenSubCase(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "appeal":
 			rt.disputeHandler.SubmitAppeal(w, r, userID)
 		case len(parts) == 3 && parts[1] == "disputes" && r.Method == http.MethodGet:
@@ -631,6 +629,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.GetDisputeEvidence(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict":
 					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer":
+					rt.adminHandler.SuggestOffer(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
@@ -734,6 +734,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:

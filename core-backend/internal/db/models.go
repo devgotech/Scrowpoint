@@ -172,9 +172,12 @@ type MediationOutcome string
 const (
 	MediationOutcomeRefundBuyer     MediationOutcome = "refund_buyer"
 	MediationOutcomeReleaseToSeller MediationOutcome = "release_to_seller"
-	MediationOutcomeSplit           MediationOutcome = "split"
-	// MediationOutcomePartialRefund: the buyer accepted the seller's offer of
-	// part of the item price back and kept the device (D5).
+	// MediationOutcomeSplit: a mediator ruled a partial refund of an amount
+	// they set; the buyer keeps the device. (The name predates D5, when it
+	// was a fixed 50/50.)
+	MediationOutcomeSplit MediationOutcome = "split"
+	// MediationOutcomePartialRefund: both sides accepted an offer of part of
+	// the item price back and the buyer kept the device (D5).
 	MediationOutcomePartialRefund MediationOutcome = "partial_refund"
 )
 
@@ -693,36 +696,65 @@ type Dispute struct {
 	SellerResponseNotes string       `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	// Offer is the seller offering part of the item price back so the buyer
 	// keeps the device instead of returning it (D5).
-	Offer     *PartialRefundOffer `json:"offer,omitempty" db:"-"`
-	Evidence  []DisputeEvidence   `json:"evidence,omitempty" db:"-"`
+	Offer *PartialRefundOffer `json:"offer,omitempty" db:"-"`
+	// A mediator's ruling waits for the appeal window before money moves.
+	// RulingSettlesAt is when it moves if nobody appeals; RulingSettledAt is
+	// when it moved. RulingRefundAmount (partial refund) and RulingRefundFee
+	// (full refund) say how. RulingSettleError is why the last try failed.
+	RulingRefundAmount float64    `json:"rulingRefundAmount,omitempty" db:"-"`
+	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty" db:"-"`
+	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
+	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
+	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
+	Evidence           []DisputeEvidence `json:"evidence,omitempty" db:"-"`
 	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
 	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
 	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
-// OfferStatus is where a seller's partial refund offer stands.
+// OfferStatus is where a partial refund offer stands.
 type OfferStatus string
 
 const (
 	OfferPending  OfferStatus = "pending"
 	OfferAccepted OfferStatus = "accepted"
 	OfferDeclined OfferStatus = "declined"
-	// OfferExpired: the buyer didn't answer in time, which counts as
-	// declining (the device goes back for a full refund).
+	// OfferExpired: not answered in time, which counts as declining (a
+	// mediator decides).
 	OfferExpired OfferStatus = "expired"
+	// OfferWithdrawn: a mediator ruled while the offer was open.
+	OfferWithdrawn OfferStatus = "withdrawn"
 )
 
-// PartialRefundOffer is the seller answering a dispute by offering part of
-// the item price back. If the buyer accepts they keep the device; if they
-// decline (or don't answer) they return it for a full refund.
+// Who made a partial refund offer.
+const (
+	OfferFromSeller   = "seller"
+	OfferFromMediator = "mediator"
+)
+
+// PartialRefundOffer is part of the item price back to the buyer, who keeps
+// the device (D5). The seller offers it and the buyer answers; or a mediator
+// suggests it and both sides answer. A no, or no answer by ExpiresAt, leaves
+// the case with a mediator.
 type PartialRefundOffer struct {
-	Amount     float64     `json:"amount"`
-	Notes      string      `json:"notes,omitempty"`
+	Amount float64 `json:"amount"`
+	Notes  string  `json:"notes,omitempty"`
+	// From is OfferFromSeller (also when empty, for older offers) or
+	// OfferFromMediator.
+	From       string      `json:"from,omitempty"`
 	Status     OfferStatus `json:"status"`
 	OfferedAt  time.Time   `json:"offeredAt"`
 	ExpiresAt  time.Time   `json:"expiresAt"`
 	AnsweredAt *time.Time  `json:"answeredAt,omitempty"`
+	// When each side said yes. A seller's offer counts as the seller's yes.
+	BuyerAcceptedAt  *time.Time `json:"buyerAcceptedAt,omitempty"`
+	SellerAcceptedAt *time.Time `json:"sellerAcceptedAt,omitempty"`
+	// DeclinedBy is "buyer" or "seller" when Status is declined.
+	DeclinedBy string `json:"declinedBy,omitempty"`
 }
+
+// FromMediator reports whether a mediator suggested the offer.
+func (o *PartialRefundOffer) FromMediator() bool { return o != nil && o.From == OfferFromMediator }
 
 // ReturnStage is where a return stands once the seller accepts fault.
 type ReturnStage string
@@ -749,7 +781,9 @@ type ReturnCheck struct {
 	ConditionOK    bool       `json:"conditionOk"`
 	Notes          string     `json:"notes,omitempty"`
 	PhotoKeys      []string   `json:"photoKeys,omitempty"`
-	SubCaseID      *uuid.UUID `json:"subCaseId,omitempty"`
+	// SubCaseID is the separate case older checks opened; new checks keep
+	// everything on the dispute itself.
+	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
 }
 
 type DisputeEvidence struct {
@@ -773,6 +807,14 @@ type Appeal struct {
 	ArbitratorID           *uuid.UUID   `json:"arbitratorId,omitempty" db:"arbitrator_id"`
 	ArbitratorVerdictNotes string       `json:"arbitratorVerdictNotes,omitempty" db:"arbitrator_verdict_notes"`
 	DecidedAt              *time.Time   `json:"decidedAt,omitempty" db:"decided_at"`
+	// Party is "buyer" or "seller"; PhotoKeys are new evidence with the
+	// appeal; DecideBy is when staff should answer by.
+	Party     string     `json:"party,omitempty" db:"-"`
+	PhotoKeys []string   `json:"photoKeys,omitempty" db:"-"`
+	DecideBy  *time.Time `json:"decideBy,omitempty" db:"-"`
+	// When overturned: the ruling that replaced the original one.
+	NewOutcome      *MediationOutcome `json:"newOutcome,omitempty" db:"-"`
+	NewRefundAmount float64           `json:"newRefundAmount,omitempty" db:"-"`
 	CreatedAt              time.Time    `json:"createdAt" db:"created_at"`
 	UpdatedAt              time.Time    `json:"updatedAt" db:"updated_at"`
 	DeletedAt              *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`

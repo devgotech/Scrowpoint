@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -113,7 +114,7 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	verdict := DisputeVerdictInput{Outcome: db.MediationOutcomeSplit, Notes: "Battery misrepresented"}
+	verdict := DisputeVerdictInput{Outcome: db.MediationOutcomeSplit, Notes: "Battery misrepresented", RefundAmount: 1000}
 
 	if _, err := disputes.AssignDispute(ctx, dispute.ID, fixture.buyer.ID); err == nil {
 		t.Fatal("a case was assigned to a non-staff account")
@@ -148,22 +149,22 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 		t.Fatal("a second verdict was accepted on a resolved dispute")
 	}
 
-	appeal, err := disputes.SubmitAppeal(ctx, dispute.ID, fixture.seller.ID, AppealInput{Reason: "Battery was 97% at dispatch"})
+	appeal, err := disputes.SubmitAppeal(ctx, dispute.ID, fixture.seller.ID, AppealInput{Reason: "Battery was 97% at dispatch, see the photo"})
 	if err != nil {
 		t.Fatalf("SubmitAppeal: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, true, "Upheld"); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Upheld"}); !errors.Is(err, ErrDisputeForbidden) {
 		t.Fatalf("a mediator decided the appeal of their own verdict: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, true, "Upheld on review"); err != nil {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, AppealDecisionInput{Uphold: true, Notes: "Upheld on review"}); err != nil {
 		t.Fatalf("admin DecideAppeal: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, false, "Changed mind"); err == nil {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, AppealDecisionInput{Uphold: true, Notes: "Changed mind"}); err == nil {
 		t.Fatal("an appeal was decided twice")
 	}
 }
 
-func TestFailedSettlementRollsVerdictBack(t *testing.T) {
+func TestFailedSettlementIsRetried(t *testing.T) {
 	ctx := context.Background()
 	fixture := newCoverageFixture(t)
 	fixture.order.EscrowState = db.EscrowStateInTransit
@@ -174,16 +175,16 @@ func TestFailedSettlementRollsVerdictBack(t *testing.T) {
 	}
 	// The fixture escrow is unfunded, so a refund cannot settle.
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin,
-		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer}); err == nil {
-		t.Fatal("refund verdict on an unfunded escrow succeeded")
+		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer, Notes: "Refund"}); err != nil {
+		t.Fatalf("ruling: %v", err)
 	}
+	disputes.SweepDisputes(ctx, time.Now().Add(AppealWindow+time.Minute))
 	after, _ := disputes.GetDisputeByID(ctx, dispute.ID)
-	if after.Status == db.DisputeStatusResolved || after.MediationOutcome != nil || after.VerdictIssuedBy != nil {
-		t.Fatalf("failed settlement left the dispute resolved: %+v", after)
+	if after.RulingSettledAt != nil || after.RulingSettleError == "" {
+		t.Fatalf("a failed settlement looked settled: settled %v error %q", after.RulingSettledAt, after.RulingSettleError)
 	}
-	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin,
-		DisputeVerdictInput{Outcome: db.MediationOutcomeSplit}); err != nil {
-		t.Fatalf("retrying the verdict after rollback: %v", err)
+	if q := disputes.QueueSummary(ctx, after); q.WaitingOn != WaitingOnStaff {
+		t.Fatalf("queue = %+v", q)
 	}
 }
 

@@ -137,14 +137,22 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         items: [
           "Refund the buyer: the item price and any delivery fee paid at checkout. Whether our escrow fee is refunded too depends on the case; it's refunded when the seller never sent the gadget.",
           "Release the payment to the seller.",
-          "Split the item price 50/50 between buyer and seller.",
+          "A partial refund: the buyer keeps the gadget and gets part of the item price back, an amount the mediator sets; the seller gets the rest. Our escrow fee isn't refunded on a partial refund.",
+        ],
+      },
+      {
+        title: "3a. Appealing a mediator's decision",
+        items: [
+          "The money moves 24 hours after a mediator decides. Until then, the buyer or the seller can appeal once from the escrow room, saying what was missed and adding any new photos.",
+          "An appeal keeps the payment held. Someone who didn't make the first decision reviews the case, aiming to decide within 48 hours. They either keep the decision or replace it, and that decision is final: the money then moves straight away.",
+          "A settlement both sides accepted, and a refund after the seller has checked a returned gadget, can't be appealed.",
         ],
       },
       {
         title: "4. Damage or loss in delivery",
         body: [
           "If a gadget is lost on the way, the seller carries the loss: the buyer is refunded, and the seller takes it up with their courier or driver.",
-          "If it arrives damaged, the mediator looks at the packing photos and the IMEI check to decide whether it was damaged before it was sent. Buyer and seller can also agree to split the item price 50/50.",
+          "If it arrives damaged, the mediator looks at the packing photos and the IMEI check to decide whether it was damaged before it was sent. The seller can offer part of the item price back while the buyer keeps the gadget, and a mediator can suggest an amount; if the other side (or, for a suggestion, both sides) accepts within 48 hours, the money is paid out straight away. Otherwise the mediator decides.",
         ],
       },
       {
@@ -176,7 +184,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         items: [
           "to the seller, when the buyer releases it or their 48 hours to check the gadget end without a problem reported;",
           "to the buyer, when an order is refunded, for example after a dispute or when the seller never sends the gadget;",
-          "split between them, when a mediator decides on a 50/50 split.",
+          "split between them, when buyer and seller agree on a partial refund or a mediator decides one.",
         ],
       },
       {

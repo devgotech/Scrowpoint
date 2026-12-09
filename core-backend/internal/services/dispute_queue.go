@@ -116,6 +116,13 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		out.Stage, out.WaitingOn, out.DueAt = "Waiting for the seller", WaitingOnSeller, d.SellerResponseDeadline
 	case db.DisputeStatusAdminMediation:
 		switch {
+		case d.Offer != nil && d.Offer.Status == db.OfferPending:
+			due := d.Offer.ExpiresAt
+			stage := "Buyer answering the seller's offer"
+			if d.Offer.FromMediator() {
+				stage = "Both sides answering your suggestion"
+			}
+			out.Stage, out.WaitingOn, out.DueAt = stage, WaitingOnBuyer, &due
 		case d.ReturnStage == db.ReturnStageAwaitingReturn:
 			out.Stage, out.WaitingOn, out.DueAt = "Buyer returning the device", WaitingOnBuyer, d.ReturnDeadline
 		case d.ReturnStage == db.ReturnStageShipped:
@@ -127,8 +134,18 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		}
 	case db.DisputeStatusAppealed:
 		out.Stage, out.WaitingOn = "Appeal to decide", WaitingOnStaff
+		if a := s.AppealFor(d.ID); a != nil {
+			out.DueAt = a.DecideBy
+		}
 	case db.DisputeStatusResolved:
-		out.Stage = "Resolved"
+		switch {
+		case d.RulingSettleError != "":
+			out.Stage, out.WaitingOn = "Ruling couldn't be paid out (retrying)", WaitingOnStaff
+		case d.RulingSettlesAt != nil && d.RulingSettledAt == nil:
+			out.Stage, out.DueAt = "Ruled; open for appeal", d.RulingSettlesAt
+		default:
+			out.Stage = "Resolved"
+		}
 	default:
 		out.Stage = string(d.Status)
 	}

@@ -749,12 +749,6 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 		strings.NewReader(`{"carrier":"GIG","trackingNumber":"RETURN-123","photoKeys":["`+testProofKey(buyer.ID)+`"]}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 
-	recorder = httptest.NewRecorder()
-	handler.OpenSubCase(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/disputes/"+disputeID.String()+"/sub-case",
-		strings.NewReader(`{"reason":"missing accessory","claimSummary":"Charger"}`)), seller.ID)
-	assertHandlerStatus(t, recorder, http.StatusCreated)
-
 	// The buyer can't check their own return.
 	recorder = httptest.NewRecorder()
 	handler.ConfirmReturn(recorder, httptest.NewRequest(http.MethodPost,
@@ -768,15 +762,9 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.SubmitAppeal(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/disputes/"+disputeID.String()+"/appeal", strings.NewReader(`{"reason":"new evidence"}`)), buyer.ID)
-	// ConfirmReturn resolves the dispute, so an appeal is allowed.
-	assertHandlerStatus(t, recorder, http.StatusCreated)
-	var appealResponse struct {
-		Data db.Appeal `json:"data"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &appealResponse); err != nil {
-		t.Fatalf("decode appeal response: %v", err)
-	}
+		"/api/disputes/"+disputeID.String()+"/appeal", strings.NewReader(`{"reason":"The seller swapped the battery before sending it"}`)), buyer.ID)
+	// A checked return settles the dispute without a ruling, so there's nothing to appeal.
+	assertHandlerStatus(t, recorder, http.StatusConflict)
 	recorder = httptest.NewRecorder()
 	handler.SubmitAppeal(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/disputes/"+disputeID.String()+"/appeal", strings.NewReader("{")), buyer.ID)
@@ -800,15 +788,15 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	adminHandler.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/disputes/"+disputeID.String()+"/verdict",
-		strings.NewReader(`{"outcome":"split","notes":"Split verdict"}`)), admin.ID, db.RoleAdmin)
+		strings.NewReader(`{"outcome":"split","notes":"Split verdict","refundAmount":1000}`)), admin.ID, db.RoleAdmin)
 	// The return was already confirmed, which resolved the dispute with a
 	// refund; a second verdict would move escrow money twice, so it is refused.
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	adminHandler.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/appeals/"+appealResponse.Data.ID.String()+"/decision",
+		"/api/admin/appeals/"+uuid.NewString()+"/decision",
 		strings.NewReader(`{"uphold":true,"notes":"Confirmed"}`)), admin.ID, db.RoleAdmin)
-	assertHandlerStatus(t, recorder, http.StatusOK)
+	assertHandlerStatus(t, recorder, http.StatusNotFound)
 }
 
 func TestUserHandlerProfileAndAvatar(t *testing.T) {
@@ -1067,9 +1055,6 @@ func TestHandlerValidationResponses(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	disputes.ConfirmReturn(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/confirm-return", nil), userID)
-	assertHandlerStatus(t, recorder, http.StatusBadRequest)
-	recorder = httptest.NewRecorder()
-	disputes.OpenSubCase(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/sub-case", strings.NewReader("{}")), userID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	disputes.SubmitAppeal(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/not-a-uuid/appeal", strings.NewReader("{}")), userID)

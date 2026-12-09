@@ -31,7 +31,7 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 | M1 | Buyer confirms receipt | Broken | Website calls `/api/orders/{id}/confirm`, which doesn't exist; it then shows "completed" anyway with a fixed code. Inspection window and auto-release never start. |
 | M2 | Mark delivered so the inspection window starts | Broken | `deliver` exists in the API, never called by the website. |
 | M3 | Real payouts to sellers (Paystack transfers) | Built (not live) | Each released order is sent to the seller's verified bank account automatically, on `feat/m3-m4-money`. Needs the live Paystack setup below before real money moves. |
-| M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and 50/50 splits go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
+| M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and partial refunds go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
 
 Paystack setup before M3 and M4 go live: settle payments to the Paystack balance (not straight to our bank), so there is money to transfer from; ask Paystack to enable transfers through the API; turn off the OTP for transfers (Settings > Preferences), or every payout waits for a code; point the live webhook at `/api/webhooks/paystack` (it now also handles `transfer.*` and `refund.*`). Sellers who added a bank account before this change must add it again so Paystack has a transfer recipient for it.
 | M5 | Escrow room shows the real order | Built | Real order, names, timeline times and chat (demo chat removed on the server too; the buyer's account no longer reaches the seller). |
@@ -43,7 +43,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 | D2 | Delivery methods and delivery fee at checkout | Built | No delivery fee on orders. Seller sets within-state and other-state fees (held in escrow), or the buyer pays on collection. |
 | D3 | Park / driver delivery | Built | Park and driver details instead of a tracking number, "I've collected it", seller warning. |
 | D4 | Return costs | Built | The buyer uploads the return receipt in the escrow room; an admin or mediator approves it once the seller is found at fault (or declines it). It comes out of the seller's next payouts, then goes to the buyer's bank account. Unpaid costs stay owed and show on the admin Payouts page. |
-| D5 | Damage in delivery | Built | Decided 9 Dec 2026: no fixed 50/50. The seller can answer a dispute with an offer of part of the price back; the buyer keeps the device if they accept, or sends it back for a full refund if they decline or don't answer in 48 hours. See `16_delivery_methods.md`. |
+| D5 | Damage in delivery | Built | Decided 9 Dec 2026: no fixed 50/50. The seller can answer a dispute with an offer of part of the price back; the buyer keeps the device if they accept; if they decline or don't answer in 48 hours, a mediator decides. A mediator can suggest an amount both sides accept, or rule a partial refund of an amount they set. See `16_delivery_methods.md`. |
 
 ## Milestone 2: Trust, identity and admin
 
@@ -87,7 +87,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Listing inspection video
 - Seller ratings and reviews
 - Return shipments in the website
-- Dispute appeals and sub-cases in the website
+- ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)

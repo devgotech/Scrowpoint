@@ -73,10 +73,11 @@ We looked at what others do before building the agreed 50/50 split. eBay lets a 
 
 1. **The seller can answer a dispute with an offer** of part of the item price back, instead of accepting a return or contesting. The site suggests 25%, 50% and 75%; any amount above zero and below the item price works. Not for "never arrived" (nothing to keep) or "counterfeit, locked or blacklisted" (the buyer mustn't keep it).
 2. **Both sides agree in the app:** if the buyer accepts, they keep the device and get the offer back; the seller gets the rest of the item price and any delivery fee. The dispute ends.
-3. **If the buyer declines, or doesn't answer within 48 hours,** they send the device back within 72 hours for a full refund, as when the seller accepts a return. The seller pays the return delivery (D4).
-4. **Our fees aren't refunded on an accepted offer,** because the trade went through.
-5. **A mediator still decides** when the seller contests; their 50/50 split ruling stays available to them.
-6. **The liability wording** in the terms of service is checked by the lawyer (P10).
+3. **If the buyer declines, or doesn't answer within 48 hours, a mediator decides** (changed 9 Dec 2026; the first build started a return instead). The seller can make another offer while the mediator has the case.
+4. **A mediator can suggest an amount.** Both sides must accept within 48 hours; a no or no answer leaves it with the mediator.
+5. **A mediator rules** a full refund (device returned), a release to the seller, or a **partial refund of an amount they set** (the buyer keeps the device). There's no fixed 50/50 ruling any more. A ruling closes any offer still waiting.
+6. **Our fees aren't refunded on a partial refund,** agreed or ruled, because the trade went through.
+7. **The liability wording** in the terms of service is checked by the lawyer (P10).
 
 ## Courier partner (later)
 
@@ -90,5 +91,5 @@ A delivery aggregator (one company whose service books many couriers) would give
 | D2 | Delivery methods and delivery fee on listings, checkout and the escrow total | Built. Seller sets within-state and other-state fees, or "buyer pays on collection". Fee held in escrow, paid on release, refunded with the item, kept by the seller in a 50/50 split |
 | D3 | Park / driver delivery | Built: park and driver fields, the driver's phone in the escrow room and email, "I've collected it", the seller warning. Not built: the arrival-waybill fallback (the seller uploads proof of arrival and the buyer has 24h to object), which couriers don't have either yet |
 | D4 | Return costs | Mediator records the return cost; it's taken from the seller's next payouts |
-| D5 | Damage in delivery | Built (9 Dec 2026): seller offers part of the price back, buyer keeps it or returns it |
+| D5 | Damage in delivery | Built (9 Dec 2026): seller offers part of the price back, buyer accepts or a mediator decides; mediator can suggest or rule an amount |
 | D6 | Courier partner | After launch |

@@ -15,7 +15,7 @@ Endpoints:
 - `/api/orders/*`: quote (tiered 5%/2.5%/1.5%), create, list, detail, tracking, confirm-receipt, receipt
 - `/api/escrow/*`: fund, status, ledger (append-only)
 - `/api/payments/*`: paystack/initialize, paystack/webhook, payment-methods, payouts
-- `/api/disputes/*`: open, evidence, submit, respond, return-label, return-shipped, confirm-return, sub-case, appeal
+- `/api/disputes/*`: open, evidence, submit, respond, return-label, return-shipped, confirm-return, appeal (within 24 hours of a ruling, once per case)
 - `/api/admin/*`: disputes, assign, evidence, verdict, appeals, reports, users/suspend, summary
 - `POST /api/admin/mediators/invitations`: administrator-only; creates a single-use mediator invitation with a 24-hour expiry.
 - `POST /api/auth/mediator-invitations/accept`: consumes an invitation and creates a verified mediator account; public registration remains limited to buyers and sellers.
