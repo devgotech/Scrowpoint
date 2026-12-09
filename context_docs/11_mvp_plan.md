@@ -88,7 +88,6 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Seller ratings and reviews
 - Return shipments in the website
 - ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
-- Active sessions list, link Google to an existing account (the API exists; no screens yet)
 - Admin dashboard summary, email stats, audit log
 - Emailed staff invitations
 - Media service (video thumbnails, photo checks)
@@ -96,6 +95,8 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 - Device-check provider (IMEI blacklist, iCloud / Find My, Samsung Knox), checked when a listing is published. Options found Dec 2026: Sickw (blacklist $0.04, Find My free, iPhone bundle $0.10, iCloud clean/lost $0.17, Knox $0.30) or IMEICheck.com (Find My and basic blacklist $0.01, blacklist pro $0.06, Knox $0.10, MDM $0.25), both with APIs; about $10–25 a month at 100 checks and $100–250 at 1,000. Apple has no public Activation Lock API, so iCloud results are unofficial: a pre-screen, with the buyer's inspection still the real check. Later: GSMA Device Check (vetted businesses only) and NCC's Device Checker (*315#, no API yet). Avoid vendors that also sell iCloud removal.
 
 ## Already done (for the record)
+
+- Settings > Security lists signed-in devices (sign one out, or all others) and links a Google account to sign in with; linking emails the account. Google and Facebook sign-ups can set a password with an emailed code. The sign-in page marks the method last used on that browser (9 Dec 2026).
 
 Email sign-up and sign-in, email verification, password reset, Google and
 Facebook sign-in, two-step sign-in, account recovery, continue-on-phone for

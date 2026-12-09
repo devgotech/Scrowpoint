@@ -74,7 +74,8 @@ function loadGoogleIdentity(): Promise<GoogleAccountsId> {
 type Status = "loading" | "ready" | "unavailable";
 
 export interface GoogleSignInButtonProps {
-  mode: "login" | "register";
+  /** link: Settings, linking Google to the signed-in account. */
+  mode: "login" | "register" | "link";
   disabled?: boolean;
   onCredential: (credential: string) => void;
   onError?: (message: string) => void;
@@ -145,7 +146,7 @@ export function GoogleSignInButton({
         type: "standard",
         theme: "outline",
         size: "large",
-        text: mode === "login" ? "signin_with" : "signup_with",
+        text: mode === "login" ? "signin_with" : mode === "link" ? "continue_with" : "signup_with",
         shape: "rectangular",
         logo_alignment: "center",
         width,

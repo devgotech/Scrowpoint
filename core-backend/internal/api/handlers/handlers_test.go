@@ -244,7 +244,7 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 		`{"oldPassword":"wrong-password","newPassword":"another-password-123"}`), http.StatusBadRequest)
 
 	recorder := httptest.NewRecorder()
-	handler.ListSessions(recorder, httptest.NewRequest(http.MethodGet, "/api/auth/sessions", nil), user.ID)
+	handler.ListSessions(recorder, httptest.NewRequest(http.MethodGet, "/api/auth/sessions", nil), user.ID, uuid.Nil)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.ResendVerification(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email/resend", nil), user.ID)
