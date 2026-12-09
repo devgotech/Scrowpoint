@@ -38,6 +38,13 @@ type Router struct {
 	audit services.AuditStore
 	// emailWebhook takes the email provider's delivery reports.
 	emailWebhook *handlers.EmailWebhookHandler
+	// mediaJobs is how the media service gets video jobs.
+	mediaJobs *handlers.MediaJobsHandler
+}
+
+// SetMediaJobs turns on /api/internal/media-jobs for the media service.
+func (rt *Router) SetMediaJobs(h *handlers.MediaJobsHandler) {
+	rt.mediaJobs = h
 }
 
 // SetEmailWebhook turns on POST /api/email/webhooks/resend.
@@ -360,6 +367,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rt.emailWebhook.Handle(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/internal/media-jobs/") {
+		if rt.mediaJobs == nil {
+			handlers.JSONError(w, http.StatusServiceUnavailable, "Video processing isn't set up on this server")
+			return
+		}
+		rt.mediaJobs.Handle(w, r)
 		return
 	}
 	if path == "/api/kyc/smile/webhook" {

@@ -2,9 +2,10 @@ FROM python:3.15-slim
 
 WORKDIR /app
 
-# Install system utilities needed for image processing
+# curl for health checks; ffmpeg for video posters and smaller copies.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

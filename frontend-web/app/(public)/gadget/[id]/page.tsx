@@ -499,7 +499,7 @@ export default function GadgetDetailPage({
                           playsInline
                           loop
                           muted={isVideoMuted}
-                          poster={gadget.images[0]}
+                          poster={gadget.videoPosterUrl ?? gadget.images[0]}
                           onPlay={() => setIsVideoPlaying(true)}
                           onPause={() => setIsVideoPlaying(false)}
                           className="h-full w-full object-contain"

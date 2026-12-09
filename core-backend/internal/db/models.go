@@ -554,7 +554,12 @@ type ListingMedia struct {
 	SortOrder int       `json:"sortOrder" db:"sort_order"`
 	// DurationSec is how long a "video" is, in whole seconds (as the
 	// browser recorded it).
-	DurationSec int        `json:"durationSec,omitempty" db:"duration_sec"`
+	DurationSec int `json:"durationSec,omitempty" db:"duration_sec"`
+	// PosterURL and PlaybackURL are a video's poster image and smaller
+	// 720p copy, once the media service has made them; until then pages use
+	// MediaURL (and the first photo as the poster).
+	PosterURL   string     `json:"posterUrl,omitempty" db:"-"`
+	PlaybackURL string     `json:"playbackUrl,omitempty" db:"-"`
 	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
 	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
@@ -846,7 +851,13 @@ type DisputeEvidence struct {
 	EvidenceType EvidenceType `json:"evidenceType" db:"evidence_type"`
 	MediaURL     string       `json:"mediaUrl" db:"media_url"`
 	Description  string       `json:"description,omitempty" db:"description"`
-	CreatedAt    time.Time    `json:"createdAt" db:"created_at"`
+	// PosterKey and PlaybackKey are a video's poster image and smaller 720p
+	// copy in the private bucket, once the media service has made them;
+	// DurationSec its measured length.
+	PosterKey   string    `json:"posterKey,omitempty" db:"-"`
+	PlaybackKey string    `json:"playbackKey,omitempty" db:"-"`
+	DurationSec int       `json:"durationSec,omitempty" db:"-"`
+	CreatedAt   time.Time `json:"createdAt" db:"created_at"`
 	UpdatedAt    time.Time    `json:"updatedAt" db:"updated_at"`
 	DeletedAt    *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
 }

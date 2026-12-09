@@ -54,6 +54,8 @@ export interface GadgetListingData {
   /** The seller's inspection video, recorded on the sell page. */
   videoUrl?: string;
   videoDurationSec?: number;
+  /** A frame from the video, once the media service has made it. */
+  videoPosterUrl?: string;
   /** The 4-digit code stamped in the video (see lib/listingVideo.ts). */
   videoCode?: string;
   /** The seller's own notes. Empty for a real listing without notes; undefined for sample listings. */

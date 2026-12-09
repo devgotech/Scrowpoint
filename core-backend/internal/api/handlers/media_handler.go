@@ -358,7 +358,7 @@ func jpegHasMetadata(data []byte) bool {
 }
 
 func (h *MediaHandler) PrivateEvidenceDownloadURL(r *http.Request, key string) (string, error) {
-	if err := validatePrivateEvidenceKey(key); err != nil && !services.IsProofKey(key) {
+	if err := validatePrivateEvidenceKey(key); err != nil && !services.IsProofKey(key) && !services.IsProcessedEvidenceKey(key) {
 		return "", err
 	}
 	if h.privateBucket == "" {

@@ -86,12 +86,13 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 - Return shipments in the website
 - ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
-- Media service (video thumbnails, photo checks)
+- Media service photo checks (stock or reused photos, blank or very dark images), HEIC conversion
 - Courier partner: delivery quotes at checkout and automatic tracking (D6 in `16_delivery_methods.md`)
 - Device-check provider (IMEI blacklist, iCloud / Find My, Samsung Knox), checked when a listing is published. Options found Dec 2026: Sickw (blacklist $0.04, Find My free, iPhone bundle $0.10, iCloud clean/lost $0.17, Knox $0.30) or IMEICheck.com (Find My and basic blacklist $0.01, blacklist pro $0.06, Knox $0.10, MDM $0.25), both with APIs; about $10–25 a month at 100 checks and $100–250 at 1,000. Apple has no public Activation Lock API, so iCloud results are unofficial: a pre-screen, with the buyer's inspection still the real check. Later: GSMA Device Check (vetted businesses only) and NCC's Device Checker (*315#, no API yet). Avoid vendors that also sell iCloud removal.
 
 ## Already done (for the record)
 
+- Video processing: the media service makes a poster image and a smaller 720p copy of every listing and dispute video, without metadata, and measures its real length; pages use them once ready (9 Dec 2026).
 - Listing inspection video: optional, 30 to 90 seconds, recorded on the sell or edit page with guided prompts and a stamped listing code and date; shown on the listing page with a "Video inspected" badge on cards (9 Dec 2026).
 - Admin dashboard summary (money held, fees earned, open disputes, identity checks, reports, suspended accounts, email problems), an Emails page (delivered, bounced, spam complaints by email, blocked addresses with Unblock, from Resend's webhook) and a staff audit log of everything done with money and access (9 Dec 2026).
 - Emailed staff invitations, senior mediators, ruling limits and escalation (9 Dec 2026).
