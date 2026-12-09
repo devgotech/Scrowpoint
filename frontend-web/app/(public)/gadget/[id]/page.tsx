@@ -36,6 +36,7 @@ import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 import { ReportDialog } from "@/components/ReportDialog";
 import { useAuth } from "@/components/providers/AuthContext";
+import { useSavedListings } from "@/components/providers/useSavedListings";
 
 /**
  * Screen 4 (Detail): Single Gadget Page (Phase 1 §4)
@@ -114,7 +115,8 @@ export default function GadgetDetailPage({
     "photos"
   );
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isSaved, setIsSaved] = useState(false);
+  const saved = useSavedListings();
+  const isSaved = saved.isSaved(gadgetId);
   const [copied, setCopied] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [isVideoMuted, setIsVideoMuted] = useState(true);
@@ -279,9 +281,11 @@ export default function GadgetDetailPage({
                     {copied ? "Copied Link!" : "Share"}
                   </span>
                 </button>
+                {isRegisteredListing && !ownListing && (
                 <button
                   type="button"
-                  onClick={() => setIsSaved(!isSaved)}
+                  onClick={() => void saved.toggle(gadgetId)}
+                  aria-pressed={isSaved}
                   className={cn(
                     "h-9 px-3 border text-xs font-mono uppercase tracking-wider flex items-center gap-1.5 transition-colors",
                     isSaved
@@ -296,6 +300,7 @@ export default function GadgetDetailPage({
                     {isSaved ? "Saved" : "Save"}
                   </span>
                 </button>
+                )}
               </div>
             </div>
           </div>

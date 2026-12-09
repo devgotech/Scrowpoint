@@ -6,6 +6,8 @@ import { Heart, Lock, MapPin, ShieldCheck, Smartphone } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/providers/AuthContext";
+import { useSavedListings } from "@/components/providers/useSavedListings";
 import type { DeliveryFeeMode, DeliveryMethod } from "@/lib/api";
 
 /**
@@ -52,6 +54,7 @@ export interface GadgetListingData {
   videoUrl?: string;
   /** The seller's own notes. Empty for a real listing without notes; undefined for sample listings. */
   description?: string;
+  /** Unused: saved state comes from the signed-in user's saved list. */
   isSaved?: boolean;
   /** How it can be delivered and what delivery costs (real listings only). */
   delivery?: GadgetDelivery;
@@ -77,6 +80,11 @@ export interface GadgetListingCardProps {
   href?: string;
 }
 
+/** Real listings have UUID ids; sample cards (sandbox, empty states) don't. */
+function isRealListingId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
 export function GadgetListingCard({
   listing,
   className,
@@ -86,7 +94,12 @@ export function GadgetListingCard({
   href,
 }: GadgetListingCardProps) {
   const [imageError, setImageError] = useState(false);
-  const [isSaved, setIsSaved] = useState(Boolean(listing.isSaved));
+  const { user } = useAuth();
+  const saved = useSavedListings();
+  const isSaved = saved.isSaved(listing.id);
+  // Sellers can't save their own listing, and sample listings can't be saved.
+  const canSave =
+    showSaveButton && !(user?.id && listing.sellerId === user.id) && isRealListingId(listing.id);
 
   // Condition Badge Config
   const conditionConfig = {
@@ -128,10 +141,8 @@ export function GadgetListingCard({
     e.preventDefault();
     e.stopPropagation();
     const nextSaved = !isSaved;
-    setIsSaved(nextSaved);
-    if (onSaveToggle) {
-      onSaveToggle(listing.id, nextSaved);
-    }
+    void saved.toggle(listing.id);
+    onSaveToggle?.(listing.id, nextSaved);
   };
 
   const targetHref = href || `/gadget/${listing.id}`;
@@ -186,11 +197,12 @@ export function GadgetListingCard({
           </div>
 
           {/* Save Action Button (Top-Right) */}
-          {showSaveButton && (
+          {canSave && (
             <button
               type="button"
               onClick={handleHeartClick}
-              aria-label={isSaved ? "Remove from wishlist" : "Save gadget"}
+              aria-pressed={isSaved}
+              aria-label={isSaved ? "Remove from saved items" : "Save gadget"}
               className={cn(
                 "absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-ink-faint bg-white/95 backdrop-blur-xs transition-colors duration-200 ease-out hover:bg-surface",
                 isSaved ? "text-accent-orange" : "text-ink/60 hover:text-ink"

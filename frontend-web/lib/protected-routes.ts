@@ -10,6 +10,7 @@ export const PROTECTED_PREFIXES = [
   "/notifications",
   "/checkout",
   "/escrow",
+  "/saved",
   "/admin",
   "/disputes",
   "/verify-identity",
