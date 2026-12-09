@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { ChevronDown, ChevronUp, Copy, CreditCard, Lock, Truck } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronUp, Copy, CreditCard, Lock, RotateCcw, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
@@ -36,10 +36,44 @@ export interface EscrowOrderData {
   totalDeposit: number;
   buyerName: string;
   sellerName: string;
-  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED" | "CANCELLED";
+  status: "PENDING_PAYMENT" | "FUNDED" | "SHIPPED" | "DELIVERED" | "DISPUTED" | "SETTLED" | "REFUNDED" | "CANCELLED";
   courierWaybill?: string;
   courierPartner?: string;
   inspectionRemainingSeconds?: number;
+  /** Who is looking, so a finished trade can say "to you". */
+  viewerRole?: "buyer" | "seller";
+  /** Paid to the seller when escrow ended (falls back to the item price). */
+  sellerPayoutAmount?: number;
+  /** Refunded to the buyer when escrow ended (falls back to the deposit on a refund). */
+  buyerRefundAmount?: number;
+}
+
+interface SettlementLine {
+  kind: "released" | "refunded";
+  label: string;
+  amount: number;
+}
+
+/** Where the money went once escrow ended: one line per payment out (two after a split). */
+function settlementLines(order: EscrowOrderData): SettlementLine[] {
+  const payout = order.sellerPayoutAmount ?? 0;
+  const refund = order.buyerRefundAmount ?? 0;
+  const lines: SettlementLine[] = [];
+  if (order.status === "SETTLED" || payout > 0) {
+    lines.push({
+      kind: "released",
+      label: order.viewerRole === "seller" ? "Released to you" : "Released to the seller",
+      amount: payout > 0 ? payout : order.amount,
+    });
+  }
+  if (order.status === "REFUNDED" || refund > 0) {
+    lines.push({
+      kind: "refunded",
+      label: order.viewerRole === "buyer" ? "Refunded to you" : "Refunded to the buyer",
+      amount: refund > 0 ? refund : order.totalDeposit,
+    });
+  }
+  return lines;
 }
 
 export interface OrderSummaryCardProps {
@@ -93,6 +127,8 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               ? "destructive"
               : order.status === "SETTLED"
               ? "trust"
+              : order.status === "REFUNDED"
+              ? "secondary"
               : order.status === "CANCELLED"
               ? "secondary"
               : "outline"
@@ -138,6 +174,24 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
           <span className="font-mono text-xs font-extrabold text-ink/60 line-through">
             ₦{order.totalDeposit.toLocaleString()}
           </span>
+        </div>
+      ) : order.status === "SETTLED" || order.status === "REFUNDED" ? (
+        <div className="border border-trust/30 bg-trust/10 p-3 space-y-2">
+          {settlementLines(order).map((line) => (
+            <div key={line.kind} className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                {line.kind === "released" ? (
+                  <CheckCircle2 className="h-4 w-4 text-trust" aria-hidden="true" />
+                ) : (
+                  <RotateCcw className="h-4 w-4 text-trust" aria-hidden="true" />
+                )}
+                <span className="font-primary text-xs font-bold text-trust-strong">{line.label}</span>
+              </div>
+              <span className="font-mono text-xs font-extrabold text-trust-strong">
+                ₦{line.amount.toLocaleString()}
+              </span>
+            </div>
+          ))}
         </div>
       ) : (
       <div
