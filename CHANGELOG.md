@@ -11,6 +11,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - Addresses that **hard-bounce** stop getting our emails; people who **mark us as spam** only get security emails. Blocked addresses are listed on the Emails page with an **Unblock** button. A staff invitation to a blocked address says why it wasn't sent.
   - A new **Audit log** page records everything staff do with money and access: rulings and their approval, appeal decisions, payout and refund retries, credits, identity and bank-account reviews, suspensions, staff invitations and limits, and report outcomes. It shows who, when, which record and what they entered, can be filtered, and can't be edited or deleted.
 
+- **Listing inspection videos.** Sellers can add an optional 30–90 second video of the phone working, recorded on the sell page (or later, on the listing's edit page) rather than picked from the gallery. On-screen prompts walk them through it: all around the phone, screen on, touch and cameras, sound and buttons, model and storage, battery. The picture is stamped "SCROWPOINT · CODE 4821 · 9 Dec 2026", the code coming from the listing, so buyers can tell the video was made for this listing. One video per listing; recording again replaces it.
+  - The listing page shows the video with its length and code, and what to check in it; listings with a video get a "Video inspected" badge on marketplace cards.
+  - Browser recordings carry no GPS location. Uploads are read back anyway: they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted (422). Videos go to the public bucket under `listing_videos/{sellerId}/`, up to `MAX_LISTING_VIDEO_MB` (60 MB by default; a 90-second recording is about 30 MB).
+  - API: `POST /api/media/presign` and `/complete` take `purpose: "listing_video"`; `POST /api/listings/draft/media` takes `mediaType: "video"` with `durationSec`; new `POST`/`DELETE /api/listings/{id}/video` for published listings. Publishing still needs at least one photo, and reordering photos keeps the video.
+  - The privacy policy says inspection videos are public, with sound.
+
 ---
 
 ## [2.13.0] — 2026-12-09

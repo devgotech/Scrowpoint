@@ -547,14 +547,17 @@ func NewPublicSeller(u *User) *PublicSeller {
 }
 
 type ListingMedia struct {
-	ID        uuid.UUID  `json:"id" db:"id"`
-	ListingID uuid.UUID  `json:"listingId" db:"listing_id"`
-	MediaURL  string     `json:"mediaUrl" db:"media_url"`
-	MediaType string     `json:"mediaType" db:"media_type"`
-	SortOrder int        `json:"sortOrder" db:"sort_order"`
-	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	ID        uuid.UUID `json:"id" db:"id"`
+	ListingID uuid.UUID `json:"listingId" db:"listing_id"`
+	MediaURL  string    `json:"mediaUrl" db:"media_url"`
+	MediaType string    `json:"mediaType" db:"media_type"`
+	SortOrder int       `json:"sortOrder" db:"sort_order"`
+	// DurationSec is how long a "video" is, in whole seconds (as the
+	// browser recorded it).
+	DurationSec int        `json:"durationSec,omitempty" db:"duration_sec"`
+	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Order struct {

@@ -26,7 +26,7 @@ Public listing responses never include the full IMEI (only `imeiLast4`) or the s
 
 ### Known limits
 - **iPhone HEIC photos** open in Safari but not in most other browsers. Sellers there get a message to use Safari or set the camera to "Most Compatible". The Python service (below) can convert HEIC on the server once it's in the path.
-- **No listing videos yet.** The sell page says "coming soon".
+- **Listing videos are recorded, not uploaded.** The sell and edit pages record 30 to 90 seconds in the browser (`components/listing/InspectionVideoRecorder.tsx`): the camera is drawn onto a canvas with a stamp (listing code and date) and the canvas is recorded with MediaRecorder, MP4 where supported, else WebM, at about 2.5 Mbit/s (about 30 MB for 90 seconds). Browser recordings have no location. The API reads each upload back (`api/handlers/listing_video.go`): it must be a valid MP4 or WebM, and an MP4's metadata (`moov`) must not mention a location. It can't check a WebM's length, so the 30 to 90 seconds rule relies on the length the browser reports. There is no thumbnail or compression yet; the player shows the first listing photo as its poster. Those are jobs for the Python service below.
 - **Abandoned uploads** (photos uploaded but never attached, or removed from a draft) stay in the bucket. Add an R2 lifecycle rule, or have the cleanup worker described below delete unattached photos older than a day.
 
 ## Setup for each environment (Render + Cloudflare R2)

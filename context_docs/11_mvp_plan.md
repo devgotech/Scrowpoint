@@ -84,7 +84,6 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 ## After launch (not MVP)
 
-- Listing inspection video
 - Return shipments in the website
 - ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
 - Media service (video thumbnails, photo checks)
@@ -93,6 +92,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 ## Already done (for the record)
 
+- Listing inspection video: optional, 30 to 90 seconds, recorded on the sell or edit page with guided prompts and a stamped listing code and date; shown on the listing page with a "Video inspected" badge on cards (9 Dec 2026).
 - Admin dashboard summary (money held, fees earned, open disputes, identity checks, reports, suspended accounts, email problems), an Emails page (delivered, bounced, spam complaints by email, blocked addresses with Unblock, from Resend's webhook) and a staff audit log of everything done with money and access (9 Dec 2026).
 - Emailed staff invitations, senior mediators, ruling limits and escalation (9 Dec 2026).
 - Seller ratings and reviews: once a paid trade ends, the buyer rates the seller once (1 to 5 stars, optional comment) for 60 days; the seller can answer once; ratings, star counts and reviews show on listings; reviews can be reported and an admin can hide the comment (the stars still count) (9 Dec 2026).
