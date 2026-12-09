@@ -13,6 +13,8 @@ from dotenv import load_dotenv
 # Load .env file automatically when starting
 load_dotenv()
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, UploadFile, File, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
@@ -31,8 +33,24 @@ from .processor import (
     STRIP_EXIF_ENABLED
 )
 from .storage import StorageService
+from .jobs import start_worker
+
+storage = StorageService()
+video_worker = None
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Video jobs (poster, smaller copy) come from the core API; see app/jobs.py.
+    global video_worker
+    video_worker = start_worker(storage)
+    yield
+    if video_worker is not None:
+        video_worker.set()
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Buyer's High Media Microservice",
     description="Sanitizes, compresses, strips EXIF privacy data, and hosts gadget photos, KYC documents, and dispute evidence.",
     version="1.0.0"
@@ -57,7 +75,6 @@ else:
         allow_headers=["*"],
     )
 
-storage = StorageService()
 
 # Only public listing media is mounted. KYC documents and dispute evidence are never
 # exposed through a static-file route.
@@ -104,6 +121,7 @@ def health_check():
         "maxDimensionPx": DEFAULT_MAX_DIMENSION,
         "compressionQuality": COMPRESSION_QUALITY,
         "stripExif": STRIP_EXIF_ENABLED,
+        "videoWorker": video_worker is not None,
         "allowedMimeTypes": sorted(list(ALLOWED_IMAGE_TYPES))
     }
 

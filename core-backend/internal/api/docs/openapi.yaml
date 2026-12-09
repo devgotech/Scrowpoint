@@ -5084,6 +5084,106 @@ paths:
           description: '{"entries": [...], "nextBefore": "..."} (nextBefore only when there may be more)'
         '400':
           description: A filter is malformed
+  /api/internal/media-jobs/claim:
+    post:
+      tags:
+      - Media
+      summary: Next video for the media service (internal)
+      operationId: claimMediaJob
+      description: Used only by the media service, with `Authorization Bearer MEDIA_SERVICE_TOKEN`. Hands out the
+        oldest video waiting (a listing video or dispute video), with where to read it (`bucket` public or private,
+        `sourceKey`) and where to write the poster (`posterKey`) and the smaller 720p MP4 (`playbackKey`). A job not
+        finished within 15 minutes is handed out again. Once processed, listing media carries `posterUrl` and
+        `playbackUrl` (and the measured `durationSec`), and staff dispute evidence carries 5-minute `posterUrl` and
+        `playbackUrl` links.
+      security: []
+      responses:
+        '200':
+          description: A job
+        '204':
+          description: Nothing to do
+        '401':
+          description: Missing or wrong token
+        '503':
+          description: MEDIA_SERVICE_TOKEN isn't set
+  /api/internal/media-jobs/{id}/complete:
+    post:
+      tags:
+      - Media
+      summary: Report a processed video (internal)
+      operationId: completeMediaJob
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - posterKey
+              - playbackKey
+              properties:
+                posterKey:
+                  type: string
+                playbackKey:
+                  type: string
+                durationSec:
+                  type: number
+                width:
+                  type: integer
+                height:
+                  type: integer
+                sizeBytes:
+                  type: integer
+      responses:
+        '200':
+          description: Recorded (ignored if the video was replaced meanwhile)
+        '400':
+          description: The keys aren't the job's
+        '404':
+          description: No such job
+        '409':
+          description: The job isn't being processed
+  /api/internal/media-jobs/{id}/fail:
+    post:
+      tags:
+      - Media
+      summary: Report a video that couldn't be processed (internal)
+      operationId: failMediaJob
+      description: Retried up to 3 times unless `permanent` (the file isn't a video). The original keeps playing.
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                error:
+                  type: string
+                permanent:
+                  type: boolean
+      responses:
+        '200':
+          description: Recorded
+        '404':
+          description: No such job
+        '409':
+          description: The job isn't being processed
   /api/email/webhooks/resend:
     post:
       tags:

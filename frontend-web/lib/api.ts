@@ -405,6 +405,9 @@ export interface ListingMediaDTO {
   sortOrder: number;
   /** A video's length in seconds. */
   durationSec?: number;
+  /** A video's poster image and smaller 720p copy, once processed. */
+  posterUrl?: string;
+  playbackUrl?: string;
 }
 
 /** A buyer's review of a seller, as anyone sees it (hidden ones keep only their stars). */
@@ -1541,6 +1544,10 @@ export interface AdminDisputeEvidenceDTO {
   evidenceType: "photo" | "video" | "tracking";
   mediaUrl: string;
   downloadUrl: string;
+  /** A video's poster and smaller 720p copy (5-minute links), once processed. */
+  posterUrl?: string;
+  playbackUrl?: string;
+  durationSec?: number;
   description?: string;
   createdAt: string;
 }

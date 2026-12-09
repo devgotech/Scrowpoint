@@ -57,7 +57,9 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
     sellerName: listing.seller?.displayName,
     sellerVerified: Boolean(listing.seller?.verified),
     description: listing.description?.trim() ?? "",
-    videoUrl: video?.mediaUrl,
+    // The smaller 720p copy once the media service has made it.
+    videoUrl: video?.playbackUrl || video?.mediaUrl,
+    videoPosterUrl: video?.posterUrl,
     videoDurationSec: video?.durationSec,
     videoCode: video ? videoCodeFor(listing.id) : undefined,
     delivery: {

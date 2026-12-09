@@ -168,6 +168,9 @@ type ListingService struct {
 	MediaByListing map[uuid.UUID][]*db.ListingMedia
 	SavedListings  map[uuid.UUID]map[uuid.UUID]time.Time
 	AuthService    *AuthService
+	// MediaJobs, when set, gets a job for each new video (poster, smaller
+	// copy, measured length).
+	MediaJobs *MediaJobQueue
 	// MediaBaseURL is the public address of the media bucket (CDN_BASE_URL).
 	// Listing photos must be served from it, from the seller's own folder.
 	MediaBaseURL string
@@ -725,7 +728,34 @@ func (s *ListingService) setVideoLocked(listingID, sellerID uuid.UUID, in MediaU
 		}
 	}
 	s.MediaByListing[listingID] = append(kept, video)
+	if key := strings.TrimPrefix(in.MediaURL, s.MediaBaseURL+"/"); key != in.MediaURL {
+		s.MediaJobs.Enqueue(MediaJobListingVideo, "public", key, listingID, video.ID)
+	}
 	return video, nil
+}
+
+// ApplyVideoResult puts the media service's poster, smaller copy and
+// measured length on a listing's video, if it is still the same video.
+func (s *ListingService) ApplyVideoResult(job MediaJob, result MediaJobResult) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	source := s.MediaBaseURL + "/" + job.SourceKey
+	for _, m := range s.MediaByListing[job.OwnerID] {
+		if m.ID != job.ItemID {
+			continue
+		}
+		if m.MediaURL != source {
+			return errors.New("the video was replaced")
+		}
+		m.PosterURL = s.MediaBaseURL + "/" + result.PosterKey
+		m.PlaybackURL = s.MediaBaseURL + "/" + result.PlaybackKey
+		if seconds := int(result.DurationSec + 0.5); seconds > 0 {
+			m.DurationSec = seconds
+		}
+		m.UpdatedAt = time.Now()
+		return nil
+	}
+	return errors.New("the video was removed")
 }
 
 // editableListingLocked is one of the seller's published listings that can

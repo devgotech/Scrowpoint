@@ -26,7 +26,7 @@ Public listing responses never include the full IMEI (only `imeiLast4`) or the s
 
 ### Known limits
 - **iPhone HEIC photos** open in Safari but not in most other browsers. Sellers there get a message to use Safari or set the camera to "Most Compatible". The Python service (below) can convert HEIC on the server once it's in the path.
-- **Listing videos are recorded, not uploaded.** The sell and edit pages record 30 to 90 seconds in the browser (`components/listing/InspectionVideoRecorder.tsx`): the camera is drawn onto a canvas with a stamp (listing code and date) and the canvas is recorded with MediaRecorder, MP4 where supported, else WebM, at about 2.5 Mbit/s (about 30 MB for 90 seconds). Browser recordings have no location. The API reads each upload back (`api/handlers/listing_video.go`): it must be a valid MP4 or WebM, and an MP4's metadata (`moov`) must not mention a location. It can't check a WebM's length, so the 30 to 90 seconds rule relies on the length the browser reports. There is no thumbnail or compression yet; the player shows the first listing photo as its poster. Those are jobs for the Python service below.
+- **Listing videos are recorded, not uploaded.** The sell and edit pages record 30 to 90 seconds in the browser (`components/listing/InspectionVideoRecorder.tsx`): the camera is drawn onto a canvas with a stamp (listing code and date) and the canvas is recorded with MediaRecorder, MP4 where supported, else WebM, at about 2.5 Mbit/s (about 30 MB for 90 seconds). Browser recordings have no location. The API reads each upload back (`api/handlers/listing_video.go`): it must be a valid MP4 or WebM, and an MP4's metadata (`moov`) must not mention a location. It can't check a WebM's length, so the 30 to 90 seconds rule relies on the length the browser reports; the media service (below) measures the real length afterwards.
 - **Abandoned uploads** (photos uploaded but never attached, or removed from a draft) stay in the bucket. Add an R2 lifecycle rule, or have the cleanup worker described below delete unattached photos older than a day.
 
 ## Setup for each environment (Render + Cloudflare R2)
@@ -43,12 +43,26 @@ Serve each photo at the size the screen needs, in WebP/AVIF, from Cloudflare's e
 - **Cost:** Cloudflare's free allowance of unique transformations, then a per-use charge; check current pricing before turning it on.
 - **Why it's safe:** originals already have no metadata, and `metadata=none` strips anything Cloudflare would otherwise keep.
 
-## Next: the Python media service in the MVP
-`media-service/` (FastAPI, Pillow) stays in the repo for work that is heavier than resizing. It should run as a **background worker after upload**, never in the seller's upload path, so uploads stay fast and its wake-up time never blocks anyone.
+## Video processing (built): the Python media service
+`media-service/` (FastAPI, Pillow, ffmpeg) processes videos **after upload**, never in the upload itself, so uploads stay fast and a slow or stopped media service never blocks anyone.
 
-Planned uses, roughly in order of value:
-1. **Video thumbnails and compression** for dispute and (later) listing videos, with `ffmpeg`: a poster image, a smaller copy for mobile viewers, and removal of location metadata from listing videos before they go public.
-2. **Photo checks:** detect stock or reused photos (perceptual hashes compared across listings), and blank or very dark images.
+1. When a listing video is attached (sell page, edit page) or a video is submitted as dispute evidence, the core API queues a **job** (`services/media_jobs.go`, saved with the rest of the state).
+2. The media service asks for work every 10 seconds (`POST /api/internal/media-jobs/claim`, bearer `MEDIA_SERVICE_TOKEN`), so the API never needs to reach it.
+3. It downloads the video from the job's bucket and runs ffmpeg (`app/video.py`):
+   - a **poster** JPEG from about a second in;
+   - a **smaller copy**: H.264/AAC MP4 at most 1280×720 (720×1280 upright), CRF 28, starting before it has fully loaded;
+   - the **real length**, reading WebM files through when their header has none.
+   Both outputs have all metadata removed (location, device). They are written next to the original: `<name>-poster.jpg` and `<name>-720.mp4`, in the same bucket.
+4. It reports back (`/complete` with the keys and length, or `/fail`). The API checks the keys are the ones it handed out and puts them on the listing video (`posterUrl`, `playbackUrl`, measured `durationSec`) or the evidence (`posterKey`, `playbackKey`, signed as 5-minute links for staff).
+
+Pages use the smaller copy and poster once they exist; until then, and if processing fails, they play the original (with the first listing photo as the poster). Staff can still open the original evidence file. A failed job is retried up to 3 times; a job not finished within 15 minutes is handed out again (the service may have restarted). A result for a video that has since been replaced is ignored. Originals are kept.
+
+**Setup per environment (Render):**
+- Core API: `MEDIA_SERVICE_TOKEN` (at least 32 characters; `render.yaml` generates it).
+- Media service (Docker, Frankfurt, **Starter plan or above**: a free instance sleeps and would stop taking jobs): `CORE_API_URL` (the API's address, e.g. `https://api-staging.scrowpoint.com`), `MEDIA_SERVICE_TOKEN` (the API's), `STORAGE_BACKEND=s3`, both bucket names, `S3_ENDPOINT_URL`, `S3_REGION=auto`, and an R2 token with read and write on **both** buckets, plus `CDN_BASE_URL`. `/health` shows `"videoWorker": true` when it is taking jobs.
+
+## Next for the media service
+1. **Photo checks:** detect stock or reused photos (perceptual hashes compared across listings), and blank or very dark images.
 3. **HEIC conversion** for sellers whose browser can't open iPhone photos.
 4. **Reading an IMEI from a photo** of the Settings screen, to compare with the typed one.
 5. **Cleanup** of unattached uploads.

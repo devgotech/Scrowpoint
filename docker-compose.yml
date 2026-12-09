@@ -61,6 +61,8 @@ services:
       # Empty: the hosted flow asks for a name, which must be a test identity.
       SMILE_ID_SANDBOX_OUTCOME: ${SMILE_ID_SANDBOX_OUTCOME:-}
       MEDIA_SERVICE_URL: http://media-service:8000
+      # Shared with the media service for video jobs (local-only value).
+      MEDIA_SERVICE_TOKEN: ${MEDIA_SERVICE_TOKEN:-scrowpoint-local-media-service-token-2026}
       # Google sign-in web client ID (public). Set it in a root .env or the shell;
       # empty disables Google sign-in and the frontend shows the demo button.
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
@@ -114,6 +116,10 @@ services:
       STORAGE_BACKEND: local
       LOCAL_STORAGE_DIR: /tmp/scrowpoint_media
       CDN_BASE_URL: http://localhost:8000/media
+      # Video jobs from the core API (poster, smaller copy). They need the same
+      # buckets as the API, so set STORAGE_BACKEND=s3 and the bucket variables to use them.
+      CORE_API_URL: http://core-backend:8080
+      MEDIA_SERVICE_TOKEN: ${MEDIA_SERVICE_TOKEN:-scrowpoint-local-media-service-token-2026}
       S3_PRIVATE_BUCKET_NAME: ${S3_PRIVATE_BUCKET_NAME:-}
       S3_REGION: ${S3_REGION:-eu-west-1}
       S3_ENDPOINT_URL: ${S3_ENDPOINT_URL:-}

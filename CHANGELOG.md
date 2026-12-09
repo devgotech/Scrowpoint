@@ -5,6 +5,8 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Video posters and smaller copies.** After a listing video or dispute video is uploaded, the media service makes a poster image and a smaller 720p copy with every bit of metadata removed, and measures the real length (including browser WebM recordings, whose length the server couldn't check before). The listing page plays the smaller copy with its own poster; the staff evidence viewer does too, with a link to the original file. Until a video is processed, or if processing fails, the original plays as before.
+  - Runs after upload, never in it: the core API queues a job and the media service fetches it with `MEDIA_SERVICE_TOKEN` (`/api/internal/media-jobs`). Needs the media service running on Render (Starter plan) with `CORE_API_URL`, the token and an R2 token for both buckets; see `context_docs/10_media_pipeline.md`.
 - **Emails at the dispute steps that had none.** When the seller answered a dispute or the buyer sent a return, nobody was told.
   - The seller **accepts a return**: the buyer is emailed (`dispute_return`, which existed but was never sent) and notified in the app to send it back within 72 hours.
   - The seller **contests**, or **doesn't respond within 24 hours**: both sides are emailed that a mediator will decide (`dispute_sent_to_mediator`). A missed response was only an in-app notice before.

@@ -137,7 +137,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			JSONError(w, http.StatusServiceUnavailable, "Private dispute evidence could not be accessed")
 			return
 		}
-		evidence = append(evidence, map[string]interface{}{
+		entry := map[string]interface{}{
 			"id":           item.ID,
 			"disputeId":    item.DisputeID,
 			"submittedBy":  item.SubmittedBy,
@@ -147,7 +147,21 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			"downloadUrl":  downloadURL,
 			"description":  item.Description,
 			"createdAt":    item.CreatedAt,
-		})
+		}
+		// A video's poster and smaller copy, once the media service has
+		// made them. The original stays available as downloadUrl.
+		if item.PosterKey != "" && item.PlaybackKey != "" {
+			poster, posterErr := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.PosterKey)
+			playback, playbackErr := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.PlaybackKey)
+			if posterErr == nil && playbackErr == nil {
+				entry["posterUrl"] = poster
+				entry["playbackUrl"] = playback
+			}
+		}
+		if item.DurationSec > 0 {
+			entry["durationSec"] = item.DurationSec
+		}
+		evidence = append(evidence, entry)
 	}
 
 	response := map[string]interface{}{

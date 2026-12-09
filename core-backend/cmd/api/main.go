@@ -95,6 +95,12 @@ func main() {
 		},
 	)
 	disputeService := services.NewDisputeService(orderService, escrowService, authService)
+	// Videos wait here for the media service (poster, smaller copy, length).
+	mediaJobs := services.NewMediaJobQueue()
+	listingService.MediaJobs = mediaJobs
+	disputeService.MediaJobs = mediaJobs
+	mediaJobs.OnComplete(services.MediaJobListingVideo, listingService.ApplyVideoResult)
+	mediaJobs.OnComplete(services.MediaJobDisputeVideo, disputeService.ApplyVideoResult)
 	moderationService := services.NewModerationService(authService, disputeService, orderService, kycService)
 	notificationService := services.NewNotificationService()
 	waitlistService := services.NewWaitlistService()
@@ -141,6 +147,7 @@ func main() {
 	persistentServices := services.PersistentServices{
 		EmailLog:      emailLog,
 		Rewards:       rewardService,
+		MediaJobs:     mediaJobs,
 		Auth:          authService,
 		Listings:      listingService,
 		Orders:        orderService,
@@ -301,6 +308,11 @@ func main() {
 		log.Printf("[WARN] RESEND_WEBHOOK_SECRET is not set; bounces and spam complaints aren't tracked")
 	}
 	router.SetEmailWebhook(emailWebhook)
+	mediaJobsHandler := handlers.NewMediaJobsHandler(mediaJobs)
+	if !mediaJobsHandler.Configured() {
+		log.Printf("[WARN] MEDIA_SERVICE_TOKEN is not set (or shorter than 32 characters); videos get no poster or smaller copy")
+	}
+	router.SetMediaJobs(mediaJobsHandler)
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}
