@@ -787,7 +787,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     title: "VerdictActionGroup (Phase 6 §1)",
     category: "Admin Mediation",
     tierLabel: "Phase 6: Admin",
-    description: "Binding arbitration rulings: Rule in favor of Buyer (Refund), Seller (Release), or 50/50 Split.",
+    description: "Binding arbitration rulings: Rule in favor of Buyer (Refund), Seller (Release), or a Partial Refund of a set amount.",
     tags: ["Ruling", "Arbitration Decision", "Payout Instruction"],
     render: () => (
       <div className="w-full max-w-md mx-auto">

@@ -116,6 +116,13 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		out.Stage, out.WaitingOn, out.DueAt = "Waiting for the seller", WaitingOnSeller, d.SellerResponseDeadline
 	case db.DisputeStatusAdminMediation:
 		switch {
+		case d.Offer != nil && d.Offer.Status == db.OfferPending:
+			due := d.Offer.ExpiresAt
+			stage := "Buyer answering the seller's offer"
+			if d.Offer.FromMediator() {
+				stage = "Both sides answering your suggestion"
+			}
+			out.Stage, out.WaitingOn, out.DueAt = stage, WaitingOnBuyer, &due
 		case d.ReturnStage == db.ReturnStageAwaitingReturn:
 			out.Stage, out.WaitingOn, out.DueAt = "Buyer returning the device", WaitingOnBuyer, d.ReturnDeadline
 		case d.ReturnStage == db.ReturnStageShipped:

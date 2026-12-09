@@ -21,6 +21,7 @@ import {
   SHIP_TRACKING_MAX_LENGTH,
   SHIP_TRACKING_PATTERN,
   type DeviceCheckDTO,
+  type PartialRefundOfferDTO,
   type DisputeEvidenceItemDTO,
   type ProofPhotoDTO,
 } from "@/lib/api";
@@ -211,6 +212,31 @@ function ClaimSummary({
 }
 
 /** Seller: accept a return or contest the claim, with photos. */
+/** "The buyer declined the seller's offer of ₦40,000", from the viewer's side. */
+function offerEndedText(offer: PartialRefundOfferDTO, role: string): string {
+  const what = `${offer.from === "mediator" ? "the mediator's suggestion" : "the seller's offer"} of ${naira(offer.amount)}`;
+  if (offer.status === "expired") return `Nobody settled ${what} in 48 hours`;
+  const who = offer.declinedBy === role ? "You" : `The ${offer.declinedBy || "buyer"}`;
+  return `${who} declined ${what}`;
+}
+
+/** Seller: make another offer while a mediator has the case. */
+function OfferAgain({ disputeId, itemPrice, onDone }: { disputeId: string; itemPrice: number; onDone: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return <OfferForm disputeId={disputeId} itemPrice={itemPrice} onCancel={() => setOpen(false)} onDone={onDone} />;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      className="w-full h-11 rounded-full border border-ink-faint bg-surface hover:bg-paper text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors"
+    >
+      Make another offer
+    </button>
+  );
+}
+
 function RespondForm({
   orderId,
   disputeId,
@@ -293,7 +319,7 @@ function RespondForm({
         {offerItemPrice ? (
           <li>
             <span className="font-bold text-ink">Offer part of the money back:</span> the buyer keeps
-            the device if they accept. If not, it comes back for a full refund.
+            the device if they accept. If not, a mediator decides.
           </li>
         ) : null}
         <li>
@@ -751,15 +777,27 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                   : "The buyer is adding evidence. You'll be asked to respond next."}
               </p>
             </Note>
-          ) : dispute.status === "seller_review" && dispute.offer?.status === "pending" ? (
-            role === "buyer" ? (
-              <OfferAnswer disputeId={dispute.id} offer={dispute.offer} onDone={afterStep} />
+          ) : dispute.offer?.status === "pending" && !dispute.mediationOutcome ? (
+            (role === "buyer" && !dispute.offer.buyerAcceptedAt) ||
+            (role === "seller" && dispute.offer.from === "mediator" && !dispute.offer.sellerAcceptedAt) ? (
+              <OfferAnswer disputeId={dispute.id} offer={dispute.offer} role={role} onDone={afterStep} />
             ) : (
               <Note>
                 <p className="font-secondary text-xs text-ink/80 leading-relaxed">
-                  You offered <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back if the
-                  buyer keeps it. Waiting for them to answer by {when(dispute.offer.expiresAt)}; if they don&apos;t,
-                  they send it back for a full refund.
+                  {dispute.offer.from === "mediator" ? (
+                    <>
+                      You accepted the mediator&apos;s suggestion of{" "}
+                      <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back to the buyer.
+                      Waiting for {role === "buyer" ? "the seller" : "the buyer"} to answer by{" "}
+                      {when(dispute.offer.expiresAt)}; if they don&apos;t, the mediator decides.
+                    </>
+                  ) : (
+                    <>
+                      You offered <span className="font-bold text-ink">{naira(dispute.offer.amount)}</span> back if
+                      the buyer keeps it. Waiting for them to answer by {when(dispute.offer.expiresAt)}; if they
+                      don&apos;t, a mediator decides.
+                    </>
+                  )}
                 </p>
               </Note>
             )
@@ -784,14 +822,6 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
             )
           ) : stage === "awaiting_return" ? (
             role === "buyer" ? (
-              <>
-              {dispute.offer && dispute.offer.status !== "accepted" && (
-                <p className="font-secondary text-xs text-ink/70">
-                  {dispute.offer.status === "expired"
-                    ? "The seller's offer lapsed, so the device goes back for a full refund."
-                    : "You chose to send it back for a full refund instead of the seller's offer."}
-                </p>
-              )}
               <ReturnShipForm
                 orderId={orderId}
                 disputeId={dispute.id}
@@ -799,7 +829,6 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
                 deadline={dispute.returnDeadline}
                 onDone={afterStep}
               />
-              </>
             ) : (
               <Note>
                 <p className="font-secondary text-xs text-ink/80 leading-relaxed">
@@ -870,18 +899,30 @@ export function DeviceCheckPanel({ orderId, refreshKey, onOrderChanged }: Device
             <Note tone="good">
               <div className="flex items-center gap-2 text-xs font-bold text-trust-strong">
                 <CheckCircle2 className="h-4 w-4" />
-                <span>Settled: the buyer kept the device</span>
+                <span>Settled by agreement: the buyer kept the device</span>
               </div>
               <p className="font-secondary text-xs text-ink/80">
                 {role === "buyer"
-                  ? `You accepted the seller's offer. ${naira(dispute.offer.amount)} is on its way back to you.`
-                  : `The buyer accepted your offer of ${naira(dispute.offer.amount)} back. The rest is paid out to you.`}
+                  ? `${naira(dispute.offer.amount)} is on its way back to you.`
+                  : `The buyer got ${naira(dispute.offer.amount)} back. The rest of the price is paid out to you.`}
               </p>
             </Note>
           ) : dispute.status === "resolved" ? (
             <Note>
               <p className="font-secondary text-xs text-ink/80">This dispute has been decided.</p>
             </Note>
+          ) : dispute.offer && (dispute.offer.status === "declined" || dispute.offer.status === "expired") ? (
+            <>
+              <Note>
+                <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+                  {offerEndedText(dispute.offer, role)}, so a mediator decides with the evidence. The money stays held
+                  until then.
+                </p>
+              </Note>
+              {role === "seller" && dispute.offerAllowed && dispute.itemPrice ? (
+                <OfferAgain disputeId={dispute.id} itemPrice={dispute.itemPrice} onDone={afterStep} />
+              ) : null}
+            </>
           ) : dispute.sellerResponseMissedAt ? (
             <Note tone="warn">
               <p className="font-secondary text-xs text-ink/80 leading-relaxed">

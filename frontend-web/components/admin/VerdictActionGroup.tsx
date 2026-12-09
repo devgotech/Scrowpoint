@@ -5,10 +5,10 @@ import { CheckCircle2, RotateCcw, Scale } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * VerdictActionGroup: the mediator's ruling on a dispute. Refund the buyer,
- * release to the seller, or split the item price 50/50. The amounts match
- * what the server moves (EscrowService.RefundBuyerWithFee, ReleaseFundsToSeller
- * and SplitFunds).
+ * VerdictActionGroup: the mediator's ruling on a dispute. Refund the buyer in
+ * full, release to the seller, or a partial refund of an amount the mediator
+ * sets (the buyer keeps the device). The amounts match what the server moves
+ * (EscrowService.RefundBuyerWithFee, ReleaseFundsToSeller and PartialRefund).
  */
 
 export type VerdictType = "refund_buyer" | "release_seller" | "split";
@@ -22,12 +22,12 @@ export interface VerdictActionGroupProps {
   fees?: number;
   caseId: string;
   /**
-   * Called with the chosen ruling, the mediator's reason, and refundFee: true
-   * when "Refund our fee too" is ticked (used for a refund or a split).
+   * Called with the chosen ruling, the mediator's reason, refundFee (full
+   * refund only) and refundAmount (partial refund only).
    */
   onExecuteVerdict?: (
     verdictType: VerdictType,
-    options: { refundFee: boolean; notes: string }
+    options: { refundFee: boolean; notes: string; refundAmount?: number }
   ) => Promise<void> | void;
   /** Set when the case can't be ruled on, with the reason shown instead. */
   disabledReason?: string | null;
@@ -44,7 +44,7 @@ const formatNaira = (val: number) =>
 const LABELS: Record<VerdictType, string> = {
   refund_buyer: "Refund the buyer",
   release_seller: "Release to the seller",
-  split: "Split 50/50",
+  split: "Partial refund",
 };
 
 export function VerdictActionGroup({
@@ -57,29 +57,33 @@ export function VerdictActionGroup({
   className,
 }: VerdictActionGroupProps) {
   const [refundFee, setRefundFee] = useState(false);
+  const [partial, setPartial] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState<VerdictType | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const held = itemPrice + deliveryFee;
   const feeBack = refundFee ? fees : 0;
-  const buyerHalf = Math.round((itemPrice / 2) * 100) / 100;
+  const partialAmount = Number(partial) || 0;
+  const partialValid = partialAmount > 0 && partialAmount < itemPrice;
   const amounts: Record<VerdictType, { buyer: number; seller: number }> = {
     refund_buyer: { buyer: held + feeBack, seller: 0 },
     release_seller: { buyer: 0, seller: held },
-    split: { buyer: buyerHalf + feeBack, seller: itemPrice - buyerHalf + deliveryFee },
+    split: { buyer: partialAmount, seller: Math.max(0, itemPrice - partialAmount) + deliveryFee },
   };
 
   const disabled = Boolean(disabledReason) || submitting;
   const notesReady = notes.trim().length >= 10;
+  const ready = notesReady && (pending !== "split" || partialValid);
 
   const confirm = async () => {
-    if (!pending || !notesReady) return;
+    if (!pending || !ready) return;
     setSubmitting(true);
     try {
       await onExecuteVerdict?.(pending, {
-        refundFee: pending !== "release_seller" && refundFee,
+        refundFee: pending === "refund_buyer" && refundFee,
         notes: notes.trim(),
+        ...(pending === "split" ? { refundAmount: partialAmount } : {}),
       });
     } finally {
       setSubmitting(false);
@@ -147,7 +151,8 @@ export function VerdictActionGroup({
             <span className="font-secondary text-xs text-ink/80 leading-relaxed">
               <span className="font-bold text-ink">Refund our fee too ({formatNaira(fees)}).</span> By default
               the buyer gets the item price back and we keep our fee. Tick this when the buyer did nothing
-              wrong, for example a fake or misdescribed item. Applies to a refund or a split.
+              wrong, for example a fake or misdescribed item. Applies to a full refund only; we keep our
+              fee on a partial refund.
             </span>
           </label>
         </>
@@ -215,16 +220,41 @@ export function VerdictActionGroup({
             <Scale className="h-4 w-4 text-ink" />
           </div>
           <div className="font-mono text-xs font-extrabold text-ink space-y-0.5">
-            <div>Buyer {formatNaira(amounts.split.buyer)}</div>
-            <div>Seller {formatNaira(amounts.split.seller)}</div>
+            {partialValid ? (
+              <>
+                <div>Buyer {formatNaira(amounts.split.buyer)}</div>
+                <div>Seller {formatNaira(amounts.split.seller)}</div>
+              </>
+            ) : (
+              <div>You set the amount</div>
+            )}
           </div>
           <p className="font-secondary text-meta text-ink/65 leading-tight">
-            Half the item price each; the seller keeps any delivery fee.
+            The buyer keeps the device and gets part of the item price back; the seller keeps the rest and any
+            delivery fee.
           </p>
         </button>
       </div>
 
-      {pending && !disabledReason && (
+      {pending === "split" && !disabledReason && (
+        <label className="block space-y-1.5">
+          <span className="font-primary text-xs font-bold text-ink">Amount back to the buyer (₦)</span>
+          <input
+            value={partial}
+            onChange={(e) => setPartial(e.target.value.replace(/[^\d]/g, ""))}
+            inputMode="numeric"
+            placeholder={`Less than ${formatNaira(itemPrice)}`}
+            className="w-full h-10 px-3 border border-ink-faint bg-paper font-mono text-xs text-ink rounded-ui focus:outline-none focus:border-ink"
+          />
+          {partial && !partialValid && (
+            <span className="font-secondary text-meta text-state-error-strong">
+              More than ₦0 and less than the item price ({formatNaira(itemPrice)}). For everything back, use Refund the buyer.
+            </span>
+          )}
+        </label>
+      )}
+
+      {pending && !disabledReason && (pending !== "split" || partialValid) && (
         <div className="p-4 border border-ink bg-paper rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="font-secondary text-xs text-ink">
             <span className="font-bold">{LABELS[pending]}</span> on case {caseId.slice(0, 8)}:{" "}
@@ -245,7 +275,7 @@ export function VerdictActionGroup({
             <button
               type="button"
               onClick={confirm}
-              disabled={!notesReady || submitting}
+              disabled={!ready || submitting}
               className="px-3 py-2 bg-ink text-white font-primary text-xs font-bold rounded-ui cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {submitting ? "Recording…" : notesReady ? "Confirm ruling" : "Add a reason first"}

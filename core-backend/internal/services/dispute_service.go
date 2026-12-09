@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -43,9 +44,12 @@ type SubCaseInput struct {
 type DisputeVerdictInput struct {
 	Outcome db.MediationOutcome `json:"outcome"`
 	Notes   string              `json:"notes"`
-	// RefundFee also gives back the escrow fee (and payment fee) on a refund or
-	// split, e.g. when the seller never shipped. Off by default.
+	// RefundFee also gives back the escrow fee (and payment fee) on a full
+	// refund, e.g. when the seller never shipped. Off by default.
 	RefundFee bool `json:"refundFee,omitempty"`
+	// RefundAmount is how much of the item price goes back to the buyer on a
+	// "split" (partial refund) ruling; the buyer keeps the device.
+	RefundAmount float64 `json:"refundAmount,omitempty"`
 }
 
 type AppealInput struct {
@@ -665,6 +669,12 @@ func (s *DisputeService) IssueMediationVerdict(
 	default:
 		return nil, errors.New("outcome must be refund_buyer, release_to_seller, or split")
 	}
+	if in.Outcome == db.MediationOutcomeSplit {
+		in.RefundAmount = db.RoundToKobo(in.RefundAmount)
+		if math.IsNaN(in.RefundAmount) || in.RefundAmount <= 0 {
+			return nil, ErrPartialRefundAmount
+		}
+	}
 
 	s.Mu.RLock()
 	existing, exists := s.DisputesByID[disputeID]
@@ -697,6 +707,7 @@ func (s *DisputeService) IssueMediationVerdict(
 	// case can be ruled on again.
 	prevStatus, prevAssigned := dispute.Status, dispute.AssignedAdminID
 	prevNotes := dispute.MediatorNotes
+	prevOffer := copyOffer(dispute.Offer)
 	rollback := func(cause error) error {
 		s.Mu.Lock()
 		dispute.Status = prevStatus
@@ -704,6 +715,7 @@ func (s *DisputeService) IssueMediationVerdict(
 		dispute.AssignedAdminID = prevAssigned
 		dispute.VerdictIssuedBy = nil
 		dispute.MediatorNotes = prevNotes
+		dispute.Offer = prevOffer
 		dispute.UpdatedAt = time.Now()
 		s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ROLLED_BACK", fmt.Sprintf("Escrow settlement failed; verdict not applied: %v", cause))
 		s.Mu.Unlock()
@@ -719,7 +731,12 @@ func (s *DisputeService) IssueMediationVerdict(
 	dispute.VerdictIssuedBy = &actorID
 	dispute.MediatorNotes = in.Notes
 	dispute.UpdatedAt = now
-	s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ISSUED", fmt.Sprintf("Ruling: %s. Notes: %s", in.Outcome, in.Notes))
+	s.withdrawOfferLocked(dispute, now)
+	ruling := string(in.Outcome)
+	if in.Outcome == db.MediationOutcomeSplit {
+		ruling = fmt.Sprintf("partial refund of %.2f to the buyer, who keeps the device", in.RefundAmount)
+	}
+	s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ISSUED", fmt.Sprintf("Ruling: %s. Notes: %s", ruling, in.Notes))
 	s.Mu.Unlock()
 
 	switch in.Outcome {
@@ -734,7 +751,7 @@ func (s *DisputeService) IssueMediationVerdict(
 			return nil, rollback(err)
 		}
 	case db.MediationOutcomeSplit:
-		if _, err := s.escrowService.SplitFunds(ctx, dispute.OrderID, in.RefundFee, "Admin arbitration ruling: split"); err != nil {
+		if _, err := s.escrowService.RefundPart(ctx, dispute.OrderID, in.RefundAmount, false, "Admin arbitration ruling: partial refund"); err != nil {
 			return nil, rollback(err)
 		}
 	}

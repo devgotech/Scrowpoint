@@ -24,6 +24,8 @@ type DisputeCase struct {
 	SellerResponseDeadline *time.Time `json:"sellerResponseDeadline,omitempty"`
 	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty"`
 	ReturnStage            string     `json:"returnStage,omitempty"`
+	// Offer is the latest partial refund offer or suggestion (D5).
+	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
 
 	Gadget      string         `json:"gadget"`
 	EscrowState db.EscrowState `json:"escrowState"`
@@ -58,6 +60,7 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID)
 		SellerResponseDeadline: dispute.SellerResponseDeadline,
 		ReturnDeadline:         dispute.ReturnDeadline,
 		ReturnStage:            string(dispute.ReturnStage),
+		Offer:                  copyOffer(dispute.Offer),
 		Timeline:               []DisputeTimelineItem{},
 		Chat:                   []db.OrderChatMessage{},
 	}

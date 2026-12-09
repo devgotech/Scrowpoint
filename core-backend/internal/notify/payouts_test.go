@@ -53,7 +53,7 @@ func TestRefundEmailShowsTheAmountAndWhetherTheFeeCameBack(t *testing.T) {
 		{"with fee", func(o *db.Order) { o.BuyerRefundAmount, o.RefundIncludesFee = 697275, true },
 			[]string{"₦697,275", "everything you paid", "The escrow fee and the payment processing fee are included"}},
 		{"split", func(o *db.Order) { o.BuyerRefundAmount, o.SellerPayoutAmount = 342500, 342500 },
-			[]string{"₦342,500", "split the price"}},
+			[]string{"₦342,500", "ruled a partial refund"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

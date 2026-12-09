@@ -5,10 +5,10 @@ import { HandCoins, Loader2 } from "lucide-react";
 import { disputesApi, type PartialRefundOfferDTO } from "@/lib/api";
 
 /**
- * Partial refund offers (D5). The seller can answer a dispute by offering
- * part of the item price back; the buyer keeps the device if they accept, or
- * sends it back for a full refund if they decline (or don't answer within
- * 48 hours).
+ * Partial refund offers (D5). The seller can offer part of the item price
+ * back, or a mediator can suggest an amount; the buyer keeps the device. A
+ * seller's offer needs the buyer's yes, a mediator's suggestion both sides'.
+ * A no, or no answer within 48 hours, leaves it to a mediator.
  */
 
 const naira = (amount: number) =>
@@ -80,8 +80,7 @@ export function OfferForm({
     <div className="border border-ink-faint bg-paper p-3 space-y-3 rounded-card">
       <p className="font-secondary text-xs text-ink/80 leading-relaxed">
         Offer part of the {naira(itemPrice)} back and the buyer keeps the device. If they accept, the dispute ends and
-        you&apos;re paid the rest. If they decline, or don&apos;t answer within 48 hours, they send it back for a full
-        refund and you pay the return delivery.
+        you&apos;re paid the rest. If they decline, or don&apos;t answer within 48 hours, a mediator decides.
       </p>
       <div className="space-y-1.5">
         <span className={labelClass}>Amount back to the buyer</span>
@@ -172,16 +171,23 @@ export function OfferForm({
   );
 }
 
-/** Buyer: accept the seller's offer (keep the device) or send it back. */
+/**
+ * Answer an offer: the buyer answers the seller's offer; either side answers
+ * a mediator's suggestion.
+ */
 export function OfferAnswer({
   disputeId,
   offer,
+  role,
   onDone,
 }: {
   disputeId: string;
   offer: PartialRefundOfferDTO;
+  role: "buyer" | "seller";
   onDone: () => void;
 }) {
+  const fromMediator = offer.from === "mediator";
+  const otherSide = role === "buyer" ? "the seller" : "the buyer";
   const [confirming, setConfirming] = useState<"accept" | "decline" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,22 +210,29 @@ export function OfferAnswer({
     <div className="border border-accent-orange/40 bg-paper p-3 space-y-3 rounded-card">
       <div className="flex items-center gap-2 text-xs font-bold text-ink">
         <HandCoins className="h-4 w-4 text-accent-orange" />
-        <span>The seller offers {naira(offer.amount)} back if you keep it</span>
+        <span>
+          {fromMediator
+            ? `The mediator suggests ${naira(offer.amount)} back to the buyer, who keeps the device`
+            : `The seller offers ${naira(offer.amount)} back if you keep it`}
+        </span>
       </div>
       {offer.notes && <p className="font-secondary text-xs text-ink/80 leading-relaxed">&ldquo;{offer.notes}&rdquo;</p>}
       <ul className="font-secondary text-xs text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
         <li>
-          <span className="font-bold text-ink">Accept:</span> you keep the device and {naira(offer.amount)} comes back
-          to the card or bank you paid with. The dispute ends.
+          <span className="font-bold text-ink">Accept:</span>{" "}
+          {role === "buyer"
+            ? `you keep the device and ${naira(offer.amount)} comes back to the card or bank you paid with.`
+            : `the buyer keeps the device and gets ${naira(offer.amount)} back; the rest of the price and any delivery fee is paid out to you.`}{" "}
+          {fromMediator ? `Once ${otherSide} accepts too, the dispute ends.` : "The dispute ends."}
         </li>
         <li>
-          <span className="font-bold text-ink">Send it back:</span> you return it within 72 hours and get a full
-          refund once the seller checks it. The seller pays for the return delivery.
+          <span className="font-bold text-ink">Decline:</span> a mediator decides with the evidence: a full refund with
+          the device sent back, a release to the seller, or a partial refund. The money stays held until then.
         </li>
       </ul>
       <p className="font-secondary text-xs text-ink/70">
-        Answer by <span className="font-bold text-ink">{when(offer.expiresAt)}</span>. If you don&apos;t, it goes back
-        for a full refund.
+        Answer by <span className="font-bold text-ink">{when(offer.expiresAt)}</span>. If you don&apos;t, a mediator
+        decides.
       </p>
       {error && (
         <p role="alert" className="font-secondary text-xs text-state-error-strong">
@@ -230,13 +243,15 @@ export function OfferAnswer({
         <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your answer">
           <p className="font-secondary text-xs text-ink leading-relaxed">
             {confirming === "accept"
-              ? `Keep the device and get ${naira(offer.amount)} back? The dispute ends and you can't change this later.`
-              : "Send the device back for a full refund instead? You can't take the offer after this."}
+              ? role === "buyer"
+                ? `Keep the device and get ${naira(offer.amount)} back? You can't change this later.`
+                : `Settle for ${naira(offer.amount)} back to the buyer? You can't change this later.`
+              : "Decline and let a mediator decide? You can't take this offer after that."}
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <button type="button" disabled={busy} onClick={() => void send()} className={primaryButton}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>{confirming === "accept" ? "Yes, accept the offer" : "Yes, I'll send it back"}</span>
+              <span>{confirming === "accept" ? "Yes, accept" : "Yes, decline"}</span>
             </button>
             <button type="button" disabled={busy} onClick={() => setConfirming(null)} className={secondaryButton}>
               Go back
@@ -249,7 +264,7 @@ export function OfferAnswer({
             Accept {naira(offer.amount)}
           </button>
           <button type="button" onClick={() => setConfirming("decline")} className={secondaryButton}>
-            Send it back instead
+            Decline
           </button>
         </div>
       )}

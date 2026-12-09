@@ -713,16 +713,24 @@ export interface ReturnCheckDTO {
 export type MediationOutcome = "refund_buyer" | "release_to_seller" | "split" | "partial_refund";
 
 /**
- * The seller's offer of part of the item price back. Accepted: the buyer
- * keeps the device. Declined or expired (48 hours): it goes back for a full refund.
+ * Part of the item price back while the buyer keeps the device (D5). The
+ * seller offers it (the buyer answers) or a mediator suggests it (both
+ * answer). Declined or expired (48 hours): a mediator decides. Withdrawn: a
+ * mediator ruled while it was open.
  */
 export interface PartialRefundOfferDTO {
   amount: number;
   notes?: string;
-  status: "pending" | "accepted" | "declined" | "expired";
+  /** "seller" (also when missing) or "mediator". */
+  from?: "seller" | "mediator";
+  status: "pending" | "accepted" | "declined" | "expired" | "withdrawn";
   offeredAt: string;
   expiresAt: string;
   answeredAt?: string;
+  buyerAcceptedAt?: string;
+  sellerAcceptedAt?: string;
+  /** "buyer" or "seller" when declined. */
+  declinedBy?: string;
 }
 
 /** GET /api/orders/{id}/device-check */
@@ -1188,7 +1196,7 @@ export const disputesApi = {
       body: JSON.stringify(payload),
     }),
 
-  /** Buyer only: accept the seller's offer (keep the device) or decline it (send it back for a full refund). */
+  /** Accept or decline an offer: the buyer answers the seller's; either side answers a mediator's suggestion. A decline goes to a mediator. */
   answerOffer: (id: string, accept: boolean) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/offer-answer`, {
       method: "POST",
@@ -1316,6 +1324,8 @@ export interface AdminDisputeCaseDTO {
   sellerResponseDeadline?: string;
   returnDeadline?: string;
   returnStage?: string;
+  /** The latest partial refund offer or suggestion. */
+  offer?: PartialRefundOfferDTO;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -1581,13 +1591,22 @@ export const adminApi = {
     ),
 
   /** Admins can rule on any case; mediators only on cases assigned to them. A case can only be ruled on once. */
+  /** Mediator: suggest a partial refund both sides can accept (the buyer keeps the device). */
+  suggestOffer: (disputeId: string, payload: { amount: number; notes?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/suggest-offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   resolveDispute: (
     disputeId: string,
     payload: {
       outcome: "refund_buyer" | "release_to_seller" | "split";
       notes: string;
-      /** Refund the buyer our fee as well as the item price (refund_buyer and split only). */
+      /** Refund the buyer our fee as well as the item price (refund_buyer only). */
       refundFee?: boolean;
+      /** Partial refund ("split"): how much of the item price the buyer gets back. */
+      refundAmount?: number;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
