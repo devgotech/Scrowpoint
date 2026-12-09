@@ -58,6 +58,7 @@ export const config = {
     "/notifications/:path*",
     "/checkout/:path*",
     "/escrow/:path*",
+    "/saved/:path*",
     "/admin/:path*",
     "/disputes/:path*",
     "/verify-identity/:path*",

@@ -77,6 +77,8 @@ type paymentState struct {
 	PayoutRecipients map[uuid.UUID]string
 	// Businesses are sellers' CAC-verified businesses, by user.
 	Businesses map[uuid.UUID]*db.BusinessVerification `json:",omitempty"`
+	// ReturnCosts are return delivery costs sellers owe buyers (D4).
+	ReturnCosts map[uuid.UUID]*db.ReturnCost `json:",omitempty"`
 }
 
 type disputeState struct {
@@ -185,7 +187,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		}
 	}
 	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts,
-		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses})
+		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses, s.Payments.returnCosts})
 	s.Payments.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -207,6 +209,9 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 
 	s.Moderation.mu.RLock()
 	err = collect("moderation", s.Moderation.reportsByID)
+	if err == nil {
+		err = collect("account_actions", s.Moderation.accountActions)
+	}
 	s.Moderation.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -370,6 +375,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if payments.Businesses != nil {
 		s.Payments.businesses = payments.Businesses
 	}
+	if payments.ReturnCosts != nil {
+		s.Payments.returnCosts = payments.ReturnCosts
+	}
 	if payments.Payouts != nil {
 		s.Payments.payouts = payments.Payouts
 		for _, list := range s.Payments.payouts {
@@ -412,7 +420,21 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		return err
 	}
 	if reports != nil {
+		// Reports saved before T6 have no TargetUserID; an account report's
+		// target is the account itself.
+		for _, r := range reports {
+			if r.TargetUserID == uuid.Nil && r.TargetType == db.ReportTargetUser {
+				r.TargetUserID = r.TargetID
+			}
+		}
 		s.Moderation.reportsByID = reports
+	}
+	var accountActions map[uuid.UUID][]*db.AccountAction
+	if err := restore("account_actions", &accountActions); err != nil {
+		return err
+	}
+	if accountActions != nil {
+		s.Moderation.accountActions = accountActions
 	}
 
 	var notifications map[uuid.UUID][]db.Notification

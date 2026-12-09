@@ -8,7 +8,7 @@ import (
 )
 
 // Onboarding emails. Sent from hello@mail.scrowpoint.com with replies going to
-// hello@. (Planned.)
+// hello@. Welcome goes out once, when a new account's email is confirmed.
 
 type onboarding struct{}
 

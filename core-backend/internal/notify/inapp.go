@@ -49,6 +49,19 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventPayoutAccountHeld, services.EventPayoutAccountApproved, services.EventPayoutAccountRejected:
 		payoutAccountNotices(ev, add)
 		return out
+	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
+		returnCostNotices(ev, add)
+		return out
+	case services.EventReportReviewed:
+		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
+		return out
+	case services.EventListingTakenDown:
+		item := ev.Item
+		if item == "" {
+			item = "One of your listings"
+		}
+		add(ev.UserID, "We took down a listing", withReason(item+" was removed from the marketplace after a report.", ev.Reason), "/seller/listings")
+		return out
 	}
 
 	order := ev.Order
@@ -144,6 +157,15 @@ func payoutNotices(ev services.Event, add addNotice) {
 		return
 	}
 	amount := Money(payout.Amount, payout.Currency)
+	if payout.Kind == db.PayoutKindReturnCost {
+		switch ev.Kind {
+		case services.EventPayoutSent:
+			add(payout.SellerID, "Your return delivery cost is on its way", amount+" is on its way to your bank account.", "/seller/wallet")
+		case services.EventPayoutHeld, services.EventPayoutFailed:
+			add(payout.SellerID, "Add a bank account for your return cost", withReason("We're ready to send "+amount+" but can't yet.", ev.Reason), "/seller/wallet")
+		}
+		return
+	}
 	switch ev.Kind {
 	case services.EventPayoutSent:
 		message := amount + " is on its way to your bank account."
@@ -179,4 +201,25 @@ func withReason(message, reason string) string {
 		return message
 	}
 	return message + " " + reason
+}
+
+func returnCostNotices(ev services.Event, add addNotice) {
+	c := ev.ReturnCost
+	if c == nil {
+		return
+	}
+	item := ev.Item
+	if item == "" {
+		item = "your order"
+	}
+	switch ev.Kind {
+	case services.EventReturnCostApproved:
+		add(ev.UserID, "Your return delivery cost is approved",
+			Money(c.Amount, c.Currency)+" for returning "+item+" is sent to your bank account once it's taken from the seller's next payout.", "/seller/wallet")
+	case services.EventReturnCostDeclined:
+		add(ev.UserID, "We couldn't approve your return delivery cost", withReason("About the "+Money(c.ClaimedAmount, c.Currency)+" you claimed for "+item+".", ev.Reason), "/escrow/"+c.OrderID.String())
+	case services.EventReturnCostCharged:
+		add(ev.UserID, "A return delivery cost comes out of your next payout",
+			withReason(Money(c.Amount, c.Currency)+" for the buyer's return of "+item+".", ev.Reason), "/seller/wallet")
+	}
 }

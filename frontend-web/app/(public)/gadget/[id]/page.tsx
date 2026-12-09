@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   ChevronLeft,
+  Flag,
   ChevronRight,
   Clock,
   HardDrive,
@@ -33,6 +34,9 @@ import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
 import { DeliveryOptionsSummary } from "@/components/delivery/DeliveryOptionsSummary";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
+import { ReportDialog } from "@/components/ReportDialog";
+import { useAuth } from "@/components/providers/AuthContext";
+import { useSavedListings } from "@/components/providers/useSavedListings";
 
 /**
  * Screen 4 (Detail): Single Gadget Page (Phase 1 §4)
@@ -111,7 +115,8 @@ export default function GadgetDetailPage({
     "photos"
   );
   const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isSaved, setIsSaved] = useState(false);
+  const saved = useSavedListings();
+  const isSaved = saved.isSaved(gadgetId);
   const [copied, setCopied] = useState(false);
   const [isVideoPlaying, setIsVideoPlaying] = useState(false);
   const [isVideoMuted, setIsVideoMuted] = useState(true);
@@ -132,6 +137,10 @@ export default function GadgetDetailPage({
     };
   }, [gadgetId, isRegisteredListing]);
   const buyerQuote = quote?.listingId === gadgetId ? quote.data : null;
+
+  // Reporting the listing or its seller (not shown to the seller).
+  const { user } = useAuth();
+  const [reporting, setReporting] = useState<"listing" | "user" | null>(null);
 
   if (!gadget) {
     return (
@@ -212,6 +221,15 @@ export default function GadgetDetailPage({
     }
   };
 
+  const ownListing = Boolean(user?.id && gadget.sellerId && user.id === gadget.sellerId);
+  const openReport = (kind: "listing" | "user") => {
+    if (!user?.id) {
+      router.push(`/login?redirect=${encodeURIComponent(`/gadget/${gadget.id}`)}`);
+      return;
+    }
+    setReporting(kind);
+  };
+
   const handleLockEscrow = () => {
     if (!isRegisteredListing) return;
     if (onLockEscrow) {
@@ -263,9 +281,11 @@ export default function GadgetDetailPage({
                     {copied ? "Copied Link!" : "Share"}
                   </span>
                 </button>
+                {isRegisteredListing && !ownListing && (
                 <button
                   type="button"
-                  onClick={() => setIsSaved(!isSaved)}
+                  onClick={() => void saved.toggle(gadgetId)}
+                  aria-pressed={isSaved}
                   className={cn(
                     "h-9 px-3 border text-xs font-mono uppercase tracking-wider flex items-center gap-1.5 transition-colors",
                     isSaved
@@ -280,6 +300,7 @@ export default function GadgetDetailPage({
                     {isSaved ? "Saved" : "Save"}
                   </span>
                 </button>
+                )}
               </div>
             </div>
           </div>
@@ -786,6 +807,21 @@ export default function GadgetDetailPage({
                   </div>
 
                 </div>
+
+                {/* Report: listings and sellers, for anyone but the seller */}
+                {isRegisteredListing && !ownListing && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-xs text-ink/60">
+                    <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                    <button type="button" onClick={() => openReport("listing")} className="underline-offset-2 hover:text-state-error hover:underline">
+                      Report this listing
+                    </button>
+                    {gadget.sellerId && (
+                      <button type="button" onClick={() => openReport("user")} className="underline-offset-2 hover:text-state-error hover:underline">
+                        Report the seller
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -814,6 +850,15 @@ export default function GadgetDetailPage({
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {reporting && (
+        <ReportDialog
+          targetType={reporting}
+          targetId={reporting === "listing" ? gadget.id : gadget.sellerId ?? ""}
+          targetName={reporting === "listing" ? `${gadget.brand} ${gadget.model}` : gadget.sellerName || "This seller"}
+          onClose={() => setReporting(null)}
+        />
+      )}
 
       <Footer />
     </div>

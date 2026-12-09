@@ -412,6 +412,8 @@ export default function SellerWalletPage({
                                   <Link href={`/escrow/${p.orderId}`} className="hover:text-accent-orange">
                                     Order {shortOrder(p.orderId)}
                                   </Link>
+                                ) : p.kind === "return_cost" ? (
+                                  "Return delivery refund"
                                 ) : (
                                   "Payout"
                                 )}
@@ -431,6 +433,12 @@ export default function SellerWalletPage({
                               </span>
                             </div>
                           </div>
+                          {p.deductions && p.deductions.length > 0 && (
+                            <p className="text-xs text-ink/75">
+                              {naira(p.deductions.reduce((sum, d) => sum + d.amount, 0))} of{" "}
+                              {naira(p.gross ?? p.amount)} kept for a buyer&apos;s return delivery cost.
+                            </p>
+                          )}
                           {(p.status === "held" || p.status === "failed") && p.failureReason && (
                             <p className="text-xs text-ink/75">{p.failureReason}</p>
                           )}

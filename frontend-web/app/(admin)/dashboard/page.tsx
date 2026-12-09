@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BellRing, CheckCircle2, LifeBuoy, ListChecks, Scale } from "lucide-react";
+import { ArrowLeft, Banknote, BellRing, CheckCircle2, Flag, LifeBuoy, ListChecks, Scale, Users } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -47,6 +47,7 @@ export default function AdminDashboardPage({
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
   const [openSupportTickets, setOpenSupportTickets] = useState<number | null>(null);
+  const [moneyAttention, setMoneyAttention] = useState<number | null>(null);
   // Bumped after each invitation so the staff list reloads and shows it.
   const [staffRefresh, setStaffRefresh] = useState(0);
 
@@ -54,7 +55,7 @@ export default function AdminDashboardPage({
   // A real response, even an empty one, always wins: mediators only receive
   // their assigned cases, and admins must never act on placeholder records.
   const loadDisputes = useCallback(async () => {
-    const res = await adminApi.listDisputes();
+    const res = await adminApi.listDisputes({ status: "active", limit: 100 });
     const items = res.data?.items;
     if (!res.ok || !Array.isArray(items)) {
       if (res.status === 0) setDisputeCases(SAMPLE_DISPUTE_QUEUE);
@@ -62,15 +63,19 @@ export default function AdminDashboardPage({
     }
     const mapped: DisputeQueueRecord[] = items.map((d) => ({
       id: d.id,
-      orderNumber: d.orderId,
-      gadgetTitle: "Escrow Disputed Device",
-      buyerName: "Verified Buyer",
-      sellerName: "Verified Merchant",
-      lockedAmountNaira: 850000,
-      reason: d.mediatorNotes || d.issueType,
-      slaRemaining: "04h 00m",
-      isUrgent: true,
-      status: "MEDIATION",
+      orderId: d.orderId,
+      gadget: d.summary?.gadget || "Gadget",
+      issue: d.summary?.issue || d.issueType,
+      buyerNotes: d.buyerNotes || undefined,
+      buyerName: d.summary?.buyerName || "Buyer",
+      sellerName: d.summary?.sellerName || "Seller",
+      currency: d.summary?.currency || "NGN",
+      amountHeld: d.summary?.amountHeld ?? 0,
+      stage: d.summary?.stage || d.status,
+      waitingOn: d.summary?.waitingOn,
+      dueAt: d.summary?.dueAt,
+      openedAt: d.createdAt || new Date(0).toISOString(),
+      assigneeName: d.summary?.assigneeName,
     }));
     setDisputeCases(mapped);
   }, []);
@@ -78,6 +83,11 @@ export default function AdminDashboardPage({
   const loadSupportCount = useCallback(async () => {
     const res = await adminSupportApi.list("open");
     if (res.ok && res.data) setOpenSupportTickets(res.data.tickets?.length ?? 0);
+  }, []);
+
+  const loadMoneyCount = useCallback(async () => {
+    const res = await adminApi.listMoney();
+    if (res.ok && res.data) setMoneyAttention(res.data.counts.needsAttention);
   }, []);
 
   const loadKyc = useCallback(async () => {
@@ -120,11 +130,12 @@ export default function AdminDashboardPage({
       void loadDisputes();
       if (isAdmin) {
         void loadSupportCount();
+        void loadMoneyCount();
         void loadKyc();
       }
     }, 0);
     return () => window.clearTimeout(t);
-  }, [isAdmin, loadDisputes, loadSupportCount, loadKyc]);
+  }, [isAdmin, loadDisputes, loadSupportCount, loadMoneyCount, loadKyc]);
 
   // Live updates: a cheap check every 15-60 s while the tab is open. Counts
   // update on their own; changed lists wait for "Show updates" so rows never
@@ -136,14 +147,15 @@ export default function AdminDashboardPage({
       if (names.includes("disputes")) void loadDisputes();
       if (names.includes("kyc")) void loadKyc();
       if (names.includes("support")) void loadSupportCount();
+      if (names.includes("money")) void loadMoneyCount();
       if (names.some((n) => IDENTITY_QUEUES.includes(n))) setIdentityRefresh((n) => n + 1);
     },
-    [loadDisputes, loadKyc, loadSupportCount]
+    [loadDisputes, loadKyc, loadSupportCount, loadMoneyCount]
   );
 
-  // The support count is a number, not a list: it updates without asking.
+  // The support and payout counts are numbers, not lists: they update without asking.
   const { changes, paused, accept, resync } = useQueueWatch(isAdmin || isMediator, {
-    quiet: ["support"],
+    quiet: ["support", "money"],
     onQuietChange: reloadQueues,
   });
 
@@ -288,6 +300,52 @@ export default function AdminDashboardPage({
                 {openSupportTickets !== null && (
                   <span className="font-mono text-xs text-accent-orange">
                     {openSupportTickets} waiting on us
+                  </span>
+                )}
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/users"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <Users className="h-4 w-4 text-trust-strong" />
+                Users
+                <span className="font-normal text-xs text-ink/60">Find, suspend and reinstate accounts</span>
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/reports"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <Flag className="h-4 w-4 text-state-error" />
+                Reports
+                <span className="font-normal text-xs text-ink/60">Listings and accounts people reported</span>
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/payouts"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <Banknote className="h-4 w-4 text-trust-strong" />
+                Payouts &amp; refunds
+                {moneyAttention !== null && (
+                  <span className={moneyAttention > 0 ? "font-mono text-xs text-state-error-strong" : "font-mono text-xs text-ink/50"}>
+                    {moneyAttention > 0 ? `${moneyAttention} need attention` : "all on track"}
                   </span>
                 )}
               </span>

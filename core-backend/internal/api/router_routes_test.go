@@ -48,6 +48,12 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		t.Fatalf("create support agent: %v", err)
 	}
 	tokenMiddleware := middleware.NewAuthMiddleware("router-test-secret")
+	reported, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-reported@example.com", Password: "password-123", Name: "Router Reported",
+	})
+	if err != nil {
+		t.Fatalf("SignUp reported returned error: %v", err)
+	}
 	buyerToken, err := tokenMiddleware.GenerateToken(buyer, uuid.New(), time.Hour)
 	if err != nil {
 		t.Fatalf("generate buyer token: %v", err)
@@ -135,7 +141,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"invitations reject admin role", http.MethodPost, "/api/admin/staff/invitations", `{"email":"new-admin@example.com","role":"admin"}`, adminToken, http.StatusBadRequest},
 		{"support thread not found", http.MethodGet, "/api/admin/support/tickets/SUP-1", "", adminToken, http.StatusNotFound},
 		{"support reply needs text", http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", `{"text":""}`, adminToken, http.StatusBadRequest},
-		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837461"}`, "", http.StatusOK},
+		{"verify imei", http.MethodPost, "/api/listings/verify-imei", `{"imei":"358941092837460"}`, "", http.StatusOK},
 		{"public bank resolution", http.MethodGet, "/api/payments/paystack/resolve-account?account_number=0123456789", "", "", http.StatusOK},
 		{"public profile", http.MethodGet, "/api/users/" + id + "/public-profile", "", "", http.StatusNotFound},
 		{"paystack webhook", http.MethodPost, "/api/payments/webhook", "{}", "", http.StatusBadRequest},
@@ -163,7 +169,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"submit kyc", http.MethodPost, "/api/kyc/submit", "{}", buyerToken, http.StatusBadRequest},
 		{"kyc status", http.MethodGet, "/api/kyc/status", "", buyerToken, http.StatusOK},
 		{"kyc history", http.MethodGet, "/api/kyc/history", "", buyerToken, http.StatusOK},
-		{"create report", http.MethodPost, "/api/reports", `{"targetType":"user","targetId":"` + buyer.ID.String() + `","reason":"test"}`, buyerToken, http.StatusCreated},
+		{"create report", http.MethodPost, "/api/reports", `{"targetType":"user","targetId":"` + reported.ID.String() + `","category":"other","reason":"Asked me to pay by transfer"}`, buyerToken, http.StatusCreated},
 		{"listing draft", http.MethodGet, "/api/listings/draft", "", buyerToken, http.StatusOK},
 		{"upload draft media", http.MethodPost, "/api/listings/draft/media", "{", buyerToken, http.StatusBadRequest},
 		{"reorder draft media", http.MethodPut, "/api/listings/draft/media/reorder", "{", buyerToken, http.StatusBadRequest},

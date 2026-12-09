@@ -56,6 +56,9 @@ func NewRouter(
 	if disputeHandler != nil {
 		disputeHandler.SetMedia(mediaHandler)
 	}
+	if paymentHandler != nil {
+		paymentHandler.SetMedia(mediaHandler)
+	}
 	return &Router{
 		authHandler:         authHandler,
 		userHandler:         userHandler,
@@ -562,6 +565,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.Respond(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-label":
 			rt.disputeHandler.GetReturnLabel(w, r, userID, claims.Role)
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-cost":
+			rt.paymentHandler.ReturnCost(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
@@ -614,10 +619,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
 					rt.adminHandler.ListReports(w, r)
-				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && parts[4] == "dismiss":
-					rt.adminHandler.DismissReport(w, r, userID)
-				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend":
-					rt.adminHandler.SuspendUser(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "reports" && (parts[4] == "resolve" || parts[4] == "dismiss") && r.Method == http.MethodPost:
+					rt.adminHandler.ResolveReport(w, r, userID, parts[3], parts[4] == "dismiss")
+				case path == "/api/admin/users" && r.Method == http.MethodGet:
+					rt.adminHandler.ListUsers(w, r)
+				case len(parts) == 4 && parts[1] == "admin" && parts[2] == "users" && r.Method == http.MethodGet:
+					rt.adminHandler.GetUser(w, r, parts[3])
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "suspend" && r.Method == http.MethodPost:
+					rt.adminHandler.SuspendUser(w, r, userID, parts[3])
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "reinstate" && r.Method == http.MethodPost:
+					rt.adminHandler.ReinstateUser(w, r, userID, parts[3])
 				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
 					rt.kycHandler.AdminRequestReverification(w, r, userID)
 				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
@@ -638,6 +649,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
 				case path == "/api/admin/payouts":
 					rt.paymentHandler.MoneyQueue(w, r)
+				case path == "/api/admin/return-costs":
+					rt.paymentHandler.AdminReturnCosts(w, r)
+				case len(parts) == 5 && parts[2] == "return-costs" && (parts[4] == "decide" || parts[4] == "waive"):
+					rt.paymentHandler.DecideReturnCost(w, r, userID, parts[3], parts[4])
 				case len(parts) == 5 && (parts[2] == "payouts" || parts[2] == "refunds") && parts[4] == "retry":
 					rt.paymentHandler.RetryMoney(w, r, userID, parts[2], parts[3])
 				case rt.rewardsHandler != nil && path == "/api/admin/rewards/summary":
@@ -703,7 +718,9 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
-		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost:
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
+		path == "/api/admin/return-costs" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:
 		return middleware.PermDisputes
 	default:
 		return middleware.PermAdmin

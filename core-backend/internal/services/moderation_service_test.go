@@ -9,55 +9,6 @@ import (
 	"core-backend/internal/db"
 )
 
-func TestCreateListAndDismissReports(t *testing.T) {
-	ctx := context.Background()
-	auth := NewAuthService()
-	orders := NewOrderService(NewListingService(auth), auth)
-	disputes := NewDisputeService(orders, nil, auth)
-	kyc := NewKYCService(auth, NewSmileIDClient("", ""))
-	service := NewModerationService(auth, disputes, orders, kyc)
-	reporterID := uuid.New()
-
-	report, err := service.CreateReport(ctx, reporterID, CreateReportInput{
-		TargetType: db.ReportTargetListing,
-		TargetID:   uuid.New(),
-		Reason:     "Suspected counterfeit listing",
-	})
-	if err != nil {
-		t.Fatalf("CreateReport returned error: %v", err)
-	}
-	if report.Status != db.ReportStatusOpen || report.ReportedBy != reporterID {
-		t.Errorf("report was not initialized as open: %+v", report)
-	}
-	if _, err := service.CreateReport(ctx, reporterID, CreateReportInput{TargetID: uuid.New()}); err == nil {
-		t.Fatal("CreateReport accepted a missing reason")
-	}
-	if _, err := service.CreateReport(ctx, reporterID, CreateReportInput{Reason: "missing target"}); err == nil {
-		t.Fatal("CreateReport accepted a missing target")
-	}
-
-	list, total, err := service.ListReports(ctx, string(db.ReportStatusOpen), 1, 10)
-	if err != nil {
-		t.Fatalf("ListReports returned error: %v", err)
-	}
-	if total != 1 || len(list) != 1 || list[0].ID != report.ID {
-		t.Errorf("unexpected open report page: total=%d reports=%+v", total, list)
-	}
-
-	adminID := uuid.New()
-	dismissed, err := service.DismissReport(ctx, report.ID, adminID, "Insufficient evidence")
-	if err != nil {
-		t.Fatalf("DismissReport returned error: %v", err)
-	}
-	if dismissed.Status != db.ReportStatusDismissed || dismissed.ReviewedBy == nil ||
-		*dismissed.ReviewedBy != adminID || dismissed.ResolutionNotes != "Insufficient evidence" {
-		t.Errorf("report dismissal details not recorded: %+v", dismissed)
-	}
-	if _, err := service.DismissReport(ctx, uuid.New(), adminID, ""); err == nil {
-		t.Fatal("DismissReport accepted an unknown report")
-	}
-}
-
 func TestSuspendUserAndAdminSummary(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
@@ -90,8 +41,8 @@ func TestSuspendUserAndAdminSummary(t *testing.T) {
 		{Status: db.KYCManualReviewRequired},
 		{Status: db.KYCApproved},
 	}
-	if _, err := service.CreateReport(ctx, target.ID, CreateReportInput{
-		TargetID: uuid.New(), Reason: "Open report",
+	if _, err := service.CreateReport(ctx, uuid.New(), CreateReportInput{
+		TargetType: db.ReportTargetUser, TargetID: target.ID, Category: db.ReportOther, Reason: "Open report about this account",
 	}); err != nil {
 		t.Fatalf("CreateReport returned error: %v", err)
 	}

@@ -501,6 +501,17 @@ interface PaginatedDTO<T> {
 }
 
 export const listingsApi = {
+  /** The signed-in user's saved listings, newest saved first. */
+  saved: () => apiFetch<BackendListingDTO[] | null>("/api/users/me/saved-listings", { cache: "no-store" }),
+
+  /** Add a listing to the user's saved items (not their own, not a draft). */
+  save: (listingId: string) =>
+    apiFetch(`/api/listings/${encodeURIComponent(listingId)}/save`, { method: "POST" }),
+
+  /** Remove a listing from the user's saved items. */
+  unsave: (listingId: string) =>
+    apiFetch(`/api/listings/${encodeURIComponent(listingId)}/save`, { method: "DELETE" }),
+
   /**
    * Live listings, newest first, filtered on the server across every listing.
    * `total` counts all matches, for paging. Prices are in naira.
@@ -593,22 +604,6 @@ export const listingsApi = {
       method: "POST",
       body: "{}",
     }),
-
-  verifyImei: (payload: { imei_or_serial: string; category?: string; brand?: string }) =>
-    apiFetch<{
-      valid: boolean;
-      luhn_passed: boolean;
-      blacklist_status: string;
-      icloud_lock_status: string;
-      tac_prefix: string;
-      detected_hardware: string;
-      duplicate_active: boolean;
-      verification_badge: string;
-      checked_at: string;
-    }>("/api/listings/verify-imei", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
 };
 
 // ============================================================================
@@ -648,6 +643,8 @@ export interface BackendOrderDTO {
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
+  /** Paid to the seller when escrow ended. */
+  sellerPayoutAmount?: number;
   /** Rewards fixed when the order was made: platformFee is after them. */
   feeBeforeDiscount?: number;
   feeDiscount?: number;
@@ -949,6 +946,99 @@ export interface PayoutDTO {
   paidAt?: string;
   createdAt: string;
   updatedAt: string;
+  /** "return_cost": paying a buyer back the return delivery cost a seller owed. */
+  kind?: "" | "return_cost";
+  returnCostId?: string;
+  /** Before a return cost was taken out of it. */
+  gross?: number;
+  deductions?: { returnCostId: string; amount: number }[];
+}
+
+/**
+ * claimed → owed (approved, being taken from the seller's next payouts) →
+ * collected (being sent to the buyer) → repaid; or declined, or waived.
+ */
+export type ReturnCostStatus = "claimed" | "owed" | "collected" | "repaid" | "declined" | "waived";
+
+/** What the buyer paid to send a device back when the seller was at fault. */
+export interface ReturnCostDTO {
+  id: string;
+  disputeId: string;
+  orderId: string;
+  buyerId: string;
+  sellerId: string;
+  currency: string;
+  claimedAmount: number;
+  /** Buyer and staff only. */
+  receiptKeys?: string[];
+  buyerNote?: string;
+  status: ReturnCostStatus;
+  /** Approved amount. */
+  amount: number;
+  /** Taken from the seller's payouts so far. */
+  collected: number;
+  decisionNotes?: string;
+  decidedAt?: string;
+  collectedAt?: string;
+  repaidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A return cost on the admin Payouts page. */
+export interface AdminReturnCostDTO extends ReturnCostDTO {
+  buyerName: string;
+  buyerEmail?: string;
+  sellerName: string;
+  sellerEmail?: string;
+  gadget?: string;
+  decidedByName?: string;
+  /** The dispute ended with the buyer refunded, so it can be approved. */
+  sellerAtFault: boolean;
+  disputeOutcome?: string;
+  /** The transfer to the buyer, once collected. */
+  repayStatus?: MoneyStatus;
+  repayReason?: string;
+  receipts: ProofPhotoDTO[];
+}
+
+/** One row of the admin payout queue: a payout to a seller or a refund to a buyer. */
+export interface MoneyQueueItemDTO {
+  /** return_cost: paying a buyer back the return delivery cost. */
+  kind: "payout" | "refund" | "return_cost";
+  id: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  status: MoneyStatus;
+  reference?: string;
+  /** Where a payout goes, e.g. "GTBank •••• 4821". */
+  account?: string;
+  /** Why it's held or failed. */
+  failureReason?: string;
+  attempts: number;
+  /** Refunds only: the buyer's fees are given back too. */
+  includesFee?: boolean;
+  /** Payouts with a return cost taken out: the amount before, and what was taken. */
+  gross?: number;
+  deducted?: number;
+  /** The seller (payouts) or buyer (refunds and return costs). */
+  personName: string;
+  personEmail?: string;
+  gadget?: string;
+  retriedByName?: string;
+  retriedAt?: string;
+  /** When it was paid or refunded. */
+  doneAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** GET /api/admin/payouts. */
+export interface MoneyQueueDTO {
+  /** Failed and held first, then pending and processing, then the 50 most recent completed. */
+  items: MoneyQueueItemDTO[];
+  counts: { needsAttention: number; inFlight: number; completed: number };
 }
 
 /** A refund of a buyer's payment back to their card or bank, in naira. */
@@ -991,7 +1081,28 @@ export interface BackendDisputeDTO {
     description?: string;
     createdAt: string;
   }>;
+  buyerNotes?: string;
   createdAt?: string;
+  /** Staff dispute list only: what the queue row shows. */
+  summary?: DisputeQueueSummaryDTO;
+}
+
+/** One row of the staff dispute queue (GET /api/admin/disputes). */
+export interface DisputeQueueSummaryDTO {
+  gadget: string;
+  buyerName: string;
+  sellerName: string;
+  currency: string;
+  /** What the buyer paid, held until the case is decided. */
+  amountHeld: number;
+  /** The reported issue in words ("Doesn't turn on"). */
+  issue: string;
+  /** Where the case is, in words ("Waiting for the seller"). */
+  stage: string;
+  waitingOn?: "buyer" | "seller" | "staff";
+  /** Deadline of the current stage, if it has one. */
+  dueAt?: string;
+  assigneeName?: string;
 }
 
 export const disputesApi = {
@@ -1034,6 +1145,20 @@ export const disputesApi = {
     payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer or seller: the return delivery cost claim on this dispute, if any. */
+  returnCost: (id: string) =>
+    apiFetch<{ returnCost: ReturnCostDTO | null; receipts?: ProofPhotoDTO[] }>(
+      `/api/disputes/${encodeURIComponent(id)}/return-cost`,
+      { cache: "no-store" }
+    ),
+
+  /** Buyer only: what it cost to send the device back, with a receipt photo. */
+  claimReturnCost: (id: string, payload: { amount: number; receiptKeys: string[]; note?: string }) =>
+    apiFetch<{ returnCost: ReturnCostDTO }>(`/api/disputes/${encodeURIComponent(id)}/return-cost`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1244,6 +1369,105 @@ export interface PendingKYCReviewDTO {
   previousRejections: number;
 }
 
+/** A customer account in the admin user list. */
+export interface AdminUserSummaryDTO {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: "buyer" | "seller" | string;
+  storeName?: string;
+  legalName?: string;
+  kycStatus: string;
+  isSuspended: boolean;
+  suspendedAt?: string;
+  suspensionReason?: string;
+  emailVerified: boolean;
+  createdAt: string;
+}
+
+/** A suspension or reinstatement, with the admin and reason. */
+export interface AccountActionDTO {
+  id: string;
+  kind: "suspended" | "reinstated";
+  reason: string;
+  adminId: string;
+  adminName?: string;
+  createdAt: string;
+}
+
+/** One customer account for the admin user page. */
+export interface AdminUserDetailDTO extends AdminUserSummaryDTO {
+  twoFactorEnabled: boolean;
+  foundingMember: boolean;
+  activity: {
+    ordersAsBuyer: number;
+    ordersAsSeller: number;
+    openOrders: number;
+    liveListings: number;
+    openDisputes: number;
+    openReports: number;
+  };
+  history: AccountActionDTO[];
+}
+
+export type ReportCategory = "stolen" | "counterfeit" | "misleading" | "off_platform" | "abusive" | "other";
+export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved";
+export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve";
+
+/** What the reporter picks, in their words. */
+export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: string }[] = [
+  { value: "stolen", label: "Might be stolen", hint: "Blacklisted IMEI, locked to someone else, or no proof of ownership" },
+  { value: "counterfeit", label: "Fake or not original", hint: "A copy, or refurbished sold as new" },
+  { value: "misleading", label: "Doesn't match the description", hint: "Photos, specs or condition aren't true" },
+  { value: "off_platform", label: "Asked to pay outside Scrowpoint", hint: "Bank transfer, cash or chat off the app" },
+  { value: "abusive", label: "Abusive or threatening", hint: "Harassment, threats or hate" },
+  { value: "other", label: "Something else", hint: "" },
+];
+
+/** A user report as an admin sees it in the queue. */
+export interface AdminReportDTO {
+  id: string;
+  reportedBy: string;
+  targetType: "listing" | "user";
+  targetId: string;
+  targetUserId?: string;
+  category?: ReportCategory;
+  reason: string;
+  status: "open" | "reviewed" | "dismissed";
+  outcome?: ReportOutcome;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  resolutionNotes?: string;
+  createdAt: string;
+  reporterName: string;
+  reporterEmail: string;
+  targetName: string;
+  targetUserName: string;
+  targetUserEmail: string;
+  targetUserSuspended: boolean;
+  listingStatus?: string;
+  listingTakenDown?: boolean;
+  listingPrice?: number;
+  openReportsOnUser: number;
+  reviewedByName?: string;
+}
+
+export interface ReportCountsDTO {
+  open: number;
+  reviewed: number;
+  dismissed: number;
+}
+
+/** Signed in: report a listing or an account to the Scrowpoint team. */
+export const reportsApi = {
+  create: (input: { targetType: "listing" | "user"; targetId: string; category: ReportCategory; reason: string }) =>
+    apiFetch<{ id: string; status: string }>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+};
+
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary"),
 
@@ -1257,11 +1481,20 @@ export const adminApi = {
       headers: version ? { "If-None-Match": `"${version}"` } : undefined,
     }),
 
-  /** Admins see every case; mediators only the cases assigned to them. */
-  listDisputes: () =>
-    apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
-      "/api/admin/disputes"
-    ),
+  /**
+   * Admins see every case; mediators only the cases assigned to them.
+   * `status: "active"` leaves out resolved cases. At most 100 per page.
+   */
+  listDisputes: (opts: { status?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.status) q.set("status", opts.status);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    return apiFetch<{ items: BackendDisputeDTO[]; total: number; page: number; limit: number }>(
+      `/api/admin/disputes${qs ? `?${qs}` : ""}`,
+      { cache: "no-store" }
+    );
+  },
 
   /** Admin only. Omit assigneeId to take the case yourself. */
   assignDispute: (disputeId: string, assigneeId?: string) =>
@@ -1352,8 +1585,29 @@ export const adminApi = {
       }
     ),
 
-  /** Admin only: every order payout and refund, newest first. */
-  listMoney: () => apiFetch<{ payouts: PayoutDTO[]; refunds: RefundDTO[] }>("/api/admin/payouts"),
+  /** Admin only: payouts and refunds, those needing attention first. */
+  listMoney: () => apiFetch<MoneyQueueDTO>("/api/admin/payouts", { cache: "no-store" }),
+
+  /** Admin or mediator: return delivery costs, those to decide first. */
+  listReturnCosts: () =>
+    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number } }>(
+      "/api/admin/return-costs",
+      { cache: "no-store" }
+    ),
+
+  /** Admin or mediator: approve (with an amount up to the claim) or decline. */
+  decideReturnCost: (id: string, payload: { approve: boolean; amount?: number; notes: string }) =>
+    apiFetch<ReturnCostDTO>(`/api/admin/return-costs/${encodeURIComponent(id)}/decide`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Admin only: close an approved cost nothing has been taken for yet. */
+  waiveReturnCost: (id: string, notes: string) =>
+    apiFetch<ReturnCostDTO>(`/api/admin/return-costs/${encodeURIComponent(id)}/waive`, {
+      method: "POST",
+      body: JSON.stringify({ notes }),
+    }),
 
   /** Admin only: send a failed payout or refund again. */
   retryMoney: (kind: "payouts" | "refunds", id: string) =>
@@ -1362,25 +1616,62 @@ export const adminApi = {
       { method: "POST" }
     ),
 
-  listUsers: () =>
-    apiFetch<
-      Array<{
-        id: string;
-        email: string;
-        full_name: string;
-        role: string;
-        kyc_tier: string;
-        status: string;
-      }>
-    >("/api/admin/users"),
+  /** Admin only: customer accounts (no staff), newest first. */
+  listUsers: (params: { q?: string; status?: "active" | "suspended"; role?: "buyer" | "seller"; page?: number; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.q?.trim()) qs.set("q", params.q.trim());
+    if (params.status) qs.set("status", params.status);
+    if (params.role) qs.set("role", params.role);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return apiFetch<{ items: AdminUserSummaryDTO[]; total: number; page: number; limit: number }>(
+      `/api/admin/users${query ? `?${query}` : ""}`
+    );
+  },
 
-  updateUserStatus: (userId: string, payload: { status: "ACTIVE" | "SUSPENDED" | "FROZEN"; reason?: string }) =>
-    apiFetch<{ user_id: string; status: string }>(
-      `/api/admin/users/${encodeURIComponent(userId)}/status`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }
+  /** Admin only: one customer account with its activity and suspension history. */
+  getUser: (userId: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}`),
+
+  /**
+   * Admin only. Signs them out, blocks sign-in, buying and selling, and hides
+   * their listings. The reason (10+ characters) is emailed to the user.
+   */
+  suspendUser: (userId: string, reason: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/suspend`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  /** Admin only: lifts a suspension; the user is emailed. */
+  reinstateUser: (userId: string, reason: string) =>
+    apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/reinstate`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  /** Admin only: user reports. Open ones come oldest first. */
+  listReports: (params: { status?: "open" | "reviewed" | "dismissed"; page?: number; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.status) qs.set("status", params.status);
+    if (params.page) qs.set("page", String(params.page));
+    if (params.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return apiFetch<{ items: AdminReportDTO[]; total: number; page: number; limit: number; counts: ReportCountsDTO }>(
+      `/api/admin/reports${query ? `?${query}` : ""}`
+    );
+  },
+
+  /**
+   * Admin only: act on a report. Notes (10+ characters) are kept with it; for a
+   * take-down or suspension they're emailed to the seller as the reason. The
+   * reporter is told it was reviewed, never what was done.
+   */
+  resolveReport: (reportId: string, action: ReportAction, notes: string) =>
+    apiFetch<{ report: AdminReportDTO; alsoResolved: number }>(
+      `/api/admin/reports/${encodeURIComponent(reportId)}/resolve`,
+      { method: "POST", body: JSON.stringify({ action, notes }) }
     ),
 };
 

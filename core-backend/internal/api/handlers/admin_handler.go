@@ -51,8 +51,19 @@ func (h *AdminHandler) ListDisputes(w http.ResponseWriter, r *http.Request, acto
 		limit = 20
 	}
 
+	// Each case with what its queue row shows: the gadget, the two sides,
+	// the money held, and the current stage with its deadline.
+	type queueItem struct {
+		db.Dispute
+		Summary services.DisputeQueueSummary `json:"summary"`
+	}
+	items := make([]queueItem, 0, len(disputes))
+	for i := range disputes {
+		items = append(items, queueItem{Dispute: disputes[i], Summary: h.disputeService.QueueSummary(r.Context(), &disputes[i])})
+	}
+
 	JSONSuccess(w, http.StatusOK, PaginatedData{
-		Items: disputes,
+		Items: items,
 		Total: total,
 		Page:  page,
 		Limit: limit,
@@ -208,92 +219,6 @@ func (h *AdminHandler) DecideAppeal(w http.ResponseWriter, r *http.Request, admi
 	}
 
 	JSONSuccess(w, http.StatusOK, appeal)
-}
-
-func (h *AdminHandler) CreateReport(w http.ResponseWriter, r *http.Request, reportedBy uuid.UUID) {
-	var req services.CreateReportInput
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid request payload")
-		return
-	}
-
-	report, err := h.moderationService.CreateReport(r.Context(), reportedBy, req)
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	JSONSuccess(w, http.StatusCreated, report)
-}
-
-func (h *AdminHandler) ListReports(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	status := q.Get("status")
-	page, _ := strconv.Atoi(q.Get("page"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-
-	reports, total, err := h.moderationService.ListReports(r.Context(), status, page, limit)
-	if err != nil {
-		JSONError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 {
-		limit = 20
-	}
-
-	JSONSuccess(w, http.StatusOK, PaginatedData{
-		Items: reports,
-		Total: total,
-		Page:  page,
-		Limit: limit,
-	})
-}
-
-func (h *AdminHandler) DismissReport(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	reportID, err := uuid.Parse(parts[3])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid report UUID")
-		return
-	}
-
-	var req struct {
-		Notes string `json:"notes"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	report, err := h.moderationService.DismissReport(r.Context(), reportID, adminID, req.Notes)
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	JSONSuccess(w, http.StatusOK, report)
-}
-
-func (h *AdminHandler) SuspendUser(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	targetUserID, err := uuid.Parse(parts[3])
-	if err != nil {
-		JSONError(w, http.StatusBadRequest, "Invalid user UUID")
-		return
-	}
-
-	var req struct {
-		Reason string `json:"reason"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-
-	if err := h.moderationService.SuspendUser(r.Context(), targetUserID, adminID, req.Reason); err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	JSONSuccess(w, http.StatusOK, map[string]string{"message": "User suspended successfully"})
 }
 
 func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {

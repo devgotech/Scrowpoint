@@ -1,0 +1,131 @@
+package services
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/db"
+)
+
+// DisputeFilterActive lists every case that isn't resolved yet.
+const DisputeFilterActive = "active"
+
+// Who a case is waiting on.
+const (
+	WaitingOnBuyer  = "buyer"
+	WaitingOnSeller = "seller"
+	WaitingOnStaff  = "staff"
+)
+
+// DisputeQueueSummary is what a row of the staff dispute queue shows.
+type DisputeQueueSummary struct {
+	Gadget     string `json:"gadget"`
+	BuyerName  string `json:"buyerName"`
+	SellerName string `json:"sellerName"`
+	Currency   string `json:"currency"`
+	// AmountHeld is what the buyer paid, held until the case is decided.
+	AmountHeld float64 `json:"amountHeld"`
+	Issue      string  `json:"issue"`
+
+	// Stage says where the case is, in words ("Waiting for the seller").
+	Stage     string `json:"stage"`
+	WaitingOn string `json:"waitingOn,omitempty"`
+	// DueAt is the deadline of the current stage, if it has one.
+	DueAt        *time.Time `json:"dueAt,omitempty"`
+	AssigneeName string     `json:"assigneeName,omitempty"`
+}
+
+// orderDetails is the gadget, the money and the two sides of a disputed order.
+type orderDetails struct {
+	gadget, buyerName, sellerName, currency string
+	escrowState                             db.EscrowState
+	itemPrice, deliveryFee, fees, total     float64
+}
+
+func (s *DisputeService) orderDetails(ctx context.Context, orderID uuid.UUID) (*orderDetails, error) {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	d := &orderDetails{
+		escrowState: order.EscrowState,
+		currency:    order.Currency,
+		itemPrice:   order.ItemPrice,
+		deliveryFee: order.DeliveryFee,
+		total:       order.TotalAmount,
+		buyerName:   order.BuyerName,
+		sellerName:  "Seller",
+	}
+	if d.currency == "" {
+		d.currency = "NGN"
+	}
+	if fees := db.RoundToKobo(order.TotalAmount - order.SellerAmount()); fees > 0 {
+		d.fees = fees
+	}
+	if d.buyerName == "" {
+		d.buyerName = "Buyer"
+	}
+	if order.Listing != nil {
+		d.gadget = gadgetName(order.Listing)
+		if s.authService != nil {
+			if seller, err := s.authService.GetUserByID(ctx, order.Listing.SellerID); err == nil {
+				if pub := db.NewPublicSeller(seller); pub != nil {
+					d.sellerName = pub.DisplayName
+				}
+			}
+		}
+	}
+	if d.gadget == "" {
+		d.gadget = "Gadget"
+	}
+	return d, nil
+}
+
+// QueueSummary describes one case for the staff dispute queue.
+func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) DisputeQueueSummary {
+	out := DisputeQueueSummary{
+		Gadget:     "Gadget",
+		BuyerName:  "Buyer",
+		SellerName: "Seller",
+		Currency:   "NGN",
+		Issue:      IssueLabel(d.IssueType),
+	}
+	if s.orderService != nil {
+		if o, err := s.orderDetails(ctx, d.OrderID); err == nil {
+			out.Gadget, out.BuyerName, out.SellerName = o.gadget, o.buyerName, o.sellerName
+			out.Currency, out.AmountHeld = o.currency, o.total
+		}
+	}
+	if d.AssignedAdminID != nil && s.authService != nil {
+		if staff, err := s.authService.GetUserByID(ctx, *d.AssignedAdminID); err == nil {
+			out.AssigneeName = staff.Name
+		}
+	}
+
+	switch d.Status {
+	case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection:
+		out.Stage, out.WaitingOn, out.DueAt = "Buyer adding evidence", WaitingOnBuyer, d.EvidenceDeadline
+	case db.DisputeStatusSellerReview:
+		out.Stage, out.WaitingOn, out.DueAt = "Waiting for the seller", WaitingOnSeller, d.SellerResponseDeadline
+	case db.DisputeStatusAdminMediation:
+		switch {
+		case d.ReturnStage == db.ReturnStageAwaitingReturn:
+			out.Stage, out.WaitingOn, out.DueAt = "Buyer returning the device", WaitingOnBuyer, d.ReturnDeadline
+		case d.ReturnStage == db.ReturnStageShipped:
+			out.Stage, out.WaitingOn = "Seller checking the return", WaitingOnSeller
+		case d.SellerResponseMissedAt != nil:
+			out.Stage, out.WaitingOn = "Needs a decision (seller didn't answer)", WaitingOnStaff
+		default:
+			out.Stage, out.WaitingOn = "Needs a decision", WaitingOnStaff
+		}
+	case db.DisputeStatusAppealed:
+		out.Stage, out.WaitingOn = "Appeal to decide", WaitingOnStaff
+	case db.DisputeStatusResolved:
+		out.Stage = "Resolved"
+	default:
+		out.Stage = string(d.Status)
+	}
+	return out
+}

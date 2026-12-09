@@ -93,7 +93,6 @@ export default function PostGadgetPage({
   const [imeiVerificationResult, setImeiVerificationResult] = useState<{
     valid: boolean;
     message: string;
-    ref: string;
   } | null>(null);
 
   const handleVerifyImei = async () => {
@@ -117,30 +116,18 @@ export default function PostGadgetPage({
         const data = payload?.data || payload;
         setImeiVerificationResult({
           valid: Boolean(data.valid),
-          message: String(
-            data.message ||
-              "GSMA TAC & Nigerian NCC Registry Clear • Zero Active Escrow Duplicates"
-          ),
-          ref: String(data.verificationRef || "SP-GSMA-VERIFIED"),
+          message: String(data.message || "Checked."),
         });
         setIsVerifyingImei(false);
         return;
       }
     } catch {
-      // Fallback to local Luhn & registry check when backend is unreachable
+      // Network error: say so rather than guess a result.
     }
 
-    const isBlacklisted =
-      clean.startsWith("000000") || clean.startsWith("999999");
-    const isValidLen = clean.length >= 10 && clean.length <= 15;
     setImeiVerificationResult({
-      valid: isValidLen && !isBlacklisted,
-      message: isBlacklisted
-        ? "ALERT: This IMEI/Serial is flagged on the GSMA lost/stolen hardware registry."
-        : isValidLen
-        ? "GSMA TAC & Nigerian NCC Registry Clear • Zero Active Escrow Duplicates"
-        : "Enter a 15-digit cellular IMEI (*#06#) or 10–12 character hardware serial.",
-      ref: "SP-GSMA-CLEAN",
+      valid: false,
+      message: "We couldn't check the number right now. You can still publish; try the check again later.",
     });
     setIsVerifyingImei(false);
   };
@@ -301,6 +288,13 @@ export default function PostGadgetPage({
     if (!pickupCity.trim()) missing.push("the city it ships from");
     if (deliveryMethods.length === 0) missing.push("at least one way to deliver it");
     if (needsDeliveryPayment && !deliveryFeeMode) missing.push("how the buyer pays for delivery");
+    if (icloudStatus === "locked") {
+      setPublishError({
+        message: "Sign the device out of iCloud or Google before publishing. Locked devices can't be sold.",
+        needsKyc: false,
+      });
+      return;
+    }
     if (missing.length > 0) {
       setPublishError({ message: `Add ${missing.join(", ")} before publishing.`, needsKyc: false });
       return;
@@ -698,8 +692,8 @@ export default function PostGadgetPage({
                         <Lock className="h-3.5 w-3.5 text-trust-strong" />
                         <span>IMEI or Hardware Serial Number</span>
                       </label>
-                      <span className="font-mono text-caption uppercase tracking-wider text-trust-strong font-bold">
-                        Encrypted • Verified at Unboxing
+                      <span className="font-mono text-caption uppercase tracking-wider text-ink/60 font-bold">
+                        Buyers see only the last 4 digits
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2.5">
@@ -710,7 +704,7 @@ export default function PostGadgetPage({
                           setImei(e.target.value);
                           setImeiVerificationResult(null);
                         }}
-                        placeholder="e.g. 358941092837461 (15-digit IMEI)"
+                        placeholder="15-digit IMEI (dial *#06#) or serial number"
                         className="h-11 flex-1 rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
                       />
                       <button
@@ -719,7 +713,7 @@ export default function PostGadgetPage({
                         disabled={isVerifyingImei || !imei.trim()}
                         className="h-11 px-4 border border-ink bg-ink text-white hover:bg-accent-orange hover:border-accent-orange disabled:opacity-40 font-mono text-xs uppercase tracking-wider font-bold transition-colors shrink-0"
                       >
-                        {isVerifyingImei ? "Checking GSMA..." : "Verify IMEI"}
+                        {isVerifyingImei ? "Checking..." : "Check number"}
                       </button>
                     </div>
                     {imeiVerificationResult && (
@@ -732,14 +726,13 @@ export default function PostGadgetPage({
                         )}
                       >
                         <span>{imeiVerificationResult.message}</span>
-                        <span className="text-caption uppercase font-bold shrink-0">
-                          {imeiVerificationResult.ref}
-                        </span>
                       </div>
                     )}
                     <p className="text-xs text-ink/65 font-secondary">
-                      The buyer must verify this exact serial/IMEI match during
-                      their 48-hour diagnostic window before funds release.
+                      We check that the number is correctly formed and not on
+                      another listing. We can&apos;t yet check whether a device is
+                      reported stolen or iCloud-locked, so the buyer checks the
+                      IMEI on the device during their inspection window.
                     </p>
                   </div>
                 </div>
@@ -869,7 +862,7 @@ export default function PostGadgetPage({
                     <div className="p-4 border border-ink-faint bg-surface space-y-3 rounded-card">
                       <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
                         <Lock className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>iCloud / MDM Activation Lock</span>
+                        <span>Signed out of iCloud / Google?</span>
                       </label>
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -882,7 +875,7 @@ export default function PostGadgetPage({
                               : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
                           )}
                         >
-                          Clean / Signed Out
+                          Yes, signed out
                         </button>
                         <button
                           type="button"
@@ -894,9 +887,16 @@ export default function PostGadgetPage({
                               : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
                           )}
                         >
-                          MDM / Locked
+                          No, still locked
                         </button>
                       </div>
+                      {icloudStatus === "locked" && (
+                        <p role="alert" className="text-xs text-state-error-strong font-secondary">
+                          Sign the device out of iCloud or Google (and remove any company
+                          management) before listing. Locked devices can&apos;t be sold on
+                          Scrowpoint.
+                        </p>
+                      )}
                     </div>
 
                     <div className="p-4 border border-ink-faint bg-surface space-y-3 rounded-card">

@@ -45,6 +45,26 @@ const (
 	// EventReferralRewarded: a referred friend's first purchase completed and
 	// earned UserID fee credit.
 	EventReferralRewarded EventKind = "referral_rewarded"
+
+	// Account suspension. UserID is the account and Reason what the admin
+	// wrote, which the user is emailed.
+	EventAccountSuspended  EventKind = "account_suspended"
+	EventAccountReinstated EventKind = "account_reinstated"
+
+	// Reports. EventReportReviewed tells the reporter (UserID) an admin has
+	// looked at their report; it never says what was done. EventListingTakenDown
+	// tells the seller (UserID) which listing (Item) came down and why (Reason).
+	EventReportReviewed   EventKind = "report_reviewed"
+	EventListingTakenDown EventKind = "listing_taken_down"
+
+	// Return delivery costs (D4). Approved and Declined go to the buyer
+	// (UserID); Charged tells the seller (UserID) the cost will come out of
+	// their next payouts. ReturnCost is the cost, Item the gadget, Reason the
+	// staff notes. Paying the buyer uses the payout events, with
+	// Payout.Kind "return_cost".
+	EventReturnCostApproved EventKind = "return_cost_approved"
+	EventReturnCostDeclined EventKind = "return_cost_declined"
+	EventReturnCostCharged  EventKind = "return_cost_charged"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -54,7 +74,7 @@ type Event struct {
 	Order   *db.Order              // order events
 	Payout  *db.Payout             // payout events
 	Account *db.SavedPaymentMethod // payout and payout-account events
-	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify
+	Reason  string                 // EventPayoutAccountRejected, EventIdentityRejected, EventIdentityReverify, account events
 	// Identity events: who, the verified legal name (approved), and the
 	// verification record's provider reference (in review).
 	UserID      uuid.UUID
@@ -69,6 +89,9 @@ type Event struct {
 	// details already hidden.
 	SenderName string
 	Text       string
+	// EventListingTakenDown and return costs: the gadget's brand and model.
+	Item       string
+	ReturnCost *db.ReturnCost
 }
 
 // IsIdentity reports whether ev is about an identity check.

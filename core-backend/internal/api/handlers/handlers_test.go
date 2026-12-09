@@ -471,13 +471,18 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/listings/"+listing.ID.String()+"/save", nil), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusBadRequest) // can't save your own
+	shopper := uuid.New()
+	recorder = httptest.NewRecorder()
+	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/listings/"+listing.ID.String()+"/save", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	handler.GetSavedListings(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/saved", nil), seller.ID)
+	handler.GetSavedListings(recorder, httptest.NewRequest(http.MethodGet, "/api/listings/saved", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodDelete,
-		"/api/listings/"+listing.ID.String()+"/save", nil), seller.ID)
+		"/api/listings/"+listing.ID.String()+"/save", nil), shopper)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleSaveListing(recorder, httptest.NewRequest(http.MethodPut,
@@ -952,7 +957,7 @@ func TestHandlerValidationResponses(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusMethodNotAllowed)
 	recorder = httptest.NewRecorder()
 	listings.VerifyIMEI(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/verify-imei",
-		strings.NewReader(`{"imei":"358941092837461"}`)))
+		strings.NewReader(`{"imei":"358941092837460"}`)))
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	listings.VerifyIMEI(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/verify-imei", strings.NewReader("{")))
@@ -1085,10 +1090,10 @@ func TestHandlerValidationResponses(t *testing.T) {
 	admin.DecideAppeal(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/appeals/not-a-uuid/decision", strings.NewReader("{}")), userID, db.RoleAdmin)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.DismissReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID)
+	admin.ResolveReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports/not-a-uuid/dismiss", nil), userID, "not-a-uuid", true)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
-	admin.SuspendUser(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/users/not-a-uuid/suspend", nil), userID)
+	admin.SuspendUser(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/users/not-a-uuid/suspend", nil), userID, "not-a-uuid")
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	admin.CreateReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports", strings.NewReader("{")), userID)
@@ -1350,7 +1355,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	adminHandler := NewAdminHandler(disputes, moderation, &MediaHandler{})
 	recorder = httptest.NewRecorder()
 	adminHandler.CreateReport(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/reports",
-		strings.NewReader(`{"targetType":"user","targetId":"`+seller.ID.String()+`","reason":"suspicious listing"}`)), buyer.ID)
+		strings.NewReader(`{"targetType":"user","targetId":"`+seller.ID.String()+`","category":"stolen","reason":"suspicious listing"}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	var reportResponse struct {
 		Data db.Report `json:"data"`
@@ -1365,12 +1370,12 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	adminHandler.ListReports(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/reports", nil))
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
-	adminHandler.DismissReport(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/reports/"+reportResponse.Data.ID.String()+"/dismiss", strings.NewReader(`{"notes":"reviewed"}`)), adminUser.ID)
+	adminHandler.ResolveReport(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/admin/reports/"+reportResponse.Data.ID.String()+"/dismiss", strings.NewReader(`{"notes":"Nothing wrong found"}`)), adminUser.ID, reportResponse.Data.ID.String(), true)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.SuspendUser(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/users/"+seller.ID.String()+"/suspend", strings.NewReader(`{"reason":"review"}`)), adminUser.ID)
+		"/api/admin/users/"+seller.ID.String()+"/suspend", strings.NewReader(`{"reason":"Listing reported as counterfeit"}`)), adminUser.ID, seller.ID.String())
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.GetSummary(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/summary", nil))

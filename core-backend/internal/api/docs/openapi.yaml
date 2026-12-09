@@ -1942,6 +1942,77 @@ paths:
           description: Caller is not the buyer
         '404':
           description: Dispute not found
+  /api/disputes/{disputeId}/return-cost:
+    get:
+      tags:
+      - Disputes
+      summary: The return delivery cost claim on a dispute
+      operationId: getReturnCost
+      description: Buyer or seller on the dispute. `returnCost` is null until the buyer claims. The seller doesn't see the
+        receipt or the buyer's note. Status is `claimed`, then `owed` (approved; being taken from the seller's next payouts),
+        `collected` (being sent to the buyer's bank account) and `repaid`; or `declined` or `waived`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: "{returnCost: {...} | null, receipts: [{key, url}]}"
+        '403':
+          description: Caller is not the buyer or seller
+        '404':
+          description: Dispute not found
+    post:
+      tags:
+      - Disputes
+      summary: Buyer claims what it cost to send the device back
+      operationId: claimReturnCost
+      description: Buyer only, on the main dispute, once the return has shipped. One claim per dispute; the amount is in
+        naira, above 0 and no more than the order total, with 1-3 receipt photos (shipping-proof uploads). Staff approve
+        it only when the dispute ends with the buyer refunded; the approved amount is taken from the seller's next payouts
+        and then sent to the buyer's bank account (which needs their identity verified).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - amount
+              - receiptKeys
+              properties:
+                amount:
+                  type: number
+                receiptKeys:
+                  type: array
+                  items:
+                    type: string
+                note:
+                  type: string
+                  maxLength: 500
+      responses:
+        '201':
+          description: "{returnCost: {...}}"
+        '400':
+          description: Missing amount or receipt, or more than the order total
+        '403':
+          description: Caller is not the buyer
+        '409':
+          description: Already claimed, or the device hasn't been sent back
   /api/disputes/{disputeId}/confirm-return:
     post:
       tags:
@@ -2115,14 +2186,47 @@ paths:
     post:
       tags:
       - Admin
-      summary: Create user report (authenticated)
+      summary: Report a listing or an account to the Scrowpoint team
+      description: A listing report is also filed against the listing's seller.
+        You can't report yourself, your own listing or a staff account; one open
+        report per thing you report; at most 10 reports a day.
       operationId: createReport
       security:
       - BearerAuth: []
       - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId, category, reason]
+              properties:
+                targetType:
+                  type: string
+                  enum: [listing, user]
+                targetId:
+                  type: string
+                  format: uuid
+                category:
+                  type: string
+                  enum: [stolen, counterfeit, misleading, off_platform, abusive, other]
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 1000
+                  description: What happened, in the reporter's words (cut to 1000 characters)
       responses:
         '201':
-          description: Report created
+          description: Report created (open)
+        '400':
+          description: Missing category, details under 10 characters, reporting yourself or a staff account
+        '404':
+          description: The listing or account doesn't exist
+        '409':
+          description: You already have an open report on this
+        '429':
+          description: More than 10 reports in 24 hours
   /api/admin/summary:
     get:
       tags:
@@ -2142,7 +2246,7 @@ paths:
       tags:
       - Admin
       summary: Has any staff queue changed?
-      description: For each staff queue (disputes; for admins also identity checks, open support tickets, payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.
+      description: For each staff queue (disputes; for admins also identity checks, open support tickets, payouts and refunds not yet completed (`money`, whose count is those needing attention), payout accounts, businesses and recovery requests), how many items it holds and a stamp that changes whenever it does. `version` changes when any queue does and is also sent as the ETag. Send it back in `If-None-Match` to get an empty 304 when nothing changed. Mediators get only the disputes they may handle. The admin dashboard checks this every 15-60 seconds to update without reloading.
       operationId: adminQueueState
       security:
       - BearerAuth: []
@@ -2166,7 +2270,26 @@ paths:
       tags:
       - Admin
       summary: List all disputes
+      description: The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any) and assigneeName.
       operationId: adminListDisputes
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+        description: A dispute status, or `active` for every case not yet resolved.
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: 1-100, default 20.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2177,14 +2300,38 @@ paths:
     get:
       tags:
       - Admin
-      summary: List moderation reports
+      summary: User reports for the admin queue (open ones oldest first, others newest first)
       operationId: adminListReports
       security:
       - BearerAuth: []
       - CookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [open, reviewed, dismissed]
+        description: Leave out for every report
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
       responses:
         '200':
-          description: Reports
+          description: '`data` has items, total, page, limit and counts {open, reviewed, dismissed}.
+            Each item is the report with reporterName, reporterEmail, targetName (listing brand
+            and model, or account name), targetUserId/Name/Email/Suspended, listingStatus,
+            listingTakenDown, listingPrice, openReportsOnUser and reviewedByName.'
+        '400':
+          description: Unknown status
   /api/admin/kyc/{verificationId}/review:
     post:
       tags:
@@ -2957,7 +3104,7 @@ paths:
     post:
       tags:
       - Listings
-      summary: Check an IMEI/serial (Luhn, blacklist, duplicates)
+      summary: Check an IMEI/serial (check digit and duplicates; stolen and iCloud status are NOT_CHECKED)
       operationId: verifyImei
       security: []
       requestBody:
@@ -3356,11 +3503,57 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/reports/{reportId}/resolve:
+    post:
+      tags:
+      - Admin
+      summary: Act on a user report
+      description: '`dismiss` and `resolve` close this report. `remove_listing` takes the
+        listing down for good (the seller can''t relist it; not while a buyer has an open
+        order) and closes every open report on it. `suspend_user` suspends the reported
+        account (or the listing''s seller) and closes every open report about them. Notes
+        are kept with the report; for a take-down or suspension they''re emailed to the
+        seller as the reason. Each reporter is told their report was reviewed, never what
+        was done.'
+      operationId: resolveReport
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, notes]
+              properties:
+                action:
+                  type: string
+                  enum: [dismiss, resolve, remove_listing, suspend_user]
+                notes:
+                  type: string
+                  minLength: 10
+      responses:
+        '200':
+          description: '`data` is {report, alsoResolved}: the decided report and how many other open reports closed with it'
+        '400':
+          description: Notes under 10 characters, or an action that doesn't fit the report
+        '404':
+          description: No such report
+        '409':
+          description: Already handled, or the listing is in an open order or sold
   /api/admin/reports/{reportId}/dismiss:
     post:
       tags:
       - Admin
-      summary: Dismiss a moderation report
+      summary: Dismiss a user report (same as resolve with action dismiss)
       operationId: dismissReport
       security:
       - BearerAuth: []
@@ -3378,17 +3571,84 @@ paths:
           application/json:
             schema:
               type: object
+              required: [notes]
               properties:
                 notes:
                   type: string
+                  minLength: 10
       responses:
         '200':
           description: OK
+  /api/admin/users:
+    get:
+      tags:
+      - Admin
+      summary: Find customer accounts (staff accounts are left out), newest first
+      operationId: listUsersForAdmin
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: Words matched against name, email, phone, store name and legal name; or an exact account ID
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [active, suspended]
+      - name: role
+        in: query
+        schema:
+          type: string
+          enum: [buyer, seller]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      responses:
+        '200':
+          description: "Paginated: items (id, name, email, phone, role, storeName, legalName, kycStatus, isSuspended, suspendedAt, suspensionReason, emailVerified, createdAt), total, page, limit"
+        '400':
+          description: Unknown status or role
+  /api/admin/users/{userId}:
+    get:
+      tags:
+      - Admin
+      summary: One customer account with its activity and suspension history
+      description: Adds twoFactorEnabled, foundingMember, activity (ordersAsBuyer, ordersAsSeller, openOrders, liveListings, openDisputes, openReports) and history (suspensions and reinstatements, newest first, with the admin and reason).
+      operationId: getUserForAdmin
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+        '404':
+          description: No customer account with that ID
   /api/admin/users/{userId}/suspend:
     post:
       tags:
       - Admin
-      summary: Suspend a user (signs them out everywhere)
+      summary: Suspend a customer account
+      description: The user is signed out everywhere and can't sign in, buy or sell. Their listings leave the marketplace (they stay live and come back on reinstatement) and new orders on them are refused. Paid orders stay as they are for the dispute desk. The user is emailed the reason. Returns the updated account.
       operationId: suspendUser
       security:
       - BearerAuth: []
@@ -3406,12 +3666,61 @@ paths:
           application/json:
             schema:
               type: object
+              required:
+              - reason
               properties:
                 reason:
                   type: string
+                  minLength: 10
+                  description: Why. At least 10 characters; the user is emailed it.
       responses:
         '200':
-          description: OK
+          description: The updated account (as GET /api/admin/users/{userId})
+        '400':
+          description: Reason too short, a staff account (use the staff panel), or your own account
+        '404':
+          description: No customer account with that ID
+        '409':
+          description: Already suspended (suspend) or not suspended (reinstate)
+  /api/admin/users/{userId}/reinstate:
+    post:
+      tags:
+      - Admin
+      summary: Lift a suspension
+      description: The user can sign in again, their live listings return to the marketplace, and they're emailed. Returns the updated account.
+      operationId: reinstateUser
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  description: Why. At least 10 characters; the user is emailed it.
+      responses:
+        '200':
+          description: The updated account
+        '400':
+          description: Reason too short, a staff account (use the staff panel), or your own account
+        '404':
+          description: No customer account with that ID
+        '409':
+          description: Already suspended (suspend) or not suspended (reinstate)
   /api/admin/users/{userId}/kyc/reverify:
     post:
       tags:
@@ -3913,15 +4222,74 @@ paths:
     get:
       tags:
       - Admin
-      summary: Every order payout and refund
+      summary: Payouts to sellers and refunds to buyers
       operationId: adminMoneyQueue
-      description: "payouts and refunds, newest first, with status, failureReason and attempts. Failed or held ones can be retried."
+      description: "{items, counts}. items: failed and held first (oldest first), then pending and processing, then the 50 most recent completed. Each item has kind (payout, refund, or return_cost: paying a buyer back a return delivery cost; orderId is then the disputed order), gross and deducted (payouts a return cost was taken from), id, orderId, amount, currency, status, reference, account (payouts), failureReason, attempts, includesFee (refunds), personName and personEmail (the seller or buyer), gadget, retriedByName, retriedAt, doneAt, createdAt and updatedAt. counts: needsAttention (failed and held), inFlight (pending and processing) and completed. Failed or held ones can be retried."
       security:
       - BearerAuth: []
       - CookieAuth: []
       responses:
         '200':
-          description: "{payouts: [...], refunds: [...]}"
+          description: "{items: [...], counts: {needsAttention, inFlight, completed}}"
+  /api/admin/return-costs:
+    get:
+      tags:
+      - Admin
+      summary: Return delivery costs
+      operationId: adminReturnCosts
+      description: "Admins and mediators. {items, counts}. items: claims to decide (oldest first), then costs owed or being sent, then the rest newest first. Each has the return cost fields plus buyerName, buyerEmail, sellerName, sellerEmail, gadget, decidedByName, sellerAtFault (the dispute ended with the buyer refunded), disputeOutcome, repayStatus and repayReason (the transfer to the buyer) and receipts [{key, url}]. counts: toDecide, owed and owedAmount (still to collect from sellers)."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: "{items: [...], counts: {toDecide, owed, owedAmount}}"
+  /api/admin/return-costs/{id}/decide:
+    post:
+      tags:
+      - Admin
+      summary: Approve or decline a return delivery cost
+      operationId: adminDecideReturnCost
+      description: "Admins and mediators. {approve, amount, notes}. Notes need 10+ characters; both sides are told. Approving needs the dispute resolved with the buyer refunded and an amount above 0, up to the claim; it then comes out of the seller's next payouts that haven't been sent."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The return cost
+        '400':
+          description: Short notes or a bad amount
+        '409':
+          description: Already decided, or the seller isn't at fault
+  /api/admin/return-costs/{id}/waive:
+    post:
+      tags:
+      - Admin
+      summary: Waive an approved return cost
+      operationId: adminWaiveReturnCost
+      description: "Admins only. {notes} (10+ characters). Only while nothing has been taken from the seller yet, e.g. after they paid the buyer directly."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The return cost, waived
+        '409':
+          description: Not owed, or some of it was already taken
   /api/admin/payouts/{id}/retry:
     post:
       tags:

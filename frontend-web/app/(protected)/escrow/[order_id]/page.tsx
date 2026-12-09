@@ -297,8 +297,10 @@ export default function EscrowRoomPage({
     status:
       currentState === "disputed"
         ? "DISPUTED"
-        : currentState === "completed"
+        : currentState === "completed" || currentState === "released_manual"
         ? "SETTLED"
+        : currentState === "refunded"
+        ? "REFUNDED"
         : currentState === "in_transit"
         ? "SHIPPED"
         : currentState === "funds_held"
@@ -310,6 +312,9 @@ export default function EscrowRoomPage({
         : "DELIVERED",
     courierWaybill: liveWaybill || undefined,
     courierPartner: liveCourier || undefined,
+    viewerRole: isSeller ? "seller" : "buyer",
+    sellerPayoutAmount: order?.sellerPayoutAmount,
+    buyerRefundAmount: order?.buyerRefundAmount,
   };
 
   const runBuyerStep = async (

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/db"
 	"core-backend/internal/emails"
 	"core-backend/internal/services"
@@ -17,6 +19,15 @@ const securityEmailTimeout = 30 * time.Second
 // sendLater emails to in the background, so a slow mail server never holds
 // up signing in or changing a password. A failure is logged (and recorded in
 // the email log), not shown to the user.
+// welcomeIfNew sends the welcome email once to a new customer account: after
+// its sign-up code is confirmed, or when a Google or Facebook sign-in has just
+// created it (maxAge). See AuthService.ClaimWelcomeEmail.
+func (h *AuthHandler) welcomeIfNew(userID uuid.UUID, maxAge time.Duration) {
+	if user, ok := h.authService.ClaimWelcomeEmail(context.Background(), userID, maxAge); ok {
+		h.sendLater(user.Email, emails.Welcome{UserName: user.Name})
+	}
+}
+
 func (h *AuthHandler) sendLater(to string, email emails.Email) {
 	if strings.TrimSpace(to) == "" {
 		return

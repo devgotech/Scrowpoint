@@ -14,7 +14,12 @@ import (
 
 type PaymentHandler struct {
 	paymentService *services.PaymentService
+	// media links return-cost receipt photos for staff and the buyer.
+	media *MediaHandler
 }
+
+// SetMedia lets the handler link receipt photos.
+func (h *PaymentHandler) SetMedia(media *MediaHandler) { h.media = media }
 
 func NewPaymentHandler(paymentService *services.PaymentService) *PaymentHandler {
 	return &PaymentHandler{
@@ -265,13 +270,14 @@ func (h *PaymentHandler) OrderRefund(w http.ResponseWriter, r *http.Request, use
 	JSONSuccess(w, http.StatusOK, refund)
 }
 
-// MoneyQueue is GET /api/admin/payouts: every order payout and refund.
+// MoneyQueue is GET /api/admin/payouts: order payouts and refunds for admins,
+// those needing attention first, with who each is for and which order.
 func (h *PaymentHandler) MoneyQueue(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, h.paymentService.MoneyQueue())
+	JSONSuccess(w, http.StatusOK, h.paymentService.MoneyQueueView(r.Context()))
 }
 
 // RetryMoney is POST /api/admin/payouts/{id}/retry or /api/admin/refunds/{id}/retry.

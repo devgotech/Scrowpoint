@@ -209,8 +209,30 @@ type ReportStatus string
 
 const (
 	ReportStatusOpen      ReportStatus = "open"
-	ReportStatusReviewed  ReportStatus = "reviewed"
+	ReportStatusReviewed  ReportStatus = "reviewed" // an admin acted on it
 	ReportStatusDismissed ReportStatus = "dismissed"
+)
+
+// ReportCategory is what a report is about.
+type ReportCategory string
+
+const (
+	ReportStolen      ReportCategory = "stolen"       // the device may be stolen
+	ReportCounterfeit ReportCategory = "counterfeit"  // fake or refurbished sold as original
+	ReportMisleading  ReportCategory = "misleading"   // photos or details don't match the device
+	ReportOffPlatform ReportCategory = "off_platform" // asked to pay or talk outside Scrowpoint
+	ReportAbusive     ReportCategory = "abusive"      // threats, harassment or hate
+	ReportOther       ReportCategory = "other"
+)
+
+// ReportOutcome is what an admin did about a report.
+type ReportOutcome string
+
+const (
+	ReportOutcomeDismissed      ReportOutcome = "dismissed"       // nothing wrong found
+	ReportOutcomeListingRemoved ReportOutcome = "listing_removed" // the listing was taken down
+	ReportOutcomeUserSuspended  ReportOutcome = "user_suspended"  // the account was suspended
+	ReportOutcomeResolved       ReportOutcome = "resolved"        // handled another way, e.g. the seller fixed the listing
 )
 
 type PayoutStatus string
@@ -275,6 +297,8 @@ type User struct {
 	RatingCount     int        `json:"ratingCount" db:"rating_count"`
 	IsSuspended     bool       `json:"isSuspended" db:"is_suspended"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty" db:"email_verified_at"`
+	// WelcomeEmailSentAt is when the welcome email went out (once per account).
+	WelcomeEmailSentAt *time.Time `json:"welcomeEmailSentAt,omitempty" db:"-"`
 	TermsAcceptedAt *time.Time `json:"termsAcceptedAt,omitempty" db:"terms_accepted_at"`
 	TermsVersion    string     `json:"termsVersion,omitempty" db:"terms_version"`
 	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
@@ -392,9 +416,13 @@ type Listing struct {
 	DeliveryFeeOtherState float64             `json:"deliveryFeeOtherState,omitempty" db:"-"`
 	Media                 []ListingMedia      `json:"media,omitempty" db:"-"`
 	Seller                *PublicSeller       `json:"seller,omitempty" db:"-"`
-	CreatedAt             time.Time           `json:"createdAt" db:"created_at"`
-	UpdatedAt             time.Time           `json:"updatedAt" db:"updated_at"`
-	DeletedAt             *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+	// TakenDownAt is set when an admin takes the listing down after a
+	// report; the seller sees TakeDownReason and can't relist it.
+	TakenDownAt    *time.Time `json:"takenDownAt,omitempty" db:"taken_down_at"`
+	TakeDownReason string     `json:"takeDownReason,omitempty" db:"take_down_reason"`
+	CreatedAt      time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt      time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt      *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // Methods returns the delivery methods the listing accepts.
@@ -608,6 +636,8 @@ type Refund struct {
 	FailureReason   string     `json:"failureReason,omitempty" db:"failure_reason"`
 	Attempts        int        `json:"attempts" db:"attempts"`
 	ProcessedAt     *time.Time `json:"processedAt,omitempty" db:"processed_at"`
+	RetriedBy       *uuid.UUID `json:"retriedBy,omitempty" db:"retried_by"` // the admin who last sent it again
+	RetriedAt       *time.Time `json:"retriedAt,omitempty" db:"retried_at"`
 	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
 }
@@ -726,17 +756,23 @@ type Notification struct {
 }
 
 type Report struct {
-	ID              uuid.UUID        `json:"id" db:"id"`
-	ReportedBy      uuid.UUID        `json:"reportedBy" db:"reported_by"`
-	TargetType      ReportTargetType `json:"targetType" db:"target_type"`
-	TargetID        uuid.UUID        `json:"targetId" db:"target_id"`
-	Reason          string           `json:"reason" db:"reason"`
-	Status          ReportStatus     `json:"status" db:"status"`
-	ReviewedBy      *uuid.UUID       `json:"reviewedBy,omitempty" db:"reviewed_by"`
-	ResolutionNotes string           `json:"resolutionNotes,omitempty" db:"resolution_notes"`
-	CreatedAt       time.Time        `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time        `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time       `json:"deletedAt,omitempty" db:"deleted_at"`
+	ID         uuid.UUID        `json:"id" db:"id"`
+	ReportedBy uuid.UUID        `json:"reportedBy" db:"reported_by"`
+	TargetType ReportTargetType `json:"targetType" db:"target_type"`
+	TargetID   uuid.UUID        `json:"targetId" db:"target_id"`
+	// TargetUserID is the reported account: the user, or a listing's seller.
+	TargetUserID uuid.UUID      `json:"targetUserId,omitempty" db:"target_user_id"`
+	Category     ReportCategory `json:"category,omitempty" db:"category"`
+	// Reason is what the reporter wrote.
+	Reason          string        `json:"reason" db:"reason"`
+	Status          ReportStatus  `json:"status" db:"status"`
+	Outcome         ReportOutcome `json:"outcome,omitempty" db:"outcome"`
+	ReviewedBy      *uuid.UUID    `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	ReviewedAt      *time.Time    `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	ResolutionNotes string        `json:"resolutionNotes,omitempty" db:"resolution_notes"`
+	CreatedAt       time.Time     `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time     `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time    `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Payout struct {
@@ -756,11 +792,87 @@ type Payout struct {
 	FailureReason string     `json:"failureReason,omitempty" db:"failure_reason"`
 	Attempts      int        `json:"attempts" db:"attempts"`
 	PaidAt        *time.Time `json:"paidAt,omitempty" db:"paid_at"`
+	RetriedBy     *uuid.UUID `json:"retriedBy,omitempty" db:"retried_by"` // the admin who last sent it again
+	RetriedAt     *time.Time `json:"retriedAt,omitempty" db:"retried_at"`
 	// RecipientCode is the Paystack transfer recipient of the last attempt.
-	RecipientCode string     `json:"-" db:"recipient_code"`
+	RecipientCode string `json:"-" db:"recipient_code"`
+	// Kind is "" for a sale payout to a seller, or "return_cost" for paying
+	// a buyer back the return delivery cost a seller owed (SellerID is then
+	// the buyer being paid, and ReturnCostID says which cost).
+	Kind         PayoutKind `json:"kind,omitempty" db:"kind"`
+	ReturnCostID *uuid.UUID `json:"returnCostId,omitempty" db:"return_cost_id"`
+	// Gross is the sale amount before Deductions; Amount is what's sent.
+	// Both are set only when something was deducted.
+	Gross      float64           `json:"gross,omitempty" db:"gross"`
+	Deductions []PayoutDeduction `json:"deductions,omitempty" db:"-"`
+	CreatedAt  time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt  time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt  *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+type PayoutKind string
+
+const (
+	PayoutKindSale       PayoutKind = ""
+	PayoutKindReturnCost PayoutKind = "return_cost"
+)
+
+// PayoutDeduction is part of a seller's payout kept back to cover a return
+// delivery cost they owe a buyer.
+type PayoutDeduction struct {
+	ReturnCostID uuid.UUID `json:"returnCostId"`
+	Amount       float64   `json:"amount"`
+}
+
+// ReturnCostStatus is where a return delivery cost claim is.
+type ReturnCostStatus string
+
+const (
+	// ReturnCostClaimed: the buyer sent the receipt; staff haven't decided.
+	ReturnCostClaimed ReturnCostStatus = "claimed"
+	// ReturnCostOwed: approved; taken from the seller's next payouts.
+	ReturnCostOwed ReturnCostStatus = "owed"
+	// ReturnCostCollected: all of it was taken from the seller's payouts;
+	// the buyer's transfer is on its way (RepayPayoutID).
+	ReturnCostCollected ReturnCostStatus = "collected"
+	// ReturnCostRepaid: the buyer has been sent it.
+	ReturnCostRepaid ReturnCostStatus = "repaid"
+	// ReturnCostDeclined: staff turned the claim down (the seller wasn't at
+	// fault, or the receipt didn't hold up).
+	ReturnCostDeclined ReturnCostStatus = "declined"
+	// ReturnCostWaived: an admin closed it before anything was collected,
+	// e.g. settled outside Scrowpoint.
+	ReturnCostWaived ReturnCostStatus = "waived"
+)
+
+// ReturnCost is what a buyer paid to send a device back when the seller was
+// at fault. The seller owes it: it is taken from their next payouts, then
+// sent to the buyer's bank account.
+type ReturnCost struct {
+	ID        uuid.UUID `json:"id" db:"id"`
+	DisputeID uuid.UUID `json:"disputeId" db:"dispute_id"`
+	OrderID   uuid.UUID `json:"orderId" db:"order_id"`
+	BuyerID   uuid.UUID `json:"buyerId" db:"buyer_id"`
+	SellerID  uuid.UUID `json:"sellerId" db:"seller_id"`
+	Currency  string    `json:"currency" db:"currency"`
+	// ClaimedAmount is what the buyer says they paid; ReceiptKeys are their
+	// photos of the courier or park receipt.
+	ClaimedAmount float64          `json:"claimedAmount" db:"claimed_amount"`
+	ReceiptKeys   []string         `json:"receiptKeys,omitempty" db:"-"`
+	BuyerNote     string           `json:"buyerNote,omitempty" db:"buyer_note"`
+	Status        ReturnCostStatus `json:"status" db:"status"`
+	// Amount is what staff approved; Collected how much of it has been
+	// taken from the seller's payouts so far.
+	Amount        float64    `json:"amount,omitempty" db:"amount"`
+	Collected     float64    `json:"collected,omitempty" db:"collected"`
+	DecidedBy     *uuid.UUID `json:"decidedBy,omitempty" db:"decided_by"`
+	DecidedAt     *time.Time `json:"decidedAt,omitempty" db:"decided_at"`
+	DecisionNotes string     `json:"decisionNotes,omitempty" db:"decision_notes"`
+	CollectedAt   *time.Time `json:"collectedAt,omitempty" db:"collected_at"`
+	RepayPayoutID *uuid.UUID `json:"repayPayoutId,omitempty" db:"repay_payout_id"`
+	RepaidAt      *time.Time `json:"repaidAt,omitempty" db:"repaid_at"`
 	CreatedAt     time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt     time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt     *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type WaitlistEntry struct {
