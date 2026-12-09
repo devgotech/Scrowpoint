@@ -1,6 +1,9 @@
 package notify
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
@@ -116,6 +119,20 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventOrderReleased:
 		add(seller, "Your funds are released",
 			"The payment for "+item+" is released to you. We send it to your payout bank account automatically.", "/seller/wallet")
+		add(buyer, "How did the trade go?",
+			"Rate the seller of "+item+" to help other buyers. You can leave a review in the escrow room for 60 days.", room)
+	case services.EventReviewPosted:
+		stars := int(ev.Amount)
+		title := "New review: " + strings.Repeat("★", stars) + strings.Repeat("☆", 5-stars)
+		message := "The buyer of " + item + " rated you " + strconv.Itoa(stars) + " out of 5."
+		if ev.Text != "" {
+			text := ev.Text
+			if r := []rune(text); len(r) > 140 {
+				text = string(r[:140]) + "…"
+			}
+			message += " \"" + text + "\""
+		}
+		add(seller, title, message+" You can answer it once, publicly, in the escrow room.", room)
 	case services.EventOrderRefunded:
 		refund := order.BuyerRefundAmount
 		if refund == 0 {

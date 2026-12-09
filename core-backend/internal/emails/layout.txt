@@ -24,5 +24,7 @@
 {{end}}
 --
 {{if .Footer.Help}}Questions? Reply to this email or visit our help centre: {{.Links.URL "/support"}}
-{{end}}{{.Footer.Reason}}
+{{end}}{{with .Socials}}Follow us:
+{{range .}}{{.Name}}: {{.URL}}
+{{end}}{{end}}{{.Footer.Reason}}
 (c) {{.Year}} Scrowpoint. Escrow for secondhand gadgets.

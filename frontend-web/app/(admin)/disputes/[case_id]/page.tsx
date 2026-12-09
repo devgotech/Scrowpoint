@@ -16,6 +16,7 @@ import { VerdictActionGroup, type VerdictType } from "@/components/admin/Verdict
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
 import { AppealPanel } from "@/components/admin/AppealPanel";
+import { EscalatePanel, ProposedRulingPanel, SeniorFlagsBanner, SentBackNote } from "@/components/admin/SeniorPanels";
 import {
   adminApi,
   type AdminDisputeCaseDTO,
@@ -67,6 +68,10 @@ const TIMELINE_LABELS: Record<string, string> = {
   RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",
   CASE_ASSIGNED: "Case assigned to a mediator.",
   CASE_UNASSIGNED: "Case unassigned.",
+  CASE_ESCALATED: "Escalated to a senior mediator.",
+  RULING_PROPOSED: "A ruling was proposed, waiting for a senior mediator's approval.",
+  RULING_SENT_BACK: "A senior mediator sent the proposed ruling back.",
+  RULING_APPROVED: "A senior mediator approved the ruling.",
   VERDICT_ISSUED: "Ruling recorded. The money moves in 24 hours unless either side appeals.",
   RULING_SETTLED: "The ruling was carried out: the money moved.",
   SETTLEMENT_FAILED: "Moving the ruling's money failed; it's retried automatically.",
@@ -162,7 +167,8 @@ export default function ArbitrationRoomPage({
 }: ArbitrationRoomPageProps = {}) {
   const routeParams = useParams<{ case_id?: string }>();
   const caseId = providedCaseId ?? routeParams.case_id ?? "";
-  const { isAdmin, user } = useAuth();
+  const { isAdmin, isSeniorMediator, user } = useAuth();
+  const canActAsSenior = isAdmin || isSeniorMediator;
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
   const [state, setState] = useState<CaseState>({ caseId: "", data: null, error: null });
@@ -209,6 +215,7 @@ export default function ArbitrationRoomPage({
     };
 
     setVerdictError(null);
+    const proposing = Boolean(c && overLimit && !canActAsSenior);
     const result = await adminApi.resolveDispute(caseId, {
       outcome: outcomeMap[type],
       notes: options.notes,
@@ -219,12 +226,21 @@ export default function ArbitrationRoomPage({
       setVerdictMessage(null);
       setVerdictError(
         result.status === 403
-          ? "You can only rule on cases assigned to you, and never on a trade you are part of."
+          ? flags.length > 0
+            ? "This case needs a senior mediator, so only a senior mediator or an admin can rule on it."
+            : "You can only rule on cases assigned to you, and never on a trade you are part of."
           : result.error || "The ruling could not be recorded."
       );
       return;
     }
 
+    if (proposing) {
+      setVerdictMessage(
+        "Ruling sent to a senior mediator for approval. The buyer and seller are told once it's approved."
+      );
+      await load();
+      return;
+    }
     const after = " in 24 hours, unless the buyer or seller appeals first.";
     if (type === "refund_buyer") {
       setVerdictMessage(
@@ -244,8 +260,23 @@ export default function ArbitrationRoomPage({
   };
 
   const ruled = Boolean(c?.mediationOutcome) || c?.status === "resolved";
+  const flags = c?.flags ?? [];
+  const limit = c?.viewerRulingLimit ?? 0;
+  const overLimit = Boolean(c && limit > 0 && c.itemPrice > limit);
+  const proposal = c?.staff?.proposedRuling;
+  const ownRuling =
+    !isAdmin && !!user && (c?.verdictIssuedBy === user.id || c?.staff?.rulingApprovedBy === user.id);
+  const appealBlockedReason = ownRuling
+    ? "You made or approved this ruling, so someone else decides the appeal."
+    : !canActAsSenior && (c?.appealNeedsSenior || flags.length > 0)
+      ? "This appeal is for a senior mediator or an admin."
+      : null;
   const disabledReason = !c
     ? "The order behind this dispute couldn't be found, so it can't be ruled on here."
+    : !ruled && !canActAsSenior && flags.length > 0
+    ? "This case needs a senior mediator, so a senior mediator or an admin rules on it."
+    : !ruled && !canActAsSenior && proposal
+    ? "Your ruling is waiting for a senior mediator's approval."
     : ruled
     ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}.${
         c.rulingSettleError
@@ -353,6 +384,7 @@ export default function ArbitrationRoomPage({
 
           {dispute && (
             <>
+              {c && <SeniorFlagsBanner flags={flags} staff={c.staff} canActAsSenior={canActAsSenior} />}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 <div className="lg:col-span-2 border border-ink-faint bg-surface p-5 rounded-card space-y-2">
                   <h2 className="font-primary text-sm font-bold text-ink">
@@ -422,7 +454,9 @@ export default function ArbitrationRoomPage({
                       </ol>
                     </div>
                   )}
-                  {isAdmin && !ruled && <CaseAssignmentPanel caseId={caseId} />}
+                  {canActAsSenior && (!ruled || c?.appeal?.status === "pending") && (
+                    <CaseAssignmentPanel caseId={caseId} onAssigned={load} />
+                  )}
                 </div>
 
                 <div className="lg:col-span-6 space-y-6">
@@ -448,13 +482,31 @@ export default function ArbitrationRoomPage({
                   deliveryFee={c.deliveryFee}
                   fees={c.fees}
                   caseId={caseId}
-                  ownRuling={!isAdmin && !!user && c.verdictIssuedBy === user.id}
+                  blockedReason={appealBlockedReason}
                   photos={dispute.deviceCheck?.appealPhotos}
                   onDone={load}
                 />
               )}
 
+              {c?.staff?.proposedRuling && (
+                <ProposedRulingPanel
+                  caseId={caseId}
+                  staff={c.staff}
+                  canReview={canActAsSenior && c.staff.proposedRuling.by !== user?.id}
+                  onDone={(message) => {
+                    setVerdictMessage(message);
+                    void load();
+                  }}
+                />
+              )}
+              {!canActAsSenior && <SentBackNote staff={c?.staff} />}
+
               <VerdictActionGroup
+                intro={
+                  overLimit && !canActAsSenior
+                    ? `This case is above your ruling limit (₦${limit.toLocaleString("en-NG")}), so your ruling goes to a senior mediator to approve before the buyer and seller are told. After approval the money moves in 24 hours unless either side appeals.`
+                    : undefined
+                }
                 itemPrice={c?.itemPrice ?? 0}
                 deliveryFee={c?.deliveryFee ?? 0}
                 fees={c?.fees ?? 0}
@@ -462,6 +514,14 @@ export default function ArbitrationRoomPage({
                 disabledReason={disabledReason}
                 onExecuteVerdict={handleExecuteVerdict}
               />
+
+              {c &&
+                !canActAsSenior &&
+                !c.staff?.escalatedAt &&
+                flags.length === 0 &&
+                (ruled ? c.appeal?.status === "pending" && !c.appealNeedsSenior : true) && (
+                <EscalatePanel caseId={caseId} onDone={() => void load()} />
+              )}
             </>
           )}
         </div>

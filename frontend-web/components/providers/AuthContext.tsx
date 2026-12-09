@@ -14,11 +14,11 @@ import { authApi, clearAuthSession, CLIENT_HEADERS, hasAuthSession, markAuthSess
 /**
  * Types and Enums matching Scrowpoint Go Backend & Domain Models
  */
-export type UserRole = "buyer" | "seller" | "mediator" | "support" | "admin";
+export type UserRole = "buyer" | "seller" | "mediator" | "senior_mediator" | "support" | "admin";
 
 /** Maps a role from the API to a known role; anything unexpected is a buyer. */
 export function normalizeRole(role: unknown): UserRole {
-  return role === "seller" || role === "mediator" || role === "support" || role === "admin"
+  return role === "seller" || role === "mediator" || role === "senior_mediator" || role === "support" || role === "admin"
     ? role
     : "buyer";
 }
@@ -82,8 +82,10 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   /** Convenience boolean for admin capabilities */
   isAdmin: boolean;
-  /** Convenience boolean for limited dispute-mediation access */
+  /** Mediators and senior mediators: dispute-mediation access */
   isMediator: boolean;
+  /** Senior mediators: the whole queue, case assignment, approving big rulings */
+  isSeniorMediator: boolean;
   /** Support agents can only use the support inbox. */
   isSupport: boolean;
   /** True if the user has been fully approved for high-trust escrow actions */
@@ -436,7 +438,8 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     const kycTier = user?.kycStatus ?? null;
     const isAuthenticated = Boolean(user && user.id);
     const isAdmin = role === "admin";
-    const isMediator = role === "mediator";
+    const isMediator = role === "mediator" || role === "senior_mediator";
+    const isSeniorMediator = role === "senior_mediator";
     const isSupport = role === "support";
     const isKYCVerified = kycTier === "approved";
 
@@ -449,6 +452,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       isAuthenticated,
       isAdmin,
       isMediator,
+      isSeniorMediator,
       isSupport,
       isKYCVerified,
       refreshUser: fetchCurrentUser,

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -43,7 +44,8 @@ func TestUpdateProfileAndAvatar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPublicProfile returned error: %v", err)
 	}
-	if profile.Name != updated.Name || profile.AvatarURL != user.AvatarURL || !profile.IsKYCVerified {
+	// Only the first name is public, never the full (legal) name.
+	if profile.Name != strings.Fields(updated.Name)[0] || profile.Name == updated.Name || profile.AvatarURL != user.AvatarURL || !profile.IsKYCVerified {
 		t.Errorf("public profile did not reflect user data: %+v", profile)
 	}
 	if _, err := service.GetPublicProfile(ctx, uuid.New()); err == nil {

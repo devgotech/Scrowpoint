@@ -35,6 +35,11 @@ type DisputeQueueSummary struct {
 	// DueAt is the deadline of the current stage, if it has one.
 	DueAt        *time.Time `json:"dueAt,omitempty"`
 	AssigneeName string     `json:"assigneeName,omitempty"`
+	// Flags say why the case needs a senior mediator; NeedsSenior is true
+	// when it does (flagged, a ruling to approve, or an appeal for a
+	// senior).
+	Flags       []string `json:"flags"`
+	NeedsSenior bool     `json:"needsSenior"`
 }
 
 // orderDetails is the gadget, the money and the two sides of a disputed order.
@@ -104,6 +109,14 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		}
 	}
 
+	out.Flags = s.SeniorFlags(ctx, d.ID, time.Now())
+	if out.Flags == nil {
+		out.Flags = []string{}
+	}
+	out.NeedsSenior = len(out.Flags) > 0 ||
+		(d.Staff != nil && d.Staff.ProposedRuling != nil) ||
+		(d.Status == db.DisputeStatusAppealed && s.AppealNeedsSenior(ctx, d.ID))
+
 	switch d.Status {
 	case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection:
 		out.Stage, out.WaitingOn, out.DueAt = "Buyer adding evidence", WaitingOnBuyer, d.EvidenceDeadline
@@ -148,6 +161,11 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		}
 	default:
 		out.Stage = string(d.Status)
+	}
+	// A ruling can be proposed at any stage; until a senior decides, that's
+	// what the case is waiting for.
+	if d.Staff != nil && d.Staff.ProposedRuling != nil && d.MediationOutcome == nil {
+		out.Stage, out.WaitingOn, out.DueAt = "Ruling waiting for a senior's approval", WaitingOnStaff, nil
 	}
 	return out
 }

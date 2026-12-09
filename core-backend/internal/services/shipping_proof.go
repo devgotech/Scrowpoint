@@ -235,7 +235,7 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 	}
 
 	if viewer == "" {
-		if !staffOK || (role != db.RoleAdmin && role != db.RoleMediator) {
+		if !staffOK || (role != db.RoleAdmin && !db.IsMediatorRole(role)) {
 			return nil, ErrNotDisputeParty
 		}
 		viewer = "staff"

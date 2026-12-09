@@ -19,13 +19,23 @@ const (
 	RoleAdmin    UserRole = "admin"
 	// RoleSupport answers customer support tickets and nothing else.
 	RoleSupport UserRole = "support"
+	// RoleSeniorMediator is a mediator who also takes the cases above a
+	// mediator's ruling limit or flagged as risky, approves big rulings, and
+	// assigns cases.
+	RoleSeniorMediator UserRole = "senior_mediator"
 )
+
+// IsMediatorRole reports whether a role works dispute cases as a mediator
+// (ordinary or senior).
+func IsMediatorRole(role UserRole) bool {
+	return role == RoleMediator || role == RoleSeniorMediator
+}
 
 // IsStaffRole reports whether a role belongs to Scrowpoint staff (invited, not
 // self-registered). What each staff role may do is decided by the permission
 // map in internal/api/middleware/permissions.go.
 func IsStaffRole(role UserRole) bool {
-	return role == RoleAdmin || role == RoleMediator || role == RoleSupport
+	return role == RoleAdmin || role == RoleMediator || role == RoleSupport || role == RoleSeniorMediator
 }
 
 type KYCStatus string
@@ -301,11 +311,14 @@ type User struct {
 	ReferralCode string `json:"referralCode,omitempty" db:"referral_code"`
 	// ReferredByCode is the invite code this account signed up with. It is
 	// set once, in the account's first days, and never changed.
-	ReferredByCode  string     `json:"referredByCode,omitempty" db:"referred_by_code"`
-	KYCStatus       KYCStatus  `json:"kycStatus" db:"kyc_status"`
-	RatingAvg       float64    `json:"ratingAvg" db:"rating_avg"`
-	RatingCount     int        `json:"ratingCount" db:"rating_count"`
-	IsSuspended     bool       `json:"isSuspended" db:"is_suspended"`
+	ReferredByCode string    `json:"referredByCode,omitempty" db:"referred_by_code"`
+	KYCStatus      KYCStatus `json:"kycStatus" db:"kyc_status"`
+	RatingAvg      float64   `json:"ratingAvg" db:"rating_avg"`
+	RatingCount    int       `json:"ratingCount" db:"rating_count"`
+	IsSuspended    bool      `json:"isSuspended" db:"is_suspended"`
+	// RulingLimit is the highest item price a mediator can rule on without
+	// a senior mediator's approval (0 means the default). Mediators only.
+	RulingLimit     float64    `json:"rulingLimit,omitempty" db:"-"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty" db:"email_verified_at"`
 	// WelcomeEmailSentAt is when the welcome email went out (once per account).
 	WelcomeEmailSentAt *time.Time `json:"welcomeEmailSentAt,omitempty" db:"-"`
@@ -527,7 +540,7 @@ func NewPublicSeller(u *User) *PublicSeller {
 		ID:          u.ID,
 		DisplayName: name,
 		Verified:    u.KYCStatus == KYCApproved && !u.IsSuspended,
-		RatingAvg:   u.RatingAvg,
+		RatingAvg:   publicRating(u),
 		RatingCount: u.RatingCount,
 		MemberSince: u.CreatedAt,
 	}
@@ -706,10 +719,47 @@ type Dispute struct {
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
 	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
-	Evidence           []DisputeEvidence `json:"evidence,omitempty" db:"-"`
-	CreatedAt time.Time           `json:"createdAt" db:"created_at"`
-	UpdatedAt time.Time           `json:"updatedAt" db:"updated_at"`
-	DeletedAt *time.Time          `json:"deletedAt,omitempty" db:"deleted_at"`
+	// Staff is what only staff see: escalation, a ruling waiting for a
+	// senior's approval, who approved it. Cleared before a dispute is sent
+	// to the buyer or seller.
+	Staff     *DisputeStaffState `json:"staff,omitempty" db:"-"`
+	Evidence  []DisputeEvidence  `json:"evidence,omitempty" db:"-"`
+	CreatedAt time.Time          `json:"createdAt" db:"created_at"`
+	UpdatedAt time.Time          `json:"updatedAt" db:"updated_at"`
+	DeletedAt *time.Time         `json:"deletedAt,omitempty" db:"deleted_at"`
+}
+
+// DisputeStaffState is the staff-only side of a case.
+type DisputeStaffState struct {
+	// Escalated to a senior mediator: when, by whom, why (EscalationReason
+	// is complex, fraud, legal or other) and the note.
+	EscalatedAt      *time.Time `json:"escalatedAt,omitempty"`
+	EscalatedBy      *uuid.UUID `json:"escalatedBy,omitempty"`
+	EscalationReason string     `json:"escalationReason,omitempty"`
+	EscalationNote   string     `json:"escalationNote,omitempty"`
+	// ProposedRuling is a mediator's ruling above their limit, waiting for
+	// a senior mediator to approve it or send it back.
+	ProposedRuling *ProposedRuling `json:"proposedRuling,omitempty"`
+	// SentBack is the senior's note when they last sent a ruling back.
+	SentBackNote string     `json:"sentBackNote,omitempty"`
+	SentBackAt   *time.Time `json:"sentBackAt,omitempty"`
+	SentBackBy   *uuid.UUID `json:"sentBackBy,omitempty"`
+	// Who approved the ruling, if it needed approval.
+	RulingApprovedBy *uuid.UUID `json:"rulingApprovedBy,omitempty"`
+	RulingApprovedAt *time.Time `json:"rulingApprovedAt,omitempty"`
+	// RulingByRole is the role of whoever made the ruling, which decides
+	// who may decide an appeal of it.
+	RulingByRole UserRole `json:"rulingByRole,omitempty"`
+}
+
+// ProposedRuling is a ruling waiting for a senior mediator's approval.
+type ProposedRuling struct {
+	Outcome      MediationOutcome `json:"outcome"`
+	RefundAmount float64          `json:"refundAmount,omitempty"`
+	RefundFee    bool             `json:"refundFee,omitempty"`
+	Notes        string           `json:"notes"`
+	By           uuid.UUID        `json:"by"`
+	At           time.Time        `json:"at"`
 }
 
 // OfferStatus is where a partial refund offer stands.
@@ -776,11 +826,11 @@ type ReturnCheck struct {
 	// IMEIFoundLast4 is the last 4 digits of the IMEI or serial on the device
 	// that came back; IMEIMatches says whether the whole number matched the
 	// one recorded at listing.
-	IMEIFoundLast4 string     `json:"imeiFoundLast4"`
-	IMEIMatches    bool       `json:"imeiMatches"`
-	ConditionOK    bool       `json:"conditionOk"`
-	Notes          string     `json:"notes,omitempty"`
-	PhotoKeys      []string   `json:"photoKeys,omitempty"`
+	IMEIFoundLast4 string   `json:"imeiFoundLast4"`
+	IMEIMatches    bool     `json:"imeiMatches"`
+	ConditionOK    bool     `json:"conditionOk"`
+	Notes          string   `json:"notes,omitempty"`
+	PhotoKeys      []string `json:"photoKeys,omitempty"`
 	// SubCaseID is the separate case older checks opened; new checks keep
 	// everything on the dispute itself.
 	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
@@ -815,9 +865,9 @@ type Appeal struct {
 	// When overturned: the ruling that replaced the original one.
 	NewOutcome      *MediationOutcome `json:"newOutcome,omitempty" db:"-"`
 	NewRefundAmount float64           `json:"newRefundAmount,omitempty" db:"-"`
-	CreatedAt              time.Time    `json:"createdAt" db:"created_at"`
-	UpdatedAt              time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt              *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	CreatedAt       time.Time         `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time         `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time        `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Notification struct {

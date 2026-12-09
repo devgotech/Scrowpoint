@@ -405,6 +405,61 @@ export interface ListingMediaDTO {
   sortOrder: number;
 }
 
+/** A buyer's review of a seller, as anyone sees it (hidden ones keep only their stars). */
+export interface PublicReviewDTO {
+  id: string;
+  rating: number;
+  comment?: string;
+  item?: string;
+  buyerName: string;
+  reply?: string;
+  repliedAt?: string;
+  hidden?: boolean;
+  createdAt: string;
+}
+
+/** An order's review in the escrow room. */
+export interface OrderReviewDTO {
+  review?: PublicReviewDTO;
+  /** The buyer can still rate the seller (until reviewableUntil). */
+  canReview: boolean;
+  reviewableUntil?: string;
+  /** The seller can still answer the review, once. */
+  canReply: boolean;
+}
+
+/** A seller's rating and a page of their reviews, newest first. */
+export interface SellerReviewsDTO {
+  sellerId: string;
+  seller: PublicSellerDTO;
+  completedSales: number;
+  ratingAvg: number;
+  ratingCount: number;
+  /** How many reviews gave 1 to 5 stars: stars[0] is 1 star. */
+  stars: [number, number, number, number, number];
+  reviews: PublicReviewDTO[];
+  total: number;
+  page: number;
+}
+
+/** Seller ratings and reviews. */
+export const reviewsApi = {
+  forOrder: (orderId: string) =>
+    apiFetch<OrderReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review`, { cache: "no-store" }),
+  submit: (orderId: string, input: { rating: number; comment?: string }) =>
+    apiFetch<PublicReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  reply: (orderId: string, text: string) =>
+    apiFetch<PublicReviewDTO>(`/api/orders/${encodeURIComponent(orderId)}/review/reply`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  forSeller: (sellerId: string, page = 1) =>
+    apiFetch<SellerReviewsDTO>(`/api/sellers/${encodeURIComponent(sellerId)}/reviews?page=${page}`, { cache: "no-store" }),
+};
+
 /** What buyers see about a seller (never contact details). */
 export interface PublicSellerDTO {
   id: string;
@@ -1206,6 +1261,56 @@ export interface DisputeQueueSummaryDTO {
   /** Deadline of the current stage, if it has one. */
   dueAt?: string;
   assigneeName?: string;
+  /** Why the case needs a senior mediator (see SENIOR_FLAG_LABELS). */
+  flags?: SeniorFlag[];
+  /** Flagged, a ruling to approve, or an appeal for a senior. */
+  needsSenior?: boolean;
+}
+
+/** Why a case needs a senior mediator. */
+export type SeniorFlag = "escalated" | "counterfeit" | "imei_mismatch" | "repeat_party" | "overdue";
+
+export const SENIOR_FLAG_LABELS: Record<SeniorFlag, string> = {
+  escalated: "Escalated",
+  counterfeit: "Possible fake or stolen device",
+  imei_mismatch: "Returned IMEI doesn't match",
+  repeat_party: "Repeat buyer or seller",
+  overdue: "Overdue",
+};
+
+/** Why a mediator escalated a case. */
+export type EscalationReason = "complex" | "fraud" | "legal" | "other";
+
+export const ESCALATION_REASON_LABELS: Record<EscalationReason, string> = {
+  complex: "Too complex for me",
+  fraud: "Suspected fraud",
+  legal: "Police or a lawyer is involved",
+  other: "Something else",
+};
+
+/** A mediator's ruling above their limit, waiting for a senior mediator. */
+export interface ProposedRulingDTO {
+  outcome: MediationOutcome;
+  refundAmount?: number;
+  refundFee?: boolean;
+  notes: string;
+  by: string;
+  at: string;
+}
+
+/** The staff-only side of a case. */
+export interface DisputeStaffStateDTO {
+  escalatedAt?: string;
+  escalatedBy?: string;
+  escalationReason?: EscalationReason;
+  escalationNote?: string;
+  proposedRuling?: ProposedRulingDTO;
+  sentBackNote?: string;
+  sentBackAt?: string;
+  sentBackBy?: string;
+  rulingApprovedBy?: string;
+  rulingApprovedAt?: string;
+  rulingByRole?: StaffRole;
 }
 
 export const disputesApi = {
@@ -1414,6 +1519,14 @@ export interface AdminDisputeCaseDTO {
   /** Who ruled; a mediator can't decide the appeal of their own ruling. */
   verdictIssuedBy?: string;
   appeal?: AdminAppealDTO;
+  /** Escalation, a proposed ruling and who approved the ruling. */
+  staff?: DisputeStaffStateDTO;
+  /** Why the case needs a senior mediator. */
+  flags?: SeniorFlag[];
+  /** An appeal of this case goes to a senior mediator. */
+  appealNeedsSenior?: boolean;
+  /** The viewer's ruling limit (item price); 0 means none. A ruling above it waits for a senior. */
+  viewerRulingLimit?: number;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -1432,10 +1545,13 @@ export interface AdminDisputeCaseDTO {
   chat: OrderChatMessageDTO[];
 }
 
-/** Staff roles. Admins are bootstrapped; mediators and support agents are invited. */
-export type StaffRole = "admin" | "mediator" | "support";
+/** Staff roles. Admins are bootstrapped; the others are invited. */
+export type StaffRole = "admin" | "mediator" | "senior_mediator" | "support";
 /** Roles an admin can invite someone to. */
-export type InvitableStaffRole = "mediator" | "support";
+export type InvitableStaffRole = "mediator" | "senior_mediator" | "support";
+
+/** The highest item price a mediator rules on without a senior, unless an admin sets another. */
+export const DEFAULT_RULING_LIMIT = 500000;
 
 export interface StaffMemberDTO {
   id: string;
@@ -1444,6 +1560,8 @@ export interface StaffMemberDTO {
   role: StaffRole;
   isActive: boolean;
   createdAt: string;
+  /** Mediators only: their ruling limit. */
+  rulingLimit?: number;
 }
 
 export interface PendingStaffInvitationDTO {
@@ -1451,6 +1569,7 @@ export interface PendingStaffInvitationDTO {
   role: InvitableStaffRole;
   invitedBy: string;
   expiresAt: string;
+  rulingLimit?: number;
 }
 
 /** One waitlist sign-up, as admins see it (GET /api/admin/waitlist). */
@@ -1549,8 +1668,9 @@ export interface AdminUserDetailDTO extends AdminUserSummaryDTO {
 }
 
 export type ReportCategory = "stolen" | "counterfeit" | "misleading" | "off_platform" | "abusive" | "other";
-export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved";
-export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve";
+export type ReportOutcome = "dismissed" | "listing_removed" | "user_suspended" | "resolved" | "review_hidden";
+export type ReportAction = "dismiss" | "remove_listing" | "suspend_user" | "resolve" | "hide_review";
+export type ReportTargetType = "listing" | "user" | "review";
 
 /** What the reporter picks, in their words. */
 export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: string }[] = [
@@ -1566,7 +1686,7 @@ export const REPORT_CATEGORIES: { value: ReportCategory; label: string; hint: st
 export interface AdminReportDTO {
   id: string;
   reportedBy: string;
-  targetType: "listing" | "user";
+  targetType: ReportTargetType;
   targetId: string;
   targetUserId?: string;
   category?: ReportCategory;
@@ -1588,6 +1708,19 @@ export interface AdminReportDTO {
   listingPrice?: number;
   openReportsOnUser: number;
   reviewedByName?: string;
+  /** A reported review as written (comment and answer even once hidden). */
+  review?: {
+    id: string;
+    rating: number;
+    comment?: string;
+    item?: string;
+    reply?: string;
+    hiddenAt?: string;
+    hiddenReason?: string;
+    createdAt: string;
+  };
+  /** Who the reported review is about. */
+  reviewSellerName?: string;
 }
 
 export interface ReportCountsDTO {
@@ -1598,7 +1731,7 @@ export interface ReportCountsDTO {
 
 /** Signed in: report a listing or an account to the Scrowpoint team. */
 export const reportsApi = {
-  create: (input: { targetType: "listing" | "user"; targetId: string; category: ReportCategory; reason: string }) =>
+  create: (input: { targetType: ReportTargetType; targetId: string; category: ReportCategory; reason: string }) =>
     apiFetch<{ id: string; status: string }>("/api/reports", {
       method: "POST",
       body: JSON.stringify(input),
@@ -1633,7 +1766,7 @@ export const adminApi = {
     );
   },
 
-  /** Admin only. Omit assigneeId to take the case yourself. */
+  /** Admins and senior mediators. Omit assigneeId to take the case yourself. */
   assignDispute: (disputeId: string, assigneeId?: string) =>
     apiFetch<BackendDisputeDTO>(
       `/api/admin/disputes/${encodeURIComponent(disputeId)}/assign`,
@@ -1663,9 +1796,43 @@ export const adminApi = {
       body: JSON.stringify({ email }),
     }),
 
-  /** Admin only: invite a mediator (default) or a support agent. */
-  createMediatorInvitation: (payload: { email: string; role?: InvitableStaffRole }) =>
-    apiFetch<{ token: string; email: string; role: InvitableStaffRole; expiresAt: string }>(
+  /** Admins and senior mediators: everyone a case can be assigned to. */
+  listAssignableStaff: () => apiFetch<{ staff: StaffMemberDTO[] }>("/api/admin/mediators", { cache: "no-store" }),
+
+  /** Admin only: a mediator's ruling limit (0 restores the default). */
+  setRulingLimit: (staffId: string, rulingLimit: number) =>
+    apiFetch<{ staff: StaffMemberDTO }>(`/api/admin/staff/${encodeURIComponent(staffId)}/ruling-limit`, {
+      method: "POST",
+      body: JSON.stringify({ rulingLimit }),
+    }),
+
+  /** A mediator hands a case (or its appeal) to a senior mediator. */
+  escalateDispute: (disputeId: string, payload: { reason: EscalationReason; note?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/escalate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Senior mediators and admins: approve a proposed ruling, or send it back with a note. */
+  reviewRuling: (disputeId: string, payload: { approve: boolean; note?: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/review-ruling`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Admin only: invite staff. The link is emailed and also returned. */
+  createMediatorInvitation: (payload: { email: string; role?: InvitableStaffRole; rulingLimit?: number }) =>
+    apiFetch<{
+      token: string;
+      email: string;
+      role: InvitableStaffRole;
+      expiresAt: string;
+      rulingLimit?: number;
+      /** The link was emailed. */
+      emailed?: boolean;
+      /** Why it wasn't. */
+      emailError?: string;
+    }>(
       "/api/admin/staff/invitations",
       {
         method: "POST",

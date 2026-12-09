@@ -64,7 +64,8 @@ export function ChangePasswordForm({
   onPasswordSet?: () => void;
 } = {}) {
   const { user } = useAuth();
-  const staff = user?.role === "admin" || user?.role === "mediator" || user?.role === "support";
+  const staff =
+    user?.role === "admin" || user?.role === "mediator" || user?.role === "senior_mediator" || user?.role === "support";
   const minLength = staff ? MIN_STAFF_LENGTH : MIN_LENGTH;
 
   const [open, setOpen] = useState(false);

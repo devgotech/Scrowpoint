@@ -1390,6 +1390,7 @@
           "Users"
         ],
         "summary": "Public seller / buyer profile",
+        "description": "The store name or first name, never the full name.",
         "operationId": "getPublicProfile",
         "parameters": [
           {
@@ -2620,6 +2621,207 @@
         }
       }
     },
+    "/api/orders/{orderId}/review": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "The order's review of the seller",
+        "description": "For the order's buyer, seller or staff. `canReview` is true while the buyer can still rate the seller (once the paid order has ended, for 60 days, until `reviewableUntil`); `canReply` while the seller can still answer the review.",
+        "operationId": "getOrderReview",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`{review?, canReview, reviewableUntil?, canReply}`"
+          },
+          "403": {
+            "description": "Not the order's buyer, seller or staff"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Rate the seller",
+        "description": "The buyer rates the seller once, 1 to 5 stars with an optional comment (cut to 1000 characters), after a paid order has ended (completed, released by a mediator, or refunded) and within 60 days. The seller's rating is the average of all their reviews, and they are told about it.",
+        "operationId": "reviewOrder",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rating"
+                ],
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "comment": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The review as the public sees it"
+          },
+          "400": {
+            "description": "Rating not 1 to 5"
+          },
+          "403": {
+            "description": "Not the order's buyer"
+          },
+          "409": {
+            "description": "Already reviewed, the trade hasn't ended, or more than 60 days have passed"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/review/reply": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Answer a review",
+        "description": "The seller's one public answer to the review of their order (cut to 1000 characters). Not possible once the review has been hidden.",
+        "operationId": "replyToReview",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "text"
+                ],
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The review with the answer"
+          },
+          "403": {
+            "description": "Not the seller"
+          },
+          "404": {
+            "description": "No review yet"
+          },
+          "409": {
+            "description": "Already answered, or the review was hidden"
+          }
+        }
+      }
+    },
+    "/api/sellers/{sellerId}/reviews": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "A seller's rating and reviews",
+        "description": "Public. The seller (store name or first name, verified, rating), completed sales, the average rating, how many of each star rating (`stars[0]` is 1 star), and 10 reviews a page, newest first. Reviews name the buyer by first name; a hidden review shows its stars without its comment or the seller's answer.",
+        "operationId": "sellerReviews",
+        "parameters": [
+          {
+            "name": "sellerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rating and a page of reviews"
+          },
+          "404": {
+            "description": "No such seller"
+          }
+        }
+      }
+    },
     "/api/payments/paystack/initialize": {
       "post": {
         "tags": [
@@ -3797,12 +3999,14 @@
                     "type": "string",
                     "enum": [
                       "listing",
-                      "user"
+                      "user",
+                      "review"
                     ]
                   },
                   "targetId": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "description": "The listing, account or review (a review's `id`)"
                   },
                   "category": {
                     "type": "string",
@@ -5665,8 +5869,9 @@
         "tags": [
           "Mediation"
         ],
-        "summary": "Assign a dispute (admin)",
+        "summary": "Assign a dispute (admin or senior mediator)",
         "operationId": "assignDispute",
+        "description": "Admins and senior mediators. The assignee must be an active mediator, senior mediator or admin who isn't the buyer or seller. 404 when the dispute doesn't exist.",
         "security": [
           {
             "BearerAuth": []
@@ -5696,7 +5901,7 @@
                   "assigneeId": {
                     "type": "string",
                     "format": "uuid",
-                    "description": "Defaults to the calling admin"
+                    "description": "Defaults to the caller"
                   }
                 }
               }
@@ -5749,9 +5954,9 @@
         "tags": [
           "Mediation"
         ],
-        "summary": "Issue the verdict (admin or assigned mediator)",
+        "summary": "Issue the verdict (admin, senior mediator or assigned mediator)",
         "operationId": "issueVerdict",
-        "description": "Records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer still waiting.",
+        "description": "An ordinary mediator can't rule on an escalated or flagged case (403), and their ruling on a case above their ruling limit is saved as staff.proposedRuling for a senior mediator to approve, with status unchanged. Otherwise it records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer still waiting.",
         "security": [
           {
             "BearerAuth": []
@@ -5807,6 +6012,138 @@
           },
           "400": {
             "description": "A split without an amount above 0 and below the item price"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/escalate": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Escalate a case to a senior mediator",
+        "operationId": "escalateDispute",
+        "description": "A mediator (or admin) hands an undecided case, or one under appeal, to a senior mediator. An ordinary mediator gives the case up (it returns to the queue). After this only a senior mediator or admin can rule on it or decide its appeal. Once per case.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "complex",
+                      "fraud",
+                      "legal",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Required for other"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute, with staff.escalatedAt set"
+          },
+          "403": {
+            "description": "Not the case's mediator"
+          },
+          "409": {
+            "description": "Already escalated"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/review-ruling": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Approve or send back a proposed ruling (senior mediator or admin)",
+        "operationId": "reviewRuling",
+        "description": "A mediator's ruling on a case above their ruling limit is only a proposal (staff.proposedRuling) until a senior mediator approves it, which records it like any ruling (24 hours to appeal), or sends it back with a note (staff.sentBackNote) so the mediator rules again. Nobody reviews their own proposal.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "approve"
+                ],
+                "properties": {
+                  "approve": {
+                    "type": "boolean"
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Required when sending back"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute"
+          },
+          "403": {
+            "description": "Not a senior mediator or admin, or their own proposal"
+          },
+          "409": {
+            "description": "No ruling waiting for approval"
           }
         }
       }
@@ -5881,9 +6218,9 @@
         "tags": [
           "Mediation"
         ],
-        "summary": "Decide an appeal (admin, or a mediator who didn't make the ruling)",
+        "summary": "Decide an appeal (admin, senior mediator, or a mediator who didn't make the ruling)",
         "operationId": "decideAppeal",
-        "description": "Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount` for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to both sides.",
+        "description": "Nobody but an admin decides the appeal of a ruling they made or approved. An appeal of a ruling a senior made or approved, or of an escalated or flagged case, is for a senior mediator or admin (403 for a mediator). Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount` for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to both sides.",
         "security": [
           {
             "BearerAuth": []
@@ -5963,7 +6300,7 @@
           "Admin"
         ],
         "summary": "Act on a user report",
-        "description": "`dismiss` and `resolve` close this report. `remove_listing` takes the listing down for good (the seller can't relist it; not while a buyer has an open order) and closes every open report on it. `suspend_user` suspends the reported account (or the listing's seller) and closes every open report about them. Notes are kept with the report; for a take-down or suspension they're emailed to the seller as the reason. Each reporter is told their report was reviewed, never what was done.",
+        "description": "`dismiss` and `resolve` close this report. `remove_listing` takes the listing down for good (the seller can't relist it; not while a buyer has an open order) and closes every open report on it. `suspend_user` suspends the reported account (or the listing's seller) and closes every open report about them. `hide_review` hides a reported review's comment and the seller's answer (its stars still count) and closes every open report on it. Notes are kept with the report; for a take-down or suspension they're emailed to the seller as the reason. Each reporter is told their report was reviewed, never what was done.",
         "operationId": "resolveReport",
         "security": [
           {
@@ -6001,7 +6338,8 @@
                       "dismiss",
                       "resolve",
                       "remove_listing",
-                      "suspend_user"
+                      "suspend_user",
+                      "hide_review"
                     ]
                   },
                   "notes": {
@@ -6884,9 +7222,14 @@
                     "type": "string",
                     "enum": [
                       "mediator",
+                      "senior_mediator",
                       "support"
                     ],
                     "default": "mediator"
+                  },
+                  "rulingLimit": {
+                    "type": "number",
+                    "description": "Mediators only. The highest item price they can rule on without a senior mediator's approval; 0 or absent means the default (500,000)."
                   }
                 }
               }
@@ -6894,11 +7237,11 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "The invitation: token, email, role, rulingLimit, expiresAt, emailed (the link was emailed) and emailError (why it wasn't)"
           }
         },
-        "description": "Admins only. Returns a one-time token for the invite link (valid 24 hours). role is mediator (default) or support; admins cannot be invited. Mediators work assigned dispute cases; support agents can only use the support inbox."
+        "description": "Admins only. Emails a one-time invite link (valid 24 hours) and returns its token too, so the admin can send it another way if the email doesn't arrive. role is mediator (default), senior_mediator or support; admins cannot be invited. Mediators work assigned dispute cases; senior mediators also take escalated and flagged cases, approve rulings above a mediator's limit, decide appeals of senior rulings and assign cases; support agents can only use the support inbox."
       }
     },
     "/api/admin/staff": {
@@ -6960,6 +7303,83 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/admin/mediators": {
+      "get": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Staff a case can be assigned to (admin or senior mediator)",
+        "operationId": "listAssignableStaff",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"staff\": [...]}: active mediators (with rulingLimit), senior mediators and admins"
+          }
+        }
+      }
+    },
+    "/api/admin/staff/{userId}/ruling-limit": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Set a mediator's ruling limit",
+        "operationId": "setRulingLimit",
+        "description": "Admins only. The highest item price the mediator can rule on without a senior mediator's approval; 0 restores the default (500,000). Mediators only.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "rulingLimit"
+                ],
+                "properties": {
+                  "rulingLimit": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{\"staff\": member}"
+          },
+          "400": {
+            "description": "Not a mediator, or the limit is out of range"
           }
         }
       }
@@ -7643,9 +8063,14 @@
                     "type": "string",
                     "enum": [
                       "mediator",
+                      "senior_mediator",
                       "support"
                     ],
                     "default": "mediator"
+                  },
+                  "rulingLimit": {
+                    "type": "number",
+                    "description": "Mediators only. The highest item price they can rule on without a senior mediator's approval; 0 or absent means the default (500,000)."
                   }
                 }
               }
@@ -7653,11 +8078,11 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "The invitation: token, email, role, rulingLimit, expiresAt, emailed (the link was emailed) and emailError (why it wasn't)"
           }
         },
-        "description": "Admins only. Returns a one-time token for the invite link (valid 24 hours). role is mediator (default) or support; admins cannot be invited. Mediators work assigned dispute cases; support agents can only use the support inbox."
+        "description": "Admins only. Emails a one-time invite link (valid 24 hours) and returns its token too, so the admin can send it another way if the email doesn't arrive. role is mediator (default), senior_mediator or support; admins cannot be invited. Mediators work assigned dispute cases; senior mediators also take escalated and flagged cases, approve rulings above a mediator's limit, decide appeals of senior rulings and assign cases; support agents can only use the support inbox."
       }
     },
     "/api/support/conversation/end": {
