@@ -593,22 +593,6 @@ export const listingsApi = {
       method: "POST",
       body: "{}",
     }),
-
-  verifyImei: (payload: { imei_or_serial: string; category?: string; brand?: string }) =>
-    apiFetch<{
-      valid: boolean;
-      luhn_passed: boolean;
-      blacklist_status: string;
-      icloud_lock_status: string;
-      tac_prefix: string;
-      detected_hardware: string;
-      duplicate_active: boolean;
-      verification_badge: string;
-      checked_at: string;
-    }>("/api/listings/verify-imei", {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
 };
 
 // ============================================================================
