@@ -37,6 +37,14 @@ jobs:
             exit 0
           fi
 
+          # After staging is merged back into dev, dev has nothing staging
+          # lacks; GitHub refuses a PR with no commits, so stop here.
+          ahead_by="$(gh api "repos/${REPOSITORY}/compare/staging...${EXPECTED_SHA}" --jq '.ahead_by')"
+          if [[ "${ahead_by}" == "0" ]]; then
+            echo "Staging already has everything on dev; nothing to promote."
+            exit 0
+          fi
+
           pr_number="$(gh pr list --repo "${REPOSITORY}" --base staging --head dev --state open --json number --jq '.[0].number // empty')"
           if [[ -z "${pr_number}" ]]; then
             gh pr create \
