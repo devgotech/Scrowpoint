@@ -28,8 +28,8 @@ Goal: a buyer can pay, receive, confirm, and the seller actually gets paid.
 
 | # | Item | Status | Why |
 |---|---|---|---|
-| M1 | Buyer confirms receipt | Broken | Website calls `/api/orders/{id}/confirm`, which doesn't exist; it then shows "completed" anyway with a fixed code. Inspection window and auto-release never start. |
-| M2 | Mark delivered so the inspection window starts | Broken | `deliver` exists in the API, never called by the website. |
+| M1 | Buyer confirms receipt | Built | The escrow room's release button calls `/api/orders/{id}/release`; auto-release runs when the inspection window ends. |
+| M2 | Mark delivered so the inspection window starts | Built | The buyer's "I've received it" calls `/api/orders/{id}/received`, which starts the inspection window. |
 | M3 | Real payouts to sellers (Paystack transfers) | Built (not live) | Each released order is sent to the seller's verified bank account automatically, on `feat/m3-m4-money`. Needs the live Paystack setup below before real money moves. |
 | M4 | Real refunds to buyers (Paystack refunds) | Built (not live) | Refunds and partial refunds go back to the buyer through Paystack; the mediator chooses whether our fee is refunded too. On `feat/m3-m4-money`. |
 
@@ -84,17 +84,18 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 ## After launch (not MVP)
 
-- Listing inspection video
 - Return shipments in the website
 - ~~Dispute appeals and sub-cases in the website~~ Appeals done (24-hour hold, one appeal, final decision by someone else); sub-cases dropped: a failed return check goes back to the same case
-- Admin dashboard summary, email stats, audit log
-- Emailed staff invitations
-- Media service (video thumbnails, photo checks)
+- Media service photo checks (stock or reused photos, blank or very dark images), HEIC conversion
 - Courier partner: delivery quotes at checkout and automatic tracking (D6 in `16_delivery_methods.md`)
 - Device-check provider (IMEI blacklist, iCloud / Find My, Samsung Knox), checked when a listing is published. Options found Dec 2026: Sickw (blacklist $0.04, Find My free, iPhone bundle $0.10, iCloud clean/lost $0.17, Knox $0.30) or IMEICheck.com (Find My and basic blacklist $0.01, blacklist pro $0.06, Knox $0.10, MDM $0.25), both with APIs; about $10–25 a month at 100 checks and $100–250 at 1,000. Apple has no public Activation Lock API, so iCloud results are unofficial: a pre-screen, with the buyer's inspection still the real check. Later: GSMA Device Check (vetted businesses only) and NCC's Device Checker (*315#, no API yet). Avoid vendors that also sell iCloud removal.
 
 ## Already done (for the record)
 
+- Video processing: the media service makes a poster image and a smaller 720p copy of every listing and dispute video, without metadata, and measures its real length; pages use them once ready (9 Dec 2026).
+- Listing inspection video: optional, 30 to 90 seconds, recorded on the sell or edit page with guided prompts and a stamped listing code and date; shown on the listing page with a "Video inspected" badge on cards (9 Dec 2026).
+- Admin dashboard summary (money held, fees earned, open disputes, identity checks, reports, suspended accounts, email problems), an Emails page (delivered, bounced, spam complaints by email, blocked addresses with Unblock, from Resend's webhook) and a staff audit log of everything done with money and access (9 Dec 2026).
+- Emailed staff invitations, senior mediators, ruling limits and escalation (9 Dec 2026).
 - Seller ratings and reviews: once a paid trade ends, the buyer rates the seller once (1 to 5 stars, optional comment) for 60 days; the seller can answer once; ratings, star counts and reviews show on listings; reviews can be reported and an admin can hide the comment (the stars still count) (9 Dec 2026).
 - Settings > Security lists signed-in devices (sign one out, or all others) and links a Google account to sign in with; linking emails the account. Google and Facebook sign-ups can set a password with an emailed code. The sign-in page marks the method last used on that browser (9 Dec 2026).
 

@@ -5,6 +5,30 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Video posters and smaller copies.** After a listing video or dispute video is uploaded, the media service makes a poster image and a smaller 720p copy with every bit of metadata removed, and measures the real length (including browser WebM recordings, whose length the server couldn't check before). The listing page plays the smaller copy with its own poster; the staff evidence viewer does too, with a link to the original file. Until a video is processed, or if processing fails, the original plays as before.
+  - Runs after upload, never in it: the core API queues a job and the media service fetches it with `MEDIA_SERVICE_TOKEN` (`/api/internal/media-jobs`). Needs the media service running on Render (Starter plan) with `CORE_API_URL`, the token and an R2 token for both buckets; see `context_docs/10_media_pipeline.md`.
+- **Emails at the dispute steps that had none.** When the seller answered a dispute or the buyer sent a return, nobody was told.
+  - The seller **accepts a return**: the buyer is emailed (`dispute_return`, which existed but was never sent) and notified in the app to send it back within 72 hours.
+  - The seller **contests**, or **doesn't respond within 24 hours**: both sides are emailed that a mediator will decide (`dispute_sent_to_mediator`). A missed response was only an in-app notice before.
+  - The buyer **sends the return**: the seller is emailed with the courier and tracking (`dispute_return_shipped`) and notified in the app.
+  - New events `dispute_contested`, `dispute_return_accepted`, `dispute_return_shipped`.
+- **Admin summary, email statistics and an audit log.**
+  - The admin dashboard opens with a **summary**: money held in escrow, fees earned, orders in progress, open disputes, identity checks waiting, open reports, suspended accounts and email problems this week.
+  - A new **Emails** page shows what we sent and what happened to it (delivered, bounced, marked as spam), by email, for 7, 30 or 90 days, plus recent problems. It needs the Resend webhook (`RESEND_WEBHOOK_SECRET`; see `context_docs/7_email_architecture.md`).
+  - Addresses that **hard-bounce** stop getting our emails; people who **mark us as spam** only get security emails. Blocked addresses are listed on the Emails page with an **Unblock** button. A staff invitation to a blocked address says why it wasn't sent.
+  - A new **Audit log** page records everything staff do with money and access: rulings and their approval, appeal decisions, payout and refund retries, credits, identity and bank-account reviews, suspensions, staff invitations and limits, and report outcomes. It shows who, when, which record and what they entered, can be filtered, and can't be edited or deleted.
+
+- **Listing inspection videos.** Sellers can add an optional 30–90 second video of the phone working, recorded on the sell page (or later, on the listing's edit page) rather than picked from the gallery. On-screen prompts walk them through it: all around the phone, screen on, touch and cameras, sound and buttons, model and storage, battery. The picture is stamped "SCROWPOINT · CODE 4821 · 9 Dec 2026", the code coming from the listing, so buyers can tell the video was made for this listing. One video per listing; recording again replaces it.
+  - The listing page shows the video with its length and code, and what to check in it; listings with a video get a "Video inspected" badge on marketplace cards.
+  - Browser recordings carry no GPS location. Uploads are read back anyway: they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted (422). Videos go to the public bucket under `listing_videos/{sellerId}/`, up to `MAX_LISTING_VIDEO_MB` (60 MB by default; a 90-second recording is about 30 MB).
+  - API: `POST /api/media/presign` and `/complete` take `purpose: "listing_video"`; `POST /api/listings/draft/media` takes `mediaType: "video"` with `durationSec`; new `POST`/`DELETE /api/listings/{id}/video` for published listings. Publishing still needs at least one photo, and reordering photos keeps the video.
+  - The privacy policy says inspection videos are public, with sound.
+
+---
+
+## [2.13.0] — 2026-12-09
+### Seller reviews, senior mediators and social links in emails
+
 - **Seller ratings and reviews.** Buyers had no way to rate a seller, and the API gave every seller a 5.00 rating from no reviews. Once a paid trade ends (released to the seller, released by a mediator, or refunded), the escrow room asks the buyer to **rate the seller**: 1 to 5 stars and an optional comment, once, for 60 days. The seller is told and can **answer once, publicly**. The listing page's seller card shows the rating, completed sales, how many of each star rating, and the reviews (10 at a time, newest first, buyers named by first name, "Verified purchase"). A seller's rating is now the average of their reviews; accounts with none show "No reviews yet" (saved ratings are recounted at startup).
   - Anyone signed in can **report a review**; it goes to the admin Reports page, where **Hide review** hides its comment and the seller's answer. Its stars still count, so hiding can't raise a rating.
   - Fixed: `GET /api/users/{id}/public-profile` returned the account's full name to anyone; it now shows the store name or first name.

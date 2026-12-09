@@ -219,6 +219,24 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message = "You didn't respond to the dispute within 24 hours, so a mediator will decide with the evidence they have."
 		}
 		add(ev.UserID, "A mediator is deciding your dispute", message, room)
+	case services.EventDisputeContested:
+		message := "The seller disagreed with your claim, so a mediator will review both sides and decide. The money stays held until then."
+		if ev.UserID == seller {
+			message = "You contested the claim, so a mediator will review both sides and decide."
+		}
+		add(ev.UserID, "A mediator will decide", message, room)
+	case services.EventDisputeReturnAccepted:
+		message := "Send " + item + " back with a tracking number"
+		if ev.ExpiresAt != nil {
+			message += " by " + emails.When(*ev.ExpiresAt)
+		}
+		add(ev.UserID, "The seller accepted a return", message+". You're refunded once they confirm it arrived as sent.", room)
+	case services.EventDisputeReturnShipped:
+		message := "The buyer sent " + item + " back"
+		if ev.Text != "" {
+			message += " (tracking " + ev.Text + ")"
+		}
+		add(ev.UserID, "The item is on its way back", message+". Check it when it arrives and record what you found.", room)
 	}
 	return out
 }

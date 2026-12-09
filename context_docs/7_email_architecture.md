@@ -68,7 +68,7 @@ Every email the app sends has a **category** (which sender and Reply-To it uses,
 | `orders` | `Scrowpoint Orders <orders@mail.scrowpoint.com>` | `support@scrowpoint.com` | order placed, funds held, ship now (seller), shipped + tracking, delivered / 48-hour inspection started, inspection ending in 12 h, funds released, receipt, unpaid order cancelled, new chat message | **Built** (`order_cancelled`, `order_message`, `order_funds_held`, `order_ship_now`, `order_shipped`, `order_delivered`, `order_inspection_ending`, `order_funds_released`, `order_receipt`). Template ready: `order_placed` (not sent: before payment it read as if the buyer had paid); `order_shipped` waits for a way for sellers to add tracking |
 | `payments` | `Scrowpoint Payments <payments@mail.scrowpoint.com>` | `payments@scrowpoint.com` | payout requested / sent / failed, refund issued, payout account held / approved, 72-hour payout freeze | **Built**: `payout_sent`, `refund_issued`, `payout_account_held`, `payout_account_approved`, `payout_account_rejected`, `return_cost_approved`, `return_cost_declined`, `return_cost_charged`, `return_cost_repaid`. Template ready: `payout_requested`, `payout_failed`, `payout_freeze` |
 | `verification` | `Scrowpoint Verification <verify@mail.scrowpoint.com>` | `support@scrowpoint.com` (→ `verification@` in phase 2) | identity check started / approved / needs review / rejected, re-verification required | Template ready |
-| `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, verdict, appeal received / decided, return label and deadlines, seller's partial refund offer and the buyer's answer | **Built**: `dispute_opened` (seller), `dispute_offer_made`, `dispute_offer_answered`. Others template ready |
+| `disputes` | `Scrowpoint Resolution <disputes@mail.scrowpoint.com>` | `disputes@scrowpoint.com` | dispute opened, evidence requested, mediator assigned, sent to a mediator, verdict, appeal received / decided, return to send and return sent, seller's partial refund offer and the buyer's answer | **Built**: `dispute_opened` (seller), `dispute_offer_made`, `dispute_offer_answered`. Others template ready |
 | `support` | `Scrowpoint Support <support@mail.scrowpoint.com>` | `support@scrowpoint.com` | `support_ticket_received` (receipt, never repeats the customer's text), `support_reply` (staff reply), `report_reviewed` (tells a reporter their report was reviewed, never what was done), `listing_taken_down` (tells a seller a listing was removed after a report, with the reason). Team alerts (`support_ticket_new`, `support_customer_message`) go to `SUPPORT_INBOX_EMAIL` under `internal` | **Built** |
 | `onboarding` | `Scrowpoint <hello@mail.scrowpoint.com>` | `hello@scrowpoint.com` | welcome, waitlist confirmation, founding-cohort place, referral rewards | Template ready |
 | `internal` | `Scrowpoint Team <alerts@mail.scrowpoint.com>` | (none) | **To staff, not customers:** new recovery request, payout account held, identity check needs manual review, dispute escalated / overdue, failed Paystack or Smile ID webhooks | Template ready (support alerts built) |
@@ -102,6 +102,9 @@ Emails are designed, not typed into handlers. Each one is a small Go type in `co
 | Delivery confirmed, inspection starts | `order_delivered` | |
 | 12 hours of inspection left (escrow worker, once per order) | `order_inspection_ending` | |
 | Funds released | `order_receipt` (only when the sale completed normally, not after a dispute) | `order_funds_released` |
+| Dispute: the seller contests, or misses the 24 hours to respond | `dispute_sent_to_mediator` | `dispute_sent_to_mediator` |
+| Dispute: the seller accepts a return | `dispute_return` (send it back within 72 hours) | |
+| Dispute: the buyer sends the return | | `dispute_return_shipped` (courier and tracking) |
 | Refunded after a dispute | `refund_issued` (item price; the escrow fee isn't refunded) | |
 | Withdrawal paid out | | `payout_sent` |
 | Payout account held / approved / rejected | | `payout_account_held` / `_approved` / `_rejected` |
@@ -123,12 +126,19 @@ Per category `X` (`SECURITY`, `ORDERS`, `PAYMENTS`, `VERIFICATION`, `DISPUTES`, 
 | `SMTP_FROM_X` | `Scrowpoint Security <security@mail.scrowpoint.com>` | `SMTP_FROM_EMAIL` |
 | `SMTP_REPLY_TO_X` | `support@scrowpoint.com` | no Reply-To |
 
+| Variable | What it does | If unset |
+|---|---|---|
+| `RESEND_WEBHOOK_SECRET` | Signing secret (`whsec_…`) of the Resend webhook below | Delivery reports are refused (503); bounces and complaints aren't tracked |
+
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` are unchanged, so nothing breaks before the new variables are added. Reply-To must be a bare address (no display name); From may include a display name and must be on the domain verified in Resend.
 
 ## 5. Organising and analytics
 
 - **Email log (built):** every send is recorded with category, template, result (`sent`, `preview` in development, `failed`), time and a **masked** recipient (`j***@example.com`; full addresses are never stored in the log). The backend keeps per-day counts by category, template and result, plus the most recent 500 sends, and logs a one-line `[EMAIL]` entry to Render's logs.
-- **Admin endpoint (built):** `GET /api/admin/email-stats?days=30` returns totals, per-day counts and recent sends.
+- **Admin endpoint (built):** `GET /api/admin/email-stats?days=30` returns totals, per-day counts, recent sends and problems, and the blocked addresses. The admin **Emails** page (`/admin/emails`, linked from the dashboard) shows them for 7, 30 or 90 days; the dashboard's summary counts email problems in the last 7 days.
+- **Delivery reports (built):** every email sent through Resend carries `category` and `template` tags. Resend calls `POST /api/email/webhooks/resend` for `email.delivered`, `email.bounced` and `email.complained`; the report is checked against `RESEND_WEBHOOK_SECRET` (Svix signature, at most 5 minutes old, a retried report counted once) and counted as `delivered`, `bounced` or `complained` under the email it was about. Other events are ignored.
+- **Block list (built):** a **hard bounce** (the address doesn't exist) stops every email to that address; a **spam complaint** stops all but security emails (sign-in codes, password resets, new sign-in alerts). A temporary bounce (full mailbox) blocks nothing. A blocked email is counted as `suppressed` and not sent; a staff invitation to a blocked address shows the reason. An admin can **Unblock** an address on the Emails page once the person confirms it works (recorded in the audit log). The list is kept with the rest of the email log.
+- **Setting up the webhook:** in Resend, Webhooks > Add endpoint, URL `https://<api host>/api/email/webhooks/resend`, events `email.delivered`, `email.bounced`, `email.complained`; copy its signing secret into `RESEND_WEBHOOK_SECRET` on the API service in Render (staging and production each have their own endpoint and secret).
 - **Resend dashboard:** separate From addresses let you filter delivery, bounces and spam complaints per category.
 - **Inboxes:** label each alias (Support, Disputes, Payments…). A shared helpdesk (Zoho Desk, Freshdesk, Help Scout) can sit on `support@` and `disputes@` later for ticket numbers and response times.
 

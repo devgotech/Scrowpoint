@@ -137,7 +137,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			JSONError(w, http.StatusServiceUnavailable, "Private dispute evidence could not be accessed")
 			return
 		}
-		evidence = append(evidence, map[string]interface{}{
+		entry := map[string]interface{}{
 			"id":           item.ID,
 			"disputeId":    item.DisputeID,
 			"submittedBy":  item.SubmittedBy,
@@ -147,7 +147,21 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			"downloadUrl":  downloadURL,
 			"description":  item.Description,
 			"createdAt":    item.CreatedAt,
-		})
+		}
+		// A video's poster and smaller copy, once the media service has
+		// made them. The original stays available as downloadUrl.
+		if item.PosterKey != "" && item.PlaybackKey != "" {
+			poster, posterErr := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.PosterKey)
+			playback, playbackErr := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.PlaybackKey)
+			if posterErr == nil && playbackErr == nil {
+				entry["posterUrl"] = poster
+				entry["playbackUrl"] = playback
+			}
+		}
+		if item.DurationSec > 0 {
+			entry["durationSec"] = item.DurationSec
+		}
+		evidence = append(evidence, entry)
 	}
 
 	response := map[string]interface{}{
@@ -228,8 +242,6 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, summary)
 }
 
-// SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
-// {refundAmount, note}: a mediator suggests an amount both sides can accept.
 // Escalate handles POST /api/admin/disputes/{id}/escalate: a mediator hands
 // the case to a senior mediator ({"reason": "complex|fraud|legal|other",
 // "note": "..."}).
@@ -284,6 +296,8 @@ func (h *AdminHandler) ReviewRuling(w http.ResponseWriter, r *http.Request, staf
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
+// SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
+// {refundAmount, note}: a mediator suggests an amount both sides can accept.
 func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, role db.UserRole) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")

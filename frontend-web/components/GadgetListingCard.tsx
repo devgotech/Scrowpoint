@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Heart, Lock, MapPin, ShieldCheck, Smartphone } from "lucide-react";
+import { Heart, Lock, MapPin, ShieldCheck, Smartphone, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { formatCurrency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
@@ -51,7 +51,13 @@ export interface GadgetListingData {
   sellerId?: string;
   sellerName?: string;
   sellerVerified?: boolean;
+  /** The seller's inspection video, recorded on the sell page. */
   videoUrl?: string;
+  videoDurationSec?: number;
+  /** A frame from the video, once the media service has made it. */
+  videoPosterUrl?: string;
+  /** The 4-digit code stamped in the video (see lib/listingVideo.ts). */
+  videoCode?: string;
   /** The seller's own notes. Empty for a real listing without notes; undefined for sample listings. */
   description?: string;
   /** Unused: saved state comes from the signed-in user's saved list. */
@@ -182,6 +188,14 @@ export function GadgetListingCard({
               <span className="mt-2 label">
                 Photo Unavailable
               </span>
+            </div>
+          )}
+
+          {/* Video inspected (Bottom-Left) */}
+          {listing.videoUrl && (
+            <div className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1 bg-ink/85 text-white px-2 py-0.5 font-mono text-caption uppercase tracking-wider">
+              <Video className="h-3 w-3 text-accent-orange" />
+              <span>Video inspected</span>
             </div>
           )}
 

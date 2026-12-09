@@ -33,6 +33,7 @@ import { type GadgetListingData } from "@/components/GadgetListingCard";
 import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
 import { DeliveryOptionsSummary } from "@/components/delivery/DeliveryOptionsSummary";
 import { toGadgetListing } from "@/lib/listingView";
+import { formatVideoTime } from "@/lib/listingVideo";
 import { cn } from "@/lib/utils";
 import { ReportDialog } from "@/components/ReportDialog";
 import { SellerReviews } from "@/components/reviews/Reviews";
@@ -317,7 +318,7 @@ export default function GadgetDetailPage({
               <div className="lg:col-span-7 space-y-8">
                 {/* Media Container: Photos & Hardware Inspection Video */}
                 <div className="border border-ink-faint bg-surface p-5 space-y-4 rounded-card">
-                  {/* Media Mode Tabs: [Photos] vs [Inspection Video (30s)] */}
+                  {/* Media Mode Tabs: [Photos] vs [Inspection video] */}
                   <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
                     <div className="flex items-center gap-2">
                       <button
@@ -352,7 +353,9 @@ export default function GadgetDetailPage({
                         )}
                       >
                         <Video className="h-3.5 w-3.5 text-accent-orange" />
-                        <span>30s Inspection Sweep</span>
+                        <span>
+                          Video{gadget.videoDurationSec ? ` · ${formatVideoTime(gadget.videoDurationSec)}` : ""}
+                        </span>
                         <span className="h-1.5 w-1.5 rounded-full bg-trust" />
                       </button>
                       )}
@@ -361,7 +364,7 @@ export default function GadgetDetailPage({
                     <div className="text-meta font-mono uppercase tracking-wider text-ink/60 hidden sm:block">
                       {activeMediaTab === "photos"
                         ? `Angle 0${activeImageIndex + 1} of 0${totalImages}`
-                        : "Verified 30s Hardware Sweep"}
+                        : `Recorded on Scrowpoint${gadget.videoCode ? ` · code ${gadget.videoCode}` : ""}`}
                     </div>
                   </div>
 
@@ -476,7 +479,7 @@ export default function GadgetDetailPage({
                           >
                             <Play className="h-5 w-5 text-trust-strong mb-1 fill-trust-strong" />
                             <span className="font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-                              30s Video
+                              {gadget.videoDurationSec ? formatVideoTime(gadget.videoDurationSec) : "Video"}
                             </span>
                           </button>
                           </>
@@ -496,7 +499,7 @@ export default function GadgetDetailPage({
                           playsInline
                           loop
                           muted={isVideoMuted}
-                          poster={gadget.images[0]}
+                          poster={gadget.videoPosterUrl ?? gadget.images[0]}
                           onPlay={() => setIsVideoPlaying(true)}
                           onPause={() => setIsVideoPlaying(false)}
                           className="h-full w-full object-contain"
@@ -556,14 +559,22 @@ export default function GadgetDetailPage({
                           <span>What to look for in the video</span>
                         </div>
                         <p className="text-xs text-ink/65 leading-relaxed">
-                          The seller recorded this video; Scrowpoint doesn&apos;t review it. Check it shows:
+                          The seller recorded this on Scrowpoint for this listing:
+                          {gadget.videoCode ? (
+                            <>
+                              {" "}the bottom of the picture shows{" "}
+                              <span className="font-mono font-bold text-ink">CODE {gadget.videoCode}</span> and the
+                              date it was filmed.
+                            </>
+                          ) : null}{" "}
+                          Scrowpoint doesn&apos;t review the video itself. Check it shows:
                         </p>
                         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-secondary text-ink/80">
                           {[
-                            "The IMEI on screen (dial *#06#)",
+                            "The same phone as the photos, all around",
                             "The whole screen working to the touch",
-                            "Front and rear cameras focusing",
-                            "iCloud / Google account signed out",
+                            "Front and rear cameras working",
+                            "Model and storage in Settings → About",
                           ].map((item) => (
                             <li key={item} className="flex items-center gap-2">
                               <Check className="h-3.5 w-3.5 shrink-0 text-ink/50" />

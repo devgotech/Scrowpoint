@@ -43,8 +43,8 @@ func TestBothSidesAreToldWhenTheSellerMissesTheDeadline(t *testing.T) {
 	}
 	n.Wait()
 
-	if len(mailer.sent) != 0 {
-		t.Fatalf("emails = %v, want none (in-app only)", mailer.byRecipient())
+	if got := mailer.byRecipient(); len(got) != 2 || got["ada@example.com"][0] != "dispute_sent_to_mediator" || got["tunde@example.com"][0] != "dispute_sent_to_mediator" {
+		t.Fatalf("emails = %v, want dispute_sent_to_mediator to each side", got)
 	}
 	if len(inApp.notices) != 2 {
 		t.Fatalf("in-app notices = %+v, want one each", inApp.notices)

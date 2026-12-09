@@ -20,6 +20,10 @@ export interface EvidenceAsset {
   type: "diagnostic" | "photo" | "waybill" | "video";
   url: string;
   notes: string;
+  /** A video's poster image. */
+  poster?: string;
+  /** The file as uploaded, when url is a smaller copy. */
+  originalUrl?: string;
 }
 
 export const SAMPLE_EVIDENCE: EvidenceAsset[] = [
@@ -98,6 +102,7 @@ export function EvidenceViewer({
           <video
             key={activeAsset.id}
             src={activeAsset.url}
+            poster={activeAsset.poster}
             controls
             playsInline
             preload="metadata"
@@ -120,6 +125,16 @@ export function EvidenceViewer({
               <span className="text-meta text-white/75">
                 {activeAsset.notes}
               </span>
+              {activeAsset.originalUrl && (
+                <a
+                  href={activeAsset.originalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block text-meta text-trust underline mt-0.5"
+                >
+                  Open the original file
+                </a>
+              )}
             </div>
             <span className="font-mono text-caption uppercase font-bold px-2 py-0.5 bg-white/15 text-trust">
               {activeAsset.source} evidence
@@ -144,8 +159,11 @@ export function EvidenceViewer({
               )}
             >
               {item.type === "video" ? (
-                <div className="h-full w-full flex items-center justify-center bg-ink text-white">
-                  <Film className="h-5 w-5" />
+                <div className="h-full w-full flex items-center justify-center bg-ink text-white relative">
+                  {item.poster && (
+                    <img src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />
+                  )}
+                  <Film className="h-5 w-5 relative" />
                 </div>
               ) : (
                 <img src={item.url} alt={item.title} className="h-full w-full object-cover" />

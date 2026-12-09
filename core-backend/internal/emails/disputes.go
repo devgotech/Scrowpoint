@@ -200,6 +200,75 @@ func (e DisputeAppealDecided) Build(links Links) (string, Content) {
 	return "Appeal decision for order " + e.Order.ref(), c
 }
 
+// DisputeSentToMediator tells one side that a mediator will decide: the
+// seller contested the claim, or (Missed) didn't respond within 24 hours.
+type DisputeSentToMediator struct {
+	disputes
+	UserName string
+	Role     Role
+	Order    Order
+	Missed   bool
+}
+
+func (DisputeSentToMediator) Name() string { return "dispute_sent_to_mediator" }
+
+func (e DisputeSentToMediator) Build(links Links) (string, Content) {
+	var lead string
+	switch {
+	case e.Missed && e.Role == Seller:
+		lead = "You didn't respond to the buyer's claim within 24 hours, so a Scrowpoint mediator will decide with the evidence they have."
+	case e.Missed:
+		lead = "The seller didn't respond within 24 hours, so a Scrowpoint mediator will decide with the evidence they have."
+	case e.Role == Seller:
+		lead = "You contested the buyer's claim, so a Scrowpoint mediator will review the evidence from both sides and decide."
+	default:
+		lead = "The seller disagreed with your claim, so a Scrowpoint mediator will review the evidence from both sides and decide."
+	}
+	return "A mediator will decide the dispute on order " + e.Order.ref(), Content{
+		Preheader:  "A Scrowpoint mediator will review the evidence and decide.",
+		Heading:    "A mediator will decide",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{lead, "They may ask you for more in the escrow room. Either of you can still settle with an offer before they decide."},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+		Note:       "The money stays held in escrow until the mediator decides.",
+	}
+}
+
+// DisputeReturnShipped tells the seller the buyer has sent the item back.
+type DisputeReturnShipped struct {
+	disputes
+	UserName string
+	Order    Order
+	Carrier  string
+	Tracking string
+}
+
+func (DisputeReturnShipped) Name() string { return "dispute_return_shipped" }
+
+func (e DisputeReturnShipped) Build(links Links) (string, Content) {
+	rows := e.Order.details()
+	if e.Carrier != "" {
+		rows = append(rows, Detail{Label: "Courier", Value: e.Carrier})
+	}
+	if e.Tracking != "" {
+		rows = append(rows, Detail{Label: "Return tracking", Value: e.Tracking})
+	}
+	return "The buyer has sent the item back on order " + e.Order.ref(), Content{
+		Preheader:  "When it arrives, check it and confirm in the escrow room.",
+		Heading:    "The item is on its way back",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"The buyer has sent " + e.Order.itemOr("the item") + " back to you."},
+		Details:    rows,
+		Steps: []string{
+			"When it arrives, check the IMEI or serial matches your listing and it's in the condition you sent it.",
+			"Record what you found in the escrow room. If it's as you sent it, the buyer is refunded.",
+		},
+		Action: e.Order.room(links),
+		Note:   "If it isn't what you sent, say so and add photos in the escrow room; a mediator will look at it.",
+	}
+}
+
 // DisputeReturn tells the buyer how and when to send the item back.
 type DisputeReturn struct {
 	disputes

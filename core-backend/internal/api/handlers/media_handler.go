@@ -40,6 +40,9 @@ const (
 	// purposeProfilePhoto is a user's avatar photo: public, like listing
 	// photos, and checked the same way.
 	purposeProfilePhoto = "profile_photo"
+	// purposeListingVideo is a listing's inspection video, recorded on the
+	// sell page: public, and read back to check it carries no location.
+	purposeListingVideo = "listing_video"
 
 	// Listing photos are resized in the browser to at most 1600 px; these
 	// bounds leave room for that and reject icons and oversized originals.
@@ -60,6 +63,8 @@ type MediaHandler struct {
 	endpoint      string
 	videoLimitMB  int64
 	photoLimitMB  int64
+	// listingVideoLimitMB caps an inspection video (MAX_LISTING_VIDEO_MB).
+	listingVideoLimitMB int64
 }
 
 type mediaUploadRequest struct {
@@ -78,17 +83,21 @@ type mediaTarget struct {
 	// checkPhoto reads the uploaded photo back and refuses it unless it is a
 	// clean JPEG (no camera metadata such as GPS location).
 	checkPhoto bool
+	// checkVideo reads an inspection video back and refuses it unless it is
+	// an MP4 or WebM with no location.
+	checkVideo bool
 }
 
 func NewMediaHandler() *MediaHandler {
 	return &MediaHandler{
-		privateBucket: os.Getenv("S3_PRIVATE_BUCKET_NAME"),
-		publicBucket:  os.Getenv("S3_PUBLIC_BUCKET_NAME"),
-		publicBaseURL: strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
-		region:        envOrDefault("S3_REGION", "eu-west-1"),
-		endpoint:      os.Getenv("S3_ENDPOINT_URL"),
-		videoLimitMB:  positiveEnvInt64("MAX_VIDEO_UPLOAD_MB", defaultVideoUploadLimitMB),
-		photoLimitMB:  positiveEnvInt64("MAX_PHOTO_UPLOAD_MB", defaultPhotoUploadLimitMB),
+		privateBucket:       os.Getenv("S3_PRIVATE_BUCKET_NAME"),
+		publicBucket:        os.Getenv("S3_PUBLIC_BUCKET_NAME"),
+		publicBaseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
+		region:              envOrDefault("S3_REGION", "eu-west-1"),
+		endpoint:            os.Getenv("S3_ENDPOINT_URL"),
+		videoLimitMB:        positiveEnvInt64("MAX_VIDEO_UPLOAD_MB", defaultVideoUploadLimitMB),
+		photoLimitMB:        positiveEnvInt64("MAX_PHOTO_UPLOAD_MB", defaultPhotoUploadLimitMB),
+		listingVideoLimitMB: positiveEnvInt64("MAX_LISTING_VIDEO_MB", defaultListingVideoLimitMB),
 	}
 }
 
@@ -234,8 +243,14 @@ func (h *MediaHandler) CompleteUpload(w http.ResponseWriter, r *http.Request, us
 	// Photos are read back and checked before anyone can see them: the
 	// browser is meant to have resized them and removed their metadata, but
 	// someone could skip the website and upload an original.
-	if target.checkPhoto {
-		if message := h.checkPublicPhoto(r, bucket, request.Key, maxBytes); message != "" {
+	if target.checkPhoto || target.checkVideo {
+		message := ""
+		if target.checkPhoto {
+			message = h.checkPublicPhoto(r, bucket, request.Key, maxBytes)
+		} else {
+			message = h.checkListingVideo(r, bucket, request.Key, strings.ToLower(request.FileType))
+		}
+		if message != "" {
 			if _, deleteErr := h.client.DeleteObject(r.Context(), &s3.DeleteObjectInput{
 				Bucket: aws.String(bucket),
 				Key:    aws.String(request.Key),
@@ -343,7 +358,7 @@ func jpegHasMetadata(data []byte) bool {
 }
 
 func (h *MediaHandler) PrivateEvidenceDownloadURL(r *http.Request, key string) (string, error) {
-	if err := validatePrivateEvidenceKey(key); err != nil && !services.IsProofKey(key) {
+	if err := validatePrivateEvidenceKey(key); err != nil && !services.IsProofKey(key) && !services.IsProcessedEvidenceKey(key) {
 		return "", err
 	}
 	if h.privateBucket == "" {
@@ -427,6 +442,19 @@ func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, e
 			maxBytes:   h.photoLimitMB * 1024 * 1024,
 			public:     true,
 			checkPhoto: true,
+		}, nil
+	case purposeListingVideo:
+		switch strings.ToLower(contentType) {
+		case "video/mp4", "video/webm":
+		default:
+			return mediaTarget{}, errors.New("Listing videos must be MP4 or WebM recordings")
+		}
+		return mediaTarget{
+			folder:     services.ListingVideoFolder,
+			bucket:     h.publicBucket,
+			maxBytes:   h.listingVideoLimitMB * 1024 * 1024,
+			public:     true,
+			checkVideo: true,
 		}, nil
 	case purposeProfilePhoto:
 		if !strings.EqualFold(contentType, "image/jpeg") {

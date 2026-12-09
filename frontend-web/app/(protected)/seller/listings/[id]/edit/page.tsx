@@ -17,6 +17,8 @@ import {
   type ListingDraftInput,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import ListingVideoField from "@/components/listing/ListingVideoField";
+import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 
 /**
  * Screen: Edit a listing (seller)
@@ -153,7 +155,7 @@ export default function EditListingPage() {
             </h1>
             <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
               Changes apply to new orders. The phone itself, its IMEI and photos stay as published; to change those,
-              delete this listing and post it again.
+              delete this listing and post it again. You can add or replace the inspection video at any time.
             </p>
           </div>
 
@@ -173,6 +175,7 @@ export default function EditListingPage() {
                 : "A buyer has an open order on this listing, so it can't be changed until that order is cancelled or completed."}
             </div>
           ) : (
+            <>
             <form onSubmit={save} className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
               <section className="space-y-5">
                 <span className="label block">[01] Price and condition</span>
@@ -310,6 +313,22 @@ export default function EditListingPage() {
                 </Link>
               </div>
             </form>
+
+            {/* The video saves on its own, without "Save changes". */}
+            <ListingVideoField
+              video={listingVideo(listing)}
+              code={videoCodeFor(listing.id)}
+              attach={(url, seconds) => listingsApi.setVideo(listing.id, url, seconds)}
+              remove={() => listingsApi.removeVideo(listing.id)}
+              onChange={(video) =>
+                setListing((current) =>
+                  current
+                    ? { ...current, media: [...(current.media ?? []).filter((m) => m.mediaType !== "video"), ...(video ? [video] : [])] }
+                    : current
+                )
+              }
+            />
+            </>
           )}
         </div>
       </main>

@@ -732,6 +732,11 @@ func (h *AuthHandler) deliverEmailCtx(ctx context.Context, msg services.EmailMes
 		h.emailLog.Record(msg, services.EmailResultFailed, err)
 		return false, err
 	}
+	if blocked, why := h.emailLog.Blocked(msg); blocked {
+		err := errors.New(why)
+		h.emailLog.Record(msg, services.EmailResultSuppressed, err)
+		return false, fmt.Errorf("we can't email this address: %s", why)
+	}
 	if err := h.emailSender.SendMessage(ctx, msg); err != nil {
 		h.emailLog.Record(msg, services.EmailResultFailed, err)
 		return false, fmt.Errorf("email delivery failed: %w", err)

@@ -327,6 +327,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         body: [
           "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see only the buyer's first name. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email, phone number or bank details.",
           "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
+          "A listing's inspection video is public, with its sound. It's recorded in your browser, which doesn't add your location; don't show your face, your address or the IMEI, or say personal details, while recording.",
         ],
       },
       {

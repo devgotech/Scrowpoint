@@ -33,6 +33,8 @@ type PersistentServices struct {
 	EmailLog *EmailLog
 	// Rewards is optional too: the fee credit ledger.
 	Rewards *RewardService
+	// MediaJobs is optional too: videos waiting for the media service.
+	MediaJobs *MediaJobQueue
 }
 
 type authState struct {
@@ -241,6 +243,11 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 
 	if s.EmailLog != nil {
 		if err := collect("email_log", s.EmailLog.exportState()); err != nil {
+			return nil, err
+		}
+	}
+	if s.MediaJobs != nil {
+		if err := collect("media_jobs", s.MediaJobs.exportState()); err != nil {
 			return nil, err
 		}
 	}
@@ -492,6 +499,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 			return err
 		}
 		s.EmailLog.restoreState(emailLog)
+	}
+	if s.MediaJobs != nil {
+		var mediaJobs mediaJobState
+		if err := restore("media_jobs", &mediaJobs); err != nil {
+			return err
+		}
+		s.MediaJobs.restoreState(mediaJobs)
 	}
 	if s.Rewards != nil {
 		var rewards rewardState

@@ -1,0 +1,58 @@
+package notify
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"core-backend/internal/db"
+	"core-backend/internal/services"
+)
+
+func TestDisputeStepEmails(t *testing.T) {
+	at := time.Now().Add(72 * time.Hour)
+	order := testOrder(db.EscrowStateDisputed)
+	cases := []struct {
+		ev   services.Event
+		want map[string][]string
+	}{
+		{services.Event{Kind: services.EventDisputeContested, Order: order, UserID: buyerID},
+			map[string][]string{"ada@example.com": {"dispute_sent_to_mediator"}}},
+		{services.Event{Kind: services.EventDisputeContested, Order: order, UserID: sellerID},
+			map[string][]string{"tunde@example.com": {"dispute_sent_to_mediator"}}},
+		{services.Event{Kind: services.EventDisputeResponseMissed, Order: order, UserID: sellerID},
+			map[string][]string{"tunde@example.com": {"dispute_sent_to_mediator"}}},
+		{services.Event{Kind: services.EventDisputeReturnAccepted, Order: order, UserID: buyerID, ExpiresAt: &at},
+			map[string][]string{"ada@example.com": {"dispute_return"}}},
+		{services.Event{Kind: services.EventDisputeReturnShipped, Order: order, UserID: sellerID, Item: "GIG", Text: "RET-1"},
+			map[string][]string{"tunde@example.com": {"dispute_return_shipped"}}},
+		// Wrong recipient: nothing is sent.
+		{services.Event{Kind: services.EventDisputeReturnAccepted, Order: order, UserID: sellerID, ExpiresAt: &at}, map[string][]string{}},
+		{services.Event{Kind: services.EventDisputeReturnShipped, Order: order, UserID: buyerID, Text: "RET-1"}, map[string][]string{}},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.ev.Kind), func(t *testing.T) {
+			mailer := &fakeMailer{}
+			n := New(mailer, nil, lookup, "https://www.scrowpoint.test")
+			n.Handle(tc.ev)
+			n.Wait()
+			got := mailer.byRecipient()
+			if len(got) == 0 && len(tc.want) == 0 {
+				return
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("emails = %v, want %v", got, tc.want)
+			}
+		})
+	}
+
+	notices := inAppNotices(services.Event{Kind: services.EventDisputeReturnShipped, Order: order, UserID: sellerID, Text: "RET-1"})
+	if len(notices) != 1 || !strings.Contains(notices[0].message, "RET-1") {
+		t.Errorf("return shipped notice = %+v", notices)
+	}
+	notices = inAppNotices(services.Event{Kind: services.EventDisputeContested, Order: order, UserID: buyerID})
+	if len(notices) != 1 || !strings.Contains(notices[0].message, "seller disagreed") {
+		t.Errorf("contested notice = %+v", notices)
+	}
+}

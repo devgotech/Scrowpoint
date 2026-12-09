@@ -1,6 +1,7 @@
 import { listingDeliveryMethods, type BackendListingDTO } from "@/lib/api";
 import type { GadgetListingData } from "@/components/GadgetListingCard";
 import { mediaImageUrl } from "@/lib/mediaUrl";
+import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 
 const CARD_CATEGORIES = ["smartphone", "laptop", "tablet", "wearable", "gaming"] as const;
 
@@ -33,6 +34,7 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
   const condition =
     listing.condition === "good" || listing.condition === "fair" || listing.condition === "salvage" ? listing.condition : "mint";
   const location = [listing.locationCity, listing.locationState].filter(Boolean).join(", ");
+  const video = listingVideo(listing);
 
   return {
     id: listing.id,
@@ -55,6 +57,11 @@ export function toGadgetListing(listing: BackendListingDTO, options?: { imageWid
     sellerName: listing.seller?.displayName,
     sellerVerified: Boolean(listing.seller?.verified),
     description: listing.description?.trim() ?? "",
+    // The smaller 720p copy once the media service has made it.
+    videoUrl: video?.playbackUrl || video?.mediaUrl,
+    videoPosterUrl: video?.posterUrl,
+    videoDurationSec: video?.durationSec,
+    videoCode: video ? videoCodeFor(listing.id) : undefined,
     delivery: {
       methods: listingDeliveryMethods(listing),
       feeMode: listing.deliveryFeeMode,

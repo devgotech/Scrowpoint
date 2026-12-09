@@ -373,15 +373,20 @@ components:
         mediaUrl:
           type: string
           format: uri
-          description: fileUrl from POST /api/media/complete (purpose listing_photo)
+          description: fileUrl from POST /api/media/complete (purpose listing_photo, or listing_video for a video)
         mediaType:
           type: string
           enum:
           - photo
+          - video
           example: photo
         sortOrder:
           type: integer
           example: 1
+        durationSec:
+          type: integer
+          description: A video's length in seconds, 30 to 90. Required for videos.
+          example: 45
     CreateOrderRequest:
       type: object
       properties:
@@ -1154,7 +1159,7 @@ paths:
     post:
       tags:
       - Listings
-      summary: Attach an uploaded photo to the draft
+      summary: Attach an uploaded photo or inspection video to the draft
       operationId: attachDraftMedia
       security:
       - BearerAuth: []
@@ -1168,9 +1173,11 @@ paths:
         '201':
           description: Photo attached
         '400':
-          description: Not an uploaded listing photo, a duplicate, or over the limit
-      description: mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo of this seller. At
-        most 10 photos per listing.
+          description: Not an uploaded listing photo or video, a duplicate, over the limit, or a video outside 30-90 seconds
+      description: mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo or listing video of
+        this seller. At most 10 photos per listing. With mediaType video (and durationSec), it sets the draft's one
+        optional inspection video, replacing any earlier one; the video doesn't count as a photo, and publishing still
+        needs at least one photo.
   /api/listings/draft/media/reorder:
     put:
       tags:
@@ -1290,6 +1297,64 @@ paths:
       responses:
         '200':
           description: Published
+  /api/listings/{listingId}/video:
+    post:
+      tags:
+      - Listings
+      summary: Add or replace the inspection video on a published listing
+      operationId: setListingVideo
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftMediaRequest'
+      responses:
+        '201':
+          description: The video (a listing media item with mediaType video)
+        '400':
+          description: Not a listing video uploaded by this seller, or not 30-90 seconds long
+        '403':
+          description: Not the seller's listing
+        '404':
+          description: Listing not found
+        '409':
+          description: A buyer has an open order on the listing, or it is sold
+      description: The seller's own live or unpublished listing. Its photos stay as published; the video can change.
+    delete:
+      tags:
+      - Listings
+      summary: Remove the inspection video from a published listing
+      operationId: removeListingVideo
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Removed
+        '400':
+          description: The listing has no video
+        '404':
+          description: Listing not found
+        '409':
+          description: A buyer has an open order on the listing, or it is sold
   /api/listings/{listingId}/unpublish:
     post:
       tags:
@@ -3393,6 +3458,7 @@ paths:
                   - shipping_proof
                   - identity_document
                   - profile_photo
+                  - listing_video
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -3405,6 +3471,8 @@ paths:
         identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose
         shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/.
         Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/.
+        Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to
+        the public bucket, under listing_videos/{userId}/.
   /api/media/complete:
     post:
       tags:
@@ -3434,6 +3502,7 @@ paths:
                   - shipping_proof
                   - identity_document
                   - profile_photo
+                  - listing_video
               required:
               - key
               - fileType
@@ -3441,8 +3510,9 @@ paths:
         '200':
           description: OK
       description: 'Checks the stored object''s size and type. Listing photos are also read back: they must be JPEGs of 200-4096
-        px per side with no EXIF or XMP metadata, or they are deleted and 422 is returned. Photos return fileUrl (under CDN_BASE_URL),
-        to pass to POST /api/listings/draft/media.'
+        px per side with no EXIF or XMP metadata, or they are deleted and 422 is returned. Listing videos are read back too:
+        they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted with 422. Photos and listing
+        videos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media or POST /api/listings/{listingId}/video.'
   /api/listings/verify-imei:
     post:
       tags:
@@ -4904,9 +4974,11 @@ paths:
       - Admin
       summary: Email sends per category, template and result
       operationId: emailStats
-      description: Counts of emails the app sent (`sent`), previewed in development (`preview`) or failed to send (`failed`),
-        by category (security, orders, payments, verification, disputes, support, onboarding, internal), template and day,
-        plus the latest 50 sends with masked recipients.
+      description: Counts of emails the app sent (`sent`), previewed in development (`preview`), failed to send (`failed`)
+        or didn't send because the address is blocked (`suppressed`), and what Resend reported afterwards (`delivered`,
+        `bounced`, `complained`), by category (security, orders, payments, verification, disputes, support, onboarding,
+        internal), template and day. Also the latest 50 sends and problems with masked recipients, and `suppressed`, the
+        addresses we stopped emailing (a hard bounce stops every email; a spam complaint all but security emails).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -4927,6 +4999,209 @@ paths:
           description: days out of range
         '403':
           description: Not an admin
+  /api/admin/email-suppressions/remove:
+    post:
+      tags:
+      - Admin
+      summary: Let a blocked address get emails again
+      operationId: unblockEmail
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Unblocked
+        '404':
+          description: That address isn't blocked
+  /api/admin/audit:
+    get:
+      tags:
+      - Admin
+      summary: Staff audit log
+      operationId: listAuditLog
+      description: 'What staff did with money and access, newest first: rulings and their approval, appeal decisions,
+        payout and refund retries, credits, identity, bank-account, business and recovery reviews, suspensions, staff
+        invitations, deactivations and ruling limits, report outcomes and email unblocks. Each entry has the person
+        (actorId, actorName, actorRole), the action, the record (targetType, targetId), the fields they sent (details,
+        without secrets) and their IP address. Entries are never changed or deleted. Admins only.'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: actor
+        in: query
+        schema:
+          type: string
+          format: uuid
+      - name: action
+        in: query
+        description: An action (dispute.ruled) or its group (dispute)
+        schema:
+          type: string
+      - name: target
+        in: query
+        description: A record's id, or an email for invitations
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        description: Inclusive
+        schema:
+          type: string
+          format: date
+      - name: before
+        in: query
+        description: nextBefore from the previous page
+        schema:
+          type: string
+          format: date-time
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      responses:
+        '200':
+          description: '{"entries": [...], "nextBefore": "..."} (nextBefore only when there may be more)'
+        '400':
+          description: A filter is malformed
+  /api/internal/media-jobs/claim:
+    post:
+      tags:
+      - Media
+      summary: Next video for the media service (internal)
+      operationId: claimMediaJob
+      description: Used only by the media service, with `Authorization Bearer MEDIA_SERVICE_TOKEN`. Hands out the
+        oldest video waiting (a listing video or dispute video), with where to read it (`bucket` public or private,
+        `sourceKey`) and where to write the poster (`posterKey`) and the smaller 720p MP4 (`playbackKey`). A job not
+        finished within 15 minutes is handed out again. Once processed, listing media carries `posterUrl` and
+        `playbackUrl` (and the measured `durationSec`), and staff dispute evidence carries 5-minute `posterUrl` and
+        `playbackUrl` links.
+      security: []
+      responses:
+        '200':
+          description: A job
+        '204':
+          description: Nothing to do
+        '401':
+          description: Missing or wrong token
+        '503':
+          description: MEDIA_SERVICE_TOKEN isn't set
+  /api/internal/media-jobs/{id}/complete:
+    post:
+      tags:
+      - Media
+      summary: Report a processed video (internal)
+      operationId: completeMediaJob
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - posterKey
+              - playbackKey
+              properties:
+                posterKey:
+                  type: string
+                playbackKey:
+                  type: string
+                durationSec:
+                  type: number
+                width:
+                  type: integer
+                height:
+                  type: integer
+                sizeBytes:
+                  type: integer
+      responses:
+        '200':
+          description: Recorded (ignored if the video was replaced meanwhile)
+        '400':
+          description: The keys aren't the job's
+        '404':
+          description: No such job
+        '409':
+          description: The job isn't being processed
+  /api/internal/media-jobs/{id}/fail:
+    post:
+      tags:
+      - Media
+      summary: Report a video that couldn't be processed (internal)
+      operationId: failMediaJob
+      description: Retried up to 3 times unless `permanent` (the file isn't a video). The original keeps playing.
+      security: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                error:
+                  type: string
+                permanent:
+                  type: boolean
+      responses:
+        '200':
+          description: Recorded
+        '404':
+          description: No such job
+        '409':
+          description: The job isn't being processed
+  /api/email/webhooks/resend:
+    post:
+      tags:
+      - Admin
+      summary: Resend delivery reports (webhook)
+      operationId: resendWebhook
+      description: Resend calls this for delivered, bounced and complained emails, signed with RESEND_WEBHOOK_SECRET
+        (Svix headers svix-id, svix-timestamp, svix-signature; at most 5 minutes old). Reports are matched to the
+        email by its category and template tags. A hard bounce or a spam complaint blocks the address. Other events are
+        accepted and ignored; a retried report is counted once.
+      security: []
+      responses:
+        '200':
+          description: Recorded, ignored or a duplicate
+        '401':
+          description: Missing, invalid or stale signature
+        '503':
+          description: RESEND_WEBHOOK_SECRET isn't set
   /api/admin/support/tickets:
     get:
       tags:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"sort"
 	"strings"
 	"sync"
@@ -137,10 +138,23 @@ const MaxListingPhotos = 10
 // bucket: listing_photos/<seller id>/<random id>.jpg.
 const ListingPhotoFolder = "listing_photos"
 
+// ListingVideoFolder is the storage folder for inspection videos in the
+// public bucket: listing_videos/<seller id>/<random id>.mp4 or .webm.
+const ListingVideoFolder = "listing_videos"
+
+// An inspection video is recorded on the sell page and lasts 30 to 90
+// seconds. A listing has at most one; it is optional.
+const (
+	MinListingVideoSeconds = 30
+	MaxListingVideoSeconds = 90
+)
+
 type MediaUploadInput struct {
 	MediaURL  string `json:"mediaUrl"`
 	MediaType string `json:"mediaType"`
 	SortOrder int    `json:"sortOrder"`
+	// DurationSec is a video's length in seconds.
+	DurationSec int `json:"durationSec,omitempty"`
 }
 
 type MediaReorderInput struct {
@@ -154,6 +168,9 @@ type ListingService struct {
 	MediaByListing map[uuid.UUID][]*db.ListingMedia
 	SavedListings  map[uuid.UUID]map[uuid.UUID]time.Time
 	AuthService    *AuthService
+	// MediaJobs, when set, gets a job for each new video (poster, smaller
+	// copy, measured length).
+	MediaJobs *MediaJobQueue
 	// MediaBaseURL is the public address of the media bucket (CDN_BASE_URL).
 	// Listing photos must be served from it, from the seller's own folder.
 	MediaBaseURL string
@@ -342,6 +359,11 @@ func (s *ListingService) AddDraftMedia(ctx context.Context, sellerID uuid.UUID, 
 	if s.MediaBaseURL == "" {
 		return nil, errors.New("photo storage is not configured")
 	}
+	if in.MediaType == "video" {
+		s.Mu.Lock()
+		defer s.Mu.Unlock()
+		return s.setVideoLocked(draft.ID, sellerID, in)
+	}
 	// Only photos this seller uploaded through /api/media (checked there for
 	// type, size and location data) can be attached.
 	prefix := s.listingPhotoPrefix(sellerID)
@@ -367,7 +389,7 @@ func (s *ListingService) AddDraftMedia(ctx context.Context, sellerID uuid.UUID, 
 	currentMedia := s.MediaByListing[draft.ID]
 	active := 0
 	for _, m := range currentMedia {
-		if m.DeletedAt == nil {
+		if m.DeletedAt == nil && m.MediaType != "video" {
 			if m.MediaURL == in.MediaURL {
 				return nil, errors.New("this photo is already on the listing")
 			}
@@ -442,10 +464,18 @@ func (s *ListingService) ReorderDraftMedia(ctx context.Context, sellerID uuid.UU
 	}
 
 	var reordered []*db.ListingMedia
+	placed := make(map[uuid.UUID]bool)
 	for idx, id := range in.MediaOrder {
-		if m, exists := mediaMap[id]; exists {
+		if m, exists := mediaMap[id]; exists && m.MediaType != "video" && !placed[id] {
 			m.SortOrder = idx + 1
 			m.UpdatedAt = time.Now()
+			reordered = append(reordered, m)
+			placed[id] = true
+		}
+	}
+	// The video, and anything the new order left out, stay on the draft.
+	for _, m := range list {
+		if !placed[m.ID] {
 			reordered = append(reordered, m)
 		}
 	}
@@ -464,7 +494,13 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	defer s.Mu.Unlock()
 
 	media := s.getMediaListLocked(draft.ID)
-	if len(media) < 1 {
+	photos := 0
+	for _, m := range media {
+		if m.MediaType != "video" {
+			photos++
+		}
+	}
+	if photos < 1 {
 		return nil, errors.New("a live gadget listing requires at least 1 verified photo")
 	}
 
@@ -636,6 +672,151 @@ func (s *ListingService) sellerListingLocked(sellerID, listingID uuid.UUID) (*db
 		return nil, errors.New("forbidden: you do not own this listing")
 	}
 	return listing, nil
+}
+
+// checkListingVideo accepts only a video this seller uploaded through
+// /api/media (checked there for type, size and location data) and a length
+// from 30 to 90 seconds.
+func (s *ListingService) checkListingVideo(sellerID uuid.UUID, in MediaUploadInput) error {
+	if s.MediaBaseURL == "" {
+		return errors.New("video storage is not configured")
+	}
+	prefix := fmt.Sprintf("%s/%s/%s/", s.MediaBaseURL, ListingVideoFolder, sellerID)
+	name := strings.TrimPrefix(in.MediaURL, prefix)
+	ext := strings.ToLower(path.Ext(name))
+	if !strings.HasPrefix(in.MediaURL, prefix) || strings.ContainsAny(name, "/\\?#") || (ext != ".mp4" && ext != ".webm") {
+		return errors.New("record the video with the listing video recorder")
+	}
+	if _, err := uuid.Parse(strings.TrimSuffix(name, ext)); err != nil {
+		return errors.New("record the video with the listing video recorder")
+	}
+	// A second of slack either way: recorders stop a few frames late.
+	if in.DurationSec < MinListingVideoSeconds-1 || in.DurationSec > MaxListingVideoSeconds+1 {
+		return fmt.Errorf("the video must be %d to %d seconds long", MinListingVideoSeconds, MaxListingVideoSeconds)
+	}
+	return nil
+}
+
+// videoSortOrder keeps the video after every photo in a listing's media.
+const videoSortOrder = 1000
+
+// setVideoLocked puts the video on a listing, replacing the one it had.
+// The caller holds s.Mu.
+func (s *ListingService) setVideoLocked(listingID, sellerID uuid.UUID, in MediaUploadInput) (*db.ListingMedia, error) {
+	if err := s.checkListingVideo(sellerID, in); err != nil {
+		return nil, err
+	}
+	duration := in.DurationSec
+	if duration > MaxListingVideoSeconds {
+		duration = MaxListingVideoSeconds
+	}
+	now := time.Now()
+	video := &db.ListingMedia{
+		ID:          uuid.New(),
+		ListingID:   listingID,
+		MediaURL:    in.MediaURL,
+		MediaType:   "video",
+		SortOrder:   videoSortOrder,
+		DurationSec: duration,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	kept := []*db.ListingMedia{}
+	for _, m := range s.MediaByListing[listingID] {
+		if m.MediaType != "video" {
+			kept = append(kept, m)
+		}
+	}
+	s.MediaByListing[listingID] = append(kept, video)
+	if key := strings.TrimPrefix(in.MediaURL, s.MediaBaseURL+"/"); key != in.MediaURL {
+		s.MediaJobs.Enqueue(MediaJobListingVideo, "public", key, listingID, video.ID)
+	}
+	return video, nil
+}
+
+// ApplyVideoResult puts the media service's poster, smaller copy and
+// measured length on a listing's video, if it is still the same video.
+func (s *ListingService) ApplyVideoResult(job MediaJob, result MediaJobResult) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	source := s.MediaBaseURL + "/" + job.SourceKey
+	for _, m := range s.MediaByListing[job.OwnerID] {
+		if m.ID != job.ItemID {
+			continue
+		}
+		if m.MediaURL != source {
+			return errors.New("the video was replaced")
+		}
+		m.PosterURL = s.MediaBaseURL + "/" + result.PosterKey
+		m.PlaybackURL = s.MediaBaseURL + "/" + result.PlaybackKey
+		if seconds := int(result.DurationSec + 0.5); seconds > 0 {
+			m.DurationSec = seconds
+		}
+		m.UpdatedAt = time.Now()
+		return nil
+	}
+	return errors.New("the video was removed")
+}
+
+// editableListingLocked is one of the seller's published listings that can
+// still change: not in an open order, not sold, not taken down.
+func (s *ListingService) editableListingLocked(sellerID, listingID uuid.UUID) (*db.Listing, error) {
+	listing, err := s.sellerListingLocked(sellerID, listingID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case listing.Status == db.ListingLocked:
+		return nil, ErrListingInEscrow
+	case listing.Status == db.ListingSold:
+		return nil, ErrListingSold
+	case listing.TakenDownAt != nil:
+		return nil, errors.New("this listing was taken down and can't be changed")
+	}
+	return listing, nil
+}
+
+// SetListingVideo adds an inspection video to a published listing, or
+// replaces its video. Photos stay as published; the video can change because
+// it shows the same phone as it is now.
+func (s *ListingService) SetListingVideo(_ context.Context, sellerID, listingID uuid.UUID, in MediaUploadInput) (*db.ListingMedia, error) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	listing, err := s.editableListingLocked(sellerID, listingID)
+	if err != nil {
+		return nil, err
+	}
+	video, err := s.setVideoLocked(listing.ID, sellerID, in)
+	if err != nil {
+		return nil, err
+	}
+	listing.UpdatedAt = time.Now()
+	return video, nil
+}
+
+// RemoveListingVideo takes the video off a published listing.
+func (s *ListingService) RemoveListingVideo(_ context.Context, sellerID, listingID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	listing, err := s.editableListingLocked(sellerID, listingID)
+	if err != nil {
+		return err
+	}
+	kept := []*db.ListingMedia{}
+	found := false
+	for _, m := range s.MediaByListing[listing.ID] {
+		if m.MediaType == "video" {
+			found = true
+			continue
+		}
+		kept = append(kept, m)
+	}
+	if !found {
+		return errors.New("this listing has no video")
+	}
+	s.MediaByListing[listing.ID] = kept
+	listing.UpdatedAt = time.Now()
+	return nil
 }
 
 // ErrListingInEscrow is returned for a change to a listing a buyer has an

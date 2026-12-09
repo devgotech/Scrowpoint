@@ -59,7 +59,9 @@ type DisputeService struct {
 	EvidenceByDsp map[uuid.UUID][]db.DisputeEvidence
 	AppealsByDsp  map[uuid.UUID]*db.Appeal
 	Timelines     map[uuid.UUID][]DisputeTimelineItem
-	orderService  *OrderService
+	// MediaJobs, when set, gets a job for each video submitted as evidence.
+	MediaJobs    *MediaJobQueue
+	orderService *OrderService
 	escrowService *EscrowService
 	authService   *AuthService
 }
@@ -248,9 +250,36 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 	}
 
 	s.EvidenceByDsp[dispute.ID] = append(s.EvidenceByDsp[dispute.ID], evidence)
+	if evidence.EvidenceType == db.EvidenceTypeVideo && strings.HasPrefix(evidence.MediaURL, "dispute_evidence/") {
+		s.MediaJobs.Enqueue(MediaJobDisputeVideo, "private", evidence.MediaURL, dispute.ID, evidence.ID)
+	}
 	s.appendTimelineLocked(dispute.ID, party, "EVIDENCE_SUBMITTED", fmt.Sprintf("Uploaded %s evidence: %s", in.EvidenceType, in.Description))
 
 	return &evidence, nil
+}
+
+// ApplyVideoResult records the media service's poster, smaller copy and
+// measured length on a video in a dispute's evidence.
+func (s *DisputeService) ApplyVideoResult(job MediaJob, result MediaJobResult) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	evidence := s.EvidenceByDsp[job.OwnerID]
+	for i := range evidence {
+		if evidence[i].ID != job.ItemID {
+			continue
+		}
+		if evidence[i].MediaURL != job.SourceKey {
+			return errors.New("the evidence changed")
+		}
+		evidence[i].PosterKey = result.PosterKey
+		evidence[i].PlaybackKey = result.PlaybackKey
+		if seconds := int(result.DurationSec + 0.5); seconds > 0 {
+			evidence[i].DurationSec = seconds
+		}
+		evidence[i].UpdatedAt = time.Now()
+		return nil
+	}
+	return errors.New("the evidence was removed")
 }
 
 // IssueNotReceived is the dispute issue type for an item that never arrived.
@@ -357,9 +386,12 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		dispute.ReturnStage = db.ReturnStageAwaitingReturn
 		dispute.Status = db.DisputeStatusAdminMediation
 		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_FAULT", "Seller accepted a return. The buyer has 72 hours to send the item back.")
+		s.emitDisputeEventLocked(EventDisputeReturnAccepted, dispute, partyBuyer)
 	} else {
 		dispute.Status = db.DisputeStatusAdminMediation
 		s.appendTimelineLocked(dispute.ID, "seller", "DENIED_FAULT", fmt.Sprintf("Seller contested claim: %s. Case routed to Admin mediation queue.", notes))
+		s.emitDisputeEventLocked(EventDisputeContested, dispute, partyBuyer)
+		s.emitDisputeEventLocked(EventDisputeContested, dispute, partySeller)
 	}
 
 	return dispute, nil
@@ -412,6 +444,7 @@ func (s *DisputeService) MarkReturnShipped(ctx context.Context, disputeID, buyer
 	dispute.UpdatedAt = now
 
 	s.appendTimelineLocked(dispute.ID, "buyer", "RETURN_SHIPPED", fmt.Sprintf("Buyer sent the item back with %s. Tracking: %s", orDefault(carrier, "a courier"), tracking))
+	s.emitDisputeEventLocked(EventDisputeReturnShipped, dispute, partySeller)
 	return dispute, nil
 }
 

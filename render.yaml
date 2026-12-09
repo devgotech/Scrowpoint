@@ -58,6 +58,11 @@ services:
       # Signs sign-in tokens; the media service must use the same value.
       - key: JWT_SECRET
         generateValue: true
+      # Shared with the media service, which uses it to fetch video jobs
+      # (/api/internal/media-jobs). Without it videos get no poster or
+      # smaller copy.
+      - key: MEDIA_SERVICE_TOKEN
+        generateValue: true
 
       # --- Website address ---
       # Public URL of the frontend (email links, KYC phone hand-off QR code).
@@ -117,6 +122,10 @@ services:
         sync: false
       # A sender on a verified domain, e.g. "Scrowpoint <hello@mail.scrowpoint.com>".
       - key: SMTP_FROM_EMAIL
+        sync: false
+      # Signing secret of the Resend webhook (/api/email/webhooks/resend) for
+      # delivered, bounced and spam reports; without it they're not tracked.
+      - key: RESEND_WEBHOOK_SECRET
         sync: false
       # Per-category sender and Reply-To (context_docs/7_email_architecture.md).
       # From must be on the Resend domain (mail.scrowpoint.com); Reply-To must be a
@@ -193,11 +202,10 @@ services:
   # --------------------------------------------------------------------------
   # 2. MEDIA & EXIF-STRIPPING MICROSERVICE (Python FastAPI Docker Service)
   # --------------------------------------------------------------------------
-  # Not called by the website or the API yet: listing photos are prepared in
-  # the browser and checked by the core API. Kept for the media features
-  # planned in context_docs/10_media_pipeline.md (video thumbnails, photo checks).
-  # The old Oregon copies (scrowpoint-media-service, -oxlt) are being retired;
-  # create it again in Frankfurt when the first of those features ships.
+  # Processes videos after upload: it asks the core API for jobs and makes a
+  # poster image and a smaller 720p copy with ffmpeg (context_docs/10_media_pipeline.md).
+  # Nothing calls it, so it needs no public traffic, but it must stay running:
+  # a free instance that sleeps would leave videos unprocessed.
   - type: web
     name: scrowpoint-media-service
     # Frankfurt: close to the Neon database (AWS eu-west-2, London) and to users
@@ -221,6 +229,14 @@ services:
           type: web
           name: scrowpoint-api
           envVarKey: JWT_SECRET
+      # Video jobs: the core API's address and its MEDIA_SERVICE_TOKEN.
+      - key: CORE_API_URL
+        sync: false
+      - key: MEDIA_SERVICE_TOKEN
+        fromService:
+          type: web
+          name: scrowpoint-api
+          envVarKey: MEDIA_SERVICE_TOKEN
       # The frontend URL(s), comma-separated.
       - key: CORS_ALLOWED_ORIGIN
         sync: false

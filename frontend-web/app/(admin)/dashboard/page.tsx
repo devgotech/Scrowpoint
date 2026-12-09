@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Banknote, BellRing, CheckCircle2, Flag, LifeBuoy, ListChecks, Scale, Users } from "lucide-react";
+import { ArrowLeft, Banknote, BellRing, CheckCircle2, Flag, LifeBuoy, ListChecks, Mail, Scale, ScrollText, Users } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
@@ -22,6 +22,7 @@ import { useAuth } from "@/components/providers/AuthContext";
 import { MediatorInvitationPanel } from "@/components/admin/MediatorInvitationPanel";
 import { StaffManagementPanel } from "@/components/admin/StaffManagementPanel";
 import { AdminIdentityPanel } from "@/components/admin/AdminIdentityPanel";
+import { AdminSummaryStrip } from "@/components/admin/AdminSummaryStrip";
 import { useQueueWatch, type QueueChanges } from "@/components/admin/useQueueWatch";
 
 /**
@@ -143,6 +144,8 @@ export default function AdminDashboardPage({
   // update on their own; changed lists wait for "Show updates" so rows never
   // move under the admin's cursor.
   const [identityRefresh, setIdentityRefresh] = useState(0);
+  // The summary reloads when staff or identity queues change on this page.
+  const summaryRefresh = staffRefresh + identityRefresh;
 
   const reloadQueues = useCallback(
     (names: string[]) => {
@@ -289,6 +292,8 @@ export default function AdminDashboardPage({
             </div>
           )}
 
+          {isAdmin && <AdminSummaryStrip refreshKey={summaryRefresh} />}
+
           {/* Dispute Queue */}
           <DisputeQueueDataTable
             cases={disputeCases}
@@ -367,6 +372,34 @@ export default function AdminDashboardPage({
               <span className="flex items-center gap-2 font-semibold text-sm">
                 <ListChecks className="h-4 w-4 text-trust-strong" />
                 Waitlist
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/emails"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <Mail className="h-4 w-4 text-trust-strong" />
+                Emails
+                <span className="font-normal text-xs text-ink/60">Delivered, bounced and blocked addresses</span>
+              </span>
+              <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
+            </Link>
+          )}
+
+          {isAdmin && (
+            <Link
+              href="/admin/audit"
+              className="flex items-center justify-between gap-4 border border-ink/15 bg-surface rounded-card p-4 hover:border-ink transition-colors"
+            >
+              <span className="flex items-center gap-2 font-semibold text-sm">
+                <ScrollText className="h-4 w-4 text-trust-strong" />
+                Audit log
+                <span className="font-normal text-xs text-ink/60">Who did what with money and access</span>
               </span>
               <span className="text-xs font-mono uppercase tracking-wider text-ink/60">Open →</span>
             </Link>

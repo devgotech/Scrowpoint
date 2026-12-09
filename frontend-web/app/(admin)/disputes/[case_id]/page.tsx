@@ -199,7 +199,11 @@ export default function ArbitrationRoomPage({
       title: `${source === "staff" ? "Staff" : source === "buyer" ? "Buyer" : "Seller"} ${item.evidenceType} ${index + 1}`,
       source,
       type: item.evidenceType === "video" ? "video" : "photo",
-      url: item.downloadUrl,
+      // Videos play from the smaller 720p copy once it's made; the original
+      // stays one click away.
+      url: item.playbackUrl || item.downloadUrl,
+      poster: item.posterUrl,
+      originalUrl: item.playbackUrl ? item.downloadUrl : undefined,
       notes: item.description || "No description.",
     };
   });
