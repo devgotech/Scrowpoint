@@ -5,6 +5,11 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Admin summary, email statistics and an audit log.**
+  - The admin dashboard opens with a **summary**: money held in escrow, fees earned, orders in progress, open disputes, identity checks waiting, open reports, suspended accounts and email problems this week.
+  - A new **Emails** page shows what we sent and what happened to it (delivered, bounced, marked as spam), by email, for 7, 30 or 90 days, plus recent problems. It needs the Resend webhook (`RESEND_WEBHOOK_SECRET`; see `context_docs/7_email_architecture.md`).
+  - Addresses that **hard-bounce** stop getting our emails; people who **mark us as spam** only get security emails. Blocked addresses are listed on the Emails page with an **Unblock** button. A staff invitation to a blocked address says why it wasn't sent.
+  - A new **Audit log** page records everything staff do with money and access: rulings and their approval, appeal decisions, payout and refund retries, credits, identity and bank-account reviews, suspensions, staff invitations and limits, and report outcomes. It shows who, when, which record and what they entered, can be filtered, and can't be edited or deleted.
 
 - **Listing inspection videos.** Sellers can add an optional 30–90 second video of the phone working, recorded on the sell page (or later, on the listing's edit page) rather than picked from the gallery. On-screen prompts walk them through it: all around the phone, screen on, touch and cameras, sound and buttons, model and storage, battery. The picture is stamped "SCROWPOINT · CODE 4821 · 9 Dec 2026", the code coming from the listing, so buyers can tell the video was made for this listing. One video per listing; recording again replaces it.
   - The listing page shows the video with its length and code, and what to check in it; listings with a video get a "Video inspected" badge on marketplace cards.

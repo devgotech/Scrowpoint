@@ -123,12 +123,19 @@ Per category `X` (`SECURITY`, `ORDERS`, `PAYMENTS`, `VERIFICATION`, `DISPUTES`, 
 | `SMTP_FROM_X` | `Scrowpoint Security <security@mail.scrowpoint.com>` | `SMTP_FROM_EMAIL` |
 | `SMTP_REPLY_TO_X` | `support@scrowpoint.com` | no Reply-To |
 
+| Variable | What it does | If unset |
+|---|---|---|
+| `RESEND_WEBHOOK_SECRET` | Signing secret (`whsec_…`) of the Resend webhook below | Delivery reports are refused (503); bounces and complaints aren't tracked |
+
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM_EMAIL` are unchanged, so nothing breaks before the new variables are added. Reply-To must be a bare address (no display name); From may include a display name and must be on the domain verified in Resend.
 
 ## 5. Organising and analytics
 
 - **Email log (built):** every send is recorded with category, template, result (`sent`, `preview` in development, `failed`), time and a **masked** recipient (`j***@example.com`; full addresses are never stored in the log). The backend keeps per-day counts by category, template and result, plus the most recent 500 sends, and logs a one-line `[EMAIL]` entry to Render's logs.
-- **Admin endpoint (built):** `GET /api/admin/email-stats?days=30` returns totals, per-day counts and recent sends.
+- **Admin endpoint (built):** `GET /api/admin/email-stats?days=30` returns totals, per-day counts, recent sends and problems, and the blocked addresses. The admin **Emails** page (`/admin/emails`, linked from the dashboard) shows them for 7, 30 or 90 days; the dashboard's summary counts email problems in the last 7 days.
+- **Delivery reports (built):** every email sent through Resend carries `category` and `template` tags. Resend calls `POST /api/email/webhooks/resend` for `email.delivered`, `email.bounced` and `email.complained`; the report is checked against `RESEND_WEBHOOK_SECRET` (Svix signature, at most 5 minutes old, a retried report counted once) and counted as `delivered`, `bounced` or `complained` under the email it was about. Other events are ignored.
+- **Block list (built):** a **hard bounce** (the address doesn't exist) stops every email to that address; a **spam complaint** stops all but security emails (sign-in codes, password resets, new sign-in alerts). A temporary bounce (full mailbox) blocks nothing. A blocked email is counted as `suppressed` and not sent; a staff invitation to a blocked address shows the reason. An admin can **Unblock** an address on the Emails page once the person confirms it works (recorded in the audit log). The list is kept with the rest of the email log.
+- **Setting up the webhook:** in Resend, Webhooks > Add endpoint, URL `https://<api host>/api/email/webhooks/resend`, events `email.delivered`, `email.bounced`, `email.complained`; copy its signing secret into `RESEND_WEBHOOK_SECRET` on the API service in Render (staging and production each have their own endpoint and secret).
 - **Resend dashboard:** separate From addresses let you filter delivery, bounces and spam complaints per category.
 - **Inboxes:** label each alias (Support, Disputes, Payments…). A shared helpdesk (Zoho Desk, Freshdesk, Help Scout) can sit on `support@` and `disputes@` later for ticket numbers and response times.
 

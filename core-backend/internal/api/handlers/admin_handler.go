@@ -228,8 +228,6 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, summary)
 }
 
-// SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
-// {refundAmount, note}: a mediator suggests an amount both sides can accept.
 // Escalate handles POST /api/admin/disputes/{id}/escalate: a mediator hands
 // the case to a senior mediator ({"reason": "complex|fraud|legal|other",
 // "note": "..."}).
@@ -284,6 +282,8 @@ func (h *AdminHandler) ReviewRuling(w http.ResponseWriter, r *http.Request, staf
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
+// SuggestOffer handles POST /api/admin/disputes/{id}/suggest-offer
+// {refundAmount, note}: a mediator suggests an amount both sides can accept.
 func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, role db.UserRole) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
