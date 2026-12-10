@@ -1,38 +1,41 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { Lock, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
+import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
-import {
-  OrderSummaryCard,
-  type EscrowOrderData,
-} from "@/components/escrow/OrderSummaryCard";
-import { SecureCheckoutButton } from "@/components/escrow/SecureCheckoutButton";
+import { EmptyState } from "@/components/EmptyState";
+import { StateFigure } from "@/components/empty-states/StateFigure";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/input";
+import { PageHeading } from "@/components/ui/page-heading";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LoadError } from "@/components/ui/states";
+import { nairaFromKobo } from "@/components/listing/BuyBox";
+import type { GadgetDelivery, GadgetListingData } from "@/components/GadgetListingCard";
+import { useAuth } from "@/components/providers/AuthContext";
+import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import {
   DELIVERY_METHOD_LABELS,
   NIGERIAN_STATES,
+  listingsApi,
   ordersApi,
   paymentsApi,
   type DeliveryMethod,
   type EscrowQuoteDTO,
 } from "@/lib/api";
-import { deliveryCostText } from "@/components/delivery/DeliveryOptionsSummary";
-import { cn } from "@/lib/utils";
-import { listingsApi } from "@/lib/api";
+import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { toGadgetListing } from "@/lib/listingView";
-import type { GadgetListingData } from "@/components/GadgetListingCard";
-import { useAuth } from "@/components/providers/AuthContext";
 
 /**
- * Screen: Escrow Payment & Checkout (Phase 2 §2)
- * Route: app/(protected)/checkout/[order_id]/page.tsx
+ * Route: /checkout/[listing id] (R11, context_docs/17_ui_redesign.md).
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - Sharp 0px architectural cards (border-ink-faint) paired with 999px pill primary CTAs
+ * Delivery, then the total, then one button: "Pay ₦X on Paystack". No order
+ * exists until the buyer presses it, so nothing here shows an order number.
+ * Every amount comes from the server's quote for this buyer.
  */
 
 export interface CheckoutPageProps {
@@ -42,395 +45,405 @@ export interface CheckoutPageProps {
   onBackToGadget?: () => void;
 }
 
-export default function CheckoutPage({
-  orderId: providedOrderId,
-  onBackToGadget,
-}: CheckoutPageProps) {
+const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG")}`;
+
+/** Orders that exist but aren't paid yet: the buyer finishes paying in the escrow room. */
+const UNPAID = ["created", "pending_payment"];
+
+type Load = { id: string; gadget: GadgetListingData | null; status: string };
+
+/** What one delivery method costs and how it works, for its choice. */
+function methodNote(method: DeliveryMethod, d: GadgetDelivery): string {
+  if (method === "local_handoff") return `Meet the seller${d.fromState ? ` in ${d.fromState}` : ""}. No delivery fee.`;
+  const how = method === "park" ? "Collect it at the arrival park. " : "";
+  if (d.feeMode === "on_collection") return `${how}Pay the ${method === "park" ? "driver or park" : "courier"} when you collect it.`;
+  if (d.feeMode !== "checkout") return `${how}Agree the cost with the seller in the trade chat.`;
+  const { feeSameStateKobo: same, feeOtherStateKobo: other } = d;
+  if (same === 0 && other === 0) return `${how}Free delivery.`;
+  if (same === other) return `${how}${nairaFromKobo(same)}, paid now and held in escrow.`;
+  return `${how}${nairaFromKobo(same)} within ${d.fromState ?? "the seller's state"}, ${nairaFromKobo(other)} to other states. Paid now and held in escrow.`;
+}
+
+export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget }: CheckoutPageProps) {
   const routeParams = useParams<{ order_id?: string }>();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
-  // No order exists until the buyer pays, so the route segment is only the
-  // listing id (or, on an old Paystack return link, the real order id).
+  const activity = useAccountActivity();
+  // The route segment is the listing id (or, on an old Paystack return link,
+  // the real order id).
   const routeSegment = providedOrderId ?? routeParams.order_id ?? "";
-  const requestedGadgetId = searchParams.get("gadget") ?? routeSegment;
-  const [liveGadget, setLiveGadget] = useState<GadgetListingData | null>(null);
-  const [failedListingId, setFailedListingId] = useState<string | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [paymentError, setPaymentError] = useState<string | null>(null);
-  const [quote, setQuote] = useState<{ key: string; data: EscrowQuoteDTO | null } | null>(null);
-  const gadget = liveGadget?.id === requestedGadgetId ? liveGadget : null;
-  // Delivery: the buyer picks one of the seller's methods, and their state
-  // when the fee depends on it.
+  const listingId = searchParams.get("gadget") ?? routeSegment;
+
+  const [load, setLoad] = useState<Load | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [chosenDelivery, setChosenDelivery] = useState<DeliveryMethod | null>(null);
   const [buyerState, setBuyerState] = useState("");
+  const [quote, setQuote] = useState<{ key: string; data: EscrowQuoteDTO | null } | null>(null);
+  const [quoteAttempt, setQuoteAttempt] = useState(0);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  const current = load?.id === listingId ? load : null;
+  const gadget = current?.gadget ?? null;
   const delivery = gadget?.delivery;
-  const deliveryMethod: DeliveryMethod =
+  const method: DeliveryMethod =
     chosenDelivery && delivery?.methods.includes(chosenDelivery) ? chosenDelivery : (delivery?.methods[0] ?? "shipping");
   const needsState = Boolean(
-    delivery &&
-      deliveryMethod !== "local_handoff" &&
-      delivery.feeMode === "checkout" &&
-      delivery.feeSameStateKobo !== delivery.feeOtherStateKobo
+    delivery && method !== "local_handoff" && delivery.feeMode === "checkout" && delivery.feeSameStateKobo !== delivery.feeOtherStateKobo,
   );
-  const quoteKey = `${requestedGadgetId}|${deliveryMethod}|${needsState ? buyerState : ""}`;
-  const isListingLoading = !gadget && failedListingId !== requestedGadgetId;
+  const quoteKey = `${listingId}|${method}|${needsState ? buyerState : ""}|${quoteAttempt}`;
+
   useEffect(() => {
     let active = true;
-    const lookupTimeout = window.setTimeout(() => {
-      if (active) setFailedListingId(requestedGadgetId);
-    }, 8000);
-    listingsApi.getById(requestedGadgetId).then((result) => {
-      if (!active) return;
-      window.clearTimeout(lookupTimeout);
-      if (!result.ok || !result.data || result.data.status?.toLowerCase() !== "live") {
-        setFailedListingId(requestedGadgetId);
-        return;
-      }
-
-      setLiveGadget(toGadgetListing(result.data, { imageWidth: 640 }));
-      setFailedListingId(null);
-    }).catch(() => {
-      if (active) {
-        window.clearTimeout(lookupTimeout);
-        setFailedListingId(requestedGadgetId);
-      }
-    });
+    listingsApi
+      .getById(listingId)
+      .then((res) => {
+        if (!active) return;
+        if (!res.ok || !res.data) {
+          setLoad({ id: listingId, gadget: null, status: res.status === 404 ? "missing" : "failed" });
+          return;
+        }
+        setLoad({ id: listingId, gadget: toGadgetListing(res.data, { imageWidth: 640 }), status: res.data.status?.toLowerCase() ?? "" });
+      })
+      .catch(() => active && setLoad({ id: listingId, gadget: null, status: "failed" }));
     return () => {
       active = false;
-      window.clearTimeout(lookupTimeout);
     };
-  }, [requestedGadgetId]);
+  }, [listingId, loadAttempt]);
 
   // The fee comes from the server: it knows the fee band and this buyer's
   // founding or friend discount and fee credit.
+  const live = current?.status === "live";
   useEffect(() => {
-    if (!gadget) return;
+    if (!live) return;
     let active = true;
-    const key = `${requestedGadgetId}|${deliveryMethod}|${needsState ? buyerState : ""}`;
+    const key = `${listingId}|${method}|${needsState ? buyerState : ""}|${quoteAttempt}`;
+    if (needsState && !buyerState) return;
     ordersApi
-      .quote(requestedGadgetId, { method: deliveryMethod, state: needsState ? buyerState : undefined })
-      .then((result) => {
-        if (active) setQuote({ key, data: result.ok && result.data ? result.data : null });
-      })
-      .catch(() => {
-        if (active) setQuote({ key, data: null });
-      });
+      .quote(listingId, { method, state: needsState ? buyerState : undefined })
+      .then((res) => active && setQuote({ key, data: res.ok && res.data ? res.data : null }))
+      .catch(() => active && setQuote({ key, data: null }));
     return () => {
       active = false;
     };
-  }, [gadget, requestedGadgetId, deliveryMethod, needsState, buyerState]);
+  }, [live, listingId, method, needsState, buyerState, quoteAttempt]);
 
   // Paystack used to send buyers back here. It now returns them to the escrow
   // room, which checks the payment; send anyone on an old link there too.
   const returnedFromPaystack = searchParams.get("payment") === "complete";
   useEffect(() => {
-    if (!returnedFromPaystack) return;
-    router.replace(`/escrow/${encodeURIComponent(routeSegment)}?payment=complete`);
+    if (returnedFromPaystack) router.replace(`/escrow/${encodeURIComponent(routeSegment)}?payment=complete`);
   }, [routeSegment, returnedFromPaystack, router]);
+
+  const shell = (children: React.ReactNode) => (
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
+      <Navbar />
+      <main className="w-full flex-1 py-8 sm:py-12">
+        <div className="mx-auto max-w-5xl space-y-6 px-4 sm:px-8">{children}</div>
+      </main>
+      <MinimalistAuthFooter />
+    </div>
+  );
 
   if (returnedFromPaystack) {
     return (
-      <div className="min-h-screen bg-paper text-ink flex items-center justify-center font-secondary">
-        <p role="status" className="text-sm text-ink/70">Taking you to your escrow room…</p>
+      <div className="flex min-h-screen items-center justify-center bg-paper font-secondary text-ink">
+        <p role="status" className="text-base text-ink-medium">
+          Taking you to your escrow room…
+        </p>
       </div>
     );
   }
 
-  if (!gadget) {
-    return (
-      <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary">
-        <Navbar />
-        <main className="flex-1 w-full py-12">
-          <div className="mx-auto max-w-xl px-4 sm:px-8 text-center">
-            <h1 className="font-primary text-2xl font-bold text-ink">
-              {isListingLoading ? "Loading selected gadget" : "Gadget listing unavailable"}
-            </h1>
-            <p role={isListingLoading ? "status" : "alert"} className="mt-3 text-sm text-ink/70">
-              {isListingLoading
-                ? "Confirming listing details before checkout."
-                : "We couldn't confirm this listing, so checkout is unavailable."}
-            </p>
-            {!isListingLoading && (
-              <Link href="/marketplace" className="mt-6 inline-flex underline underline-offset-4">
-                Return to marketplace
-              </Link>
-            )}
+  const heading = (
+    <PageHeading
+      title="Checkout"
+      description="Choose delivery, check your total, then pay on Paystack. Your payment is held until you've checked the gadget."
+      back={{ href: `/gadget/${encodeURIComponent(listingId)}`, label: "Back to the listing" }}
+    />
+  );
+
+  if (!current) {
+    return shell(
+      <>
+        {heading}
+        <div role="status" aria-busy="true" className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <span className="sr-only">Loading checkout…</span>
+          <div className="space-y-6 lg:col-span-7">
+            <Skeleton className="h-28 w-full" />
+            <Skeleton className="h-56 w-full" />
           </div>
-        </main>
-        <MinimalistAuthFooter />
-      </div>
+          <Skeleton className="h-80 w-full lg:col-span-5" />
+        </div>
+      </>,
+    );
+  }
+
+  if (current.status === "failed") {
+    return shell(
+      <>
+        {heading}
+        <LoadError
+          title="We couldn't load checkout"
+          description="Nothing has been charged. Check your connection and try again."
+          onRetry={() => setLoadAttempt((n) => n + 1)}
+        />
+      </>,
+    );
+  }
+
+  if (!live || !gadget) {
+    // Pressed Pay before and didn't finish: that order holds the gadget for
+    // this buyer, and the escrow room can take the payment.
+    const unpaid = activity.trades.find(
+      (t) => t.side === "buying" && (t.listingId === listingId || t.listing?.id === listingId) && UNPAID.includes(t.escrowState),
+    );
+    return shell(
+      <>
+        {heading}
+        {unpaid ? (
+          <EmptyState
+            figure={<StateFigure kind="empty-vault" />}
+            title="You've already started paying for this"
+            description="Your order is waiting for payment. Finish paying in your escrow room; nothing has been charged yet."
+            actionLabel="Continue to payment"
+            actionHref={`/escrow/${encodeURIComponent(unpaid.id)}`}
+          />
+        ) : (
+          <EmptyState
+            figure={<StateFigure kind="empty-shelf" />}
+            title="This gadget can't be bought right now"
+            description="It may have sold, be in someone else's escrow, or the seller took it down. Nothing has been charged."
+            actionLabel="Browse the marketplace"
+            actionHref="/marketplace"
+          />
+        )}
+      </>,
     );
   }
 
   const stateMissing = needsState && !buyerState;
   const priced = !stateMissing && quote?.key === quoteKey ? quote.data : null;
-  const isQuoteLoading = !stateMissing && quote?.key !== quoteKey;
-  const orderData: EscrowOrderData = {
-    orderId: "", // assigned when the buyer pays
-    gadgetId: gadget.id,
-    gadgetTitle: gadget.title,
-    gadgetImage: gadget.images[0],
-    condition: gadget.condition,
-    amount: priced?.itemPrice ?? gadget.price / 100,
-    escrowFee: priced?.platformFee ?? 0,
-    feeBeforeDiscount: priced?.feeBeforeDiscount,
-    feeDiscount: priced?.discount,
-    feeDiscountKind: priced?.discountKind,
-    feeCreditUsed: priced?.creditUsed,
-    logisticsFee: priced?.gatewayFee ?? 0,
-    deliveryFee: priced?.deliveryFee ?? 0,
-    totalDeposit: priced?.totalDue ?? 0,
-    buyerName: user?.name ?? "",
-    sellerName: gadget.sellerName ?? "",
-    status: "PENDING_PAYMENT",
-  };
+  const quoteLoading = !stateMissing && quote?.key !== quoteKey;
+  const quoteFailed = !stateMissing && quote?.key === quoteKey && !quote.data;
   const savings = (priced?.discount ?? 0) + (priced?.creditUsed ?? 0);
+  const condition = LISTING_CONDITIONS.find((c) => c.id === gadget.condition)?.title;
+  const ownListing = Boolean(user?.id && gadget.sellerId === user.id);
 
-  const handlePay = async () => {
-    setIsProcessing(true);
-    setPaymentError(null);
+  const deliveryLine = (() => {
+    if (!priced) return null;
+    if (priced.deliveryFee > 0) return naira(priced.deliveryFee);
+    if (method === "local_handoff") return "None";
+    if (delivery?.feeMode === "on_collection") return "Paid when you collect";
+    if (delivery?.feeMode === "checkout") return "Free";
+    return "Agreed with the seller";
+  })();
+
+  const pay = async () => {
+    setPaying(true);
+    setPayError(null);
     try {
       const created = await ordersApi.create({
-        listingId: orderData.gadgetId,
-        fulfillmentMethod: deliveryMethod,
+        listingId: gadget.id,
+        fulfillmentMethod: method,
         ...(needsState ? { deliveryState: buyerState } : {}),
       });
-      if (!created.ok || !created.data?.id) {
-        throw new Error(created.error || "Unable to create the escrow order.");
-      }
-      const resolvedOrderId = created.data.id;
-      if (!user?.email) {
-        throw new Error("Your account email is unavailable. Sign in again before paying.");
-      }
-
-      const paystackInit = await paymentsApi.initializePaystack({
-        order_id: resolvedOrderId,
-      });
-      if (!paystackInit.ok || !paystackInit.data?.authorization_url) {
-        throw new Error(paystackInit.error || "Unable to initialize Paystack checkout.");
-      }
-      window.location.assign(paystackInit.data.authorization_url);
+      if (!created.ok || !created.data?.id) throw new Error(created.error || "We couldn't start your order.");
+      const started = await paymentsApi.initializePaystack({ order_id: created.data.id });
+      if (!started.ok || !started.data?.authorization_url) throw new Error(started.error || "We couldn't open Paystack.");
+      window.location.assign(started.data.authorization_url);
     } catch (error) {
-      setPaymentError(
-        error instanceof Error
-          ? `${error.message} No funds are held.`
-          : "We couldn't start secure checkout. No funds are held; please try again shortly."
-      );
-      setIsProcessing(false);
+      const message = error instanceof Error ? error.message : "We couldn't open Paystack.";
+      setPayError(`${message.charAt(0).toUpperCase()}${message.slice(1).replace(/\.?$/, ".")} Nothing was charged. Try again.`);
+      setPaying(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
-      <Navbar />
-
-      <main className="flex-1 w-full py-8 sm:py-12">
-        <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-8">
-          {/* Breadcrumb Header */}
-          <div className="flex items-center justify-between pb-5 border-b border-ink-faint">
-            <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em]">
-              <Link
-                href="/marketplace"
-                onClick={onBackToGadget}
-                className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Cancel &amp; Return</span>
-              </Link>
-              <span aria-hidden="true" className="text-ink/25">
-                /
-              </span>
-              <span className="font-bold text-ink">
-                Escrow Checkout
-              </span>
-            </div>
-
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-              <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-              <span>Payment held until you&apos;ve checked it</span>
-            </div>
-          </div>
-
-          {/* Two Column Checkout Form */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-            {/* Left Column: Payment Method Selector */}
-            <div className="lg:col-span-7 space-y-6">
-              <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-6 rounded-card">
-                <div className="border-b border-ink-faint pb-4">
-                  <span className="label block mb-1">
-                    [01] Payment
-                  </span>
-                  <h1 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                    How you&apos;ll pay<span className="text-accent-orange">.</span>
-                  </h1>
-                  <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                    You pay on Paystack&apos;s secure page, by card, bank transfer or another option Paystack
-                    offers there. Scrowpoint never sees your card details.
-                  </p>
-                </div>
-
-                <ul className="space-y-2.5 font-secondary text-xs sm:text-sm text-ink/75">
-                  <li className="flex items-start gap-2">
-                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
-                    <span>Scrowpoint holds your payment for this order. The seller can&apos;t take it while the trade is in progress.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
-                    <span>When it arrives you have 48 hours to check it. Release the payment, or report a problem and it stays held while a mediator decides.</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <ShieldCheck className="h-4 w-4 text-trust shrink-0 mt-0.5" />
-                    <span>If you&apos;re refunded, it goes back to the card or account you paid with.</span>
-                  </li>
-                </ul>
-              </div>
-
-              {delivery && (
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-5 rounded-card">
-                  <div className="border-b border-ink-faint pb-4">
-                    <span className="label block mb-1">[02] Delivery</span>
-                    <h2 className="font-primary text-lg sm:text-xl font-bold tracking-[-0.03em] text-ink">
-                      How do you want to get it?
-                    </h2>
-                    <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">{deliveryCostText(delivery)}</p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" role="radiogroup" aria-label="Delivery method">
-                    {delivery.methods.map((m) => {
-                      const isSelected = m === deliveryMethod;
-                      return (
-                        <button
-                          key={m}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          onClick={() => setChosenDelivery(m)}
-                          className={cn(
-                            "p-4 text-left border rounded-card font-mono text-xs font-bold uppercase tracking-wider transition-colors",
-                            isSelected ? "border-ink bg-ink text-white" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
-                          )}
-                        >
-                          {DELIVERY_METHOD_LABELS[m]}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {deliveryMethod === "park" && (
-                    <p className="font-secondary text-xs text-ink/70 leading-relaxed">
-                      The seller sends it with a driver from a motor park. You collect it at the arrival park; the
-                      driver&apos;s name and phone number appear in your escrow room once it&apos;s on its way.
-                      {delivery.feeMode === "on_collection" ? " Pay the driver or park when you collect it." : ""}
-                    </p>
-                  )}
-                  {deliveryMethod === "local_handoff" && (
-                    <p className="font-secondary text-xs text-ink/70 leading-relaxed">
-                      Arrange where to meet in the trade chat. Only confirm you&apos;ve received it once you&apos;re
-                      holding the phone.
-                    </p>
-                  )}
-
-                  {needsState && (
-                    <div className="space-y-2">
-                      <label htmlFor="buyer-state" className="label block !opacity-100 text-ink font-bold">
-                        Your state
-                      </label>
-                      <select
-                        id="buyer-state"
-                        value={buyerState}
-                        onChange={(e) => setBuyerState(e.target.value)}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      >
-                        <option value="">Choose your state</option>
-                        {NIGERIAN_STATES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </div>
+  return shell(
+    <>
+      {heading}
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+        <div className="space-y-6 lg:col-span-7">
+          {/* What they're buying */}
+          <section aria-label="What you're buying" className="flex gap-4 rounded-card border border-ink/15 bg-surface p-4 sm:p-5">
+            <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-ui border border-ink/10 bg-surface-muted sm:size-24">
+              {gadget.images[0] ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={gadget.images[0]} alt="" className="size-full object-cover" />
+              ) : (
+                <Smartphone className="size-8 text-ink/40" aria-hidden="true" />
               )}
             </div>
-
-            {/* Right Column: Order Summary & Checkout Trigger */}
-            <div className="lg:col-span-5 space-y-6">
-              {/* Open by default: the buyer sees every fee before paying. */}
-              <OrderSummaryCard order={orderData} defaultExpanded />
-
-              {/* Checkout Trigger */}
-              <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
-                <div className="flex items-center justify-between pb-3.5 border-b border-ink-faint">
-                  <span className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                    Authorize Escrow Hold
-                  </span>
-                  <span className="font-mono text-base font-bold text-ink">
-                    {priced ? `₦${orderData.totalDeposit.toLocaleString("en-NG")}` : "—"}
-                  </span>
-                </div>
-
-                {priced && (
-                  <p className="font-secondary text-xs text-ink/75 leading-relaxed">
-                    {(priced.gatewayFee ?? 0) > 0
-                      ? `Includes the ₦${priced.gatewayFee.toLocaleString("en-NG")} Paystack processing fee. `
-                      : ""}
-                    This is exactly what Paystack will charge you; nothing is added there.
-                  </p>
-                )}
-
-                {savings > 0 && (
-                  <p className="border border-trust/30 bg-trust/10 p-3 text-xs text-trust-strong">
-                    {priced?.discountKind === "founding"
-                      ? "Founding member perk: "
-                      : priced?.discountKind === "referral"
-                        ? "Friend discount: "
-                        : "Fee credit: "}
-                    you save ₦{savings.toLocaleString("en-NG")} on the escrow fee.
-                  </p>
-                )}
-
-                {stateMissing && (
-                  <p role="status" className="border border-ink-faint bg-paper p-3 text-xs text-ink/75">
-                    Choose your state under Delivery to see your total.
-                  </p>
-                )}
-
-                {!priced && !isQuoteLoading && !stateMissing && (
-                  <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
-                    We couldn&apos;t work out your total. Refresh the page to try again.
-                  </p>
-                )}
-
-                {paymentError && (
-                  <p role="alert" className="border border-state-error/40 bg-state-error/10 p-3 text-xs text-state-error-strong">
-                    {paymentError}
-                  </p>
-                )}
-
-                <SecureCheckoutButton
-                  amount={orderData.totalDeposit}
-                  isProcessing={isProcessing}
-                  disabled={!priced}
-                  onPay={handlePay}
-                />
-
-                <p className="font-secondary text-meta text-ink/65 text-center leading-relaxed">
-                  By paying you agree to the{" "}
-                  <Link href="/legal/escrow-agreement" className="underline">
-                    Escrow Agreement
-                  </Link>
-                  . You have 48 hours after it arrives to check the gadget.
+            <div className="min-w-0 space-y-1">
+              <p className="text-base font-semibold sm:text-lg">{gadget.title}</p>
+              <p className="text-sm text-ink-medium">{[gadget.storage, condition].filter(Boolean).join(" · ")}</p>
+              {gadget.sellerName && (
+                <p className="text-sm text-ink-medium">
+                  From {gadget.sellerName}
+                  {gadget.location ? `, ${gadget.location}` : ""}
                 </p>
-              </div>
+              )}
             </div>
-          </div>
-        </div>
-      </main>
+          </section>
 
-      {/* Strategy 2: Minimalist Checkout Footer */}
-      <MinimalistAuthFooter />
+          {/* 1. Delivery */}
+          {delivery && (
+            <section aria-labelledby="delivery-title" className="space-y-5 rounded-card border border-ink/15 bg-surface p-5 sm:p-6">
+              <h2 id="delivery-title" className="font-primary text-xl font-semibold tracking-[-0.02em]">
+                1. Delivery
+              </h2>
+              <ChoiceGroup legend="How do you want to get it?">
+                <div className="grid grid-cols-1 gap-2">
+                  {delivery.methods.map((m) => (
+                    <Choice
+                      key={m}
+                      name="delivery"
+                      value={m}
+                      checked={m === method}
+                      onChange={() => {
+                        setChosenDelivery(m);
+                        setPayError(null);
+                      }}
+                      title={DELIVERY_METHOD_LABELS[m]}
+                      description={methodNote(m, delivery)}
+                    />
+                  ))}
+                </div>
+              </ChoiceGroup>
+
+              {method === "park" && (
+                <p className="text-sm text-ink-medium">
+                  The driver&apos;s name and phone number appear in your escrow room once it&apos;s on its way.
+                </p>
+              )}
+              {method === "local_handoff" && (
+                <p className="text-sm text-ink-medium">
+                  Agree where to meet in the trade chat. Only confirm you&apos;ve received it once you&apos;re holding it.
+                </p>
+              )}
+
+              {needsState && (
+                <Field label="Your state" id="buyer-state" hint="Delivery costs differ by state." required>
+                  <Select
+                    value={buyerState}
+                    onChange={(e) => {
+                      setBuyerState(e.target.value);
+                      setPayError(null);
+                    }}
+                    placeholder="Choose your state"
+                  >
+                    {NIGERIAN_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+            </section>
+          )}
+        </div>
+
+        {/* 2. Total and pay */}
+        <section
+          aria-labelledby="total-title"
+          className="space-y-5 rounded-card border border-ink/15 bg-surface p-5 sm:p-6 lg:sticky lg:top-24 lg:col-span-5"
+        >
+          <h2 id="total-title" className="font-primary text-xl font-semibold tracking-[-0.02em]">
+            {delivery ? "2. Your total" : "Your total"}
+          </h2>
+
+          {stateMissing ? (
+            <p role="status" className="text-sm text-ink-medium">
+              Choose your state under Delivery to see your total.
+            </p>
+          ) : quoteFailed ? (
+            <LoadError compact title="We couldn't work out your total" description="Nothing has been charged." onRetry={() => setQuoteAttempt((n) => n + 1)} />
+          ) : quoteLoading || !priced ? (
+            <div role="status" aria-busy="true" className="space-y-2">
+              <span className="sr-only">Working out your total…</span>
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="mt-3 h-6 w-full" />
+            </div>
+          ) : (
+            <dl className="space-y-2 text-sm">
+              <Row label="Price" value={naira(priced.itemPrice)} />
+              <Row
+                label={`Escrow fee (${Math.round(priced.feeTierRate * 1000) / 10}%)`}
+                value={naira(priced.platformFee)}
+                was={priced.platformFee < priced.feeBeforeDiscount ? naira(priced.feeBeforeDiscount) : undefined}
+              />
+              {priced.gatewayFee > 0 && <Row label="Payment processing (Paystack)" value={naira(priced.gatewayFee)} />}
+              {deliveryLine && <Row label="Delivery" value={deliveryLine} />}
+              <div className="flex items-baseline justify-between gap-3 border-t border-ink/10 pt-3 text-lg font-semibold">
+                <dt>You pay now</dt>
+                <dd className="tabular-nums">{naira(priced.totalDue)}</dd>
+              </div>
+              {savings > 0 && (
+                <p className="rounded-ui bg-trust/10 px-3 py-2 text-sm text-trust-strong">
+                  {priced.discountKind === "founding" ? "Founding member perk" : priced.discountKind === "referral" ? "Friend discount" : "Fee credit"}: you
+                  save {naira(savings)} on the escrow fee.
+                </p>
+              )}
+              <p className="text-sm text-ink-medium">Paystack charges exactly this; nothing is added there.</p>
+            </dl>
+          )}
+
+          {payError && (
+            <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+              {payError}
+            </p>
+          )}
+
+          {ownListing ? (
+            <p className="text-sm text-ink-medium">This is your listing, so you can&apos;t buy it.</p>
+          ) : (
+            <Button size="lg" className="w-full" onClick={() => void pay()} disabled={!priced} loading={paying} leadingIcon={<Lock aria-hidden="true" />}>
+              {paying ? "Opening Paystack…" : priced ? `Pay ${naira(priced.totalDue)} on Paystack` : "Pay on Paystack"}
+            </Button>
+          )}
+
+          <ul className="space-y-2.5 text-sm">
+            <li className="flex items-start gap-2.5">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-trust" aria-hidden="true" />
+              <span>Held in escrow. The seller is paid once you accept it, or 48 hours after it arrives if you don&apos;t report a problem.</span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <RotateCcw className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+              <span>If you&apos;re refunded, it goes back to the card or account you paid with.</span>
+            </li>
+          </ul>
+
+          <p className="border-t border-ink/10 pt-4 text-sm text-ink-medium">
+            You pay on Paystack&apos;s page by card, transfer or USSD; Scrowpoint never sees your card. By paying you agree to the{" "}
+            <Link href="/legal/escrow-agreement" className="underline underline-offset-4">
+              Escrow Agreement
+            </Link>
+            .
+          </p>
+
+          {!ownListing && (
+            <ButtonLink href={`/gadget/${encodeURIComponent(gadget.id)}`} variant="ghost" className="w-full" onClick={onBackToGadget}>
+              Not now
+            </ButtonLink>
+          )}
+        </section>
+      </div>
+    </>,
+  );
+}
+
+function Row({ label, value, was }: { label: string; value: string; was?: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-ink-medium">{label}</dt>
+      <dd className="text-right tabular-nums">
+        {was && <s className="me-1.5 text-ink-medium">{was}</s>}
+        {value}
+      </dd>
     </div>
   );
 }
