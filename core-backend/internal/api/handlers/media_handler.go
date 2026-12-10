@@ -43,6 +43,9 @@ const (
 	// purposeListingVideo is a listing's inspection video, recorded on the
 	// sell page: public, and read back to check it carries no location.
 	purposeListingVideo = "listing_video"
+	// purposeChatPhoto is a photo sent in a trade chat: private, JPEG only
+	// and checked for camera metadata, like shipping proof.
+	purposeChatPhoto = "chat_photo"
 
 	// Listing photos are resized in the browser to at most 1600 px; these
 	// bounds leave room for that and reject icons and oversized originals.
@@ -381,6 +384,41 @@ func (h *MediaHandler) PrivateEvidenceDownloadURL(r *http.Request, key string) (
 	return presigned.URL, nil
 }
 
+// ChatPhotoURL returns a 5-minute link to a trade-chat photo. Callers have
+// already checked the viewer may read the chat.
+func (h *MediaHandler) ChatPhotoURL(r *http.Request, key string) (string, error) {
+	if !services.IsChatPhotoKey(key) {
+		return "", errors.New("invalid chat photo key")
+	}
+	if h.privateBucket == "" {
+		return "", errors.New("S3_PRIVATE_BUCKET_NAME is required")
+	}
+	if err := h.s3Clients(r); err != nil {
+		return "", err
+	}
+	presigned, err := h.presigner.PresignGetObject(r.Context(), &s3.GetObjectInput{
+		Bucket:               aws.String(h.privateBucket),
+		Key:                  aws.String(key),
+		ResponseCacheControl: aws.String("private, max-age=300"),
+	}, func(options *s3.PresignOptions) {
+		options.Expires = 5 * time.Minute
+	})
+	if err != nil {
+		return "", fmt.Errorf("presign chat photo: %w", err)
+	}
+	return presigned.URL, nil
+}
+
+// ownPublicURL reports whether url is a file on Scrowpoint's public storage
+// (CDN_BASE_URL), the only stored link an old chat message may still show.
+func (h *MediaHandler) ownPublicURL(url string) bool {
+	if h == nil || h.publicBaseURL == "" {
+		return false
+	}
+	rest, ok := strings.CutPrefix(url, h.publicBaseURL+"/")
+	return ok && rest != "" && !strings.Contains(rest, "..") && !strings.ContainsAny(rest, "?#\\")
+}
+
 // identityPhotoLimitBytes caps an ID or selfie photo (phone photos are
 // usually 2-6 MB).
 const identityPhotoLimitBytes = 12 * 1024 * 1024
@@ -410,20 +448,24 @@ func (h *MediaHandler) IdentityDocumentURL(r *http.Request, ownerID uuid.UUID, k
 	return presigned.URL, nil
 }
 
+// errInvalidEvidenceKey means a stored evidence reference isn't a key in our
+// private storage (an outside link, say), so it is never presigned.
+var errInvalidEvidenceKey = errors.New("invalid private evidence key")
+
 func validatePrivateEvidenceKey(key string) error {
 	parts := strings.Split(key, "/")
 	if len(parts) != 3 || parts[0] != "dispute_evidence" {
-		return errors.New("invalid private evidence key")
+		return errInvalidEvidenceKey
 	}
 	if _, err := uuid.Parse(parts[1]); err != nil {
-		return errors.New("invalid private evidence key")
+		return errInvalidEvidenceKey
 	}
 	extension := strings.ToLower(filepath.Ext(parts[2]))
 	if extension != ".mp4" && extension != ".mov" && extension != ".webm" {
-		return errors.New("invalid private evidence key")
+		return errInvalidEvidenceKey
 	}
 	if _, err := uuid.Parse(strings.TrimSuffix(parts[2], extension)); err != nil {
-		return errors.New("invalid private evidence key")
+		return errInvalidEvidenceKey
 	}
 	return nil
 }
@@ -475,6 +517,16 @@ func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, e
 		}
 		return mediaTarget{
 			folder:     services.ShippingProofFolder,
+			bucket:     h.privateBucket,
+			maxBytes:   h.photoLimitMB * 1024 * 1024,
+			checkPhoto: true,
+		}, nil
+	case purposeChatPhoto:
+		if !strings.EqualFold(contentType, "image/jpeg") {
+			return mediaTarget{}, errors.New("Chat photos must be JPEG images")
+		}
+		return mediaTarget{
+			folder:     services.ChatPhotoFolder,
 			bucket:     h.privateBucket,
 			maxBytes:   h.photoLimitMB * 1024 * 1024,
 			checkPhoto: true,

@@ -236,6 +236,9 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 	if in.MediaURL == "" {
 		return nil, errors.New("mediaUrl is required")
 	}
+	if err := checkEvidenceKey(in.EvidenceType, in.MediaURL, userID); err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
 	evidence := db.DisputeEvidence{
@@ -297,27 +300,41 @@ func (s *DisputeService) FinalizeEvidenceSubmission(ctx context.Context, dispute
 	if !exists {
 		return nil, ErrDisputeNotFound
 	}
-	if dispute.Status != db.DisputeStatusOpen && dispute.Status != db.DisputeStatusEvidenceCollection {
+	if !collectingEvidence(dispute) {
 		return nil, errors.New("the evidence for this dispute has already been submitted")
 	}
-
-	// A buyer can't film a parcel that never came, so "not received" needs no
-	// proof from them: the seller answers it with proof of delivery.
-	evidenceList := s.EvidenceByDsp[dispute.ID]
-	if len(evidenceList) == 0 && dispute.IssueType != IssueNotReceived {
+	if !s.canFinalizeLocked(dispute) {
 		return nil, errors.New("minimum 1 photo or video proof required before submitting dispute")
 	}
 
-	now := time.Now()
-	sellerDeadline := now.Add(SellerResponseWindow)
+	s.finalizeEvidenceLocked(dispute, time.Now(), "buyer", "EVIDENCE_FINALIZED", "Buyer finalized evidence. 24h timer started for seller response.")
+	return dispute, nil
+}
 
+// collectingEvidence reports whether the buyer can still add evidence.
+func collectingEvidence(d *db.Dispute) bool {
+	return d.Status == db.DisputeStatusOpen || d.Status == db.DisputeStatusEvidenceCollection
+}
+
+// canFinalizeLocked reports whether the buyer's evidence is enough to send
+// the case to the seller. A buyer can't film a parcel that never came, so
+// "not received" needs no proof from them: the seller answers it with proof
+// of delivery. Callers hold s.Mu.
+func (s *DisputeService) canFinalizeLocked(d *db.Dispute) bool {
+	return len(s.EvidenceByDsp[d.ID]) > 0 || d.IssueType == IssueNotReceived
+}
+
+// finalizeEvidenceLocked moves a dispute from evidence collection to the
+// seller, starts the seller's 24-hour window and tells the seller. Both the
+// buyer's "submit" and the evidence deadline use it. Callers hold s.Mu.
+func (s *DisputeService) finalizeEvidenceLocked(dispute *db.Dispute, now time.Time, actor, action, note string) {
+	sellerDeadline := now.Add(SellerResponseWindow)
 	dispute.Status = db.DisputeStatusSellerReview
 	dispute.SellerResponseDeadline = &sellerDeadline
 	dispute.UpdatedAt = now
 
-	s.appendTimelineLocked(dispute.ID, "buyer", "EVIDENCE_FINALIZED", "Buyer finalized evidence. 24h timer started for seller response.")
+	s.appendTimelineLocked(dispute.ID, actor, action, note)
 	s.emitDisputeEventLocked(EventDisputeOpened, dispute, partySeller)
-	return dispute, nil
 }
 
 // Seller decisions on a dispute.
@@ -350,18 +367,37 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		return nil, err
 	}
 
+	dispute, refundNow, err := s.respondLocked(disputeID, sellerID, in, notes, photos)
+	if err != nil {
+		return nil, err
+	}
+	// "Not received" accepted: the seller agrees it never arrived, so the
+	// buyer is refunded now through the same settlement a ruling uses.
+	if refundNow {
+		s.settleRuling(ctx, disputeID)
+		s.Mu.RLock()
+		out := copyDisputeLocked(dispute)
+		s.Mu.RUnlock()
+		return out, nil
+	}
+	return dispute, nil
+}
+
+// respondLocked records the seller's response under s.Mu. refundNow is set
+// when the buyer is to be refunded straight away (see RespondToDispute).
+func (s *DisputeService) respondLocked(disputeID, sellerID uuid.UUID, in SellerResponseInput, notes string, photos []string) (*db.Dispute, bool, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
 	dispute, exists := s.DisputesByID[disputeID]
 	if !exists {
-		return nil, ErrDisputeNotFound
+		return nil, false, ErrDisputeNotFound
 	}
 	if dispute.Status != db.DisputeStatusSellerReview {
-		return nil, errors.New("this dispute isn't waiting for your response")
+		return nil, false, errors.New("this dispute isn't waiting for your response")
 	}
 	if dispute.Offer != nil && dispute.Offer.Status == db.OfferPending {
-		return nil, errors.New("you've made an offer; wait for the buyer to accept it or send the device back")
+		return nil, false, errors.New("you've made an offer; wait for the buyer to accept it or send the device back")
 	}
 
 	now := time.Now()
@@ -380,6 +416,24 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		})
 	}
 
+	if in.Decision == DecisionAcceptFault && dispute.IssueType == IssueNotReceived {
+		// Nothing arrived, so there is nothing to send back: accepting means
+		// refunding the buyer in full, with our fee, as a mediator would rule
+		// for a seller who never delivered. No appeal window: the seller
+		// agreed. settleRuling moves the money once the lock is released, and
+		// the sweeper retries it if that fails.
+		outcome := db.MediationOutcomeRefundBuyer
+		dispute.Status = db.DisputeStatusResolved
+		dispute.MediationOutcome = &outcome
+		dispute.RulingRefundFee = true
+		dispute.RulingRefundAmount = 0
+		dispute.RulingSettledAt = nil
+		dispute.RulingSettleError = ""
+		dispute.RulingSettlesAt = &now
+		dispute.MediatorNotes = "The seller agreed the item never arrived. The buyer is refunded in full."
+		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_NOT_RECEIVED", "Seller agreed the item never arrived. Refunding the buyer in full, with the escrow fee.")
+		return dispute, true, nil
+	}
 	if in.Decision == DecisionAcceptFault {
 		returnDeadline := now.Add(ReturnWindow)
 		dispute.ReturnDeadline = &returnDeadline
@@ -394,7 +448,7 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 		s.emitDisputeEventLocked(EventDisputeContested, dispute, partySeller)
 	}
 
-	return dispute, nil
+	return dispute, false, nil
 }
 
 // ReturnShipmentInput is the buyer sending the item back.
@@ -739,7 +793,7 @@ func (s *DisputeService) GetDisputeByID(ctx context.Context, disputeID uuid.UUID
 	}
 
 	disputeCopy := copyDisputeLocked(dispute)
-	disputeCopy.Evidence = s.EvidenceByDsp[dispute.ID]
+	disputeCopy.Evidence = s.evidenceCopyLocked(dispute.ID)
 	return disputeCopy, nil
 }
 
@@ -772,7 +826,7 @@ func (s *DisputeService) listDisputes(status string, page, limit int, include fu
 			continue
 		}
 		item := copyDisputeLocked(d)
-		item.Evidence = s.EvidenceByDsp[d.ID]
+		item.Evidence = s.evidenceCopyLocked(d.ID)
 		list = append(list, *item)
 	}
 

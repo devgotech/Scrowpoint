@@ -721,7 +721,12 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/"+disputeID.String()+"/evidence",
-		strings.NewReader(`{"evidenceType":"video","mediaUrl":"private-evidence.mp4","description":"Unboxing"}`)), buyer.ID)
+		strings.NewReader(`{"evidenceType":"video","mediaUrl":"https://elsewhere.example/evidence.mp4","description":"Unboxing"}`)), buyer.ID)
+	// Only the buyer's own uploads count as evidence.
+	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+	recorder = httptest.NewRecorder()
+	handler.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/"+disputeID.String()+"/evidence",
+		strings.NewReader(`{"evidenceType":"video","mediaUrl":"dispute_evidence/`+buyer.ID.String()+`/`+uuid.NewString()+`.mp4","description":"Unboxing"}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.FinalizeEvidence(recorder, httptest.NewRequest(http.MethodPost,
@@ -784,7 +789,9 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	adminHandler.GetDisputeEvidence(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/admin/disputes/"+disputeID.String()+"/evidence", nil), admin.ID, db.RoleAdmin)
-	assertHandlerStatus(t, recorder, http.StatusServiceUnavailable)
+	// Storage isn't configured here: the video is marked unavailable and
+	// the case still loads.
+	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/disputes/"+disputeID.String()+"/verdict",

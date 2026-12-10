@@ -149,3 +149,69 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 		t.Fatalf("restored support messages = %v, %v", messages, err)
 	}
 }
+
+// newPersistentServicesForTest is a full, empty set of services to export
+// from or restore into.
+func newPersistentServicesForTest() PersistentServices {
+	auth := NewAuthService()
+	listings := NewListingService(auth)
+	orders := NewOrderService(listings, auth)
+	escrow := NewEscrowService(orders, auth)
+	disputes := NewDisputeService(orders, escrow, auth)
+	kyc := NewKYCService(auth, NewSmileIDClient("", ""))
+	return PersistentServices{
+		Auth: auth, Listings: listings, Orders: orders, Escrow: escrow,
+		Payments: NewPaymentService("test-secret", escrow, orders, auth),
+		Disputes: disputes, KYC: kyc,
+		Moderation:    NewModerationService(auth, disputes, orders, kyc),
+		Notifications: NewNotificationService(), Waitlist: NewWaitlistService(), Support: NewSupportService(),
+	}
+}
+
+// Dispute evidence lives in memory and is saved in the "disputes" snapshot;
+// a restart must bring every field back, including a processed video's
+// poster and smaller copy. Chat photo keys are saved with the order chat.
+func TestDisputeEvidenceAndChatPhotosSurviveARestart(t *testing.T) {
+	first := newPersistentServicesForTest()
+	disputeID, uploader := uuid.New(), uuid.New()
+	evidence := db.DisputeEvidence{
+		ID: uuid.New(), DisputeID: disputeID, SubmittedBy: uploader, EvidenceType: db.EvidenceTypeVideo,
+		MediaURL:    "dispute_evidence/" + uploader.String() + "/" + uuid.NewString() + ".mp4",
+		Description: "Screen stays black", PosterKey: "poster.jpg", PlaybackKey: "video-720.mp4", DurationSec: 42,
+	}
+	first.Disputes.Mu.Lock()
+	first.Disputes.DisputesByID[disputeID] = &db.Dispute{ID: disputeID, Status: db.DisputeStatusEvidenceCollection}
+	first.Disputes.EvidenceByDsp[disputeID] = []db.DisputeEvidence{evidence}
+	first.Disputes.Mu.Unlock()
+	room := uuid.NewString()
+	chatKey := ChatPhotoFolder + "/" + uploader.String() + "/" + uuid.NewString() + ".jpg"
+	first.Orders.Mu.Lock()
+	first.Orders.MessagesByOrder[room] = []*db.OrderChatMessage{{ID: uuid.New(), OrderID: room, AttachmentKey: chatKey, AttachmentCaption: "Box"}}
+	first.Orders.Mu.Unlock()
+
+	states, err := first.Export()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := newPersistentServicesForTest()
+	if err := second.Restore(states); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := second.Disputes.EvidenceCount(disputeID); got != 1 {
+		t.Fatalf("evidence after restart = %d, want 1", got)
+	}
+	restored, err := second.Disputes.GetDisputeByID(context.Background(), disputeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := restored.Evidence[0]
+	if got.ID != evidence.ID || got.MediaURL != evidence.MediaURL || got.SubmittedBy != uploader || got.EvidenceType != evidence.EvidenceType ||
+		got.Description != evidence.Description || got.PosterKey != evidence.PosterKey || got.PlaybackKey != evidence.PlaybackKey || got.DurationSec != 42 {
+		t.Fatalf("restored evidence = %+v, want %+v", got, evidence)
+	}
+	msgs := second.Orders.MessagesByOrder[room]
+	if len(msgs) != 1 || msgs[0].AttachmentKey != chatKey || msgs[0].AttachmentCaption != "Box" {
+		t.Fatalf("restored chat = %+v, want the photo key", msgs)
+	}
+}

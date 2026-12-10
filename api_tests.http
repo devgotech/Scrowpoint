@@ -633,7 +633,7 @@ Authorization: Bearer {{buyerToken}}
 ###
 
 # @name SendTradeChatMessage
-# (auth) text or attachmentUrl is required
+# (auth) text or attachmentKey (a chat_photo upload) is required
 POST {{baseUrl}}/api/orders/{{CreateOrder.response.body.data.id}}/messages
 Authorization: Bearer {{buyerToken}}
 Content-Type: application/json

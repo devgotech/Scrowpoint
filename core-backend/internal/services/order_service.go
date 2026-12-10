@@ -80,7 +80,10 @@ func withDelivery(q db.EscrowQuote, listing *db.Listing, method db.FulfillmentMe
 type SendOrderMessageInput struct {
 	SenderRole        string `json:"sender"`
 	SenderName        string `json:"senderName"`
-	Text              string `json:"text"`
+	Text string `json:"text"`
+	// AttachmentKey is a photo uploaded with purpose "chat_photo" by the
+	// sender. AttachmentURL is refused: outside links are never stored.
+	AttachmentKey     string `json:"attachmentKey,omitempty"`
 	AttachmentURL     string `json:"attachmentUrl,omitempty"`
 	AttachmentCaption string `json:"attachmentCaption,omitempty"`
 }
@@ -928,8 +931,12 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	if cleanID == "" {
 		return nil, errors.New("orderId is required")
 	}
-	if strings.TrimSpace(in.Text) == "" && strings.TrimSpace(in.AttachmentURL) == "" {
-		return nil, errors.New("message text or attachmentUrl is required")
+	attachmentKey, attachmentCaption, err := checkChatAttachment(in, userID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Text) == "" && attachmentKey == "" {
+		return nil, errors.New("message text or attachmentKey is required")
 	}
 	if err := s.checkOrderChatAccess(ctx, cleanID, userID); err != nil {
 		return nil, err
@@ -992,8 +999,8 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 		SenderRole:        senderRole,
 		SenderName:        senderName,
 		Text:              maskedText,
-		AttachmentURL:     strings.TrimSpace(in.AttachmentURL),
-		AttachmentCaption: strings.TrimSpace(in.AttachmentCaption),
+		AttachmentKey:     attachmentKey,
+		AttachmentCaption: attachmentCaption,
 		Sanitized:         sanitized,
 		SanitizedReason:   reason,
 		IsMilestone:       false,
@@ -1028,7 +1035,7 @@ func (s *OrderService) notifyCounterpartLocked(orderIDKey string, senderID uuid.
 		return
 	}
 	text := strings.TrimSpace(msg.Text)
-	if text == "" && msg.AttachmentURL != "" {
+	if text == "" && (msg.AttachmentKey != "" || msg.AttachmentURL != "") {
 		text = "Sent a photo."
 	}
 	ev := orderEvent(EventOrderMessage, order)
