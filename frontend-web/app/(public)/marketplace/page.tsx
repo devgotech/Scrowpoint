@@ -1,53 +1,67 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import {
-  ArrowLeft,
-  Search,
-  ShieldCheck,
-  SlidersHorizontal,
-} from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Gamepad2, LayoutGrid, Laptop, Search, ShieldCheck, Smartphone, Tablet, Watch, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import {
-  GadgetListingCard,
-  type GadgetListingData,
-} from "@/components/GadgetListingCard";
+import { GadgetListingCard, type GadgetListingData } from "@/components/GadgetListingCard";
 import { GadgetListingSkeleton } from "@/components/GadgetListingSkeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
-import {
-  FilterSidebar,
-  type FilterState,
-} from "@/components/marketplace/FilterSidebar";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
+import { LoadError } from "@/components/ui/states";
+import { InfoTip } from "@/components/ui/info-tip";
+import { Pagination } from "@/components/ui/pagination";
 import { listingsApi, type BackendListingDTO } from "@/lib/api";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
 /**
- * Screen 4: Public Marketplace Catalog (Phase 1 §4)
- * Route: app/(public)/marketplace/page.tsx
+ * The marketplace (R9, context_docs/17_ui_redesign.md).
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - Sharp 0px architectural cards (border-ink-faint) paired with 999px pill primary CTAs
+ * Search first, then categories as chips and three plain filters, then as
+ * many gadgets as the screen holds: two across on a phone, up to five on a
+ * wide screen. The escrow promise is said once here instead of on every card.
  */
 
-/** The price slider's top stop: there it means "any price". */
-const ANY_PRICE = 1500000;
-
-/** Listings fetched per page; "Show more" fetches the next page. */
+/** Gadgets per page. The page number lives in the address (?page=2). */
 const PAGE_SIZE = 24;
 
-const DEFAULT_FILTERS: FilterState = {
-  category: "all",
-  brand: "all",
-  condition: "all",
-  minPrice: 0,
-  maxPrice: ANY_PRICE,
-  kycOnly: false,
-};
+/** The categories sellers choose from on the sell form. */
+const CATEGORIES = [
+  { id: "all", label: "All", icon: LayoutGrid },
+  { id: "smartphone", label: "Phones", icon: Smartphone },
+  { id: "laptop", label: "Laptops", icon: Laptop },
+  { id: "tablet", label: "Tablets", icon: Tablet },
+  { id: "wearable", label: "Watches", icon: Watch },
+  { id: "gaming", label: "Consoles", icon: Gamepad2 },
+] as const;
+
+const BRANDS = [
+  "Apple", "Samsung", "Google", "Tecno", "Infinix", "itel", "Xiaomi", "Redmi", "Oppo", "Vivo", "Realme",
+  "OnePlus", "Huawei", "Nokia", "Motorola", "Sony", "Microsoft", "Nintendo", "Dell", "HP", "Lenovo", "Asus", "Acer",
+];
+
+const CONDITIONS = [
+  { id: "mint", label: "Like new" },
+  { id: "good", label: "Good" },
+  { id: "fair", label: "Fair" },
+  { id: "salvage", label: "For parts" },
+];
+
+/** Price caps in naira. */
+const PRICE_CAPS = [100_000, 200_000, 300_000, 500_000, 750_000, 1_000_000];
+const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
+
+interface Filters {
+  category: string;
+  brand: string;
+  condition: string;
+  maxPrice: number;
+}
+
+const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0 };
 
 /** One query's results: `key` says which search and filters they answer. */
 interface CatalogResults {
@@ -65,21 +79,57 @@ export interface MarketplacePageProps {
   onNavigateHome?: () => void;
 }
 
-export default function MarketplacePage({
-  onSelectGadget,
-  onNavigateHome,
-}: MarketplacePageProps) {
+export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [results, setResults] = useState<CatalogResults | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const [page, setPage] = useState(1);
+  const resultsTop = useRef<HTMLParagraphElement>(null);
+
+  // The page number comes from the address, and the back button moves between pages.
+  useEffect(() => {
+    const read = () => setPage(pageFromUrl());
+    void Promise.resolve().then(read);
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+
+  /** Puts the page in the address; page 1 has none. */
+  const writePage = (p: number, push: boolean) => {
+    const url = new URL(window.location.href);
+    if (p > 1) url.searchParams.set("page", String(p));
+    else url.searchParams.delete("page");
+    if (url.href === window.location.href) return;
+    if (push) window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  };
+
+  const goToPage = (p: number) => {
+    setPage(p);
+    writePage(p, true);
+    const top = resultsTop.current;
+    if (top) {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: top.getBoundingClientRect().top + window.scrollY - 96, behavior: reduce ? "auto" : "smooth" });
+      top.focus({ preventScroll: true });
+    }
+  };
 
   // Search waits for a pause in typing, so each keystroke isn't a request.
   useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    const timer = window.setTimeout(() => {
+      const next = searchQuery.trim();
+      setDebouncedSearch((prev) => {
+        if (prev !== next) {
+          // A new search starts on page 1.
+          setPage(1);
+          writePage(1, false);
+        }
+        return next;
+      });
+    }, 300);
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
@@ -90,249 +140,235 @@ export default function MarketplacePage({
       category: filters.category,
       brand: filters.brand,
       condition: filters.condition,
-      maxPrice: filters.maxPrice < ANY_PRICE ? filters.maxPrice : undefined,
-      verifiedOnly: filters.kycOnly,
+      maxPrice: filters.maxPrice || undefined,
     }),
     [debouncedSearch, filters],
   );
-  const queryKey = JSON.stringify(query);
+  const queryKey = JSON.stringify({ ...query, page });
 
   useEffect(() => {
     let current = true;
-    const key = JSON.stringify(query);
-    listingsApi.list({ ...query, page: 1, limit: PAGE_SIZE }).then((res) => {
+    const key = JSON.stringify({ ...query, page });
+    listingsApi.list({ ...query, page, limit: PAGE_SIZE }).then((res) => {
       if (!current) return;
       if (!res.ok || !Array.isArray(res.data)) {
-        setResults({ key, items: [], total: 0, page: 1, error: res.error || "We couldn't load the marketplace. Please refresh to try again." });
+        setResults({ key, items: [], total: 0, page, error: res.error || "Check your connection and try again." });
         return;
       }
-      setResults({ key, items: res.data.map(toCard), total: res.total, page: 1, error: null });
+      setResults({ key, items: res.data.map(toCard), total: res.total, page, error: null });
     });
     return () => {
       current = false;
     };
-  }, [query]);
+  }, [query, page, retry]);
 
   const isLoading = results === null;
-  // Showing the previous results while the new ones load.
+  // The previous results stay on screen, faded, while new ones load.
   const isStale = results !== null && results.key !== queryKey;
   const listings = results?.items ?? [];
   const total = results?.total ?? 0;
   const loadError = results?.error ?? null;
-  const isFiltered =
-    debouncedSearch !== "" ||
-    filters.category !== "all" ||
-    filters.brand !== "all" ||
-    filters.condition !== "all" ||
-    filters.minPrice > 0 ||
-    filters.maxPrice < ANY_PRICE ||
-    filters.kycOnly;
+  const activeFilters = [filters.brand !== "all", filters.condition !== "all", filters.maxPrice > 0].filter(Boolean).length;
+  const isFiltered = debouncedSearch !== "" || filters.category !== "all" || activeFilters > 0;
 
-  const loadMore = () => {
-    if (!results || isStale || loadingMore) return;
-    const key = results.key;
-    const nextPage = results.page + 1;
-    setLoadingMore(true);
-    setMoreError(null);
-    listingsApi.list({ ...query, page: nextPage, limit: PAGE_SIZE }).then((res) => {
-      setLoadingMore(false);
-      if (!res.ok || !Array.isArray(res.data)) {
-        setMoreError(res.error || "We couldn't load more gadgets. Please try again.");
-        return;
-      }
-      const more = res.data.map(toCard);
-      setResults((prev) => {
-        if (!prev || prev.key !== key) return prev;
-        const seen = new Set(prev.items.map((item) => item.id));
-        return { ...prev, items: [...prev.items, ...more.filter((item) => !seen.has(item.id))], total: res.total, page: nextPage };
-      });
-    });
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const shownFrom = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const shownTo = Math.min(page * PAGE_SIZE, total);
+
+  // A filter change starts again on page 1.
+  const set = <K extends keyof Filters>(key: K, value: Filters[K]) => {
+    setFilters((f) => ({ ...f, [key]: value }));
+    setPage(1);
+    writePage(1, false);
   };
-
-  const handleResetFilters = () => {
+  const reset = () => {
     setFilters(DEFAULT_FILTERS);
     setSearchQuery("");
+    setPage(1);
+    writePage(1, false);
   };
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full">
-        {/* Marketplace Header Strip */}
-        <div className="bg-surface border-b border-ink-faint py-8 sm:py-10">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-3">
-              <Link
-                href="/"
-                onClick={onNavigateHome}
-                className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Home</span>
-              </Link>
-              <span aria-hidden="true" className="text-ink/25">
-                /
-              </span>
-              <span className="font-bold text-ink">
-                Verified Marketplace
-              </span>
+      <main className="w-full flex-1">
+        {/* Search and the one promise */}
+        <section aria-labelledby="market-title" className="border-b border-ink-faint">
+          <div className="mx-auto max-w-[1440px] px-4 pb-5 pt-8 sm:px-8 sm:pt-12">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <h1 id="market-title" className="font-primary text-3xl font-semibold leading-[1.05] tracking-[-0.04em] sm:text-5xl">
+                Used gadgets,
+                <span className="text-ink/40"> checked before you pay.</span>
+              </h1>
+              <p className="flex max-w-md items-start gap-2 text-base text-ink-medium lg:pb-1.5">
+                <ShieldCheck className="mt-0.5 size-5 shrink-0 text-trust-strong" aria-hidden="true" />
+                <span>
+                  We hold your money until you&apos;ve had 48 hours with the gadget. Every seller passed an ID check.{" "}
+                  <InfoTip label="How buying through escrow works" title="How escrow works">
+                    You pay Scrowpoint, not the seller. Your 48 hours start when you confirm you&apos;ve received the gadget. Report a
+                    problem in that time and the seller isn&apos;t paid until it&apos;s sorted out. Otherwise the seller is paid when the 48
+                    hours end.
+                  </InfoTip>
+                </span>
+              </p>
             </div>
 
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase leading-[0.95]">
-                  USED GADGETS, PAID THROUGH ESCROW
-                  <span className="text-accent-orange">.</span>
-                </h1>
-                <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-2">
-                  Payment held until you&apos;ve checked it • 48 hours to check •
-                  Sellers verified by Smile ID
-                </p>
-              </div>
-
-              {/* Mobile Filter Toggle Button */}
-              <div className="flex items-center gap-2 lg:hidden">
-                <button
-                  type="button"
-                  onClick={() => setIsMobileFilterOpen(true)}
-                  className="h-11 px-4 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink flex items-center gap-2 rounded-ui"
-                >
-                  <SlidersHorizontal className="h-4 w-4 text-accent-orange" />
-                  <span>Filter Catalog</span>
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-ink text-white text-caption font-mono">
-                    {
-                      [
-                        filters.category !== "all",
-                        filters.brand !== "all",
-                        filters.condition !== "all",
-                        filters.kycOnly,
-                      ].filter(Boolean).length
-                    }
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* Live Search Input Bar */}
-            <div className="mt-6 relative max-w-2xl">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-ink/50" />
+            <form role="search" onSubmit={(e) => e.preventDefault()} className="relative mt-7">
+              <label htmlFor="market-search" className="sr-only">
+                Search gadgets
+              </label>
+              <Search className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-ink/55" aria-hidden="true" />
               <input
-                type="text"
+                id="market-search"
+                type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by brand, model, storage or SKU (e.g. iPhone 14 Pro, Galaxy 256GB)..."
-                className="w-full h-11 pl-10 pr-16 rounded-ui border border-ink/15 bg-paper text-xs sm:text-sm font-secondary text-ink placeholder:text-ink/45 focus:bg-surface focus:border-ink focus:ring-1 focus:ring-ink outline-none transition-colors"
+                placeholder="Search iPhone 13, Galaxy S22, MacBook…"
+                className="h-14 w-full rounded-full border border-ink/50 bg-surface pl-13 pr-14 text-base text-ink shadow-soft-sm outline-none transition-colors placeholder:text-ink/60 hover:border-ink/75 focus-visible:border-ink focus-visible:ring-1 focus-visible:ring-ink [&::-webkit-search-cancel-button]:hidden"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery("")}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-mono uppercase tracking-wider font-bold text-accent-orange hover:text-ink"
+                  aria-label="Clear search"
+                  className="absolute right-1.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-ink-medium hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                 >
-                  Clear
+                  <X className="size-5" aria-hidden="true" />
                 </button>
+              )}
+            </form>
+
+            {/* Categories */}
+            <div className="-mx-4 mt-5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+              <ul aria-label="Category" className="flex w-max gap-2">
+                {CATEGORIES.map(({ id, label, icon: Icon }) => {
+                  const on = filters.category === id;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        aria-pressed={on}
+                        onClick={() => set("category", id)}
+                        className={cn(
+                          "inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper",
+                          on ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden="true" />
+                        {label}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section aria-label="Gadgets for sale" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8">
+          {/* Filters and count */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <p ref={resultsTop} tabIndex={-1} aria-live="polite" className="rounded-ui text-base text-ink-medium focus:outline-none">
+              {isLoading ? (
+                "Loading gadgets…"
+              ) : (
+                <>
+                  <strong className="font-semibold text-ink">{total.toLocaleString("en-NG")}</strong> {total === 1 ? "gadget" : "gadgets"}
+                  {isFiltered && " match"}
+                  {pageCount > 1 && <span className="text-ink-medium tabular-nums"> · page {Math.min(page, pageCount)} of {pageCount}</span>}
+                </>
+              )}
+            </p>
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:items-center sm:overflow-visible sm:px-0">
+              <FilterSelect label="Brand" value={filters.brand} onChange={(v) => set("brand", v)}>
+                <option value="all">All brands</option>
+                {BRANDS.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </FilterSelect>
+              <FilterSelect label="Condition" value={filters.condition} onChange={(v) => set("condition", v)}>
+                <option value="all">Any condition</option>
+                {CONDITIONS.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))}
+              </FilterSelect>
+              <span className="flex shrink-0 items-center px-1 text-ink-medium">
+                <InfoTip label="What the conditions mean" title="Conditions" side="bottom">
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                    <dt className="font-semibold">Like new</dt>
+                    <dd>No dents or scratches.</dd>
+                    <dt className="font-semibold">Good</dt>
+                    <dd>Faint marks you only see in direct light.</dd>
+                    <dt className="font-semibold">Fair</dt>
+                    <dd>Visible wear or scratches. Everything works.</dd>
+                    <dt className="font-semibold">For parts</dt>
+                    <dd>Doesn&apos;t fully work.</dd>
+                  </dl>
+                </InfoTip>
+              </span>
+              <FilterSelect label="Highest price" value={String(filters.maxPrice)} onChange={(v) => set("maxPrice", Number(v))}>
+                <option value="0">Any price</option>
+                {PRICE_CAPS.map((cap) => (
+                  <option key={cap} value={cap}>Up to {naira(cap)}</option>
+                ))}
+              </FilterSelect>
+              {isFiltered && (
+                <Button variant="ghost" onClick={reset} className="shrink-0">
+                  Clear all
+                </Button>
               )}
             </div>
           </div>
-        </div>
 
-        {/* Catalog Body: Filters + Grid */}
-        <section className="py-8 sm:py-12">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex flex-col lg:flex-row gap-8 items-start">
-              {/* Filter Sidebar */}
-              <FilterSidebar
-                filters={filters}
-                onChangeFilters={setFilters}
-                onResetFilters={handleResetFilters}
-                isOpenOnMobile={isMobileFilterOpen}
-                onCloseMobile={() => setIsMobileFilterOpen(false)}
+          <div className="mt-6">
+            {loadError && listings.length === 0 ? (
+              <LoadError title="We couldn't load the marketplace" description={loadError} onRetry={() => setRetry((n) => n + 1)} />
+            ) : isLoading ? (
+              <Grid>
+                {Array.from({ length: 10 }, (_, i) => (
+                  <GadgetListingSkeleton key={i} />
+                ))}
+              </Grid>
+            ) : total === 0 && !isFiltered ? (
+              <EmptyState
+                figure={<StateFigure kind="empty-shelf" />}
+                title="Nothing for sale yet"
+                description="Be the first to list a gadget. Buyers pay into escrow, and you're paid once they've checked it."
+                actionLabel="Sell a gadget"
+                actionHref="/seller/post-gadget"
               />
-
-              {/* Main Catalog View Area */}
-              <div className="flex-1 w-full min-w-0">
-                {/* Result Status Strip */}
-                <div className="flex items-center justify-between pb-4 mb-6 border-b border-ink-faint">
-                  <span className="font-mono text-xs uppercase tracking-wider text-ink/65">
-                    Showing{" "}
-                    <strong className="text-ink font-bold">
-                      {listings.length < total ? `${listings.length} of ${total}` : total}
-                    </strong>{" "}
-                    {total === 1 ? "gadget" : "gadgets"}
-                  </span>
-
-                  <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-                    <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                    <span>Escrow on every order</span>
-                  </div>
-                </div>
-
-                {/* Loading State Check */}
-                {loadError && listings.length === 0 ? (
-                  <EmptyState
-                    role="alert"
-                    figure={<StateFigure kind="offline" />}
-                    title="We couldn't reach the marketplace"
-                    description={loadError}
-                    actionLabel="Try again"
-                    onAction={() => window.location.reload()}
-                  />
-                ) : isLoading ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                    {Array.from({ length: 6 }).map((_, i) => (
-                      <GadgetListingSkeleton key={i} />
-                    ))}
-                  </div>
-                ) : total === 0 && !isFiltered ? (
-                  <EmptyState
-                    figure={<StateFigure kind="empty-shelf" />}
-                    title="No Gadgets Listed Yet"
-                    description="Nobody has listed a gadget yet. Check back soon, or be the first to sell one."
-                    actionLabel="Sell a Gadget"
-                    actionHref="/seller/post-gadget"
-                  />
-                ) : total === 0 ? (
-                  <EmptyState
-                    figure={<StateFigure kind="no-match" />}
-                    title="No Verified Gadgets Found"
-                    description="No gadget matches your search and filters. Try fewer words, a higher price limit or another brand."
-                    actionLabel="Reset All Filters"
-                    onAction={handleResetFilters}
-                  />
-                ) : (
-                  <div aria-busy={isStale} className={cn("space-y-8 transition-opacity duration-200", isStale && "opacity-50")}>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
-                      {listings.map((item) => (
-                        <GadgetListingCard
-                          key={item.id}
-                          listing={item}
-                          onSelect={onSelectGadget}
-                          href={`/gadget/${item.id}`}
-                        />
-                      ))}
-                    </div>
-                    {listings.length < total && (
-                      <div className="flex flex-col items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={loadMore}
-                          disabled={loadingMore || isStale}
-                          className="h-11 px-6 rounded-full border border-ink/20 bg-surface hover:border-ink disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-ink transition-colors"
-                        >
-                          {loadingMore ? "Loading…" : `Show more (${total - listings.length} left)`}
-                        </button>
-                        {moreError && (
-                          <p role="alert" className="text-xs text-state-error-strong">
-                            {moreError}
-                          </p>
-                        )}
-                      </div>
-                    )}
+            ) : total === 0 ? (
+              <EmptyState
+                figure={<StateFigure kind="no-match" />}
+                title="No gadgets match"
+                description="Try fewer words, another brand or a higher price."
+                actionLabel="Clear all filters"
+                onAction={reset}
+              />
+            ) : (
+              <div aria-busy={isStale} className={cn("transition-opacity duration-200", isStale && "opacity-50")}>
+                <Grid>
+                  {listings.map((item) => (
+                    <GadgetListingCard key={item.id} listing={item} onSelect={onSelectGadget} href={`/gadget/${item.id}`} />
+                  ))}
+                </Grid>
+                {pageCount > 1 && (
+                  <div className="mt-12 flex flex-col items-center gap-4 border-t border-ink-faint pt-8">
+                    <Pagination
+                      page={Math.min(page, pageCount)}
+                      pageCount={pageCount}
+                      onChange={goToPage}
+                      hrefFor={(p) => (p > 1 ? `?page=${p}` : "?")}
+                      label="Marketplace pages"
+                    />
+                    <p className="text-sm text-ink-medium tabular-nums">
+                      Showing {shownFrom.toLocaleString("en-NG")}–{shownTo.toLocaleString("en-NG")} of {total.toLocaleString("en-NG")} gadgets
+                    </p>
                   </div>
                 )}
               </div>
-            </div>
+            )}
           </div>
         </section>
       </main>
@@ -340,4 +376,42 @@ export default function MarketplacePage({
       <Footer />
     </div>
   );
+}
+
+function Grid({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 2xl:grid-cols-5">{children}</div>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  children: React.ReactNode;
+}) {
+  const active = value !== "all" && value !== "0";
+  return (
+    <div className="shrink-0">
+    <Select
+      aria-label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn("h-11 w-auto rounded-full pl-4 pr-10", active && "border-ink bg-ink/[0.04] font-medium")}
+    >
+      {children}
+    </Select>
+    </div>
+  );
+}
+
+/** The page number in the address, or 1. */
+function pageFromUrl(): number {
+  const n = Number(new URLSearchParams(window.location.search).get("page"));
+  return Number.isInteger(n) && n > 1 ? n : 1;
 }

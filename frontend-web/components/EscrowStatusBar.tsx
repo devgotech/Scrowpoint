@@ -1,34 +1,19 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Clock,
-  Lock,
-  Package,
-  ShieldAlert,
-  ShieldCheck,
-  XCircle,
-} from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { usePathname } from "next/navigation";
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, Clock, Lock, Search, Truck, Undo2, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * EscrowStatusBar Component for Scrowpoint.
+ * EscrowStatusBar: the order's state as a small black "island" that hangs
+ * from the bottom of the header, like a phone's notch (R12).
  *
- * Requirements (UI Context Spec 1, §2 & §3.C, Core Directive 3):
- * - Micro-summary component that mounts directly below the sticky top navbar during active trades.
- * - Trigger states: PENDING_PAYMENT, FUNDS_HELD, IN_TRANSIT, INSPECTION_PERIOD, or DISPUTED.
- * - Visual Theme: Slate 900 background (`bg-slate-900` / `dark:bg-slate-950`), crisp white text.
- * - Color Enforcement:
- *   - `trust` (#22c55e) strictly for verified / funds held states.
- *   - `warning` (#ecc94b) for pending, inspection warnings, or disputed states.
- * - Critical Alert Pulsing:
- *   - If inspection window drops below 2 hours (< 7200 seconds), pulses with the `warning` (#ecc94b) color.
- * - Typography: Tracking IDs & countdown timer in `font-mono`.
- * - Navigation: Actionable link directing to the active `/escrow/[id]` room.
+ * Closed, it shows the state and any countdown. Tap it to open the details:
+ * the gadget, what happens next and when. A ring round the icon shows how
+ * much of the buyer's 48-hour check is left. It sticks under the header as
+ * you scroll. Escape or a tap outside closes it.
  */
 
 export type EscrowDisplayState =
@@ -46,15 +31,78 @@ export interface EscrowStatusBarProps {
   orderId?: string;
   orderShortId?: string;
   state?: EscrowDisplayState;
-  /** Seconds remaining in the inspection or action window. Without this or a deadline, no timer shows. */
+  /** Seconds left in the current window. Without this or a deadline, no timer shows. */
   initialSecondsRemaining?: number;
-  /**
-   * When the current window ends (ISO time). Overrides initialSecondsRemaining
-   * and stays true to the clock. Pass null when there is no deadline to show.
-   */
+  /** When the current window ends (ISO time). Overrides initialSecondsRemaining. Null hides the timer. */
   deadline?: string | null;
   itemTitle?: string;
 }
+
+const INSPECTION_SECONDS = 48 * 3600;
+const URGENT_SECONDS = 2 * 3600;
+
+type Look = {
+  label: string;
+  /** One plain sentence for the open island. */
+  detail: string;
+  timerLabel?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  /** Accent on the black island: icon, ring and dot. */
+  accent: string;
+};
+
+const LOOK: Record<EscrowDisplayState, Look> = {
+  PENDING_PAYMENT: {
+    label: "Waiting for payment",
+    detail: "The order is held for the buyer while they pay. Nothing has been charged yet.",
+    timerLabel: "Pay within",
+    icon: Clock,
+    accent: "text-amber-300",
+  },
+  FUNDS_HELD: {
+    label: "Paid · waiting to ship",
+    detail: "Scrowpoint is holding the payment. The seller packs and ships the gadget next.",
+    icon: Lock,
+    accent: "text-sky-300",
+  },
+  IN_TRANSIT: {
+    label: "On its way",
+    detail: "The seller has sent it. The buyer's 48-hour check starts when they confirm it arrived.",
+    icon: Truck,
+    accent: "text-violet-300",
+  },
+  INSPECTION_PERIOD: {
+    label: "48-hour check",
+    detail: "The buyer is checking the gadget. If no problem is reported, the seller is paid when the time runs out.",
+    timerLabel: "Seller is paid in",
+    icon: Search,
+    accent: "text-emerald-300",
+  },
+  DISPUTED: {
+    label: "Problem reported",
+    detail: "The payment stays held while a mediator looks at what both sides send.",
+    icon: AlertTriangle,
+    accent: "text-red-300",
+  },
+  COMPLETED: {
+    label: "Completed · seller paid",
+    detail: "The buyer has the gadget and the seller has been paid. This order is closed.",
+    icon: CheckCircle2,
+    accent: "text-emerald-300",
+  },
+  REFUNDED: {
+    label: "Refunded",
+    detail: "The buyer's money was returned. This order is closed.",
+    icon: Undo2,
+    accent: "text-white/70",
+  },
+  CANCELLED: {
+    label: "Cancelled",
+    detail: "The order was cancelled before payment. Nobody was charged.",
+    icon: XCircle,
+    accent: "text-white/70",
+  },
+};
 
 export function EscrowStatusBar({
   className,
@@ -65,201 +113,202 @@ export function EscrowStatusBar({
   itemTitle,
   deadline,
 }: EscrowStatusBarProps) {
+  const pathname = usePathname();
+  const panelId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+
   const deadlineMs = deadline ? Date.parse(deadline) : NaN;
   const hasDeadline = Number.isFinite(deadlineMs);
-  const showTimer =
-    deadline !== null && (deadline === undefined ? initialSecondsRemaining !== undefined : hasDeadline);
+  const showTimer = deadline !== null && (deadline === undefined ? initialSecondsRemaining !== undefined : hasDeadline);
   const [now, setNow] = useState(() => Date.now());
-  const [countdown, setCountdown] = useState<number>(initialSecondsRemaining ?? 0);
+  const [startedAt] = useState(() => Date.now());
 
-  // Live countdown: read from the clock when there's a deadline, otherwise
-  // count down from initialSecondsRemaining.
   useEffect(() => {
-    const interval = setInterval(() => {
-      setNow(Date.now());
-      if (!hasDeadline) setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [hasDeadline]);
+    if (!showTimer) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [showTimer]);
 
-  const secondsRemaining = hasDeadline
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [open]);
+
+  const seconds = hasDeadline
     ? Math.max(0, Math.round((deadlineMs - now) / 1000))
-    : countdown;
+    : Math.max(0, (initialSecondsRemaining ?? 0) - Math.round((now - startedAt) / 1000));
 
-  // Format seconds into HH:MM:SS
-  const formattedCountdown = useMemo(() => {
-    if (secondsRemaining <= 0) return "00:00:00 (Expired)";
-    const hours = Math.floor(secondsRemaining / 3600);
-    const minutes = Math.floor((secondsRemaining % 3600) / 60);
-    const seconds = secondsRemaining % 60;
-    return `${hours.toString().padStart(2, "0")}h ${minutes
-      .toString()
-      .padStart(2, "0")}m ${seconds.toString().padStart(2, "0")}s`;
-  }, [secondsRemaining]);
-
-  // Is inspection expiring within 2 hours (< 7200s)?
-  const isUrgent =
-    showTimer && state === "INSPECTION_PERIOD" && secondsRemaining > 0 && secondsRemaining < 7200;
-
-  // Metadata configuration mapped strictly to UI Spec 1 & 2
-  const statusConfig = useMemo(() => {
-    switch (state) {
-      case "FUNDS_HELD":
-        return {
-          label: "Funds Held Securely",
-          variant: "trust" as const,
-          icon: Lock,
-          timerLabel: "Seller Ship Window",
-          barAccent: "border-emerald-500/30",
-        };
-      case "IN_TRANSIT":
-        return {
-          label: "In Transit with Courier",
-          variant: "trust" as const,
-          icon: Package,
-          timerLabel: "Estimated Delivery",
-          barAccent: "border-emerald-500/30",
-        };
-      case "INSPECTION_PERIOD":
-        return {
-          label: isUrgent ? "Inspection Ending Soon" : "48-Hour Inspection Active",
-          variant: isUrgent ? ("warning" as const) : ("trust" as const),
-          icon: isUrgent ? AlertTriangle : ShieldCheck,
-          timerLabel: "Auto-Release in",
-          barAccent: isUrgent ? "border-amber-400/80 ring-1 ring-amber-400/30" : "border-emerald-500/30",
-        };
-      case "DISPUTED":
-        return {
-          label: "Dispute Arbitration Active",
-          variant: "warning" as const,
-          icon: ShieldAlert,
-          timerLabel: "Evidence Deadline",
-          barAccent: "border-amber-400/80",
-        };
-      case "COMPLETED":
-        return {
-          label: "Completed — seller paid",
-          variant: "trust" as const,
-          icon: ShieldCheck,
-          timerLabel: "",
-          barAccent: "border-emerald-500/30",
-        };
-      case "REFUNDED":
-        return {
-          label: "Refunded",
-          variant: "secondary" as const,
-          icon: XCircle,
-          timerLabel: "",
-          barAccent: "border-white/10",
-        };
-      case "CANCELLED":
-        return {
-          label: "Cancelled Before Payment",
-          variant: "secondary" as const,
-          icon: XCircle,
-          timerLabel: "",
-          barAccent: "border-white/10",
-        };
-      case "PENDING_PAYMENT":
-      default:
-        return {
-          label: "Awaiting Buyer Funding",
-          variant: "warning" as const,
-          icon: Clock,
-          timerLabel: "Pay within",
-          barAccent: "border-amber-400/60",
-        };
-    }
-  }, [state, isUrgent]);
-
-  const StatusIcon = statusConfig.icon;
+  const look = LOOK[state] ?? LOOK.PENDING_PAYMENT;
+  const urgent = showTimer && state === "INSPECTION_PERIOD" && seconds > 0 && seconds < URGENT_SECONDS;
+  const accent = urgent ? "text-amber-300" : look.accent;
+  const label = urgent ? "Check ends soon" : look.label;
+  const Icon = urgent ? AlertTriangle : look.icon;
+  const ring = state === "INSPECTION_PERIOD" && showTimer ? Math.min(1, seconds / INSPECTION_SECONDS) : null;
+  const orderHref = orderId ? `/escrow/${encodeURIComponent(orderId)}` : null;
+  const onOrderPage = !!orderHref && pathname === orderHref;
+  const endsAt = showTimer ? new Date(hasDeadline ? deadlineMs : startedAt + (initialSecondsRemaining ?? 0) * 1000) : null;
 
   return (
     <div
+      ref={rootRef}
       role="region"
-      aria-label="Active Escrow Status"
-      className={cn(
-        "relative w-full bg-ink text-white border-b border-white/10 px-4 py-2 transition-all duration-300",
-        statusConfig.barAccent,
-        isUrgent && "bg-ink ring-inset ring-1 ring-amber-400/50 animate-pulse",
-        className
-      )}
+      aria-label="Order status"
+      className={cn("pointer-events-none sticky top-16 z-30 flex h-0 justify-center", className)}
     >
-      <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2 sm:gap-4 text-xs font-secondary">
-        {/* Left: Escrow Order ID & Status Badge */}
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-          <div className="flex items-center gap-1.5 font-mono font-medium text-white/75">
-            <Lock className="h-3.5 w-3.5 text-trust" />
-            {orderShortId && (
-              <>
-                <span className="hidden sm:inline text-white/50">Order:</span>
-                <span className="text-white font-semibold">{orderShortId}</span>
-              </>
-            )}
-          </div>
+      <div className="pointer-events-auto relative -mt-px">
+        {/* The concave shoulders that join the island to the header. */}
+        <Shoulder side="left" />
+        <Shoulder side="right" />
 
-          {itemTitle && (
-            <>
-              <span className="hidden md:inline text-white/25">|</span>
-
-              {/* Item Title context */}
-              <span className="hidden lg:inline text-white/80 font-medium truncate max-w-xs font-primary">
-                {itemTitle}
+        <div
+          className={cn(
+            "min-w-[15rem] overflow-hidden rounded-b-[22px] bg-ink text-surface shadow-[0_10px_30px_-12px_rgba(17,17,19,0.55)] transition-[width,border-radius] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none",
+            open ? "w-[min(26rem,calc(100vw-2.5rem))] rounded-b-[28px]" : "w-auto",
+          )}
+        >
+          <button
+            ref={buttonRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls={panelId}
+            onClick={() => setOpen((v) => !v)}
+            className="flex min-h-11 w-full items-center gap-2.5 py-1.5 pl-2 pr-4 text-left sm:min-h-[52px] sm:gap-3 sm:pl-2.5 sm:pr-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-surface"
+          >
+            <StatusIcon icon={Icon} accent={accent} ring={ring} pulse={urgent} />
+            <span className="whitespace-nowrap font-primary text-sm font-semibold sm:text-base">{label}</span>
+            {showTimer && seconds > 0 && (
+              <span className={cn("whitespace-nowrap font-primary text-sm tabular-nums sm:text-base", urgent ? "text-amber-300" : "text-surface/70")}>
+                <span className="sr-only">, </span>
+                {short(seconds)}
+                <span className="sr-only"> left</span>
               </span>
-
-              <span className="hidden lg:inline text-white/25">|</span>
-            </>
-          )}
-
-          {/* Status Badge */}
-          <Badge
-            variant={statusConfig.variant}
-            className="gap-1 py-0.5 px-2 text-caption font-mono tracking-wider"
-          >
-            <StatusIcon className="h-3 w-3" />
-            <span>{statusConfig.label}</span>
-          </Badge>
-        </div>
-
-        {/* Right: Dynamic Countdown Timer & CTA */}
-        <div className="flex items-center gap-3 sm:gap-4 ml-auto">
-          {/* Countdown Clock */}
-          {showTimer && (
-          <div
-            className={cn(
-              "flex items-center gap-1.5 font-mono text-meta sm:text-xs px-2.5 py-0.5",
-              isUrgent
-                ? "bg-state-warning/20 text-state-warning font-bold"
-                : "bg-white/10 text-white/90"
             )}
-          >
-            <Clock
-              className={cn(
-                "h-3.5 w-3.5",
-                isUrgent ? "text-state-warning animate-spin" : "text-white/60"
-              )}
+            <ChevronDown
+              className={cn("ml-auto size-4 shrink-0 text-surface/60 transition-transform duration-300 motion-reduce:transition-none", open && "rotate-180")}
+              aria-hidden="true"
             />
-            <span className="hidden sm:inline text-white/60 font-secondary">
-              {statusConfig.timerLabel}:
-            </span>
-            <span>{formattedCountdown}</span>
-          </div>
-          )}
+            <span className="sr-only">{open ? "Hide order details" : "Show order details"}</span>
+          </button>
 
-          {/* Escrow Status Link */}
-          {orderId && (
-            <Link
-              href={`/escrow/${orderId}`}
-              className="group flex items-center gap-1 rounded-full bg-accent-orange hover:bg-accent-orange/90 px-3 py-1 text-meta font-primary uppercase tracking-[0.06em] font-semibold text-white transition-colors duration-200 ease-out"
-            >
-              <span>View Trade</span>
-              <ArrowRight className="h-3 w-3 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
-            </Link>
-          )}
+          <div
+            id={panelId}
+            hidden={!open}
+            className="border-t border-surface/10 px-5 pb-5 pt-4"
+          >
+            {itemTitle && <p className="font-primary text-base font-semibold leading-snug">{itemTitle}</p>}
+            {orderShortId && <p className="mt-0.5 text-sm tabular-nums text-surface/60">Order {orderShortId}</p>}
+            <p className="mt-3 text-sm leading-relaxed text-surface/85">{look.detail}</p>
+
+            {showTimer && endsAt && seconds > 0 && (
+              <div className="mt-4 flex items-baseline justify-between gap-3 rounded-2xl bg-surface/[0.07] px-4 py-3">
+                <span className="text-sm text-surface/70">{look.timerLabel ?? "Time left"}</span>
+                <span className="text-right">
+                  <span className={cn("block font-primary text-lg font-semibold tabular-nums", urgent && "text-amber-300")}>{long(seconds)}</span>
+                  <span className="block text-xs text-surface/60">
+                    {endsAt.toLocaleString("en-NG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                  </span>
+                </span>
+              </div>
+            )}
+
+            {orderHref && !onOrderPage && (
+              <Link
+                href={orderHref}
+                className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-full bg-surface px-4 text-sm font-semibold text-ink transition-colors hover:bg-surface/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface focus-visible:ring-offset-2 focus-visible:ring-offset-ink"
+              >
+                Open order
+                <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+            )}
+          </div>
         </div>
       </div>
     </div>
   );
+}
+
+/** An inward curve so the island looks cut from the header, not stuck on it. */
+function Shoulder({ side }: { side: "left" | "right" }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("absolute top-0 size-4", side === "left" ? "-left-4" : "-right-4")}
+      style={{
+        background: `radial-gradient(circle at ${side === "left" ? "0" : "100%"} 100%, transparent 15.5px, var(--color-ink) 16px)`,
+      }}
+    />
+  );
+}
+
+/** The state's icon, with a ring for the time left in the 48-hour check. */
+function StatusIcon({
+  icon: Icon,
+  accent,
+  ring,
+  pulse,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  accent: string;
+  ring: number | null;
+  pulse?: boolean;
+}) {
+  const r = 14;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className={cn("relative flex size-8 shrink-0 items-center justify-center sm:size-9", accent)}>
+      <svg viewBox="0 0 32 32" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+        <circle cx="16" cy="16" r={r} fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2.5" />
+        {ring !== null && (
+          <circle
+            cx="16"
+            cy="16"
+            r={r}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeDasharray={c}
+            strokeDashoffset={c * (1 - ring)}
+            className="transition-[stroke-dashoffset] duration-1000 ease-linear motion-reduce:transition-none"
+          />
+        )}
+      </svg>
+      <Icon className={cn("size-3.5 sm:size-4", pulse && "animate-pulse motion-reduce:animate-none")} aria-hidden="true" />
+    </span>
+  );
+}
+
+/** "47h 12m", "12m", "45s". */
+function short(s: number): string {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (h > 0) return `${h}h ${m.toString().padStart(2, "0")}m`;
+  if (m > 0) return `${m}m`;
+  return `${s}s`;
+}
+
+/** "47h 12m 05s". */
+function long(s: number): string {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return `${h}h ${m.toString().padStart(2, "0")}m ${sec.toString().padStart(2, "0")}s`;
 }
 
 export default EscrowStatusBar;

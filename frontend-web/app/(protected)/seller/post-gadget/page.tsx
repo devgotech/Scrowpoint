@@ -15,22 +15,20 @@ import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
 import { uploadToPresignedUrl } from "@/lib/s3";
 import Link from "next/link";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
-  BatteryCharging,
-  Camera,
   Check,
   CheckCircle2,
-  HardDrive,
-  Layers,
-  Lock,
-  MapPin,
+  Gamepad2,
+  Laptop,
   Plus,
   ShieldCheck,
   Smartphone,
+  Tablet,
   Trash2,
   Upload,
-  Zap,
+  Watch,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
@@ -39,20 +37,30 @@ import { cn } from "@/lib/utils";
 import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/seller/DeliverySettingsFields";
 import ListingVideoField from "@/components/listing/ListingVideoField";
 import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
+import { Field, ChoiceGroup } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { InfoTip } from "@/components/ui/info-tip";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { GadgetListingCard, type DeviceCondition } from "@/components/GadgetListingCard";
+import {
+  CATEGORIES,
+  OTHER_BRAND,
+  categoryConfig,
+  cleanDeviceNumber,
+  deviceNumberProblem,
+  type ListingCategory,
+} from "@/lib/listingCategories";
 
 /**
- * Screen: Post a Gadget / Sell Device Flow (Phase 3 §3)
- * Route: app/(protected)/seller/post-gadget/page.tsx
+ * Sell a gadget: a four-step form (details, condition, photos, price and
+ * delivery) that saves into the seller's draft and publishes it.
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Canvas Background: Warm Editorial Paper (#F8F7F4)
- * - Card Surface: Crisp Editorial White (#FFFFFF) with 1px solid rgba(17,17,19,0.12) border and 0px sharp corners
- * - Muted Inner Surface: Warm Stone Panel (#F0EFEA)
- * - Primary Ink: Deep Carbon Ink (#111113), Secondary Ink: rgba(17,17,19,0.65)
- * - Accent: International Vermilion Orange (#FF5A25)
- * - Semantic Trust: #15803d (--color-trust-strong) for text on light backgrounds; #22c55e for icons/dark surfaces
- * - Primary CTAs: 999px pill geometry (.btn-primary / rounded-full bg-ink text-white hover:bg-accent-orange)
- * - Financial Math: Integer kobo storage & calculation (NEVER floating-point Naira math)
+ * The questions follow the category: a laptop is asked for its serial
+ * number and Apple ID or Microsoft account, a console for its account, a
+ * phone for its IMEI and iCloud or Google. Nothing about the condition is
+ * pre-filled, so a listing only says what the seller chose to say.
+ * Money is kept in integer kobo.
  */
 
 export interface PostGadgetPageProps {
@@ -67,97 +75,78 @@ function formatKoboToNgn(kobo: number): string {
   return `₦${naira.toLocaleString("en-NG")}`;
 }
 
-const categoryOptions = ["smartphone", "laptop", "tablet", "wearable", "gaming"] as const;
+const CATEGORY_ICONS: Record<ListingCategory, React.ComponentType<{ className?: string }>> = {
+  smartphone: Smartphone,
+  laptop: Laptop,
+  tablet: Tablet,
+  wearable: Watch,
+  gaming: Gamepad2,
+};
 
-export default function PostGadgetPage({
-  onSuccess,
-  onNavigateDashboard,
-}: PostGadgetPageProps) {
+const CONDITIONS: { id: DeviceCondition; title: string; description: string }[] = [
+  { id: "mint", title: "Like new", description: "No marks you can see. Everything works." },
+  { id: "good", title: "Good", description: "Light marks from normal use. Everything works." },
+  { id: "fair", title: "Fair", description: "Clear scratches or dents. Everything works." },
+  { id: "salvage", title: "For parts or repair", description: "Something doesn't work. Say what in the notes." },
+];
+
+const STEPS = [
+  { num: 1, title: "Details", desc: "Model, storage, serial" },
+  { num: 2, title: "Condition", desc: "Wear, battery, account" },
+  { num: 3, title: "Photos", desc: "1 to 10, video optional" },
+  { num: 4, title: "Price and delivery", desc: "What you get" },
+];
+
+type FieldKey = "brand" | "model" | "storage" | "number" | "condition" | "battery" | "lock" | "notes";
+type Errors = Partial<Record<FieldKey, string>>;
+
+/** The element to focus for each field when it has an error. */
+const FIELD_IDS: Record<FieldKey, string> = {
+  brand: "sell-brand",
+  model: "sell-model",
+  storage: "sell-storage",
+  number: "sell-number",
+  condition: "sell-condition-mint",
+  battery: "sell-battery",
+  lock: "sell-lock-yes",
+  notes: "sell-notes",
+};
+
+export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostGadgetPageProps) {
   const { user } = useAuth();
 
-  // Wizard Steps: 1: Specs, 2: Diagnostics, 3: Media & Video, 4: Pricing & Logistics
   const [currentStep, setCurrentStep] = useState<number>(1);
+  /** Steps whose errors are showing (after Continue was pressed on them). */
+  const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [publishError, setPublishError] = useState<{ message: string; needsKyc: boolean } | null>(null);
   const [publishedListingId, setPublishedListingId] = useState<string | null>(null);
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  // Step 1: Hardware Specs State
-  const [category, setCategory] = useState<
-    "smartphone" | "laptop" | "tablet" | "wearable" | "gaming"
-  >("smartphone");
-  const [brand, setBrand] = useState("Apple");
+  // Step 1: what it is.
+  const [category, setCategory] = useState<ListingCategory>("smartphone");
+  const cat = categoryConfig(category);
+  const [brandChoice, setBrandChoice] = useState("");
+  const [brandOther, setBrandOther] = useState("");
+  const brand = brandChoice === OTHER_BRAND ? brandOther.trim() : brandChoice;
   const [model, setModel] = useState("");
-  const [storage, setStorage] = useState("256GB");
-  const [ram, setRam] = useState("8GB");
+  const [storage, setStorage] = useState("");
   const [color, setColor] = useState("");
   const [imei, setImei] = useState("");
   const [isVerifyingImei, setIsVerifyingImei] = useState(false);
-  const [imeiVerificationResult, setImeiVerificationResult] = useState<{
-    valid: boolean;
-    message: string;
-  } | null>(null);
+  const [imeiVerificationResult, setImeiVerificationResult] = useState<{ valid: boolean; message: string } | null>(null);
 
-  const handleVerifyImei = async () => {
-    const clean = imei.trim().replace(/[\s-]/g, "");
-    if (!clean) return;
-    setIsVerifyingImei(true);
-
-    try {
-      const res = await fetch("/api/listings/verify-imei", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          imei: clean,
-          category,
-          brand,
-          model,
-        }),
-      });
-      if (res.ok) {
-        const payload = await res.json();
-        const data = payload?.data || payload;
-        setImeiVerificationResult({
-          valid: Boolean(data.valid),
-          message: String(data.message || "Checked."),
-        });
-        setIsVerifyingImei(false);
-        return;
-      }
-    } catch {
-      // Network error: say so rather than guess a result.
-    }
-
-    setImeiVerificationResult({
-      valid: false,
-      message: "We couldn't check the number right now. You can still publish; try the check again later.",
-    });
-    setIsVerifyingImei(false);
-  };
-
-  // Step 2: Diagnostics State
-  const [condition, setCondition] = useState<"mint" | "good" | "fair">("mint");
-  const [batteryHealth, setBatteryHealth] = useState<number>(97);
-  const [screenCondition, setScreenCondition] = useState<
-    "flawless" | "micro_scratches" | "replaced"
-  >("flawless");
-  const [biometricsStatus, setBiometricsStatus] = useState<
-    "functional" | "disabled"
-  >("functional");
-  const [icloudStatus, setIcloudStatus] = useState<"clean_unlocked" | "locked">(
-    "clean_unlocked"
-  );
-  const [carrierStatus, setCarrierStatus] = useState<"unlocked" | "locked">(
-    "unlocked"
-  );
+  // Step 2: its condition. Nothing is chosen until the seller chooses it.
+  const [condition, setCondition] = useState<DeviceCondition | "">("");
+  const [battery, setBattery] = useState("");
+  const [accountLock, setAccountLock] = useState<"" | "signed_out" | "locked">("");
   const [description, setDescription] = useState("");
 
   // Step 3: Listing photos. Each photo is resized and cleaned in the browser,
   // uploaded straight to storage, checked by the API, then attached to the
   // seller's draft, so photos survive a page reload.
   const [photos, setPhotos] = useState<{ id: string; url: string }[]>([]);
-  const [photoUploads, setPhotoUploads] = useState<
-    { id: string; name: string; progress: number }[]
-  >([]);
+  const [photoUploads, setPhotoUploads] = useState<{ id: string; name: string; progress: number }[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
@@ -166,7 +155,7 @@ export default function PostGadgetPage({
   const [video, setVideo] = useState<ListingMediaDTO | undefined>(undefined);
   const MAX_PHOTOS = 10;
 
-  // Step 4: Pricing (stored strictly in integer kobo per NEVER Rule #6) & Logistics
+  // Step 4: Pricing (integer kobo) and delivery.
   const [askingPriceKobo, setAskingPriceKobo] = useState<number>(0);
   const [stateRegion, setStateRegion] = useState<string>("Lagos");
   const [pickupCity, setPickupCity] = useState("");
@@ -187,6 +176,10 @@ export default function PostGadgetPage({
   const otherStateFeeKobo = feesAtCheckout ? Math.round(feeOtherStateNaira * 100) : 0;
   const sellerNetPayoutKobo = askingPriceKobo; // 0% seller fee
 
+  const batteryNumber = cat.hasBattery && battery.trim() ? Number(battery) : null;
+  // Storage sizes for this category, plus a saved size that isn't listed.
+  const storageOptions = storage && !cat.storages.includes(storage) ? [storage, ...cat.storages] : cat.storages;
+
   // Resume the seller's draft: its photos and any details already saved.
   useEffect(() => {
     let active = true;
@@ -203,14 +196,24 @@ export default function PostGadgetPage({
           .sort((a, b) => a.sortOrder - b.sortOrder)
           .map((item) => ({ id: item.id, url: item.mediaUrl }))
       );
-      if (draft.brand) setBrand(draft.brand);
+      const savedCategory = CATEGORIES.find((option) => option.id === draft.category);
+      if (savedCategory) setCategory(savedCategory.id);
+      const brands = (savedCategory ?? CATEGORIES[0]).brands;
+      if (draft.brand) {
+        if (brands.includes(draft.brand)) {
+          setBrandChoice(draft.brand);
+        } else {
+          setBrandChoice(OTHER_BRAND);
+          setBrandOther(draft.brand);
+        }
+      }
       if (draft.model) setModel(draft.model);
       if (draft.storage) setStorage(draft.storage);
       if (draft.color) setColor(draft.color);
-      if (draft.condition === "mint" || draft.condition === "good" || draft.condition === "fair") {
-        setCondition(draft.condition);
-      }
-      if (draft.batteryHealth) setBatteryHealth(draft.batteryHealth);
+      // A new draft starts as "good" on the server; only trust the condition
+      // once the seller has saved details of their own.
+      if (draft.model && draft.condition) setCondition(draft.condition);
+      if (draft.batteryHealth) setBattery(String(draft.batteryHealth));
       if (draft.imei) setImei(draft.imei);
       if (draft.description) setDescription(draft.description);
       if (draft.price > 0) setAskingPriceKobo(Math.round(draft.price * 100));
@@ -223,13 +226,110 @@ export default function PostGadgetPage({
       if (draft.deliveryFeeMode) setDeliveryFeeMode(draft.deliveryFeeMode);
       if (draft.deliveryFeeSameState) setFeeSameStateNaira(draft.deliveryFeeSameState);
       if (draft.deliveryFeeOtherState) setFeeOtherStateNaira(draft.deliveryFeeOtherState);
-      const savedCategory = categoryOptions.find((option) => option === draft.category);
-      if (savedCategory) setCategory(savedCategory);
     });
     return () => {
       active = false;
     };
   }, []);
+
+  const changeCategory = (next: ListingCategory) => {
+    if (next === category) return;
+    const nextCat = categoryConfig(next);
+    setCategory(next);
+    if (brandChoice !== OTHER_BRAND && !nextCat.brands.includes(brandChoice)) setBrandChoice("");
+    if (!nextCat.storages.includes(storage)) setStorage("");
+    if (!nextCat.hasBattery) setBattery("");
+    setAccountLock("");
+    setImeiVerificationResult(null);
+    // The condition step asks new questions: don't show errors before Continue.
+    setCheckedSteps((current) => current.filter((step) => step !== 2));
+  };
+
+  /** What's missing or wrong on a step, by field. */
+  const stepErrors = (step: number): Errors => {
+    const e: Errors = {};
+    if (step === 1) {
+      if (!brandChoice) e.brand = "Choose the brand.";
+      else if (brandChoice === OTHER_BRAND && !brandOther.trim()) e.brand = "Type the brand.";
+      if (!model.trim()) e.model = `Enter the ${cat.noun}'s model.`;
+      if (!storage) e.storage = "Choose the storage size.";
+      const numberProblem = deviceNumberProblem(cat, imei);
+      if (numberProblem) e.number = numberProblem;
+    }
+    if (step === 2) {
+      if (!condition) e.condition = "Choose the condition.";
+      if (batteryNumber !== null && (!Number.isInteger(batteryNumber) || batteryNumber < 1 || batteryNumber > 100)) {
+        e.battery = "Enter a whole number from 1 to 100, or leave it empty.";
+      }
+      if (!accountLock) e.lock = "Answer this so buyers know they can use it.";
+      else if (accountLock === "locked") e.lock = cat.lockHelp;
+      if (condition === "salvage" && !description.trim()) e.notes = "Say what doesn't work.";
+    }
+    return e;
+  };
+
+  const shownErrors: Errors = checkedSteps.includes(currentStep) ? stepErrors(currentStep) : {};
+
+  const goToStep = (step: number) => {
+    setCurrentStep(step);
+    setPublishError(null);
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+      stepHeadingRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  /** Move to a step; going forward checks every step on the way. */
+  const tryStep = (target: number) => {
+    if (target <= currentStep) {
+      goToStep(target);
+      return;
+    }
+    for (let step = 1; step < target; step++) {
+      const errors = stepErrors(step);
+      const first = (Object.keys(errors) as FieldKey[])[0];
+      if (first) {
+        setCheckedSteps((current) => (current.includes(step) ? current : [...current, step]));
+        if (step !== currentStep) setCurrentStep(step);
+        requestAnimationFrame(() => document.getElementById(FIELD_IDS[first])?.focus());
+        return;
+      }
+    }
+    goToStep(target);
+  };
+
+  const handleVerifyImei = async () => {
+    const clean = cleanDeviceNumber(imei);
+    if (!clean) return;
+    const problem = deviceNumberProblem(cat, imei);
+    if (problem) {
+      setImeiVerificationResult({ valid: false, message: problem });
+      return;
+    }
+    setIsVerifyingImei(true);
+    try {
+      const res = await fetch("/api/listings/verify-imei", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imei: clean, category, brand, model }),
+      });
+      if (res.ok) {
+        const payload = await res.json();
+        const data = payload?.data || payload;
+        setImeiVerificationResult({ valid: Boolean(data.valid), message: String(data.message || "Checked.") });
+        setIsVerifyingImei(false);
+        return;
+      }
+    } catch {
+      // Network error: say so rather than guess a result.
+    }
+    setImeiVerificationResult({
+      valid: false,
+      message: "We couldn't check the number right now. You can still continue; we check it again when you publish.",
+    });
+    setIsVerifyingImei(false);
+  };
 
   const handlePhotoFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -249,9 +349,7 @@ export default function PostGadgetPage({
         const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
           purpose: "listing_photo",
           onProgress: (progress) =>
-            setPhotoUploads((current) =>
-              current.map((item) => (item.id === uploadId ? { ...item, progress } : item))
-            ),
+            setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
         });
         if (!uploaded.fileUrl) throw new Error("The photo was stored but has no address.");
         const attached = await listingsApi.addDraftPhoto(uploaded.fileUrl);
@@ -287,21 +385,18 @@ export default function PostGadgetPage({
   // Submit Listing: save the details to the draft, then publish it.
   const handlePublish = async () => {
     setPublishError(null);
+    for (const step of [1, 2]) {
+      if (Object.keys(stepErrors(step)).length > 0) {
+        tryStep(3);
+        return;
+      }
+    }
     const missing: string[] = [];
-    if (!model.trim()) missing.push("the model");
-    if (!imei.trim()) missing.push("the IMEI or serial number");
     if (photos.length === 0) missing.push("at least one photo");
     if (askingPriceKobo <= 0) missing.push("a price");
-    if (!pickupCity.trim()) missing.push("the city it ships from");
+    if (!pickupCity.trim()) missing.push("the city or area it ships from");
     if (deliveryMethods.length === 0) missing.push("at least one way to deliver it");
     if (needsDeliveryPayment && !deliveryFeeMode) missing.push("how the buyer pays for delivery");
-    if (icloudStatus === "locked") {
-      setPublishError({
-        message: "Sign the device out of iCloud or Google before publishing. Locked devices can't be sold.",
-        needsKyc: false,
-      });
-      return;
-    }
     if (missing.length > 0) {
       setPublishError({ message: `Add ${missing.join(", ")} before publishing.`, needsKyc: false });
       return;
@@ -318,12 +413,13 @@ export default function PostGadgetPage({
       model: model.trim(),
       storage,
       color: color.trim(),
-      condition,
+      condition: condition || undefined,
       price: askingPriceKobo / 100,
       currency: "NGN",
       description: description.trim(),
-      batteryHealth,
-      imei: imei.trim(),
+      // 0 clears a figure saved earlier; buyers see no battery line.
+      batteryHealth: batteryNumber ?? 0,
+      imei: cleanDeviceNumber(imei),
       locationCity: pickupCity.trim(),
       locationState: stateRegion,
       deliveryMethods,
@@ -361,1163 +457,660 @@ export default function PostGadgetPage({
     });
   };
 
+  const title = [brand, model.trim()].filter(Boolean).join(" ");
+  const stepInfo = STEPS[currentStep - 1];
+
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full pb-20">
-        {/* Top Utility & Breadcrumb Ledger Strip */}
-        <div className="border-b border-ink-faint bg-surface py-3.5">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em]">
-                <Link
-                  href="/seller/dashboard"
-                  onClick={onNavigateDashboard}
-                  className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Merchant Desk</span>
-                </Link>
-                <span aria-hidden="true" className="text-ink/25">
-                  /
-                </span>
-                <span className="font-bold text-ink">
-                  New Escrow Listing
-                </span>
-              </div>
+      <main className="w-full flex-1 pb-20">
+        <div className="mx-auto max-w-6xl px-4 pt-6 sm:px-8 sm:pt-10">
+          <Link
+            href="/seller/dashboard"
+            onClick={onNavigateDashboard}
+            className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-ui px-2 text-sm text-ink-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Selling
+          </Link>
+          <h1 className="mt-2 font-primary text-3xl font-semibold leading-[1.1] tracking-[-0.035em] sm:text-4xl">
+            Sell a gadget
+          </h1>
+          <p className="mt-2 max-w-2xl text-base leading-relaxed text-ink-medium">
+            Describe it, add photos of the real thing and set your price. The buyer pays into escrow before you send
+            it, and you&apos;re paid once they&apos;ve checked it.
+          </p>
 
-            </div>
-          </div>
-        </div>
-
-        {/* Architectural Editorial Header & 4-Step Ledger Strip */}
-        <section className="border-b border-ink-faint bg-paper pt-10 pb-8">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6 pb-8">
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono uppercase tracking-[0.15em] text-ink/65">
-                  <span className="font-bold text-accent-orange">
-                    [STEP 0{currentStep} OF 04]
-                  </span>
-                </div>
-
-                <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase leading-[0.96]">
-                  POST GADGET FOR ESCROW SALE
-                  <span className="text-accent-orange">.</span>
-                </h1>
-
-                <p className="font-secondary text-sm sm:text-base text-ink/70 max-w-2xl leading-relaxed">
-                  Complete the hardware diagnostic audit and add photos of the
-                  actual device. The buyer pays into escrow before you send
-                  it, and you&apos;re paid once they&apos;ve checked it.
-                </p>
-              </div>
-
-            </div>
-
-            {/* 4-Step Architectural Stepper Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 border border-ink-faint bg-surface divide-y sm:divide-y-0 divide-x divide-ink-faint rounded-card">
-              {[
-                {
-                  num: 1,
-                  code: "[01] SPECS",
-                  title: "Device Identity",
-                  desc: "Model, Storage & IMEI",
-                },
-                {
-                  num: 2,
-                  code: "[02] AUDIT",
-                  title: "Diagnostics",
-                  desc: "Grade, Battery & Locks",
-                },
-                {
-                  num: 3,
-                  code: "[03] PROOF",
-                  title: "Photos",
-                  desc: "1 to 10 photos, optional video",
-                },
-                {
-                  num: 4,
-                  code: "[04] PRICE",
-                  title: "Price & delivery",
-                  desc: "Fees and delivery",
-                },
-              ].map((step) => {
-                const isCompleted = currentStep > step.num;
+          {/* Steps */}
+          <nav aria-label="Steps" className="mt-6">
+            <ol className="grid grid-cols-4 gap-2">
+              {STEPS.map((step) => {
                 const isCurrent = currentStep === step.num;
-
+                const isDone = currentStep > step.num;
                 return (
-                  <button
-                    key={step.num}
-                    type="button"
-                    onClick={() => setCurrentStep(step.num)}
-                    className={cn(
-                      "text-left p-4 sm:p-5 transition-colors relative group",
-                      isCurrent
-                        ? "bg-ink text-white"
-                        : isCompleted
-                        ? "bg-surface-muted/60 text-ink hover:bg-surface-muted"
-                        : "bg-surface text-ink/55 hover:bg-paper hover:text-ink"
-                    )}
-                  >
-                    {isCurrent && (
-                      <div className="absolute top-0 left-0 right-0 h-[3px] bg-accent-orange" />
-                    )}
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span
-                        className={cn(
-                          "font-mono text-caption uppercase tracking-[0.15em] font-bold",
-                          isCurrent
-                            ? "text-accent-orange"
-                            : isCompleted
-                            ? "text-trust-strong"
-                            : "text-ink/50"
-                        )}
-                      >
-                        {step.code}
-                      </span>
-                      {isCompleted && (
-                        <Check className="h-3.5 w-3.5 text-trust-strong" />
-                      )}
-                    </div>
-                    <div className="font-primary text-sm sm:text-base font-bold tracking-[-0.02em]">
-                      {step.title}
-                    </div>
-                    <div
-                      className={cn(
-                        "hidden sm:block text-xs font-secondary mt-0.5 truncate",
-                        isCurrent ? "text-white/70" : "text-ink/60"
-                      )}
+                  <li key={step.num}>
+                    <button
+                      type="button"
+                      onClick={() => tryStep(step.num)}
+                      aria-current={isCurrent ? "step" : undefined}
+                      className="group flex w-full flex-col gap-2 rounded-ui pt-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
                     >
-                      {step.desc}
-                    </div>
-                  </button>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "h-1 w-full rounded-full transition-colors",
+                          isCurrent ? "bg-ink" : isDone ? "bg-ink/60" : "bg-ink/15 group-hover:bg-ink/30"
+                        )}
+                      />
+                      <span className="flex items-center gap-1.5 text-sm">
+                        {isDone ? (
+                          <Check className="size-4 shrink-0 text-trust-strong" aria-hidden="true" />
+                        ) : (
+                          <span className={cn("tabular-nums", isCurrent ? "font-semibold" : "text-ink-medium")}>
+                            {step.num}
+                          </span>
+                        )}
+                        <span className={cn("hidden sm:inline", isCurrent ? "font-semibold" : "text-ink-medium")}>
+                          {step.title}
+                        </span>
+                        <span className="sr-only">
+                          {" "}
+                          {step.title}
+                          {isDone ? ", done" : isCurrent ? ", current step" : ""}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
                 );
               })}
-            </div>
-          </div>
-        </section>
+            </ol>
+          </nav>
 
-        {/* Main Workspace Container */}
-        <div className="mx-auto max-w-[1440px] px-4 sm:px-8 pt-10">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-            {/* ============================================================
-                LEFT COLUMN: WIZARD FORM STEPS (8 COLS)
-                ============================================================ */}
-            <div className="lg:col-span-8 space-y-8">
-              {/* STEP 1: DEVICE IDENTITY & HARDWARE SPECS */}
-              {currentStep === 1 && (
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
-                  <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div>
-                      <span className="label block mb-1">
-                        [01] Hardware Specification Ledger
-                      </span>
-                      <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Device Category &amp; Serial Identity
-                      </h2>
-                    </div>
-                    <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                      Mandatory Escrow Binding
-                    </span>
-                  </div>
-
-                  {/* Category Selector */}
-                  <div className="space-y-2.5">
-                    <label className="label block !opacity-100 text-ink font-bold">
-                      Select Hardware Category
-                    </label>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 border border-ink-faint bg-surface divide-y sm:divide-y-0 divide-x divide-ink-faint rounded-card">
-                      {[
-                        { id: "smartphone", label: "Phone", icon: Smartphone },
-                        { id: "laptop", label: "Laptop", icon: HardDrive },
-                        { id: "tablet", label: "Tablet", icon: Layers },
-                        {
-                          id: "wearable",
-                          label: "Watch",
-                          icon: BatteryCharging,
-                        },
-                        { id: "gaming", label: "Console", icon: Zap },
-                      ].map((item) => {
-                        const Icon = item.icon;
-                        const isSelected = category === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() =>
-                              setCategory(
-                                item.id as
-                                  | "smartphone"
-                                  | "laptop"
-                                  | "tablet"
-                                  | "wearable"
-                                  | "gaming"
-                              )
-                            }
-                            className={cn(
-                              "flex flex-col items-center justify-center p-4 text-center transition-colors",
-                              isSelected
-                                ? "bg-ink text-white"
-                                : "bg-surface text-ink/65 hover:bg-paper hover:text-ink"
-                            )}
-                          >
-                            <Icon
-                              className={cn(
-                                "h-5 w-5 mb-1.5",
-                                isSelected ? "text-accent-orange" : "text-current"
-                              )}
-                            />
-                            <span className="font-mono text-xs uppercase tracking-wider font-bold">
-                              {item.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Brand & Model */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Brand Manufacturer
-                      </label>
-                      <select
-                        value={brand}
-                        onChange={(e) => setBrand(e.target.value)}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      >
-                        <option value="Apple">Apple</option>
-                        <option value="Samsung">Samsung</option>
-                        <option value="Google">Google</option>
-                        <option value="Sony">Sony</option>
-                        <option value="Dell">Dell</option>
-                        <option value="Lenovo">Lenovo</option>
-                        <option value="HP">HP</option>
-                        <option value="Asus">Asus</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Model Name &amp; Variant
-                      </label>
-                      <input
-                        type="text"
-                        value={model}
-                        onChange={(e) => setModel(e.target.value)}
-                        placeholder="e.g. iPhone 15 Pro Max, Galaxy S24 Ultra"
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Storage, RAM & Color */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-                    <div className="space-y-2">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Storage Capacity
-                      </label>
-                      <select
-                        value={storage}
-                        onChange={(e) => setStorage(e.target.value)}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      >
-                        <option value="128GB">128GB</option>
-                        <option value="256GB">256GB</option>
-                        <option value="512GB">512GB</option>
-                        <option value="1TB">1TB</option>
-                        <option value="2TB">2TB</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Unified / System RAM
-                      </label>
-                      <input
-                        type="text"
-                        value={ram}
-                        onChange={(e) => setRam(e.target.value)}
-                        placeholder="e.g. 8GB, 16GB"
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <label className="label block !opacity-100 text-ink font-bold">
-                        Factory Finish / Color
-                      </label>
-                      <input
-                        type="text"
-                        value={color}
-                        onChange={(e) => setColor(e.target.value)}
-                        placeholder="e.g. Natural Titanium"
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Serial / IMEI Number (Warm Stone Panel #F0EFEA) */}
-                  <div className="p-5 border border-ink-faint bg-surface-muted space-y-2.5 rounded-card">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <Lock className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>IMEI or Hardware Serial Number</span>
-                      </label>
-                      <span className="font-mono text-caption uppercase tracking-wider text-ink/60 font-bold">
-                        Buyers see only the last 4 digits
-                      </span>
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <input
-                        type="text"
-                        value={imei}
-                        onChange={(e) => {
-                          setImei(e.target.value);
-                          setImeiVerificationResult(null);
-                        }}
-                        placeholder="15-digit IMEI (dial *#06#) or serial number"
-                        className="h-11 flex-1 rounded-ui border border-ink/15 bg-surface px-3.5 font-mono text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleVerifyImei}
-                        disabled={isVerifyingImei || !imei.trim()}
-                        className="h-11 px-4 border border-ink bg-ink text-white hover:bg-accent-orange hover:border-accent-orange disabled:opacity-40 font-mono text-xs uppercase tracking-wider font-bold transition-colors shrink-0"
-                      >
-                        {isVerifyingImei ? "Checking..." : "Check number"}
-                      </button>
-                    </div>
-                    {imeiVerificationResult && (
-                      <div
-                        className={cn(
-                          "p-3 border text-xs font-mono flex items-center justify-between gap-2",
-                          imeiVerificationResult.valid
-                            ? "bg-trust-strong/10 border-trust-strong/30 text-trust-strong"
-                            : "bg-state-error-strong/10 border-state-error-strong/30 text-state-error-strong"
-                        )}
-                      >
-                        <span>{imeiVerificationResult.message}</span>
-                      </div>
-                    )}
-                    <p className="text-xs text-ink/65 font-secondary">
-                      We check that the number is correctly formed and not on
-                      another listing. We can&apos;t yet check whether a device is
-                      reported stolen or iCloud-locked, so the buyer checks the
-                      IMEI on the device during their inspection window.
-                    </p>
-                  </div>
+          <div className="mt-8 grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-12">
+            <div className="space-y-6 lg:col-span-8">
+              <section aria-labelledby="step-heading" className="space-y-8 rounded-card border border-ink/15 bg-surface p-5 shadow-soft-sm sm:p-8">
+                <div>
+                  <p className="text-sm text-ink-medium">
+                    Step {currentStep} of 4
+                  </p>
+                  <h2
+                    id="step-heading"
+                    ref={stepHeadingRef}
+                    tabIndex={-1}
+                    className="mt-1 font-primary text-2xl font-semibold tracking-[-0.03em] focus:outline-none"
+                  >
+                    {currentStep === 1
+                      ? "What are you selling?"
+                      : currentStep === 2
+                      ? `What condition is the ${cat.noun} in?`
+                      : currentStep === 3
+                      ? `Photos of your ${cat.noun}`
+                      : stepInfo.title}
+                  </h2>
                 </div>
-              )}
 
-              {/* STEP 2: DIAGNOSTIC AUDIT & CONDITION */}
-              {currentStep === 2 && (
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
-                  <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div>
-                      <span className="label block mb-1">
-                        [02] Hardware Condition Disclosure
-                      </span>
-                      <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Condition
-                      </h2>
-                    </div>
-                    <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                      As you describe it
-                    </span>
-                  </div>
-
-                  {/* Overall Condition Grade */}
-                  <div className="space-y-2.5">
-                    <label className="label block !opacity-100 text-ink font-bold">
-                      Physical Cosmetic Condition
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 border border-ink-faint bg-surface divide-y sm:divide-y-0 sm:divide-x divide-ink-faint rounded-card">
-                      {[
-                        {
-                          id: "mint",
-                          name: "Mint / Flawless",
-                          badge: "GRADE A+",
-                          desc: "Zero dents or scratches. Indistinguishable from factory new.",
-                        },
-                        {
-                          id: "good",
-                          name: "Good / Minor Wear",
-                          badge: "GRADE B",
-                          desc: "Clean display, faint micro-scuffs on frame visible under direct light.",
-                        },
-                        {
-                          id: "fair",
-                          name: "Fair / Working",
-                          badge: "GRADE C",
-                          desc: "Visible casing wear or scratches, 100% operational hardware.",
-                        },
-                      ].map((item) => {
-                        const isSelected = condition === item.id;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() =>
-                              setCondition(item.id as "mint" | "good" | "fair")
-                            }
-                            className={cn(
-                              "p-5 text-left transition-colors relative",
-                              isSelected
-                                ? "bg-ink text-white"
-                                : "bg-surface text-ink hover:bg-paper"
-                            )}
-                          >
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="font-primary font-bold text-sm tracking-[-0.02em]">
-                                {item.name}
-                              </span>
-                              <span
-                                className={cn(
-                                  "font-mono text-caption uppercase tracking-widest font-bold",
-                                  isSelected
-                                    ? "text-accent-orange"
-                                    : "text-ink/60"
-                                )}
-                              >
-                                {item.badge}
-                              </span>
-                            </div>
-                            <p
+                {/* STEP 1: WHAT IT IS */}
+                {currentStep === 1 && (
+                  <>
+                    <fieldset>
+                      <legend className="mb-2 text-sm font-medium">Category</legend>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                        {CATEGORIES.map((item) => {
+                          const Icon = CATEGORY_ICONS[item.id];
+                          const isSelected = category === item.id;
+                          return (
+                            <label
+                              key={item.id}
                               className={cn(
-                                "text-xs font-secondary leading-relaxed",
-                                isSelected
-                                  ? "text-white/75"
-                                  : "text-ink/65"
+                                "flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-ui border px-2 py-3 text-center text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink has-[:focus-visible]:ring-offset-2",
+                                isSelected ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface hover:border-ink/60"
                               )}
                             >
-                              {item.desc}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Battery Health Slider */}
-                  <div className="p-5 border border-ink-faint bg-surface-muted space-y-3 rounded-card">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <BatteryCharging className="h-4 w-4 text-trust-strong" />
-                        <span className="font-mono text-xs font-bold uppercase tracking-wider text-ink">
-                          Maximum Battery Capacity
-                        </span>
+                              <input
+                                type="radio"
+                                name="sell-category"
+                                value={item.id}
+                                checked={isSelected}
+                                onChange={() => changeCategory(item.id)}
+                                className="sr-only"
+                              />
+                              <Icon className="size-5" aria-hidden="true" />
+                              <span className="font-medium">{item.label}</span>
+                            </label>
+                          );
+                        })}
                       </div>
-                      <span className="font-mono text-lg font-bold text-ink bg-surface border border-ink/15 px-3 py-0.5 rounded-card">
-                        {batteryHealth}%
-                      </span>
-                    </div>
+                    </fieldset>
 
-                    <input
-                      type="range"
-                      min="70"
-                      max="100"
-                      value={batteryHealth}
-                      onChange={(e) => setBatteryHealth(Number(e.target.value))}
-                      className="w-full accent-ink cursor-pointer"
-                    />
-
-                    <div className="flex justify-between text-caption font-mono uppercase tracking-wider text-ink/60">
-                      <span>70% (Service Threshold)</span>
-                      <span>85% (Healthy Standard)</span>
-                      <span>100% (Factory Peak)</span>
-                    </div>
-                  </div>
-
-                  {/* 4-Grid Verification Checkpoints */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div className="p-4 border border-ink-faint bg-surface space-y-3 rounded-card">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <Lock className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>Signed out of iCloud / Google?</span>
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setIcloudStatus("clean_unlocked")}
-                          className={cn(
-                            "h-10 px-3 text-xs font-mono uppercase tracking-wider border transition-colors",
-                            icloudStatus === "clean_unlocked"
-                              ? "bg-ink text-white border-ink font-bold"
-                              : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
-                          )}
-                        >
-                          Yes, signed out
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setIcloudStatus("locked")}
-                          className={cn(
-                            "h-10 px-3 text-xs font-mono uppercase tracking-wider border transition-colors",
-                            icloudStatus === "locked"
-                              ? "bg-state-error-strong text-white border-state-error-strong font-bold"
-                              : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
-                          )}
-                        >
-                          No, still locked
-                        </button>
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                      <div className="space-y-3">
+                        <Field label="Brand" error={shownErrors.brand && brandChoice !== OTHER_BRAND ? shownErrors.brand : undefined} id="sell-brand" required>
+                          <Select value={brandChoice} onChange={(e) => setBrandChoice(e.target.value)} placeholder="Choose a brand">
+                            {cat.brands.map((b) => (
+                              <option key={b} value={b}>
+                                {b}
+                              </option>
+                            ))}
+                            <option value={OTHER_BRAND}>Another brand</option>
+                          </Select>
+                        </Field>
+                        {brandChoice === OTHER_BRAND && (
+                          <Field label="Brand name" error={shownErrors.brand} id="sell-brand-other" required>
+                            <Input value={brandOther} onChange={(e) => setBrandOther(e.target.value)} autoComplete="off" />
+                          </Field>
+                        )}
                       </div>
-                      {icloudStatus === "locked" && (
-                        <p role="alert" className="text-xs text-state-error-strong font-secondary">
-                          Sign the device out of iCloud or Google (and remove any company
-                          management) before listing. Locked devices can&apos;t be sold on
-                          Scrowpoint.
-                        </p>
-                      )}
+
+                      <Field label="Model" hint={cat.modelExample} error={shownErrors.model} id="sell-model" required>
+                        <Input value={model} onChange={(e) => setModel(e.target.value)} autoComplete="off" />
+                      </Field>
                     </div>
 
-                    <div className="p-4 border border-ink-faint bg-surface space-y-3 rounded-card">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <CheckCircle2 className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>FaceID / TouchID Biometrics</span>
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setBiometricsStatus("functional")}
-                          className={cn(
-                            "h-10 px-3 text-xs font-mono uppercase tracking-wider border transition-colors",
-                            biometricsStatus === "functional"
-                              ? "bg-ink text-white border-ink font-bold"
-                              : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
-                          )}
-                        >
-                          100% Functional
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setBiometricsStatus("disabled")}
-                          className={cn(
-                            "h-10 px-3 text-xs font-mono uppercase tracking-wider border transition-colors",
-                            biometricsStatus === "disabled"
-                              ? "bg-state-error-strong text-white border-state-error-strong font-bold"
-                              : "border-ink/15 bg-paper text-ink/65 hover:text-ink"
-                          )}
-                        >
-                          Inoperative
-                        </button>
-                      </div>
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                      <Field label="Storage" error={shownErrors.storage} id="sell-storage" required>
+                        <Select value={storage} onChange={(e) => setStorage(e.target.value)} placeholder="Choose a size">
+                          {storageOptions.map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+
+                      <Field label="Colour" hint={cat.colorExample} optional id="sell-color">
+                        <Input value={color} onChange={(e) => setColor(e.target.value)} autoComplete="off" />
+                      </Field>
                     </div>
 
-                    <div className="p-4 border border-ink-faint bg-surface space-y-2.5 rounded-card">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <Smartphone className="h-3.5 w-3.5 text-ink" />
-                        <span>Display Panel Integrity</span>
-                      </label>
-                      <select
-                        value={screenCondition}
-                        onChange={(e) =>
-                          setScreenCondition(
-                            e.target.value as
-                              | "flawless"
-                              | "micro_scratches"
-                              | "replaced"
-                          )
+                    <div className="space-y-3 rounded-card border border-ink/10 bg-paper p-4 sm:p-5">
+                      <Field
+                        label={cat.numberLabel}
+                        hint={cat.numberHint}
+                        error={shownErrors.number}
+                        id="sell-number"
+                        required
+                        labelAside={
+                          <InfoTip label={`Why we ask for the ${cat.numberLabel.toLowerCase()}`} title="Why we ask">
+                            Buyers see only the last 4 characters. The buyer checks the number on the {cat.noun} when it
+                            arrives, so they know it&apos;s the one in the photos. We also make sure it isn&apos;t on
+                            another listing. We can&apos;t check whether a device is reported stolen.
+                          </InfoTip>
                         }
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
                       >
-                        <option value="flawless">
-                          Flawless Original OEM Panel
-                        </option>
-                        <option value="micro_scratches">
-                          Micro Scratches (Invisible When Lit)
-                        </option>
-                        <option value="replaced">
-                          Replaced / Service Display
-                        </option>
-                      </select>
-                    </div>
-
-                    <div className="p-4 border border-ink-faint bg-surface space-y-2.5 rounded-card">
-                      <label className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <ShieldCheck className="h-3.5 w-3.5 text-trust-strong" />
-                        <span>Carrier Network Lock</span>
-                      </label>
-                      <select
-                        value={carrierStatus}
-                        onChange={(e) =>
-                          setCarrierStatus(
-                            e.target.value as "unlocked" | "locked"
-                          )
-                        }
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      >
-                        <option value="unlocked">
-                          Factory Unlocked (All Physical / eSIMs)
-                        </option>
-                        <option value="locked">
-                          Carrier Locked / R-SIM Required
-                        </option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Written Description */}
-                  <div className="space-y-2">
-                    <label className="label block !opacity-100 text-ink font-bold">
-                      Merchant Audit Notes &amp; Box Accessories Included
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Specify included cables, original box, purchase receipt, or any cosmetic notes..."
-                      className="w-full rounded-ui border border-ink/15 bg-surface p-3.5 text-sm font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* STEP 3: PHOTOS AND THE OPTIONAL INSPECTION VIDEO */}
-              {currentStep === 3 && (
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
-                  <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div>
-                      <span className="label block mb-1">
-                        [03] Photos and video
-                      </span>
-                      <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Photos of the Actual Device
-                      </h2>
-                    </div>
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-                      <CheckCircle2 className="h-3 w-3 text-trust" />
-                      <span>At Least 1 Photo</span>
-                    </span>
-                  </div>
-
-                  {/* Photo grid: real uploads, resized and cleaned in the browser */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
-                        <Camera className="h-4 w-4 text-ink" />
-                        <span>
-                          Device Photos ({photos.length} of {MAX_PHOTOS})
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => photoInputRef.current?.click()}
-                        disabled={!draftLoaded || photos.length + photoUploads.length >= MAX_PHOTOS}
-                        className="font-mono text-xs uppercase tracking-wider font-bold text-accent-orange hover:text-ink disabled:opacity-40 flex items-center gap-1 transition-colors"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Add Photos</span>
-                      </button>
-                    </div>
-
-                    <input
-                      ref={photoInputRef}
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
-                      multiple
-                      className="sr-only"
-                      aria-label="Choose device photos"
-                      onChange={(event) => {
-                        void handlePhotoFiles(event.target.files);
-                        event.target.value = "";
-                      }}
-                    />
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      {photos.map((photo, idx) => (
-                        <div
-                          key={photo.id}
-                          className="relative aspect-4/3 border border-ink-faint bg-paper group overflow-hidden rounded-card"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={photo.url}
-                            alt={`Device photo ${idx + 1}`}
-                            className="h-full w-full object-cover"
+                        <div className="flex flex-col gap-2.5 sm:flex-row">
+                          <Input
+                            id="sell-number"
+                            value={imei}
+                            onChange={(e) => {
+                              setImei(e.target.value);
+                              setImeiVerificationResult(null);
+                            }}
+                            inputMode={cat.needsImei ? "numeric" : "text"}
+                            autoComplete="off"
+                            autoCapitalize="characters"
+                            spellCheck={false}
+                            className="flex-1 font-mono"
                           />
-                          <button
-                            type="button"
-                            onClick={() => void handleRemovePhoto(photo.id)}
-                            className="absolute top-2 right-2 h-8 w-8 rounded-full bg-state-error-strong text-white flex items-center justify-center hover:bg-red-700 transition-colors sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100"
-                            title="Remove photo"
-                            aria-label={`Remove photo ${idx + 1}`}
+                          <Button
+                            variant="secondary"
+                            onClick={handleVerifyImei}
+                            disabled={isVerifyingImei || !imei.trim()}
+                            loading={isVerifyingImei}
+                            className="h-12"
                           >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                          <div className="absolute bottom-0 left-0 bg-ink text-white font-mono text-caption uppercase tracking-wider px-2 py-0.5">
-                            {idx === 0 ? "Cover" : `Photo ${String(idx + 1).padStart(2, "0")}`}
-                          </div>
+                            {isVerifyingImei ? "Checking" : "Check number"}
+                          </Button>
                         </div>
-                      ))}
-
-                      {photoUploads.map((upload) => (
-                        <div
-                          key={upload.id}
-                          className="aspect-4/3 border border-ink-faint bg-surface-muted flex flex-col items-center justify-center p-3 text-center rounded-card"
-                          aria-live="polite"
-                        >
-                          <div className="h-5 w-5 border-2 border-ink border-t-transparent rounded-full animate-spin mb-2" />
-                          <span className="font-mono text-caption uppercase tracking-wider text-ink/70 truncate max-w-full">
-                            {upload.progress > 0 ? `Uploading ${upload.progress}%` : "Preparing"}
-                          </span>
-                        </div>
-                      ))}
-
-                      {photos.length + photoUploads.length < MAX_PHOTOS && (
-                        <button
-                          type="button"
-                          onClick={() => photoInputRef.current?.click()}
-                          disabled={!draftLoaded}
-                          className="aspect-4/3 border border-dashed border-ink/30 hover:border-ink bg-paper flex flex-col items-center justify-center p-3 text-center transition-colors rounded-card disabled:opacity-40"
-                        >
-                          <Upload className="h-5 w-5 text-ink/65 mb-1.5" />
-                          <span className="font-mono text-meta font-bold uppercase tracking-wider text-ink">
-                            Add Photo
-                          </span>
-                          <span className="text-caption text-ink/60 font-secondary mt-0.5">
-                            front, back, screen on, ports, box
-                          </span>
-                        </button>
-                      )}
+                      </Field>
+                      <div aria-live="polite">
+                        {imeiVerificationResult && (
+                          <p
+                            className={cn(
+                              "flex items-start gap-1.5 text-sm",
+                              imeiVerificationResult.valid ? "text-trust-strong" : "text-state-error-strong"
+                            )}
+                          >
+                            {imeiVerificationResult.valid ? (
+                              <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                            )}
+                            <span>{imeiVerificationResult.message}</span>
+                          </p>
+                        )}
+                      </div>
                     </div>
+                  </>
+                )}
 
-                    {photoError && (
-                      <p role="alert" className="text-xs text-state-error-strong">
-                        {photoError}
-                      </p>
+                {/* STEP 2: CONDITION */}
+                {currentStep === 2 && (
+                  <>
+                    <ChoiceGroup legend="Condition" error={shownErrors.condition}>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {CONDITIONS.map((item, idx) => (
+                          <ConditionChoice
+                            key={item.id}
+                            id={idx === 0 ? "sell-condition-mint" : undefined}
+                            value={item.id}
+                            checked={condition === item.id}
+                            onChange={() => setCondition(item.id)}
+                            title={item.title}
+                            description={item.description}
+                          />
+                        ))}
+                      </div>
+                    </ChoiceGroup>
+
+                    {cat.hasBattery && (
+                      <Field label="Battery health" hint={cat.batteryHint} error={shownErrors.battery} optional id="sell-battery">
+                        <div className="relative max-w-40">
+                          <Input
+                            id="sell-battery"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={100}
+                            value={battery}
+                            onChange={(e) => setBattery(e.target.value)}
+                            className="pr-10"
+                          />
+                          <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
+                            %
+                          </span>
+                        </div>
+                      </Field>
                     )}
 
-                    <p className="text-xs text-ink/60 font-secondary leading-relaxed">
-                      Photograph the device you are selling, not stock images. The
-                      first photo is the cover. Photos are resized on your phone
-                      before upload, and their hidden location data is removed.
-                    </p>
-                  </div>
+                    <ChoiceGroup legend={cat.lockQuestion} error={shownErrors.lock}>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <ConditionChoice
+                          id="sell-lock-yes"
+                          value="signed_out"
+                          checked={accountLock === "signed_out"}
+                          onChange={() => setAccountLock("signed_out")}
+                          title={cat.lockYes}
+                          name="sell-lock"
+                        />
+                        <ConditionChoice
+                          value="locked"
+                          checked={accountLock === "locked"}
+                          onChange={() => setAccountLock("locked")}
+                          title={cat.lockNo}
+                          name="sell-lock"
+                        />
+                      </div>
+                      {accountLock === "locked" && !shownErrors.lock && (
+                        <p role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
+                          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <span>{cat.lockHelp}</span>
+                        </p>
+                      )}
+                    </ChoiceGroup>
 
-                  {/* Optional inspection video, recorded here */}
-                  {draftId && (
-                    <ListingVideoField
-                      video={video}
-                      code={videoCodeFor(draftId)}
-                      attach={(url, seconds) => listingsApi.setDraftVideo(url, seconds)}
-                      remove={() =>
-                        video ? listingsApi.removeDraftMedia(video.id) : Promise.resolve({ ok: true, data: null })
-                      }
-                      onChange={setVideo}
-                    />
-                  )}
-                </div>
-              )}
+                    <Field
+                      label="Notes for the buyer"
+                      hint="What's in the box (charger, cables, receipt), any repairs, and anything a buyer should know."
+                      error={shownErrors.notes}
+                      optional={condition !== "salvage"}
+                      id="sell-notes"
+                    >
+                      <Textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+                    </Field>
+                  </>
+                )}
 
-              {/* STEP 4: ESCROW PRICING (INTEGER KOBO) & LOGISTICS */}
-              {currentStep === 4 && (
-                <div className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
-                  <div className="border-b border-ink-faint pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                    <div>
-                      <span className="label block mb-1">
-                        [04] Price and delivery
-                      </span>
-                      <h2 className="font-primary text-xl sm:text-2xl font-bold tracking-[-0.03em] text-ink">
-                        Set your price and delivery
-                      </h2>
-                    </div>
-                  </div>
+                {/* STEP 3: PHOTOS AND THE OPTIONAL INSPECTION VIDEO */}
+                {currentStep === 3 && (
+                  <>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-sm font-medium">
+                          Photos <span className="font-normal text-ink-medium">({photos.length} of {MAX_PHOTOS})</span>
+                        </p>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => photoInputRef.current?.click()}
+                          disabled={!draftLoaded || photos.length + photoUploads.length >= MAX_PHOTOS}
+                          leadingIcon={<Plus aria-hidden="true" />}
+                        >
+                          Add photos
+                        </Button>
+                      </div>
 
-                  {/* Asking Price Input (Integer Kobo State) */}
-                  <div className="p-5 border border-ink-faint bg-surface-muted space-y-3 rounded-card">
-                    <div className="flex items-center justify-between">
-                      <label className="font-mono text-xs font-bold uppercase tracking-wider text-ink">
-                        Your Listed Asking Price (NGN)
-                      </label>
-                      <span className="font-mono text-xs font-bold text-trust-strong">
-                        100% Disbursed to Your Bank
-                      </span>
-                    </div>
-
-                    <div className="relative">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 font-mono text-lg font-bold text-ink/60">
-                        ₦
-                      </span>
                       <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
+                        multiple
+                        className="sr-only"
+                        aria-label="Choose photos"
+                        tabIndex={-1}
+                        onChange={(event) => {
+                          void handlePhotoFiles(event.target.files);
+                          event.target.value = "";
+                        }}
+                      />
+
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {photos.map((photo, idx) => (
+                          <div key={photo.id} className="group relative aspect-4/3 overflow-hidden rounded-card border border-ink/10 bg-paper">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={photo.url} alt={`Photo ${idx + 1}`} className="h-full w-full object-cover" />
+                            <button
+                              type="button"
+                              onClick={() => void handleRemovePhoto(photo.id)}
+                              className="absolute right-1 top-1 flex size-11 items-center justify-center rounded-full focus-visible:outline-none sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+                              aria-label={`Remove photo ${idx + 1}`}
+                            >
+                              <span className="flex size-8 items-center justify-center rounded-full bg-ink/80 text-surface ring-offset-2 group-focus-visible:ring-2">
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </span>
+                            </button>
+                            {idx === 0 && (
+                              <span className="absolute bottom-2 left-2 rounded-full bg-ink/80 px-2 py-0.5 text-xs font-medium text-surface">
+                                Cover
+                              </span>
+                            )}
+                          </div>
+                        ))}
+
+                        {photoUploads.map((upload) => (
+                          <div
+                            key={upload.id}
+                            className="flex aspect-4/3 flex-col items-center justify-center rounded-card border border-ink/10 bg-paper p-3 text-center"
+                            aria-live="polite"
+                          >
+                            <div className="mb-2 size-5 animate-spin rounded-full border-2 border-ink border-t-transparent motion-reduce:animate-none" aria-hidden="true" />
+                            <span className="max-w-full truncate text-xs text-ink-medium">
+                              {upload.progress > 0 ? `Uploading ${upload.progress}%` : "Preparing"}
+                            </span>
+                          </div>
+                        ))}
+
+                        {photos.length + photoUploads.length < MAX_PHOTOS && (
+                          <button
+                            type="button"
+                            onClick={() => photoInputRef.current?.click()}
+                            disabled={!draftLoaded}
+                            className="flex aspect-4/3 flex-col items-center justify-center rounded-card border border-dashed border-ink/35 bg-paper p-3 text-center transition-colors hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink disabled:opacity-40"
+                          >
+                            <Upload className="mb-1.5 size-5 text-ink-medium" aria-hidden="true" />
+                            <span className="text-sm font-medium">Add a photo</span>
+                            <span className="mt-0.5 text-xs text-ink-medium">front, back, screen on, ports, box</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {photoError && (
+                        <p role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
+                          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <span>{photoError}</span>
+                        </p>
+                      )}
+
+                      <p className="text-sm leading-relaxed text-ink-medium">
+                        Photograph the {cat.noun} you are selling, not stock images. The first photo is the cover.
+                        Photos are resized before upload, and their hidden location data is removed.
+                      </p>
+                    </div>
+
+                    {draftId && (
+                      <ListingVideoField
+                        video={video}
+                        code={videoCodeFor(draftId)}
+                        attach={(url, seconds) => listingsApi.setDraftVideo(url, seconds)}
+                        remove={() =>
+                          video ? listingsApi.removeDraftMedia(video.id) : Promise.resolve({ ok: true, data: null })
+                        }
+                        onChange={setVideo}
+                      />
+                    )}
+                  </>
+                )}
+
+                {/* STEP 4: PRICE (INTEGER KOBO) AND DELIVERY */}
+                {currentStep === 4 && (
+                  <>
+                    <Field label="Your price" hint="All of it is paid to you. The buyer pays the escrow fee on top." id="sell-price" required>
+                      <Input
+                        id="sell-price"
                         type="number"
-                        step="5000"
-                        value={Math.round(askingPriceKobo / 100)}
+                        inputMode="numeric"
+                        min={0}
+                        step={1000}
+                        leading="₦"
+                        value={askingPriceKobo > 0 ? Math.round(askingPriceKobo / 100) : ""}
                         onChange={(e) => {
                           const nairaVal = Math.max(0, Number(e.target.value));
                           setAskingPriceKobo(Math.round(nairaVal * 100));
                         }}
-                        className="h-12 w-full rounded-ui border border-ink/20 bg-surface pl-9 pr-4 font-mono text-xl font-bold text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
+                        className="font-semibold tabular-nums"
                       />
+                    </Field>
+
+                    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                      <Field label="State it ships from" id="ship-state" required>
+                        <Select value={stateRegion} onChange={(e) => setStateRegion(e.target.value)}>
+                          {NIGERIAN_STATES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
+                      <Field label="City or area" hint="e.g. Ikeja" id="ship-city" required>
+                        <Input value={pickupCity} onChange={(e) => setPickupCity(e.target.value)} autoComplete="address-level2" />
+                      </Field>
                     </div>
 
-                    {/* Quick Kobo Presets */}
-                    <div className="flex flex-wrap gap-2 pt-1 font-mono text-xs">
-                      {[35000000, 65000000, 85000000, 98000000, 125000000].map(
-                        (presetKobo) => {
-                          const isSelected = askingPriceKobo === presetKobo;
-                          return (
-                            <button
-                              key={presetKobo}
-                              type="button"
-                              onClick={() => setAskingPriceKobo(presetKobo)}
-                              className={cn(
-                                "px-3 py-1.5 border text-meta uppercase tracking-wider transition-colors",
-                                isSelected
-                                  ? "bg-ink text-white border-ink font-bold"
-                                  : "bg-surface text-ink/70 border-ink/15 hover:border-ink hover:text-ink"
-                              )}
-                            >
-                              ₦{(presetKobo / 100000).toLocaleString()}k
-                            </button>
-                          );
-                        }
-                      )}
-                    </div>
-                  </div>
+                    <DeliverySettingsFields
+                      methods={deliveryMethods}
+                      onToggleMethod={(m) => setDeliveryMethods((current) => toggleDeliveryMethod(current, m))}
+                      feeMode={deliveryFeeMode}
+                      onFeeModeChange={setDeliveryFeeMode}
+                      feeSameState={feeSameStateNaira}
+                      onFeeSameStateChange={setFeeSameStateNaira}
+                      feeOtherState={feeOtherStateNaira}
+                      onFeeOtherStateChange={setFeeOtherStateNaira}
+                      stateName={stateRegion}
+                    />
 
-                  {/* Where it ships from */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                    <div className="space-y-2">
-                      <label htmlFor="ship-state" className="label block !opacity-100 text-ink font-bold">
-                        State it ships from
-                      </label>
-                      <select
-                        id="ship-state"
-                        value={stateRegion}
-                        onChange={(e) => setStateRegion(e.target.value)}
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-mono text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      >
-                        {NIGERIAN_STATES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="space-y-2">
-                      <label htmlFor="ship-city" className="label block !opacity-100 text-ink font-bold">
-                        City or area
-                      </label>
-                      <input
-                        id="ship-city"
-                        type="text"
-                        value={pickupCity}
-                        onChange={(e) => setPickupCity(e.target.value)}
-                        placeholder="e.g. Ikeja, Lagos"
-                        className="h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-xs font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <DeliverySettingsFields
-                    methods={deliveryMethods}
-                    onToggleMethod={(m) => setDeliveryMethods((current) => toggleDeliveryMethod(current, m))}
-                    feeMode={deliveryFeeMode}
-                    onFeeModeChange={setDeliveryFeeMode}
-                    feeSameState={feeSameStateNaira}
-                    onFeeSameStateChange={setFeeSameStateNaira}
-                    feeOtherState={feeOtherStateNaira}
-                    onFeeOtherStateChange={setFeeOtherStateNaira}
-                    stateName={stateRegion}
-                  />
-
-                  {/* What each side gets and pays */}
-                  <div className="border border-ink-faint bg-surface divide-y divide-ink-faint text-xs rounded-card">
-                    <div className="rounded-t-card px-5 py-3.5 bg-paper">
-                      <span className="font-mono text-meta font-bold uppercase tracking-wider text-ink">
-                        What you get and what the buyer pays
-                      </span>
-                    </div>
-
-                    <div className="px-5 py-3.5 flex items-center justify-between">
-                      <span className="font-secondary text-ink/75">
-                        You receive{feesAtCheckout ? " (plus the delivery fee)" : ""}
-                      </span>
-                      <span className="font-mono font-bold text-sm text-trust-strong">
-                        {formatKoboToNgn(sellerNetPayoutKobo)}
-                      </span>
-                    </div>
-
-                    <div className="px-5 py-3.5 flex items-center justify-between">
-                      <span className="font-secondary text-ink/65">
-                        Buyer&apos;s escrow fee ({feeRateBps / 100}%)
-                      </span>
-                      <span className="font-mono text-ink/70">+{formatKoboToNgn(escrowFeeKobo)}</span>
-                    </div>
-
-                    {feesAtCheckout && (
-                      <div className="px-5 py-3.5 flex items-center justify-between">
-                        <span className="font-secondary text-ink/65">Delivery (within {stateRegion} / other states)</span>
-                        <span className="font-mono text-ink/70">
-                          +{formatKoboToNgn(sameStateFeeKobo)} / +{formatKoboToNgn(otherStateFeeKobo)}
-                        </span>
+                    <div className="divide-y divide-ink/10 rounded-card border border-ink/15 text-sm">
+                      <h3 className="rounded-t-card bg-paper px-5 py-3.5 font-semibold">What you get and what the buyer pays</h3>
+                      <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                        <span className="text-ink-medium">You get{feesAtCheckout ? " (plus the delivery fee)" : ""}</span>
+                        <span className="font-semibold tabular-nums text-trust-strong">{formatKoboToNgn(sellerNetPayoutKobo)}</span>
                       </div>
-                    )}
-
-                    <div className="px-5 py-4 bg-surface-muted/60 flex items-center justify-between font-bold text-ink">
-                      <span className="font-primary text-sm">
-                        Buyer pays{feesAtCheckout ? ` (within ${stateRegion})` : ""}
-                      </span>
-                      <span className="font-mono text-base text-ink">
-                        {formatKoboToNgn(askingPriceKobo + escrowFeeKobo + sameStateFeeKobo)}
-                      </span>
+                      <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                        <span className="text-ink-medium">Buyer&apos;s escrow fee ({feeRateBps / 100}%)</span>
+                        <span className="tabular-nums text-ink-medium">+{formatKoboToNgn(escrowFeeKobo)}</span>
+                      </div>
+                      {feesAtCheckout && (
+                        <div className="flex items-center justify-between gap-4 px-5 py-3.5">
+                          <span className="text-ink-medium">Delivery (within {stateRegion} / other states)</span>
+                          <span className="text-right tabular-nums text-ink-medium">
+                            +{formatKoboToNgn(sameStateFeeKobo)} / +{formatKoboToNgn(otherStateFeeKobo)}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex items-center justify-between gap-4 px-5 py-4 font-semibold">
+                        <span>Buyer pays{feesAtCheckout ? ` (within ${stateRegion})` : ""}</span>
+                        <span className="tabular-nums">{formatKoboToNgn(askingPriceKobo + escrowFeeKobo + sameStateFeeKobo)}</span>
+                      </div>
+                      <p className="px-5 py-3 text-xs text-ink-medium">
+                        Plus Paystack&apos;s payment processing fee, shown to the buyer at checkout.
+                        {needsDeliveryPayment && deliveryFeeMode === "on_collection"
+                          ? " The buyer pays for delivery separately when collecting it."
+                          : ""}
+                      </p>
                     </div>
-                    <p className="px-5 py-3 font-secondary text-meta text-ink/60">
-                      Plus Paystack&apos;s payment processing fee, shown to the buyer at checkout.
-                      {needsDeliveryPayment && deliveryFeeMode === "on_collection"
-                        ? " The buyer pays for delivery separately when collecting it."
-                        : ""}
-                    </p>
-                  </div>
-                </div>
-              )}
+                  </>
+                )}
+              </section>
 
-              {/* Wizard Action Bar (999px Pill Primary CTA + Sharp Outline Secondary) */}
-              <div className="flex items-center justify-between pt-4 border-t border-ink-faint">
+              {/* Back and next */}
+              <div className="flex items-center justify-between gap-3">
                 {currentStep > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(currentStep - 1)}
-                    className="h-11 px-5 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors inline-flex items-center gap-2 rounded-ui"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    <span>Previous Step</span>
-                  </button>
+                  <Button variant="secondary" onClick={() => goToStep(currentStep - 1)} leadingIcon={<ArrowLeft aria-hidden="true" />}>
+                    Back
+                  </Button>
                 ) : (
-                  <Link
-                    href="/seller/dashboard"
-                    className="h-11 px-5 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink/70 hover:text-ink hover:border-ink transition-colors inline-flex items-center rounded-ui"
-                  >
+                  <ButtonLink href="/seller/dashboard" variant="ghost">
                     Cancel
-                  </Link>
+                  </ButtonLink>
                 )}
 
                 {currentStep < 4 ? (
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(currentStep + 1)}
-                    className="btn-primary h-11 px-7 rounded-full bg-ink text-white hover:bg-accent-orange text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center gap-2"
-                  >
-                    <span>Continue to Step 0{currentStep + 1}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
+                  <Button onClick={() => tryStep(currentStep + 1)} trailingIcon={<ArrowRight aria-hidden="true" />}>
+                    Continue
+                  </Button>
                 ) : (
-                  <button
-                    type="button"
+                  <Button
                     onClick={handlePublish}
+                    loading={isSubmitting}
                     disabled={isSubmitting}
-                    className="btn-primary h-11 px-8 rounded-full bg-ink text-white hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center gap-2"
+                    leadingIcon={isSubmitting ? undefined : <ShieldCheck aria-hidden="true" />}
                   >
-                    {isSubmitting ? (
-                      <>
-                        <div className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        <span>Publishing Escrow Listing...</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="h-4 w-4 text-trust" />
-                        <span>Publish Verified Listing</span>
-                      </>
-                    )}
-                  </button>
+                    {isSubmitting ? "Publishing" : "Publish listing"}
+                  </Button>
                 )}
               </div>
 
               {publishError && (
                 <div
                   role="alert"
-                  className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  className="flex flex-col justify-between gap-3 rounded-card border border-state-error-strong/30 bg-state-error-strong/5 p-4 text-sm text-state-error-strong sm:flex-row sm:items-center"
                 >
-                  <span>{publishError.message}</span>
+                  <span className="flex items-start gap-1.5">
+                    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    {publishError.message}
+                  </span>
                   {publishError.needsKyc && (
-                    <Link
-                      href="/verify-identity"
-                      className="shrink-0 font-mono font-bold uppercase tracking-wider underline underline-offset-4 hover:text-ink"
-                    >
-                      Verify identity
+                    <Link href="/verify-identity" className="shrink-0 font-semibold underline underline-offset-4 hover:text-ink">
+                      Verify your identity
                     </Link>
                   )}
                 </div>
               )}
             </div>
 
-            {/* ============================================================
-                RIGHT COLUMN: STICKY ARCHITECTURAL LIVE PREVIEW (4 COLS)
-                ============================================================ */}
-            <div className="lg:col-span-4 lg:sticky lg:top-24">
-              <div className="border border-ink/15 bg-surface rounded-card">
-                {/* Dark Carbon Ledger Header */}
-                <div className="rounded-t-card bg-ink text-white px-5 py-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="h-2 w-2 rounded-full bg-trust" />
-                    <span className="font-mono text-meta uppercase tracking-[0.15em] font-bold">
-                      Live Marketplace Card
-                    </span>
-                  </div>
-                  <span className="font-mono text-caption uppercase tracking-wider text-accent-orange font-bold">
-                    Escrow Ready
-                  </span>
-                </div>
-
-                <div className="p-5 space-y-5">
-                  {/* Architectural Preview Card (rounded-card) */}
-                  <div className="border border-ink-faint bg-surface rounded-card">
-                    <div className="rounded-t-card relative aspect-4/3 bg-surface-muted border-b border-ink-faint overflow-hidden">
-                      {photos[0] ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={photos[0].url}
-                          alt="Device preview"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className="h-full w-full flex flex-col items-center justify-center text-ink/45 font-mono text-caption uppercase tracking-wider gap-1.5">
-                          <Camera className="h-5 w-5" />
-                          <span>Add a photo</span>
-                        </div>
-                      )}
-                      <div className="absolute top-2.5 left-2.5 bg-ink text-white font-mono text-caption px-2.5 py-1 uppercase tracking-wider font-bold">
-                        {condition} Grade
-                      </div>
-
-                    </div>
-
-                    <div className="p-4 space-y-3">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-caption font-mono uppercase tracking-wider text-ink/60 mb-0.5">
-                          <span>{brand}</span>
-                          <span>•</span>
-                          <span>{storage}</span>
-                          <span>•</span>
-                          <span>{color}</span>
-                        </div>
-                        <div className="font-primary font-bold text-base tracking-[-0.02em] text-ink truncate">
-                          {brand} {model}
-                        </div>
-                      </div>
-
-                      <div className="flex items-baseline justify-between pt-1">
-                        <div className="font-mono text-xl font-bold tracking-[-0.03em] text-ink">
-                          {formatKoboToNgn(askingPriceKobo)}
-                        </div>
-                        <div className="font-mono text-xs text-trust-strong font-bold flex items-center gap-1">
-                          <BatteryCharging className="h-3.5 w-3.5" />
-                          <span>{batteryHealth}% BAT</span>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-ink-faint flex items-center justify-between text-meta font-mono text-ink/65">
-                        <div className="flex items-center gap-1 truncate max-w-[150px]">
-                          <MapPin className="h-3 w-3 shrink-0 text-accent-orange" />
-                          <span className="truncate">{pickupCity}</span>
-                        </div>
-                        <span className="font-bold text-ink truncate">
-                          {user?.name?.trim().split(/\s+/)[0] || "You"}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Protocol Assurance Summary */}
-                  <div className="space-y-2.5 pt-1 text-xs font-secondary text-ink/75">
-                    <div className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0 mt-0.5" />
-                      <span>
-                        The buyer pays first. Send it only when your escrow room
-                        says the payment is held.
-                      </span>
-                    </div>
-                    <div className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-trust-strong shrink-0 mt-0.5" />
-                      <span>
-                        You&apos;re paid when the buyer releases it, or when their
-                        48 hours to check it end with no problem reported.
-                      </span>
-                    </div>
-                  </div>
-                </div>
+            {/* Preview: the real marketplace card */}
+            <aside aria-labelledby="preview-heading" className="lg:sticky lg:top-24 lg:col-span-4">
+              <h2 id="preview-heading" className="mb-3 text-sm font-medium text-ink-medium">
+                How buyers will see it
+              </h2>
+              <div inert className="mx-auto max-w-72 lg:max-w-none">
+                <GadgetListingCard
+                  showSaveButton={false}
+                  href="#"
+                  listing={{
+                    id: "preview",
+                    title: title || `Your ${cat.noun}`,
+                    brand: brand || undefined,
+                    model: model.trim() || (brand ? undefined : `Your ${cat.noun}`),
+                    category,
+                    price: askingPriceKobo,
+                    condition: (condition || "") as DeviceCondition,
+                    images: photos[0] ? [photos[0].url] : [],
+                    location: pickupCity.trim() ? `${pickupCity.trim()}, ${stateRegion}` : stateRegion,
+                    batteryHealth: batteryNumber,
+                    storage: storage || undefined,
+                    sellerName: user?.name?.trim().split(/\s+/)[0],
+                  }}
+                />
               </div>
-            </div>
+              <ul className="mt-5 space-y-2.5 text-sm text-ink-medium">
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-trust-strong" aria-hidden="true" />
+                  <span>The buyer pays first. Send it only when your order page says the payment is held.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-trust-strong" aria-hidden="true" />
+                  <span>You&apos;re paid when the buyer accepts it, or when their 48 hours to check it end with no problem reported.</span>
+                </li>
+              </ul>
+            </aside>
           </div>
         </div>
       </main>
 
-      {/* ============================================================
-          PUBLISH SUCCESS ARCHITECTURAL MODAL
-          ============================================================ */}
-      {publishedListingId && (
-        <div className="fixed inset-0 z-50 bg-ink/75 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md border border-ink bg-surface p-6 sm:p-8 text-center space-y-6 rounded-card">
-            <div className="mx-auto h-12 w-12 rounded-full bg-trust-strong/10 border border-trust-strong/25 flex items-center justify-center">
-              <CheckCircle2 className="h-6 w-6 text-trust-strong" />
-            </div>
-
-            <div className="space-y-2">
-              <span className="inline-flex items-center rounded-full bg-trust-strong/10 px-3 py-0.5 font-mono text-caption font-bold uppercase tracking-widest text-trust-strong">
-                Escrow Listing Live
-              </span>
-              <h3 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-                Gadget Published<span className="text-accent-orange">.</span>
-              </h3>
-              <p className="font-secondary text-xs text-ink/70 leading-relaxed">
-                Your pre-verified hardware listing{" "}
-                <span className="font-mono font-bold text-ink">
-                  {publishedListingId}
-                </span>{" "}
-                is now live on the Scrowpoint Marketplace.
-              </p>
-            </div>
-
-            <div className="p-4 bg-surface-muted border border-ink-faint text-left text-xs font-mono space-y-2 rounded-card">
-              <div className="flex justify-between">
-                <span className="text-ink/65 uppercase">Hardware:</span>
-                <span className="font-bold text-ink">
-                  {brand} {model} ({storage})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink/65 uppercase">
-                  Net Seller Payout:
-                </span>
-                <span className="font-bold text-trust-strong">
-                  {formatKoboToNgn(askingPriceKobo)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink/65 uppercase">
-                  Photos:
-                </span>
-                <span className="font-bold text-trust-strong">
-                  {photos.length} attached
-                </span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <Link
-                href={`/gadget/${publishedListingId}`}
-                className="h-11 border border-ink/20 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors flex items-center justify-center rounded-ui"
-              >
-                View Listing
-              </Link>
-              <Link
-                href="/seller/dashboard"
-                className="btn-primary h-11 rounded-full bg-ink text-white hover:bg-accent-orange text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center"
-              >
-                Merchant Desk
-              </Link>
-            </div>
+      {/* Published */}
+      <Dialog open={Boolean(publishedListingId)} onOpenChange={() => {}}>
+        <DialogContent showCloseButton={false} className="text-center">
+          <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-trust-strong/10" aria-hidden="true">
+            <CheckCircle2 className="size-6 text-trust-strong" />
           </div>
-        </div>
-      )}
+          <div className="space-y-2">
+            <DialogTitle className="font-primary text-2xl font-semibold tracking-[-0.03em]">Your {cat.noun} is for sale</DialogTitle>
+            <DialogDescription className="text-sm text-ink-medium">
+              {title} is now on the marketplace. We&apos;ll email you when someone pays for it.
+            </DialogDescription>
+          </div>
+          <dl className="space-y-2 rounded-card bg-paper p-4 text-left text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="text-ink-medium">Your price</dt>
+              <dd className="font-semibold tabular-nums">{formatKoboToNgn(askingPriceKobo)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="text-ink-medium">Photos</dt>
+              <dd className="font-semibold">{photos.length}</dd>
+            </div>
+          </dl>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <ButtonLink href={publishedListingId ? `/gadget/${publishedListingId}` : "/seller/dashboard"} variant="secondary">
+              See the listing
+            </ButtonLink>
+            <ButtonLink href="/seller/dashboard">Go to Selling</ButtonLink>
+          </div>
+        </DialogContent>
+      </Dialog>
 
-      {/* Strategy 2: Minimalist Wizard Footer */}
       <MinimalistAuthFooter />
     </div>
+  );
+}
+
+/** A radio styled as a card, with an optional id for focusing it on error. */
+function ConditionChoice({
+  id,
+  name = "sell-condition",
+  value,
+  checked,
+  onChange,
+  title,
+  description,
+}: {
+  id?: string;
+  name?: string;
+  value: string;
+  checked: boolean;
+  onChange: () => void;
+  title: string;
+  description?: string;
+}) {
+  return (
+    <label
+      className={cn(
+        "flex min-h-12 cursor-pointer items-start gap-3 rounded-ui border bg-surface px-4 py-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink has-[:focus-visible]:ring-offset-2",
+        checked ? "border-ink bg-paper" : "border-ink/30 hover:border-ink/60"
+      )}
+    >
+      <input
+        id={id}
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={onChange}
+        className="mt-0.5 size-4.5 shrink-0 cursor-pointer accent-ink"
+      />
+      <span className="flex flex-col gap-0.5">
+        <span className="text-base font-medium">{title}</span>
+        {description && <span className="text-sm text-ink-medium">{description}</span>}
+      </span>
+    </label>
   );
 }

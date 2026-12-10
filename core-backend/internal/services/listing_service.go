@@ -195,6 +195,22 @@ func (s *ListingService) listingPhotoPrefix(sellerID uuid.UUID) string {
 	return fmt.Sprintf("%s/%s/%s/", s.MediaBaseURL, ListingPhotoFolder, sellerID)
 }
 
+// validDeviceNumber reports whether a cleaned IMEI or serial number has a
+// plausible shape: 7 to 17 letters and digits. That covers a 15-digit IMEI
+// and serials from 7 characters (a Dell Service Tag) to 17. Whether a
+// 15-digit IMEI's check digit is right is tested separately.
+func validDeviceNumber(clean string) bool {
+	if len(clean) < 7 || len(clean) > 17 {
+		return false
+	}
+	for _, ch := range clean {
+		if !(ch >= '0' && ch <= '9' || ch >= 'A' && ch <= 'Z') {
+			return false
+		}
+	}
+	return true
+}
+
 // normalizeIMEI removes spaces and dashes and upper-cases serial numbers.
 func normalizeIMEI(raw string) string {
 	clean := strings.ToUpper(strings.TrimSpace(raw))
@@ -318,8 +334,8 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.IMEI != "" {
 		imei := normalizeIMEI(in.IMEI)
-		if len(imei) < 10 || len(imei) > 17 {
-			return nil, errors.New("enter a 15-digit IMEI (dial *#06#) or the device's serial number")
+		if !validDeviceNumber(imei) {
+			return nil, errors.New("enter the 15-digit IMEI or the device's serial number (7 to 17 letters and digits)")
 		}
 		draft.IMEI = imei
 		draft.IMEILast4 = imei[len(imei)-4:]
@@ -1233,7 +1249,7 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 		validFormat = true
 		luhnPassed = validateLuhn15(clean)
 		tacPrefix = clean[:8]
-	} else if len(clean) >= 10 && len(clean) <= 14 {
+	} else if validDeviceNumber(clean) {
 		// Serial numbers carry no check digit, so there's nothing to test.
 		validFormat = true
 		luhnPassed = true
@@ -1248,7 +1264,7 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 			BlacklistStatus:  DeviceCheckNotChecked,
 			ICloudLockStatus: DeviceCheckNotChecked,
 			DuplicateListing: false,
-			Message:          "Enter the 15-digit IMEI (dial *#06#) or the 10–14 character serial number.",
+			Message:          "Enter the 15-digit IMEI or the serial number: 7 to 17 letters and digits.",
 			VerificationRef:  fmt.Sprintf("SP-IMEI-%d", time.Now().Unix()),
 			VerifiedAt:       time.Now(),
 		}, nil

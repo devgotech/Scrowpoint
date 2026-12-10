@@ -544,7 +544,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
   },
   {
     id: "escrow-status-bar",
-    title: "EscrowStatusBar (Sticky Room Top Bar)",
+    title: "EscrowStatusBar (order status island)",
     category: "Tier 3 Escrow",
     tierLabel: "Tier 3 Escrow Ledger",
     description: "Sticky contextual banner showing Order ID in Space Grotesk Mono, 48-Hour Inspection Countdown timer, and quick action.",
@@ -553,7 +553,8 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
       <EscrowStatusBar
         orderShortId="SP-ORD-9421" // sandbox sample only
         state="INSPECTION_PERIOD"
-        initialSecondsRemaining={6840}
+        initialSecondsRemaining={108000}
+        itemTitle="Apple iPhone 13 Pro 256GB"
       />
     ),
   },

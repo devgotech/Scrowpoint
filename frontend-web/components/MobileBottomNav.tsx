@@ -1,29 +1,25 @@
 "use client";
 
-import React from "react";
+import React, { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, Lock, Package, ShieldCheck, User } from "lucide-react";
+import { LayoutDashboard, LogIn, Package, ShieldCheck, Store, User } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthContext";
 import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import { cn } from "@/lib/utils";
 import { hidesBottomBar } from "@/lib/app-chrome";
+import { isWaitlistMode } from "@/lib/launch-mode";
 
 /**
- * MobileBottomNav Component for Scrowpoint.
+ * The bottom bar on phones (R2), under 768px.
  *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Fixed to the bottom of the viewport: `fixed bottom-0 z-40 w-full`.
- * - Visible ONLY on screens under 768px: `md:hidden`.
- * - Background: `bg-slate-50/95 backdrop-blur-md border-t border-slate-200`.
- * - Exact height: `h-16`.
- * - Reconciled Routes:
- *   1. Marketplace: /marketplace
- *   2. Trust & Safety: /trust-and-safety
- *   3. My Escrow: /escrow (badge = open trades; none for guests)
- *   4. Seller Hub: /seller/dashboard
- *   5. Profile: /settings/profile
- * - Active State Indication + touch targets >= 44px.
+ * - Signed in: Market, Orders (with the number open), Selling, Account.
+ * - Signed out after launch: Market, Trust, Sign in.
+ * - Signed out before launch: nothing (those pages only lead to the waitlist).
+ *
+ * The current tab has aria-current="page". A spacer the same height sits in
+ * the page flow, so the bar never covers the end of the page or its footer.
+ * Hidden on sign-in, checkout, the escrow room and admin (lib/app-chrome.ts).
  */
 
 export interface MobileBottomNavProps {
@@ -34,118 +30,90 @@ export interface MobileBottomNavProps {
   activePath?: string;
 }
 
-export function MobileBottomNav({
-  className,
-  activeEscrowTradesCount,
-  onNavigate,
-  activePath,
-}: MobileBottomNavProps) {
+const noop = () => () => {};
+
+/** False while hydrating, so the first client render matches the server's. */
+function useHydrated() {
+  return useSyncExternalStore(noop, () => true, () => false);
+}
+
+export function MobileBottomNav({ className, activeEscrowTradesCount, onNavigate, activePath }: MobileBottomNavProps) {
   const routerPathname = usePathname();
   const currentPath = activePath || routerPathname || "/";
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user, isAdmin, isMediator, isSupport } = useAuth();
   const { openTrades } = useAccountActivity();
-  const escrowBadge = isAuthenticated ? activeEscrowTradesCount ?? openTrades.length : 0;
+  const signedIn = Boolean(isAuthenticated && user);
+  const isStaff = isAdmin || isMediator || isSupport;
+  const openCount = signedIn ? (activeEscrowTradesCount ?? openTrades.length) : 0;
 
-  const navItems = [
-    {
-      label: "Market",
-      icon: Home,
-      href: "/marketplace",
-      isActive: currentPath === "/" || currentPath.startsWith("/marketplace") || currentPath.startsWith("/gadget"),
-      show: true,
-    },
-    {
-      label: "Trust Hub",
-      icon: ShieldCheck,
-      href: "/trust-and-safety",
-      isActive: currentPath.startsWith("/trust-and-safety") || currentPath.startsWith("/legal"),
-      show: true,
-    },
-    {
-      label: "Escrow",
-      icon: Lock,
-      href: "/escrow",
-      isActive: currentPath.startsWith("/escrow") || currentPath.startsWith("/checkout"),
-      badgeCount: escrowBadge,
-      show: true,
-    },
-    {
-      label: "Seller Hub",
-      icon: Package,
-      href: "/seller/dashboard",
-      isActive: currentPath.startsWith("/seller"),
-      show: isAuthenticated,
-    },
-    {
-      label: "Profile",
-      icon: User,
-      href: "/settings/profile",
-      isActive:
-        currentPath.startsWith("/settings") ||
-        currentPath.startsWith("/notifications") ||
-        currentPath === "/login" ||
-        currentPath === "/register" ||
-        currentPath.startsWith("/verify-identity"),
-      show: true,
-    },
-  ].filter((item) => item.show);
+  const under = (...roots: string[]) => roots.some((root) => currentPath === root || currentPath.startsWith(`${root}/`));
 
-  // Hidden on landing, sign-in, payment and admin screens (lib/app-chrome.ts).
+  const items = signedIn
+    ? [
+        { label: "Market", icon: Store, href: "/marketplace", active: currentPath === "/" || under("/marketplace", "/gadget") },
+        { label: "Orders", icon: Package, href: "/escrow", active: under("/escrow", "/checkout"), count: openCount },
+        ...(isStaff
+          ? [{ label: "Desk", icon: LayoutDashboard, href: isSupport ? "/admin/support" : "/admin/dashboard", active: under("/admin") }]
+          : [{ label: "Selling", icon: LayoutDashboard, href: "/seller/dashboard", active: under("/seller") }]),
+        { label: "Account", icon: User, href: "/settings/profile", active: under("/settings", "/notifications", "/saved", "/verify-identity") },
+      ]
+    : [
+        { label: "Market", icon: Store, href: "/marketplace", active: currentPath === "/" || under("/marketplace", "/gadget") },
+        { label: "Trust", icon: ShieldCheck, href: "/trust-and-safety", active: under("/trust-and-safety", "/legal") },
+        { label: "Sign in", icon: LogIn, href: "/login", active: under("/login", "/register") },
+      ];
+
+  // The saved sign-in can change before this Suspense boundary hydrates, which
+  // used to make the server and client render different tabs.
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
   if (!activePath && hidesBottomBar(routerPathname)) return null;
+  if (!signedIn && isWaitlistMode()) return null;
 
   return (
-    <nav
-      aria-label="Mobile Navigation"
-      className={cn(
-        "fixed bottom-0 left-0 right-0 z-40 flex h-16 w-full items-center justify-around border-t border-ink-faint bg-paper/95 backdrop-blur-md md:hidden px-1 pb-safe",
-        className
-      )}
-    >
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const isActive = item.isActive;
-
-        return (
-          <Link
-            key={item.label}
-            href={item.href}
-            prefetch={false}
-            onClick={() => {
-              if (onNavigate) {
-                onNavigate(item.href);
-              }
-            }}
-            className={cn(
-              "relative flex flex-1 flex-col items-center justify-center py-1 transition-colors duration-200 ease-out select-none min-h-[44px]",
-              isActive
-                ? "text-ink font-bold"
-                : "text-ink/55 hover:text-ink"
-            )}
-          >
-            <div className="relative">
-              <Icon className="h-5 w-5" />
-              {item.badgeCount && item.badgeCount > 0 ? (
-                <span
-                  aria-label={`${item.badgeCount} open escrow ${item.badgeCount === 1 ? "trade" : "trades"}`}
-                  className="absolute -top-1.5 -right-2 flex h-4 min-w-4 px-0.5 items-center justify-center rounded-full bg-trust text-micro font-mono font-bold text-ink"
+    <>
+      <div aria-hidden="true" className="h-[calc(4rem+env(safe-area-inset-bottom))] shrink-0 md:hidden" />
+      <nav
+        aria-label="Main"
+        className={cn(
+          "fixed inset-x-0 bottom-0 z-40 border-t border-ink-faint bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden",
+          className,
+        )}
+      >
+        <ul className="flex h-16 items-stretch px-1">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const count = "count" in item ? item.count ?? 0 : 0;
+            return (
+              <li key={item.label} className="flex flex-1">
+                <Link
+                  href={item.href}
+                  prefetch={false}
+                  onClick={() => onNavigate?.(item.href)}
+                  aria-current={item.active ? "page" : undefined}
+                  className={cn(
+                    "relative flex flex-1 flex-col items-center justify-center gap-1 rounded-ui transition-colors duration-200 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink",
+                    item.active ? "text-ink" : "text-ink-medium hover:text-ink",
+                  )}
                 >
-                  {item.badgeCount > 9 ? "9+" : item.badgeCount}
-                </span>
-              ) : null}
-            </div>
-
-            <span className="mt-1 text-caption font-primary uppercase tracking-[0.06em] leading-none">
-              {item.label}
-            </span>
-
-            {/* Active Indicator Bar */}
-            {isActive && (
-              <span className="absolute bottom-1 h-0.5 w-6 rounded-full bg-accent-orange" />
-            )}
-          </Link>
-        );
-      })}
-    </nav>
+                  <span className="relative">
+                    <Icon className={cn("size-[22px]", item.active && "stroke-[2.4]")} aria-hidden="true" />
+                    {count > 0 && (
+                      <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 font-mono text-[10px] font-bold text-surface">
+                        {count > 9 ? "9+" : count}
+                        <span className="sr-only"> open</span>
+                      </span>
+                    )}
+                  </span>
+                  <span className={cn("font-secondary text-xs leading-none", item.active ? "font-semibold" : "font-medium")}>{item.label}</span>
+                  {item.active && <span aria-hidden="true" className="absolute top-0 h-0.5 w-8 rounded-full bg-ink" />}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+    </>
   );
 }
 

@@ -1,197 +1,364 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { ArrowLeft, LayoutList, ShieldCheck, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Clock, Package, Plus, Search, Smartphone, Truck, Undo2, XCircle } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
-import {
-  SellerStatsOverview,
-  type SellerStatsData,
-} from "@/components/seller/SellerStatsOverview";
-import {
-  RecentOrdersTable,
-  type SellerOrderRecord,
-} from "@/components/seller/RecentOrdersTable";
-import { QuickActionBanner } from "@/components/seller/QuickActionBanner";
-import { useAuth } from "@/components/providers/AuthContext";
-import { OPEN_ESCROW_STATES, ordersApi, paymentsApi, type BackendOrderDTO } from "@/lib/api";
+import { PageHeading } from "@/components/ui/page-heading";
+import { ButtonLink } from "@/components/ui/button";
+import { LoadError, ListSkeleton } from "@/components/ui/states";
+import { Skeleton } from "@/components/ui/skeleton";
+import { InfoTip } from "@/components/ui/info-tip";
+import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
+import { formatCurrency } from "@/lib/currency";
+import { mediaImageUrl } from "@/lib/mediaUrl";
+import { listingPhotoUrls } from "@/lib/listingView";
+import { listingsApi, ordersApi, paymentsApi, type BackendListingDTO, type BackendOrderDTO } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /**
- * Screen: Seller Dashboard (Phase 3 §1)
- * Route: app/(protected)/seller/dashboard/page.tsx
+ * The seller dashboard (R16, context_docs/17_ui_redesign.md).
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - Sharp 0px architectural cards (border-ink-faint) paired with 999px pill primary CTAs
+ * In the order a seller needs it: what needs them now (orders to ship,
+ * problems to answer), their money, what they have for sale, then every
+ * order. Each part loads on its own and says so when it can't.
  */
 
+type Money = { inEscrow: number; onItsWay: number; paidOut: number };
+type Load<T> = { data: T | null; error: string | null };
+
 export interface SellerDashboardPageProps {
+  onNavigateEscrowRoom?: (orderId: string) => void;
+  /** Kept for the /pages preview; the page links directly now. */
   onNavigateHome?: () => void;
-  onNavigateEscrowRoom?: (orderNumber: string) => void;
   onNavigateWallet?: () => void;
 }
 
-export default function SellerDashboardPage({
-  onNavigateHome,
-  onNavigateEscrowRoom,
-  onNavigateWallet,
-}: SellerDashboardPageProps) {
-  const router = useRouter();
-  const { isKYCVerified } = useAuth();
-  const [orders, setOrders] = useState<BackendOrderDTO[] | null>(null);
-  const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [money, setMoney] = useState({ inEscrow: 0, onItsWay: 0, paidOut: 0 });
+export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDashboardPageProps) {
+  const [orders, setOrders] = useState<Load<BackendOrderDTO[]>>({ data: null, error: null });
+  const [money, setMoney] = useState<Load<Money>>({ data: null, error: null });
+  const [listings, setListings] = useState<Load<BackendListingDTO[]>>({ data: null, error: null });
 
-  useEffect(() => {
-    let mounted = true;
-    paymentsApi.getEarningsSummary().then((res) => {
-      if (!mounted || !res.ok || !res.data) return;
-      setMoney({
-        inEscrow: res.data.pendingBalance ?? 0,
-        onItsWay: res.data.availableBalance ?? 0,
-        paidOut: res.data.totalPaidOut ?? 0,
-      });
-    });
-
-    ordersApi.list("seller").then((res) => {
-      if (!mounted) return;
-      if (!res.ok || !res.data) {
-        setOrdersError(res.error || "We couldn't load your orders. Please refresh to try again.");
-        setOrders([]);
-        return;
-      }
-      setOrdersError(null);
-      setOrders(res.data.items ?? []);
-    });
-
-    return () => {
-      mounted = false;
-    };
+  const loadOrders = useCallback(async () => {
+    const res = await ordersApi.list("seller");
+    setOrders(res.ok && res.data ? { data: res.data.items ?? [], error: null } : { data: null, error: res.error || "Check your connection and try again." });
+  }, []);
+  const loadMoney = useCallback(async () => {
+    const res = await paymentsApi.getEarningsSummary();
+    setMoney(
+      res.ok && res.data
+        ? { data: { inEscrow: res.data.pendingBalance ?? 0, onItsWay: res.data.availableBalance ?? 0, paidOut: res.data.totalPaidOut ?? 0 }, error: null }
+        : { data: null, error: res.error || "Check your connection and try again." },
+    );
+  }, []);
+  const loadListings = useCallback(async () => {
+    const res = await listingsApi.mine();
+    setListings(res.ok && Array.isArray(res.data) ? { data: res.data, error: null } : { data: null, error: res.error || "Check your connection and try again." });
   }, []);
 
-  const sellerOrders: SellerOrderRecord[] = (orders ?? []).map(toSellerOrderRecord);
-  const stats: SellerStatsData = {
-    inEscrowNaira: money.inEscrow,
-    onItsWayNaira: money.onItsWay,
-    paidOutNaira: money.paidOut,
-    // "created" is a checkout the buyer hasn't paid yet: still open.
-    openOrders: (orders ?? []).filter((o) => ["created", ...OPEN_ESCROW_STATES].includes(stateOf(o))).length,
-    completedOrders: (orders ?? []).filter((o) => ["completed", "released_manual"].includes(stateOf(o))).length,
-  };
+  useEffect(() => {
+    // Each part fills in as its request returns.
+    void Promise.resolve().then(() => Promise.all([loadOrders(), loadMoney(), loadListings()]));
+  }, [loadOrders, loadMoney, loadListings]);
 
-  const handleNavigateWallet = () => {
-    if (onNavigateWallet) {
-      onNavigateWallet();
-      return;
-    }
-    router.push("/seller/wallet");
-  };
-
-  const handleNavigateEscrow = (orderNumber: string) => {
-    if (onNavigateEscrowRoom) {
-      onNavigateEscrowRoom(orderNumber);
-      return;
-    }
-    router.push(`/escrow/${encodeURIComponent(orderNumber)}`);
-  };
+  const all = orders.data ?? [];
+  const needsYou = all.filter((o) => STATUS[stateOf(o)]?.needsYou);
+  const live = (listings.data ?? []).filter((l) => l.status === "live");
+  const orderHref = (o: BackendOrderDTO) => `/escrow/${encodeURIComponent(o.id)}`;
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full py-8 sm:py-12">
-        <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-8">
-          {/* Top Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-ink-faint">
-            <div>
-              <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-2">
-                <Link
-                  href="/marketplace"
-                  onClick={onNavigateHome}
-                  className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Marketplace</span>
-                </Link>
-                <span aria-hidden="true" className="text-ink/25">
-                  /
-                </span>
-                <span className="font-bold text-ink">Merchant Desk</span>
-              </div>
-              <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                MERCHANT ESCROW CONSOLE<span className="text-accent-orange">.</span>
-              </h1>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                Ship paid orders, follow buyers&apos; 48-hour checks, and see
-                your payouts.
-              </p>
-            </div>
+      <main className="mx-auto w-full max-w-[1200px] flex-1 px-4 py-8 sm:px-8 sm:py-12">
+        <PageHeading
+          title="Selling"
+          description="Ship what's paid for, follow each buyer's 48-hour check, and see your money."
+          actions={
+            <>
+              <ButtonLink href="/seller/listings" variant="secondary">Your listings</ButtonLink>
+              <ButtonLink href="/seller/post-gadget" leadingIcon={<Plus />}>Sell a gadget</ButtonLink>
+            </>
+          }
+        />
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/seller/listings"
-                className="h-10 px-4 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors inline-flex items-center gap-2 rounded-ui"
-              >
-                <LayoutList className="h-4 w-4 text-accent-orange" />
-                <span>My listings</span>
-              </Link>
-              <button
-                type="button"
-                onClick={handleNavigateWallet}
-                className="h-10 px-4 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors inline-flex items-center gap-2 rounded-ui"
-              >
-                <Wallet className="h-4 w-4 text-accent-orange" />
-                <span>Wallet &amp; Payouts</span>
-              </button>
+        <div className="grid gap-10 lg:grid-cols-[1fr_340px] lg:grid-rows-[auto_1fr] lg:gap-x-12">
+            {/* 1. Needs you */}
+            <section aria-labelledby="needs-you" className="min-w-0 lg:col-start-1">
+              <SectionTitle id="needs-you" count={orders.data ? needsYou.length : undefined}>Needs you</SectionTitle>
+              {orders.error ? (
+                <LoadError compact title="We couldn't load your orders" onRetry={loadOrders} />
+              ) : !orders.data ? (
+                <ListSkeleton rows={1} />
+              ) : needsYou.length === 0 ? (
+                <p className="flex items-center gap-3 rounded-card border border-ink-faint bg-surface px-5 py-4 text-base text-ink-medium">
+                  <CheckCircle2 className="size-5 shrink-0 text-trust-strong" aria-hidden="true" />
+                  Nothing needs you right now. We&apos;ll email you when an order is paid.
+                </p>
+              ) : (
+                <ul className="flex flex-col gap-3">
+                  {needsYou.map((o) => {
+                    const s = STATUS[stateOf(o)]!;
+                    return (
+                      <li key={o.id}>
+                        <Link
+                          href={orderHref(o)}
+                          onClick={(e) => {
+                            if (onNavigateEscrowRoom) {
+                              e.preventDefault();
+                              onNavigateEscrowRoom(o.id);
+                            }
+                          }}
+                          className={cn(
+                            "group flex items-center gap-4 rounded-card border bg-surface p-4 transition-colors hover:border-ink/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink",
+                            s.tone === "red" ? "border-state-error-strong/40" : "border-ink/25",
+                          )}
+                        >
+                          <Thumb order={o} />
+                          <div className="min-w-0 flex-1">
+                            <p className={cn("flex items-center gap-1.5 text-sm font-semibold", s.tone === "red" ? "text-state-error-strong" : "text-ink")}>
+                              <s.icon className="size-4" aria-hidden="true" />
+                              {s.action}
+                            </p>
+                            <p className="mt-0.5 line-clamp-2 text-base font-medium">{titleOf(o)}</p>
+                            <p className="text-sm text-ink-medium">
+                              {o.buyerName || "Buyer"} · {formatCurrency(Math.round(priceOf(o) * 100))}
+                              {(o.deliveryFee ?? 0) > 0 && ` + ${formatCurrency(Math.round((o.deliveryFee ?? 0) * 100))} delivery`}
+                            </p>
+                          </div>
+                          <span className="hidden items-center gap-1 text-sm font-semibold sm:inline-flex">
+                            Open order
+                            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
+                          </span>
+                          <ChevronRight className="size-5 text-ink/50 sm:hidden" aria-hidden="true" />
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
 
-              {isKYCVerified && (
-                <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-                  <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                  <span>ID Verified Seller</span>
+          <aside className="flex flex-col gap-10 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            {/* 2. Money */}
+            <section aria-labelledby="money">
+              <SectionTitle id="money">Your money</SectionTitle>
+              {money.error ? (
+                <LoadError compact title="We couldn't load your money" onRetry={loadMoney} />
+              ) : (
+                <div className="rounded-card bg-ink p-5 text-surface">
+                  <p className="flex items-center gap-1.5 text-sm text-surface/70">
+                    Held in escrow
+                    <InfoTip label="About money held in escrow">
+                      What buyers have paid for your orders. Each one is paid to you when the buyer accepts the gadget, or when their
+                      48-hour check ends with no problem reported.
+                    </InfoTip>
+                  </p>
+                  {money.data ? (
+                    <p className="mt-1 font-primary text-3xl font-semibold tracking-[-0.03em] tabular-nums">{formatCurrency(money.data.inEscrow * 100)}</p>
+                  ) : (
+                    <Skeleton className="mt-2 h-8 w-40 bg-surface/15" />
+                  )}
+                  <p className="mt-1 text-sm text-surface/70">Paid to you once each buyer&apos;s check ends.</p>
+                  <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-surface/15 pt-4">
+                    <div>
+                      <dt className="flex items-start gap-1 text-sm text-surface/70">
+                        On its way to your bank
+                        <InfoTip label="About money on its way">
+                          Released to you but not in your bank yet: being sent, or held up. Your wallet shows each payout and why one is
+                          held.
+                        </InfoTip>
+                      </dt>
+                      <dd className="mt-0.5 font-primary text-lg font-semibold tabular-nums">{money.data ? formatCurrency(money.data.onItsWay * 100) : "…"}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-sm text-surface/70">Paid out so far</dt>
+                      <dd className="mt-0.5 font-primary text-lg font-semibold tabular-nums">{money.data ? formatCurrency(money.data.paidOut * 100) : "…"}</dd>
+                    </div>
+                  </dl>
+                  <Link
+                    href="/seller/wallet"
+                    className="mt-5 inline-flex min-h-11 items-center gap-1.5 rounded-ui text-sm font-semibold underline decoration-surface/40 underline-offset-4 hover:decoration-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface"
+                  >
+                    Wallet and payouts
+                    <ArrowRight className="size-4" aria-hidden="true" />
+                  </Link>
                 </div>
               )}
-            </div>
-          </div>
+            </section>
 
-          {/* Quick Action Banner */}
-          <QuickActionBanner
-            onNewListing={() => router.push("/seller/post-gadget")}
-            onOpenWallet={handleNavigateWallet}
-          />
-
-          {/* Stats Overview */}
-          <SellerStatsOverview stats={stats} />
-
-          {/* Orders */}
-          {ordersError && (
-            <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
-              {ordersError}
-            </div>
-          )}
-          {orders === null ? (
-            <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading your orders…</p>
-          ) : (
-            <RecentOrdersTable
-              orders={sellerOrders}
-              onSelectOrder={handleNavigateEscrow}
-              emptyMessage={
-                <>
-                  No orders yet. When someone buys one of your gadgets, it shows up here.{" "}
-                  <Link href="/seller/post-gadget" className="font-bold text-ink underline">
-                    Post a gadget
-                  </Link>
-                </>
-              }
-            />
-          )}
+            {/* 4. For sale */}
+            <section aria-labelledby="for-sale">
+              <SectionTitle id="for-sale" count={listings.data ? live.length : undefined} aside={<TextLink href="/seller/listings">Manage</TextLink>}>
+                For sale
+              </SectionTitle>
+              {listings.error ? (
+                <LoadError compact title="We couldn't load your listings" onRetry={loadListings} />
+              ) : !listings.data ? (
+                <ListSkeleton rows={2} />
+              ) : live.length === 0 ? (
+                <div className="rounded-card border border-dashed border-ink/30 px-5 py-8 text-center">
+                  <p className="font-medium">Nothing for sale</p>
+                  <p className="mt-1 text-sm text-ink-medium">List a gadget in a few minutes. Buyers pay into escrow first.</p>
+                  <ButtonLink href="/seller/post-gadget" variant="secondary" className="mt-4" leadingIcon={<Plus />}>
+                    Sell a gadget
+                  </ButtonLink>
+                </div>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {live.slice(0, 4).map((l) => {
+                    const photo = listingPhotoUrls(l, 160)[0];
+                    return (
+                      <li key={l.id}>
+                        <Link
+                          href={`/gadget/${l.id}`}
+                          className="flex items-center gap-3 rounded-card p-2 transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                        >
+                          <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-ui bg-surface-muted">
+                            {photo ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={photo} alt="" className="size-full object-cover" />
+                            ) : (
+                              <Smartphone className="size-5 text-ink/40" aria-hidden="true" />
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-base font-medium">{[l.brand, l.model, l.storage].filter(Boolean).join(" ")}</span>
+                            <span className="block text-sm tabular-nums text-ink-medium">{formatCurrency(Math.round(l.price * 100))}</span>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                  {live.length > 4 && (
+                    <li className="px-2 pt-1">
+                      <TextLink href="/seller/listings">See all {live.length}</TextLink>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </section>
+          </aside>
+            {/* 3. Every order */}
+            <section aria-labelledby="orders" className="min-w-0 lg:col-start-1">
+              <SectionTitle id="orders" count={orders.data ? all.length : undefined}>Orders</SectionTitle>
+              {orders.error ? (
+                <LoadError compact title="We couldn't load your orders" onRetry={loadOrders} />
+              ) : !orders.data ? (
+                <ListSkeleton rows={3} />
+              ) : all.length === 0 ? (
+                <div className="rounded-card border border-dashed border-ink/30 px-6 py-10 text-center">
+                  <Package className="mx-auto size-8 text-ink/40" aria-hidden="true" />
+                  <p className="mt-3 font-medium">No orders yet</p>
+                  <p className="mx-auto mt-1 max-w-sm text-sm text-ink-medium">When someone buys one of your gadgets, it shows here with what to do next.</p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-ink-faint overflow-hidden rounded-card border border-ink-faint bg-surface">
+                  {all.map((o) => {
+                    const s = STATUS[stateOf(o)] ?? STATUS.created!;
+                    return (
+                      <li key={o.id}>
+                        <Link
+                          href={orderHref(o)}
+                          onClick={(e) => {
+                            if (onNavigateEscrowRoom) {
+                              e.preventDefault();
+                              onNavigateEscrowRoom(o.id);
+                            }
+                          }}
+                          className="flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+                        >
+                          <Thumb order={o} small />
+                          <div className="min-w-0 flex-1">
+                            <p className="line-clamp-2 text-base font-medium">{titleOf(o)}</p>
+                            <p className="truncate text-sm text-ink-medium">
+                              {o.buyerName || "Buyer"}
+                              {dateOf(o) && ` · ${dateOf(o)}`}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            <span className="font-primary text-base font-semibold tabular-nums">
+                              <span className="sr-only">{STATUS[stateOf(o)]?.tone === "green" ? "You were paid " : "You get "}</span>
+                              {formatCurrency(Math.round(yoursOf(o) * 100))}
+                            </span>
+                            <StatusPill state={stateOf(o)} label={statusLabel(o, s.label)} />
+                          </div>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
         </div>
       </main>
 
-      {/* Strategy 3: Compact Utility Bar for Dashboards */}
       <DashboardUtilityBar />
     </div>
+  );
+}
+
+function SectionTitle({ id, count, aside, children }: { id: string; count?: number; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="mb-4 flex items-baseline justify-between gap-3">
+      <h2 id={id} className="font-primary text-xl font-semibold tracking-[-0.02em]">
+        {children}
+        {count !== undefined && <span className="ml-2 font-secondary text-base font-normal text-ink-medium tabular-nums">{count}</span>}
+      </h2>
+      {aside}
+    </div>
+  );
+}
+
+function TextLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      className="inline-flex min-h-11 items-center gap-1 rounded-ui text-sm font-semibold underline decoration-ink/25 underline-offset-4 hover:decoration-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+    >
+      {children}
+    </Link>
+  );
+}
+
+function Thumb({ order, small }: { order: BackendOrderDTO; small?: boolean }) {
+  const media = order.listing?.media?.find((m) => !m.mediaType || m.mediaType === "photo");
+  return (
+    <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-ui bg-surface-muted", small ? "size-12" : "size-16")}>
+      {media ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={mediaImageUrl(media.mediaUrl, 160)} alt="" className="size-full object-cover" />
+      ) : (
+        <Smartphone className="size-5 text-ink/40" aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+type Tone = ChipTone;
+type Icon = React.ComponentType<{ className?: string }>;
+
+/** What each order state means to the seller, in plain words. */
+const STATUS: Record<string, { label: string; tone: Tone; needsYou?: boolean; action?: string; icon: Icon }> = {
+  created: { label: "Waiting for payment", tone: "amber", icon: Clock },
+  pending_payment: { label: "Waiting for payment", tone: "amber", icon: Clock },
+  funds_held: { label: "Paid · ship it", tone: "blue", needsYou: true, action: "Paid. Pack and ship it", icon: Truck },
+  in_transit: { label: "On its way", tone: "violet", icon: Truck },
+  inspection_period: { label: "Buyer is checking", tone: "cyan", icon: Search },
+  disputed: { label: "Problem reported", tone: "red", needsYou: true, action: "The buyer reported a problem. Reply within 24 hours", icon: AlertTriangle },
+  completed: { label: "Completed", tone: "green", icon: CheckCircle2 },
+  released_manual: { label: "Completed", tone: "green", icon: CheckCircle2 },
+  refunded: { label: "Refunded", tone: "slate", icon: Undo2 },
+  cancelled: { label: "Cancelled", tone: "slate", icon: XCircle },
+};
+
+function StatusPill({ state, label }: { state: string; label: string }) {
+  const s = STATUS[state];
+  return (
+    <StatusChip tone={s?.tone ?? "slate"} icon={s?.icon} size="sm">
+      {label}
+    </StatusChip>
   );
 }
 
@@ -199,50 +366,30 @@ function stateOf(o: BackendOrderDTO): string {
   return (o.escrowState || o.status || "").toLowerCase();
 }
 
-const STATUS_OF: Record<string, SellerOrderRecord["status"]> = {
-  created: "PENDING_PAYMENT",
-  pending_payment: "PENDING_PAYMENT",
-  funds_held: "FUNDED",
-  in_transit: "SHIPPED",
-  inspection_period: "INSPECTION",
-  disputed: "DISPUTED",
-  completed: "SETTLED",
-  released_manual: "SETTLED",
-  refunded: "REFUNDED",
-  cancelled: "CANCELLED",
-};
-
-/** One of the seller's orders as a row of the orders table. */
-function toSellerOrderRecord(o: BackendOrderDTO): SellerOrderRecord {
-  const listing = o.listing;
-  const status = STATUS_OF[stateOf(o)] ?? "PENDING_PAYMENT";
-  const created = o.createdAt || o.created_at;
-  const inspectionEnds = o.inspectionExpiresAt || o.inspection_expires_at;
-  return {
-    id: o.id,
-    orderNumber: o.id.slice(0, 8).toUpperCase(),
-    gadgetTitle:
-      [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") ||
-      o.listing_title ||
-      "Gadget",
-    condition: listing?.condition ?? "",
-    buyerName: o.buyerName || "Buyer",
-    amountNaira: Math.round(o.itemPrice ?? (o.amount_kobo ? o.amount_kobo / 100 : 0)),
-    status,
-    timeRemaining: status === "INSPECTION" && inspectionEnds ? timeLeft(inspectionEnds) : undefined,
-    trackingNumber: o.trackingNumber || o.tracking_number || undefined,
-    createdAt: created
-      ? new Date(created).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })
-      : "",
-  };
+function titleOf(o: BackendOrderDTO): string {
+  return [o.listing?.brand, o.listing?.model, o.listing?.storage].filter(Boolean).join(" ") || o.listing_title || "Gadget";
 }
 
-/** "14h 20m left" until the inspection window closes. */
-function timeLeft(iso: string): string | undefined {
-  const ms = Date.parse(iso) - Date.now();
-  if (!Number.isFinite(ms)) return undefined;
-  if (ms <= 0) return "CHECK ENDED";
-  const hours = Math.floor(ms / 3_600_000);
-  const minutes = Math.floor((ms % 3_600_000) / 60_000);
-  return `${hours}h ${minutes}m left`;
+function priceOf(o: BackendOrderDTO): number {
+  return o.itemPrice ?? (o.amount_kobo ? o.amount_kobo / 100 : 0);
+}
+
+/** What the seller is paid: the item plus any delivery fee the buyer paid at checkout. */
+function yoursOf(o: BackendOrderDTO): number {
+  if (o.sellerPayoutAmount) return o.sellerPayoutAmount;
+  return priceOf(o) + (o.deliveryFee ?? 0);
+}
+
+function dateOf(o: BackendOrderDTO): string {
+  const created = o.createdAt || o.created_at;
+  return created ? new Date(created).toLocaleDateString("en-NG", { day: "numeric", month: "short" }) : "";
+}
+
+/** "Buyer is checking · 14h left" while the 48-hour check runs. */
+function statusLabel(o: BackendOrderDTO, base: string): string {
+  const ends = o.inspectionExpiresAt || o.inspection_expires_at;
+  if (stateOf(o) !== "inspection_period" || !ends) return base;
+  const ms = Date.parse(ends) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return base;
+  return `${base} · ${Math.max(1, Math.floor(ms / 3_600_000))}h left`;
 }

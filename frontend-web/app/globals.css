@@ -315,3 +315,35 @@
 .animate-marquee-ltr:hover {
   animation-play-state: paused;
 }
+
+/* Escrow tracker (R12): the progress line grows in once, then a soft light
+   travels along the finished part towards the current step. */
+@keyframes track-grow {
+  from {
+    transform: scale(var(--grow-x, 0), var(--grow-y, 1));
+  }
+}
+@keyframes track-travel {
+  from {
+    background-position: -4rem 0;
+  }
+  to {
+    background-position: calc(100% + 4rem) 0;
+  }
+}
+.animate-track-grow {
+  animation: track-grow 0.9s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.animate-track-travel {
+  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.85), transparent);
+  background-size: 4rem 100%;
+  background-repeat: no-repeat;
+  background-position: -4rem 0;
+  animation: track-travel 2.4s cubic-bezier(0.45, 0, 0.55, 1) 1s infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-track-grow,
+  .animate-track-travel {
+    animation: none;
+  }
+}

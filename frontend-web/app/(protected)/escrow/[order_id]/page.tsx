@@ -447,7 +447,7 @@ export default function EscrowRoomPage({
         itemTitle={orderData.gadgetTitle}
       />
 
-      <main className="flex-1 w-full py-8 sm:py-10">
+      <main className="flex-1 w-full pb-8 pt-16 sm:pb-10 sm:pt-20">
         <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-8">
           {/* Top Breadcrumb & Interactive Stage Switcher */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-ink-faint">

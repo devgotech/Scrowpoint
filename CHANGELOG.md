@@ -5,6 +5,20 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **A sell form for every kind of gadget.** The form asked laptops, watches and consoles phone questions, and pre-filled claims the seller never made.
+  - Each category has its own brands (Tecno, Infinix, itel and Xiaomi for phones; Nintendo and Microsoft for consoles; Garmin for watches; "Another brand" to type one), storage sizes, examples, and where to find the IMEI or serial number.
+  - The account-lock question fits the category (iCloud or Google, Apple ID or Microsoft account, watch Activation Lock, console account). Consoles aren't asked for battery health.
+  - Condition, battery and the account question start blank. Battery health is optional, and "For parts or repair" is a condition (the notes must then say what doesn't work).
+  - Continue checks each step and moves to the first problem; a phone IMEI with a wrong check digit is caught on step 1, not at Publish.
+  - Every field has a label, choices are real radio buttons, the success message is a dialog without the raw listing id, and the preview is the marketplace card. Face ID, carrier lock, screen and RAM, which were never saved, are gone until listing details are stored (E6).
+  - The edit page can clear battery health and doesn't ask a console for it. Video and delivery text say "gadget", not "phone".
+  - **Backend:** an IMEI or serial number may be 7 to 17 letters and digits (it was 10 to 14 for the check, 10 to 17 to publish), so Dell Service Tags and Lenovo serials can be listed.
+- **Redesigned header, footer and phone navigation (R2).** A 64px header with the main links and "Sell a gadget", a bottom tab bar on phones, and a simpler footer. The cookie banner and the auth pages' extra wrappers are gone; auth cards are now the page's `<main>`.
+- **Marketplace and listing cards (R9).** Cards have a white surface, border and shadow, the seller's rating and full location, and a 44px save button. Filters sit in a row you can swipe on phones, with info tips on how escrow works and what the conditions mean.
+  - Numbered pages (24 per page) replace "Load more": Previous and Next, page numbers with "…", "Page 2 of 13" on phones, `?page=` in the address so Back and shared links work, and focus and scroll return to the results.
+- **Seller dashboard (R16).** "Needs you" (orders waiting on the seller), your money (held in escrow, on its way to your bank, paid out), orders with what you get including delivery, and what's for sale. Each part loads and fails on its own.
+- **Order status island and tracker (R12).** The escrow status bar is a dark island hanging from the header that opens for the details and the time left, with a ring for the 48-hour check. The tracker has a live headline, who it's waiting on, and a progress line; a finished order shows every step done.
+- **Info tips, status chips and pagination.** New `InfoTip` (a toggletip that opens on tap or hover), `StatusChip` and `Pagination` components; tooltips use the new style.
 - **Shared building blocks for the redesign (R0).** One set of parts every redesigned page uses, built to WCAG 2.2 AA. Preview at `/sandbox/ui`.
   - `Button` (primary, secondary, ghost, danger, link; 36/44/52px) with a loading state, and `ButtonLink` so a link styled as a button is one element. The primary hover darkens instead of turning orange (white on orange was 2.9:1).
   - `Field` links a label, hint and error to its control; `Input` (16px text, 48px tall, optional ₦ prefix), `Select` (nothing chosen until the user picks), `Textarea`, and `ChoiceGroup`/`Choice` cards. Borders and placeholders now pass contrast.

@@ -2,8 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Heart, Lock, MapPin, ShieldCheck, Smartphone, Video } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Heart, MapPin, Play, Smartphone, Star } from "lucide-react";
 import { formatCurrency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -11,18 +10,16 @@ import { useSavedListings } from "@/components/providers/useSavedListings";
 import type { DeliveryFeeMode, DeliveryMethod } from "@/lib/api";
 
 /**
- * GadgetListingCard Component for Scrowpoint.
+ * The listing card (R9, context_docs/17_ui_redesign.md).
  *
- * Requirements (4_ui_system.md, §5.2 Listing Card):
- * - Anatomy: [media] → [title] → [condition · location] → [amount] → [badge slot]
- * - Title: headline-md (Roboto, Medium, 16px / line-height 24px)
- * - Price: mono-data (Geist Mono, Medium, 14px / line-height 20px)
- * - Radius: --radius-card (8px -> rounded-ui)
- * - Hover State: Apply --shadow-soft-md and snappy -translate-y-1 transform.
- *   DO NOT alter the background color on hover.
- * - Trust Signals: Trust Green (#22c55e) strictly reserved for escrow signals: Escrow Active, Verified.
- * - Text on white: Uses --color-trust-strong (#15803d) for high-contrast accessibility.
- * - Motion: duration-200 ease-out.
+ * Photo first, like Airbnb and Back Market: a big square photo, then what a
+ * buyer compares (name, storage, condition, battery), the price, and who sells
+ * it and where. Nothing every listing shares: every seller passed the ID check
+ * and every order goes through escrow, so the marketplace says that once in
+ * its header, not on each card.
+ *
+ * The save button sits beside the link, not inside it (one control each,
+ * 44px), and isn't shown on your own listings.
  */
 
 export type DeviceCondition = "mint" | "good" | "fair" | "salvage";
@@ -51,6 +48,9 @@ export interface GadgetListingData {
   sellerId?: string;
   sellerName?: string;
   sellerVerified?: boolean;
+  /** The seller's average star rating and how many ratings it's from. */
+  sellerRating?: number;
+  sellerRatingCount?: number;
   /** The seller's inspection video, recorded on the sell page. */
   videoUrl?: string;
   videoDurationSec?: number;
@@ -104,197 +104,115 @@ export function GadgetListingCard({
   const saved = useSavedListings();
   const isSaved = saved.isSaved(listing.id);
   // Sellers can't save their own listing, and sample listings can't be saved.
-  const canSave =
-    showSaveButton && !(user?.id && listing.sellerId === user.id) && isRealListingId(listing.id);
-
-  // Condition Badge Config
-  const conditionConfig = {
-    mint: {
-      label: "Mint Condition",
-      variant: "secondary" as const,
-      className: "border-ink/15 bg-white/95 text-ink",
-    },
-    good: {
-      label: "Good Condition",
-      variant: "secondary" as const,
-      className: "border-ink/15 bg-white/95 text-ink/75",
-    },
-    fair: {
-      label: "Fair / Used",
-      variant: "warning" as const,
-      className: "border-state-warning/50 bg-state-warning/20 text-state-warning-strong",
-    },
-    salvage: {
-      label: "Salvage / Parts",
-      variant: "secondary" as const,
-      className: "border-ink/15 bg-paper text-ink/65",
-    },
-  }[listing.condition] || {
-    label: listing.condition,
-    variant: "secondary" as const,
-    className: "border-ink/15 bg-white/95 text-ink/75",
-  };
+  const canSave = showSaveButton && !(user?.id && listing.sellerId === user.id) && isRealListingId(listing.id);
 
   const priceInKobo = listing.isPriceInKobo ?? true ? listing.price : listing.price * 100;
-  const formattedPrice = formatCurrency(priceInKobo);
+  const photo = !imageError && listing.images?.length ? listing.images[0] : null;
+  const name = [listing.brand, listing.model].filter(Boolean).join(" ") || listing.title;
+  const specs = [
+    listing.storage,
+    CONDITION_LABELS[listing.condition] ?? listing.condition,
+    listing.batteryHealth ? `${listing.batteryHealth}% battery` : null,
+  ].filter(Boolean);
+  const town = listing.location || listing.delivery?.fromState;
+  const ratingCount = listing.sellerRatingCount ?? 0;
 
-  const primaryImage =
-    !imageError && listing.images && listing.images.length > 0
-      ? listing.images[0]
-      : null;
-
-  const handleHeartClick = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const nextSaved = !isSaved;
+  const toggleSaved = () => {
+    const next = !isSaved;
     void saved.toggle(listing.id);
-    onSaveToggle?.(listing.id, nextSaved);
-  };
-
-  const targetHref = href || `/gadget/${listing.id}`;
-
-  const handleCardClick = () => {
-    if (onSelect) {
-      onSelect(listing.id);
-    }
+    onSaveToggle?.(listing.id, next);
   };
 
   return (
-    <div
+    <article
       className={cn(
-        "group relative flex flex-col overflow-hidden border border-ink-faint bg-surface text-ink transition-all duration-200 ease-out hover:-translate-y-1 hover:border-ink/40 rounded-card",
-        className
+        "group relative flex flex-col overflow-hidden rounded-card border border-ink/15 bg-surface shadow-soft-sm transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-ink/30 hover:shadow-soft-md has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ink has-[a:focus-visible]:ring-offset-2 has-[a:focus-visible]:ring-offset-paper motion-reduce:transition-none motion-reduce:hover:translate-y-0",
+        className,
       )}
     >
       <Link
-        href={targetHref}
-        onClick={handleCardClick}
-        className="flex flex-1 flex-col"
+        href={href || `/gadget/${listing.id}`}
+        onClick={() => onSelect?.(listing.id)}
+        className="flex flex-1 flex-col focus-visible:outline-none"
       >
-        {/* ====================================================================
-            1. 4:3 ASPECT RATIO IMAGE CONTAINER
-            ==================================================================== */}
-        <div className="relative aspect-4/3 w-full overflow-hidden bg-surface-muted border-b border-ink/10">
-          {primaryImage ? (
+        <div className="relative aspect-square w-full overflow-hidden border-b border-ink/10 bg-surface-muted">
+          {photo ? (
+            // eslint-disable-next-line @next/next/no-img-element
             <img
-              src={primaryImage}
-              alt={listing.title}
+              src={photo}
+              alt=""
+              loading="lazy"
               onError={() => setImageError(true)}
-              className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-105"
+              className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
             />
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center bg-surface-muted text-ink/50">
-              <Smartphone className="h-10 w-10 stroke-[1.5]" />
-              <span className="mt-2 label">
-                Photo Unavailable
-              </span>
+            <div className="flex size-full flex-col items-center justify-center gap-2 text-ink/45">
+              <Smartphone className="size-10 stroke-[1.4]" aria-hidden="true" />
+              <span className="text-sm">No photo yet</span>
             </div>
           )}
-
-          {/* Has video (Bottom-Left) */}
           {listing.videoUrl && (
-            <div className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1 bg-ink/85 text-white px-2 py-0.5 font-mono text-caption uppercase tracking-wider">
-              <Video className="h-3 w-3 text-accent-orange" />
-              <span>Has video</span>
-            </div>
+            <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full bg-ink/80 py-1 pl-2 pr-2.5 text-xs font-medium text-surface backdrop-blur-sm">
+              <Play className="size-3 fill-current" aria-hidden="true" />
+              Video
+            </span>
           )}
-
-          {/* Condition Badge (Top-Left) */}
-          <div className="absolute top-3 left-3 z-10">
-            <Badge
-              variant={conditionConfig.variant}
-              isPill={false}
-              className={cn("px-2 py-0.5 text-caption", conditionConfig.className)}
-            >
-              <span>{conditionConfig.label}</span>
-            </Badge>
-          </div>
-
-          {/* Save Action Button (Top-Right) */}
-          {canSave && (
-            <button
-              type="button"
-              onClick={handleHeartClick}
-              aria-pressed={isSaved}
-              aria-label={isSaved ? "Remove from saved items" : "Save gadget"}
-              className={cn(
-                "absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-ink-faint bg-white/95 backdrop-blur-xs transition-colors duration-200 ease-out hover:bg-surface",
-                isSaved ? "text-accent-orange" : "text-ink/60 hover:text-ink"
-              )}
-            >
-              <Heart
-                className={cn(
-                  "h-4 w-4 transition-transform active:scale-110",
-                  isSaved && "fill-current"
-                )}
-              />
-            </button>
-          )}
-
-          {/* Battery Health Pill (Bottom-Right overlay) */}
-          {listing.batteryHealth ? (
-            <div className="absolute bottom-2.5 right-2.5 z-10 bg-ink/90 px-2 py-0.5 font-mono text-caption font-medium uppercase tracking-[0.1em] text-white backdrop-blur-xs">
-              {listing.batteryHealth}% Battery
-            </div>
-          ) : null}
         </div>
 
-        {/* ====================================================================
-            2. CARD CONTENT & METADATA
-            [title] → [condition · location] → [amount] → [badge slot]
-            ==================================================================== */}
-        <div className="flex flex-1 flex-col p-5 space-y-2.5">
-          {/* Title: Space Grotesk */}
-          <h3 className="font-primary text-base font-bold leading-6 tracking-[-0.03em] text-ink line-clamp-1 group-hover:text-accent-orange transition-colors">
-            {listing.title}
-          </h3>
-
-          {/* Condition & Location meta row */}
-          <div className="flex items-center justify-between text-xs font-secondary text-ink/65">
-            <span className="truncate max-w-[150px]">
-              {listing.storage ? `${listing.storage} • ` : ""}
-              {listing.category || "Gadget"}
-            </span>
-
-            {listing.sellerVerified ? (
-              <span className="flex items-center gap-1 font-mono text-caption font-semibold uppercase tracking-[0.1em] text-trust-strong">
-                <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                <span>Verified</span>
+        <div className="flex flex-1 flex-col p-3 sm:p-4">
+          <h3 className="line-clamp-2 font-secondary text-[15px] font-semibold leading-snug text-ink sm:text-base">{name}</h3>
+          {specs.length > 0 && <p className="mt-0.5 line-clamp-2 text-sm text-ink-medium">{specs.join(" · ")}</p>}
+          <p className="mt-2 font-primary text-lg font-semibold tracking-[-0.02em] text-ink tabular-nums sm:text-xl">
+            {formatCurrency(priceInKobo)}
+          </p>
+          <p className="mt-1 text-sm text-ink-medium">
+            {ratingCount > 0 ? (
+              <span className="inline-flex items-center gap-1 text-ink">
+                <Star className="size-3.5 fill-current" aria-hidden="true" />
+                <span className="font-medium">{(listing.sellerRating ?? 0).toFixed(1)}</span>
+                <span className="text-ink-medium">({ratingCount})</span>
+                <span className="sr-only">seller rating</span>
               </span>
-            ) : listing.location ? (
-              <span className="flex items-center gap-1 font-secondary text-meta text-ink/60 truncate max-w-[120px]">
-                <MapPin className="h-3 w-3" />
-                <span>{listing.location}</span>
-              </span>
-            ) : null}
-          </div>
-
-          {/* ====================================================================
-               3. FOOTER: AMOUNT & BADGE SLOT
-              ==================================================================== */}
-          <div className="mt-auto pt-3.5 border-t border-ink-faint flex items-center justify-between">
-            <div className="flex flex-col">
-              <span className="label text-micro!">
-                Escrow Price
-              </span>
-              <span className="font-mono text-base font-bold leading-5 text-ink mt-0.5">
-                {formattedPrice}
-              </span>
-            </div>
-
-            {/* Trust Badge Slot */}
-            <Badge
-              variant="trust"
-              className="gap-1 py-0.5 px-2.5 text-caption font-mono tracking-[0.1em]"
-            >
-              <Lock className="h-3 w-3 text-trust" />
-              <span>Escrow Active</span>
-            </Badge>
-          </div>
+            ) : (
+              "New seller"
+            )}
+          </p>
+          {town && (
+            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-sm text-ink-medium">
+              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{town}</span>
+            </p>
+          )}
         </div>
       </Link>
-    </div>
+
+      {canSave && (
+        <button
+          type="button"
+          onClick={toggleSaved}
+          aria-pressed={isSaved}
+          aria-label={isSaved ? `Remove ${name} from saved` : `Save ${name}`}
+          className="absolute right-1 top-1 flex size-11 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        >
+          <span
+            className={cn(
+              "flex size-9 items-center justify-center rounded-full bg-surface/90 shadow-soft-sm backdrop-blur-sm transition-transform duration-200 active:scale-90 motion-reduce:transition-none",
+              isSaved ? "text-accent-orange" : "text-ink",
+            )}
+          >
+            <Heart className={cn("size-[18px]", isSaved && "fill-current")} aria-hidden="true" />
+          </span>
+        </button>
+      )}
+    </article>
   );
 }
+
+const CONDITION_LABELS: Record<DeviceCondition, string> = {
+  mint: "Like new",
+  good: "Good",
+  fair: "Fair",
+  salvage: "For parts",
+};
 
 export default GadgetListingCard;

@@ -97,9 +97,9 @@ export function DeliverySettingsFields({
 
         {methods.includes("park") && (
           <div className="border border-state-warning/40 bg-state-warning/15 p-4 font-secondary text-xs text-state-warning-strong leading-relaxed rounded-card">
-            Use a reliable courier or driver. Scrowpoint holds the buyer&apos;s payment until the phone
-            arrives and is checked, but we aren&apos;t responsible for a phone that is lost or damaged on
-            the way. If a phone goes missing in delivery, the buyer is refunded and you&apos;ll need to
+            Use a reliable courier or driver. Scrowpoint holds the buyer&apos;s payment until the gadget
+            arrives and is checked, but we aren&apos;t responsible for a gadget that is lost or damaged on
+            the way. If a gadget goes missing in delivery, the buyer is refunded and you&apos;ll need to
             take it up with the driver or courier.
           </div>
         )}
@@ -117,7 +117,7 @@ export function DeliverySettingsFields({
                 {
                   id: "checkout",
                   title: "With the order",
-                  hint: "You set the fee. It's held in escrow and paid to you with the phone. Set ₦0 for free delivery.",
+                  hint: "You set the fee. It's held in escrow and paid to you with the gadget. Set ₦0 for free delivery.",
                 },
                 {
                   id: "on_collection",
