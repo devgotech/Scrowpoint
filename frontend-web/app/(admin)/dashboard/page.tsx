@@ -8,12 +8,10 @@ import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import {
   DisputeQueueDataTable,
-  SAMPLE_DISPUTE_QUEUE,
   type DisputeQueueRecord,
 } from "@/components/admin/DisputeQueueDataTable";
 import {
   KYCManualApprovalQueue,
-  SAMPLE_PENDING_KYC,
   type KYCDecision,
   type PendingKYCRecord,
 } from "@/components/admin/KYCManualApprovalQueue";
@@ -52,16 +50,19 @@ export default function AdminDashboardPage({
   // Bumped after each invitation so the staff list reloads and shows it.
   const [staffRefresh, setStaffRefresh] = useState(0);
 
-  // Sample rows appear only when the backend is unreachable (offline previews).
-  // A real response, even an empty one, always wins: mediators only receive
-  // their assigned cases, and admins must never act on placeholder records.
+  // Set when a queue can't be loaded, so a failure never looks like an empty
+  // queue. Admins must never see or act on placeholder records.
+  const [disputesFailed, setDisputesFailed] = useState(false);
+  const [kycFailed, setKycFailed] = useState(false);
+
   const loadDisputes = useCallback(async () => {
     const res = await adminApi.listDisputes({ status: "active", limit: 100 });
     const items = res.data?.items;
     if (!res.ok || !Array.isArray(items)) {
-      if (res.status === 0) setDisputeCases(SAMPLE_DISPUTE_QUEUE);
+      setDisputesFailed(true);
       return;
     }
+    setDisputesFailed(false);
     const mapped: DisputeQueueRecord[] = items.map((d) => ({
       id: d.id,
       orderId: d.orderId,
@@ -96,9 +97,10 @@ export default function AdminDashboardPage({
   const loadKyc = useCallback(async () => {
     const res = await adminApi.listPendingKYC();
     if (!res.ok || !Array.isArray(res.data)) {
-      setPendingKyc(res.status === 0 ? SAMPLE_PENDING_KYC : NO_KYC);
+      setKycFailed(true);
       return;
     }
+    setKycFailed(false);
     setPendingKyc(
       res.data.map((review) => ({
         id: review.id,
@@ -295,10 +297,17 @@ export default function AdminDashboardPage({
           {isAdmin && <AdminSummaryStrip refreshKey={summaryRefresh} />}
 
           {/* Dispute Queue */}
-          <DisputeQueueDataTable
-            cases={disputeCases}
-            onSelectCase={handleSelectCase}
-          />
+          {disputesFailed ? (
+            <QueueError
+              message="We couldn't load the dispute queue."
+              onRetry={() => void loadDisputes()}
+            />
+          ) : (
+            <DisputeQueueDataTable
+              cases={disputeCases}
+              onSelectCase={handleSelectCase}
+            />
+          )}
 
           {isAdmin && (
             <Link
@@ -409,7 +418,14 @@ export default function AdminDashboardPage({
 
           {isAdmin && <StaffManagementPanel refreshKey={staffRefresh} />}
 
-          {isAdmin && (
+          {isAdmin && kycFailed && (
+            <QueueError
+              message="We couldn't load the identity checks."
+              onRetry={() => void loadKyc()}
+            />
+          )}
+
+          {isAdmin && !kycFailed && (
             <KYCManualApprovalQueue
               key={pendingKyc === null ? "loading" : "loaded"}
               items={pendingKyc ?? NO_KYC}
@@ -433,6 +449,27 @@ export default function AdminDashboardPage({
 }
 
 const NO_KYC: PendingKYCRecord[] = [];
+
+/** Shown in place of a queue that failed to load. Never sample rows. */
+function QueueError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="border border-state-error/30 bg-state-error/10 rounded-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+    >
+      <span className="text-sm font-semibold text-state-error-strong">
+        {message} Check your connection and try again.
+      </span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="self-start sm:self-auto rounded-full bg-ink text-white px-4 py-1.5 font-mono text-caption font-bold uppercase tracking-wider hover:bg-accent-orange transition-colors"
+      >
+        Try again
+      </button>
+    </div>
+  );
+}
 
 /** Queues shown in the identity panel (payout accounts, businesses, recoveries). */
 const IDENTITY_QUEUES = ["payoutAccounts", "businesses", "recoveries"];

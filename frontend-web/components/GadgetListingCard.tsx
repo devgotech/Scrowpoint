@@ -191,11 +191,11 @@ export function GadgetListingCard({
             </div>
           )}
 
-          {/* Video inspected (Bottom-Left) */}
+          {/* Has video (Bottom-Left) */}
           {listing.videoUrl && (
             <div className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1 bg-ink/85 text-white px-2 py-0.5 font-mono text-caption uppercase tracking-wider">
               <Video className="h-3 w-3 text-accent-orange" />
-              <span>Video inspected</span>
+              <span>Has video</span>
             </div>
           )}
 

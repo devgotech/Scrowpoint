@@ -45,7 +45,9 @@ function hoursFromNow(h: number) {
   return new Date(Date.now() + h * HOUR).toISOString();
 }
 
-/** Offline previews and the component sandbox only. */
+const NO_CASES: DisputeQueueRecord[] = [];
+
+/** Component sandbox only. Never used as a fallback for real data. */
 export const SAMPLE_DISPUTE_QUEUE: DisputeQueueRecord[] = [
   {
     id: "9b1f2c4a-0000-4000-8000-000000000101",
@@ -156,7 +158,7 @@ function shortId(id: string) {
 }
 
 export function DisputeQueueDataTable({
-  cases = SAMPLE_DISPUTE_QUEUE,
+  cases = NO_CASES,
   onSelectCase,
   className,
 }: DisputeQueueDataTableProps) {

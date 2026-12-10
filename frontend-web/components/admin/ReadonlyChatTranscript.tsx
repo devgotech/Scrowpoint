@@ -22,6 +22,9 @@ export interface TranscriptMessage {
   hasMaskedContent?: boolean;
 }
 
+const NO_MESSAGES: TranscriptMessage[] = [];
+
+/** Component sandbox only. */
 export const SAMPLE_TRANSCRIPT: TranscriptMessage[] = [
   {
     id: "tr-1",
@@ -76,7 +79,7 @@ export interface ReadonlyChatTranscriptProps {
 }
 
 export function ReadonlyChatTranscript({
-  messages = SAMPLE_TRANSCRIPT,
+  messages = NO_MESSAGES,
   emptyText = "The buyer and seller didn't send any messages.",
   className,
 }: ReadonlyChatTranscriptProps) {

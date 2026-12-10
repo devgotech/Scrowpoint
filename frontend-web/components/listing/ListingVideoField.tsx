@@ -93,7 +93,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
           <p className="text-xs text-ink/65 font-secondary mt-0.5 leading-relaxed">
             Record {MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS} seconds showing the phone working: screen, touch, cameras,
             sound and buttons. You record it here, with code {code} and today&apos;s date stamped on it, so buyers know
-            it&apos;s this phone, filmed for this listing. Listings with a video get a &ldquo;Video inspected&rdquo; badge.
+            it&apos;s this phone, filmed for this listing. Listings with a video get a &ldquo;Has video&rdquo; badge.
           </p>
         </div>
       </div>

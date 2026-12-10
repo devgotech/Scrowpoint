@@ -52,6 +52,9 @@ export interface KYCDecision {
   legalName?: string;
 }
 
+const NO_ITEMS: PendingKYCRecord[] = [];
+
+/** Component sandbox only. Never used as a fallback for real data. */
 export const SAMPLE_PENDING_KYC: PendingKYCRecord[] = [
   {
     id: "kyc-01",
@@ -99,7 +102,7 @@ export interface KYCManualApprovalQueueProps {
 }
 
 export function KYCManualApprovalQueue({
-  items = SAMPLE_PENDING_KYC,
+  items = NO_ITEMS,
   onDecide,
   className,
 }: KYCManualApprovalQueueProps) {

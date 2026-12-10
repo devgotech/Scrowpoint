@@ -238,8 +238,8 @@ export default function GadgetDetailPage({
       onLockEscrow(gadget.id);
       return;
     }
-    const checkoutId = `SP-ORD-${Date.now().toString(36).toUpperCase()}`;
-    router.push(`/checkout/${checkoutId}?gadget=${encodeURIComponent(gadget.id)}`);
+    // The order is created when the buyer pays, so the listing id is the route.
+    router.push(`/checkout/${encodeURIComponent(gadget.id)}?gadget=${encodeURIComponent(gadget.id)}`);
   };
 
   return (

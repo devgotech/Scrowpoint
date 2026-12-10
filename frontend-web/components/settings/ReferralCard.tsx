@@ -73,7 +73,7 @@ export function ReferralCard({ className }: { className?: string }) {
           </h3>
           <p className="font-secondary text-xs text-ink/65 mt-0.5">
             Friends who sign up with your link get 50% off the escrow fee on their first purchase (up to ₦3,000).
-            When that purchase completes, you get ₦2,000 off your next escrow fee.
+            When that purchase completes, you get ₦2,000 off your next escrow fee (for up to 10 friends; credit lasts 6 months).
           </p>
         </div>
         {status.foundingMember && (

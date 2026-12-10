@@ -66,18 +66,48 @@ export default function NotificationsPage({
   const router = useRouter();
   const [items, setItems] = React.useState<NotificationItem[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadFailed, setLoadFailed] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+  // Bumped by "Try again" to refetch.
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let mounted = true;
     activityApi.notifications().then((res) => {
       if (!mounted) return;
-      setItems(((res.ok && res.data) || []).map(toFeedItem));
+      if (!res.ok || !res.data) {
+        setLoadFailed(true);
+      } else {
+        setLoadFailed(false);
+        setItems(res.data.map(toFeedItem));
+      }
       setLoading(false);
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [attempt]);
+
+  const retry = () => {
+    setLoading(true);
+    setLoadFailed(false);
+    setAttempt((n) => n + 1);
+  };
+
+  const markAllRead = () => {
+    const before = items;
+    setActionError(null);
+    setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    void activityApi.markAllNotificationsRead().then((res) => {
+      if (!res.ok) {
+        // The server didn't save it, so put the unread marks back.
+        setItems(before);
+        setActionError("We couldn't mark your notifications as read. Please try again.");
+        return;
+      }
+      announceActivityChanged();
+    });
+  };
 
   const handleSelectNotification = (notification: NotificationItem) => {
     if (!notification.isRead) {
@@ -130,15 +160,36 @@ export default function NotificationsPage({
             </p>
           </div>
 
-          <NotificationFeed
-            notifications={items}
-            loading={loading}
-            onSelectNotification={handleSelectNotification}
-            onMarkAllRead={() => {
-              setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
-              void activityApi.markAllNotificationsRead().then(announceActivityChanged);
-            }}
-          />
+          {actionError && (
+            <p role="alert" className="text-sm font-semibold text-state-error-strong">
+              {actionError}
+            </p>
+          )}
+
+          {loadFailed ? (
+            <div
+              role="alert"
+              className="border border-state-error/30 bg-state-error/10 rounded-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <span className="text-sm font-semibold text-state-error-strong">
+                We couldn&apos;t load your notifications. Check your connection and try again.
+              </span>
+              <button
+                type="button"
+                onClick={retry}
+                className="self-start sm:self-auto rounded-full bg-ink text-white px-4 py-1.5 font-mono text-caption font-bold uppercase tracking-wider hover:bg-accent-orange transition-colors"
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <NotificationFeed
+              notifications={items}
+              loading={loading}
+              onSelectNotification={handleSelectNotification}
+              onMarkAllRead={markAllRead}
+            />
+          )}
         </div>
       </main>
 

@@ -387,19 +387,6 @@ export default function PostGadgetPage({
                 </span>
               </div>
 
-              {/* Unboxed Editorial Verification Metadata */}
-              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-[0.12em]">
-                <ShieldCheck className="h-3.5 w-3.5 text-trust-strong" />
-                <span className="font-bold text-trust-strong">
-                  SmileID Biometric Verified
-                </span>
-                <span aria-hidden="true" className="text-ink/25">
-                  •
-                </span>
-                <span className="hidden sm:inline text-ink/65">
-                  Paystack Split-Settlement Ready
-                </span>
-              </div>
             </div>
           </div>
         </div>
@@ -413,10 +400,6 @@ export default function PostGadgetPage({
                   <span className="font-bold text-accent-orange">
                     [STEP 0{currentStep} OF 04]
                   </span>
-                  <span aria-hidden="true" className="text-ink/25">
-                    •
-                  </span>
-                  <span>Pre-Verified Hardware Protocol</span>
                 </div>
 
                 <h1 className="font-primary text-3xl sm:text-5xl font-bold tracking-[-0.04em] text-ink uppercase leading-[0.96]">
@@ -431,21 +414,6 @@ export default function PostGadgetPage({
                 </p>
               </div>
 
-              {/* Architectural Ledger Metric Box (0px Sharp Corners) */}
-              <div className="grid grid-cols-2 border border-ink-faint bg-surface divide-x divide-ink-faint shrink-0 rounded-card">
-                <div className="px-5 py-3.5">
-                  <span className="label block">Merchant Fee</span>
-                  <span className="font-mono text-2xl font-bold tracking-[-0.04em] text-trust-strong">
-                    0.00%
-                  </span>
-                </div>
-                <div className="px-5 py-3.5">
-                  <span className="label block">Net Payout Ratio</span>
-                  <span className="font-mono text-2xl font-bold tracking-[-0.04em] text-ink">
-                    100%
-                  </span>
-                </div>
-              </div>
             </div>
 
             {/* 4-Step Architectural Stepper Bar */}
@@ -1157,9 +1125,6 @@ export default function PostGadgetPage({
                         Set your price and delivery
                       </h2>
                     </div>
-                    <span className="font-mono text-meta uppercase tracking-wider text-trust-strong font-bold">
-                      0% Merchant Fee • 100% Net Payout
-                    </span>
                   </div>
 
                   {/* Asking Price Input (Integer Kobo State) */}
@@ -1418,10 +1383,6 @@ export default function PostGadgetPage({
                       )}
                       <div className="absolute top-2.5 left-2.5 bg-ink text-white font-mono text-caption px-2.5 py-1 uppercase tracking-wider font-bold">
                         {condition} Grade
-                      </div>
-                      <div className="absolute top-2.5 right-2.5 rounded-full bg-white/95 border border-ink/15 text-trust-strong font-mono text-caption font-bold px-2.5 py-0.5 flex items-center gap-1">
-                        <ShieldCheck className="h-3 w-3 text-trust" />
-                        <span>SmileID KYC</span>
                       </div>
 
                     </div>

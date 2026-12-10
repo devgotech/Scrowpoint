@@ -5,6 +5,15 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Only true claims on the site (R1).** Removed badges, numbers and sample data the product doesn't back up.
+  - Forgot password says payouts pause for 72 hours after a reset (it said 24h), without the made-up "Zero-Knowledge Password Recovery Protocol" and developer text.
+  - Post a gadget no longer shows "SmileID Biometric Verified", "SmileID KYC", "Paystack Split-Settlement Ready" or the "Merchant Fee 0.00%" box to every seller.
+  - The admin dashboard and its queues never fall back to sample disputes or ID checks; a failed load shows an error with "Try again".
+  - No made-up order numbers: the listing page opens checkout by listing id, the order number appears once the order exists, and the courier reads "Courier not set yet" instead of "GIG Logistics".
+  - The escrow status bar shows "Completed — seller paid" and "Refunded" instead of "48-Hour Inspection Active" for settled orders.
+  - The marketplace no longer hides listings under ₦50,000 or from unverified sellers by default.
+  - Notifications show an error with "Try again" when they can't load, and "Mark all read" is undone if the server call fails.
+  - The referral card states the limits the backend applies (up to 10 friends, credit lasts 6 months).
 - **Video posters and smaller copies.** After a listing video or dispute video is uploaded, the media service makes a poster image and a smaller 720p copy with every bit of metadata removed, and measures the real length (including browser WebM recordings, whose length the server couldn't check before). The listing page plays the smaller copy with its own poster; the staff evidence viewer does too, with a link to the original file. Until a video is processed, or if processing fails, the original plays as before.
   - Runs after upload, never in it: the core API queues a job and the media service fetches it with `MEDIA_SERVICE_TOKEN` (`/api/internal/media-jobs`). Needs the media service running on Render (Starter plan) with `CORE_API_URL`, the token and an R2 token for both buckets; see `context_docs/10_media_pipeline.md`.
 - **Emails at the dispute steps that had none.** When the seller answered a dispute or the buyer sent a return, nobody was told.
@@ -19,7 +28,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
   - A new **Audit log** page records everything staff do with money and access: rulings and their approval, appeal decisions, payout and refund retries, credits, identity and bank-account reviews, suspensions, staff invitations and limits, and report outcomes. It shows who, when, which record and what they entered, can be filtered, and can't be edited or deleted.
 
 - **Listing inspection videos.** Sellers can add an optional 30–90 second video of the phone working, recorded on the sell page (or later, on the listing's edit page) rather than picked from the gallery. On-screen prompts walk them through it: all around the phone, screen on, touch and cameras, sound and buttons, model and storage, battery. The picture is stamped "SCROWPOINT · CODE 4821 · 9 Dec 2026", the code coming from the listing, so buyers can tell the video was made for this listing. One video per listing; recording again replaces it.
-  - The listing page shows the video with its length and code, and what to check in it; listings with a video get a "Video inspected" badge on marketplace cards.
+  - The listing page shows the video with its length and code, and what to check in it; listings with a video get a "Has video" badge on marketplace cards (we don't review the video ourselves).
   - Browser recordings carry no GPS location. Uploads are read back anyway: they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted (422). Videos go to the public bucket under `listing_videos/{sellerId}/`, up to `MAX_LISTING_VIDEO_MB` (60 MB by default; a 90-second recording is about 30 MB).
   - API: `POST /api/media/presign` and `/complete` take `purpose: "listing_video"`; `POST /api/listings/draft/media` takes `mediaType: "video"` with `durationSec`; new `POST`/`DELETE /api/listings/{id}/video` for published listings. Publishing still needs at least one photo, and reordering photos keeps the video.
   - The privacy policy says inspection videos are public, with sound.
