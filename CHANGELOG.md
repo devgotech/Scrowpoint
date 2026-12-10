@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **The sell form no longer fills in facts for you (E2).** The state it ships from and how you'll deliver now start empty, like brand, storage, condition, battery and account lock, and publishing is blocked until each is chosen ("Choose the state it ships from."). The server also refuses to publish a listing with no condition, storage size or shipping state, and a new draft no longer starts as "good" condition.
 - **Sell form fixes (E3).** A failed publish now shows its message next to the Publish button, scrolls to it, moves focus to it and links to the first thing to fix; with no delivery method chosen it says "Choose how you'll deliver the gadget." Each photo that fails to upload is listed with its own reason and a Try again button (the others are unaffected). A passing IMEI or serial check says "Looks valid and isn't on another live listing." instead of repeating the help text.
 - **Listing page redesigned (R10).**
   - The buy button says "Buy with escrow", with "You pay at the next step; nothing is charged yet." "Lock funds", "Agreed Marketplace Price" and "Price in Escrow" are gone. Signed-in buyers see the price, escrow fee, processing and their total; sellers see "Edit listing" on their own listing.

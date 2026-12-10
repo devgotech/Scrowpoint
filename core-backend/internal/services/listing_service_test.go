@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -256,5 +257,72 @@ func TestSearchListingsFiltersAndPages(t *testing.T) {
 	}
 	if !first[0].CreatedAt.After(second[0].CreatedAt) {
 		t.Error("pages aren't newest first")
+	}
+}
+
+func TestPublishRequiresConditionStorageAndState(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	seller, err := auth.SignUp(ctx, SignUpInput{
+		Email: "seller-facts@example.com", Password: "password-123", Name: "Seller",
+	})
+	if err != nil {
+		t.Fatalf("SignUp returned error: %v", err)
+	}
+	auth.Mu.Lock()
+	seller.KYCStatus = db.KYCApproved
+	auth.Mu.Unlock()
+	service := NewListingService(auth)
+	service.MediaBaseURL = testMediaBaseURL
+
+	fresh, err := service.GetOrCreateDraft(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("GetOrCreateDraft returned error: %v", err)
+	}
+	if fresh.Condition != "" {
+		t.Fatalf("a new draft has condition %q, want none", fresh.Condition)
+	}
+	if _, err := service.AddDraftMedia(ctx, seller.ID, MediaUploadInput{
+		MediaURL: testPhotoURL(seller.ID), MediaType: "photo",
+	}); err != nil {
+		t.Fatalf("AddDraftMedia returned error: %v", err)
+	}
+
+	complete := DraftListingInput{
+		Category: "smartphone", Brand: "Apple", Model: "iPhone 15 Pro",
+		Condition: db.ConditionGood, Storage: "256GB", Price: 500000, Currency: "NGN",
+		IMEI: "490154203237518", LocationCity: "Ikeja", LocationState: "Lagos",
+		DeliveryFeeMode: db.DeliveryFeeOnCollection,
+	}
+	cases := []struct {
+		name   string
+		mutate func(*db.Listing)
+		want   string
+	}{
+		{"condition", func(l *db.Listing) { l.Condition = "" }, "condition"},
+		{"storage", func(l *db.Listing) { l.Storage = "" }, "storage"},
+		{"state", func(l *db.Listing) { l.LocationState = "" }, "state"},
+	}
+	for _, tc := range cases {
+		draft, err := service.UpdateDraft(ctx, seller.ID, complete)
+		if err != nil {
+			t.Fatalf("UpdateDraft returned error: %v", err)
+		}
+		tc.mutate(draft)
+		_, err = service.PublishListing(ctx, seller.ID)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("publish without %s = %v, want an error naming it", tc.name, err)
+		}
+	}
+
+	if _, err := service.UpdateDraft(ctx, seller.ID, complete); err != nil {
+		t.Fatalf("UpdateDraft returned error: %v", err)
+	}
+	listing, err := service.PublishListing(ctx, seller.ID)
+	if err != nil {
+		t.Fatalf("a complete draft failed to publish: %v", err)
+	}
+	if listing.Status != db.ListingLive {
+		t.Errorf("status = %s, want live", listing.Status)
 	}
 }

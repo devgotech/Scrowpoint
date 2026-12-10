@@ -393,7 +393,7 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft",
-		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja","deliveryFeeMode":"on_collection"}`)), seller.ID)
+		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","storage":"128GB","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja","locationState":"Lagos","deliveryFeeMode":"on_collection"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft", strings.NewReader("{")), seller.ID)
