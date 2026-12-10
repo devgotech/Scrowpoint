@@ -54,6 +54,10 @@ func (h *KYCHandler) StartSmileIDSession(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusConflict, err.Error())
 		return
 	}
+	if services.IsStaffRefusal(err) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadGateway, err.Error())
 		return
@@ -124,6 +128,9 @@ func (h *KYCHandler) SubmitKYC(w http.ResponseWriter, r *http.Request, userID uu
 	verification, err := h.kycService.SubmitKYC(r.Context(), userID, req)
 	if errors.Is(err, services.ErrKYCAlreadyApproved) {
 		JSONError(w, http.StatusConflict, err.Error())
+		return
+	}
+	if refuseStaff(w, err) {
 		return
 	}
 	if errors.Is(err, services.ErrManualPhotoNotYours) {

@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/api"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
@@ -117,6 +119,7 @@ func main() {
 	// quote, and the ledger of fee credit earned through referrals.
 	rewardService := services.NewRewardService(authService, orderService, foundingService, kycService, paymentService)
 	orderService.SetPricer(rewardService)
+	authService.OnBecameStaff = func(userID uuid.UUID) { rewardService.ClearStaffCredit(userID, time.Now()) }
 
 	// Email log: per-category send counts and recent sends (masked), persisted
 	// with the other state and readable at GET /api/admin/email-stats.
@@ -175,6 +178,9 @@ func main() {
 	if err := persistentServices.Restore(states); err != nil {
 		log.Fatalf("[FATAL] PostgreSQL application state restore failed: %v", err)
 	}
+	// Staff accounts get no founding perk, invite code or fee credit. Clean
+	// up any left from before that rule (safe to run on every start).
+	services.ClearStaffPerks(authService, rewardService, time.Now())
 	saveMonitor := services.NewSaveMonitor()
 	persistState := saveMonitor.Wrap(services.NewStatePersistFunc(postgres, persistentServices))
 	// Refunds and payouts are saved before they go to Paystack, so a restart

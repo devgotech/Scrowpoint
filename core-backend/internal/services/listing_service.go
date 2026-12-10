@@ -266,6 +266,9 @@ func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Li
 }
 
 func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUID) (*db.Listing, error) {
+	if s.AuthService != nil && s.AuthService.userIsStaff(sellerID) {
+		return nil, ErrStaffCannotTrade
+	}
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 

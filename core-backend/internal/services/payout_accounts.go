@@ -116,6 +116,9 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffCannotTrade
+	}
 	if user.KYCStatus != db.KYCApproved {
 		return nil, ErrPayoutKYCRequired
 	}

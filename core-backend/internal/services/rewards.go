@@ -185,11 +185,14 @@ func (r *RewardService) price(buyer db.User, buyerOrders []db.Order, orderID uui
 	}
 	q.FeeBeforeDiscount = fee
 	discount, kind := discountFor(buyer, buyerOrders, fee, now)
+	if db.IsStaffRole(buyer.Role) {
+		discount, kind = 0, ""
+	}
 	remaining := db.RoundToKobo(fee - discount)
 
 	r.mu.Lock()
 	credit := 0.0
-	if remaining > 0 {
+	if remaining > 0 && !db.IsStaffRole(buyer.Role) {
 		for _, lot := range r.openLotsLocked(buyer.ID, now) {
 			if remaining-credit <= 0 {
 				break
@@ -476,6 +479,9 @@ func (r *RewardService) alreadyRewarded(referrerID, friendID uuid.UUID) bool {
 // rewardBlocked applies the abuse rules and returns why a reward can't be
 // paid (yet), or "".
 func (r *RewardService) rewardBlocked(ctx context.Context, referrer, friend db.User, order db.Order) string {
+	if db.IsStaffRole(referrer.Role) {
+		return "referrer is a staff account"
+	}
 	if referrer.DeletedAt != nil || referrer.IsSuspended {
 		return "referrer account closed or suspended"
 	}
@@ -545,6 +551,10 @@ func (r *RewardService) sharePayoutAccount(ctx context.Context, a, b uuid.UUID) 
 
 // earn records the referrer's credit for this friend, within the cap.
 func (r *RewardService) earn(referrer, friend db.User, order db.Order, now time.Time) bool {
+	// Staff accounts never hold fee credit.
+	if db.IsStaffRole(referrer.Role) {
+		return false
+	}
 	r.mu.Lock()
 	rewarded := 0
 	for _, e := range r.entries[referrer.ID] {

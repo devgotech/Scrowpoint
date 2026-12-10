@@ -105,6 +105,9 @@ func (s *FoundingService) Status(_ context.Context, userID uuid.UUID) (*Referral
 	if !ok || user.DeletedAt != nil {
 		return nil, errors.New("user not found")
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoRewards
+	}
 	s.ensureReferralCodeLocked(user, time.Now())
 	return referralStatusOf(user), nil
 }
@@ -123,6 +126,9 @@ func (s *FoundingService) Claim(_ context.Context, userID uuid.UUID, in Referral
 	user, err := s.snapshotUser(userID)
 	if err != nil {
 		return nil, err
+	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoRewards
 	}
 
 	var entry *db.WaitlistEntry
@@ -175,6 +181,12 @@ func (s *FoundingService) Claim(_ context.Context, userID uuid.UUID, in Referral
 			s.waitlist.releaseClaim(entry.ID, userID)
 		}
 		return nil, errors.New("user not found")
+	}
+	if db.IsStaffRole(u.Role) {
+		if entry != nil {
+			s.waitlist.releaseClaim(entry.ID, userID)
+		}
+		return nil, ErrStaffNoRewards
 	}
 	if entry != nil && u.FoundingMemberSince == nil {
 		at := now

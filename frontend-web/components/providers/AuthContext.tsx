@@ -82,6 +82,8 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   /** Convenience boolean for admin capabilities */
   isAdmin: boolean;
+  /** Admin, mediator, senior mediator or support: staff never buy, sell or get perks. */
+  isStaff: boolean;
   /** Mediators and senior mediators: dispute-mediation access */
   isMediator: boolean;
   /** Senior mediators: the whole queue, case assignment, approving big rulings */
@@ -441,6 +443,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
     const isMediator = role === "mediator" || role === "senior_mediator";
     const isSeniorMediator = role === "senior_mediator";
     const isSupport = role === "support";
+    const isStaff = isAdmin || isMediator || isSupport;
     const isKYCVerified = kycTier === "approved";
 
     return {
@@ -451,6 +454,7 @@ export function AuthProvider({ children, initialUser = null }: AuthProviderProps
       isLoading,
       isAuthenticated,
       isAdmin,
+      isStaff,
       isMediator,
       isSeniorMediator,
       isSupport,

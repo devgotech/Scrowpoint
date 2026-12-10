@@ -359,6 +359,9 @@ func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubm
 	if err != nil {
 		return nil, err
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoIdentityCheck
+	}
 	if user.KYCStatus == db.KYCApproved {
 		return nil, ErrKYCAlreadyApproved
 	}
@@ -515,6 +518,9 @@ func (s *KYCService) StartSmileIDSession(
 	user, err := s.authService.GetUserByID(ctx, userID)
 	if err != nil {
 		return nil, err
+	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoIdentityCheck
 	}
 	// Starting a new session sets the status back to pending, which would
 	// strip an approved user's verified status.
