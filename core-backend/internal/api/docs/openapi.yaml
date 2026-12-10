@@ -984,7 +984,9 @@ paths:
         '200':
           description: Deleted
         '400':
-          description: Not found (or already removed), or a bank account during the payout pause after an account recovery
+          description: Not found (or already removed)
+        '403':
+          description: A bank account during the payout pause after an account recovery
   /api/kyc/verify:
     post:
       tags:
@@ -3417,7 +3419,9 @@ paths:
         '200':
           description: OK
         '400':
-          description: Not found (or removed), a bank account whose name isn't confirmed, or the payout pause after an account recovery
+          description: Not found (or removed), or a bank account whose name isn't confirmed
+        '403':
+          description: The payout pause after an account recovery
   /api/payments/paystack/resolve-account:
     get:
       tags:
