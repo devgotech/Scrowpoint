@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { normalizeRole, useAuth, type UserRole } from "@/components/providers/AuthContext";
 import {
@@ -70,6 +70,25 @@ export const SIGNED_OUT_ACTIVITY: AccountActivity = { ...EMPTY, refresh: NOOP };
 export const AccountActivityContext = createContext<AccountActivity | null>(null);
 
 /**
+ * Runs onNavigate when the page changes. It is its own component so that
+ * usePathname() sits inside a Suspense boundary instead of at the top of the
+ * tree, where it would stop pages from being prerendered.
+ */
+function RefetchOnNavigation({ onNavigate }: { onNavigate: () => void }) {
+  const pathname = usePathname();
+  // Child effects run before the provider's own, so the first run (on mount)
+  // would start a fetch just before the account effect starts its own. Skip it:
+  // only a pathname change after mount counts as navigation.
+  const previous = useRef(pathname);
+  useEffect(() => {
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    onNavigate();
+  }, [pathname, onNavigate]);
+  return null;
+}
+
+/**
  * One shared copy of the signed-in user's escrow trades and notifications.
  * Signed out, everything is empty. Only one fetch runs at a time; a request
  * made meanwhile runs once after it. Navigation and focus refetch only when the
@@ -77,7 +96,6 @@ export const AccountActivityContext = createContext<AccountActivity | null>(null
  */
 export function AccountActivityProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
-  const pathname = usePathname();
   const userId = isAuthenticated ? user?.id ?? null : null;
   const sells = user ? canBeSeller(normalizeRole(user.role)) : false;
 
@@ -170,11 +188,6 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     if (userId) void fetchNow();
   }, [userId, sells, fetchNow]);
 
-  // Moving to another page.
-  useEffect(() => {
-    refreshIfStale();
-  }, [pathname, refreshIfStale]);
-
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === "visible") refreshIfStale();
@@ -206,5 +219,12 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     };
   }, [userId, loaded, tradesFailed, trades, notifications, refresh]);
 
-  return <AccountActivityContext.Provider value={value}>{children}</AccountActivityContext.Provider>;
+  return (
+    <AccountActivityContext.Provider value={value}>
+      <Suspense fallback={null}>
+        <RefetchOnNavigation onNavigate={refreshIfStale} />
+      </Suspense>
+      {children}
+    </AccountActivityContext.Provider>
+  );
 }
