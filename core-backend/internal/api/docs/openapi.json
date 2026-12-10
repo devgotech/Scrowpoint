@@ -1473,6 +1473,7 @@
           "Payments"
         ],
         "summary": "Delete payment method",
+        "description": "Removes a saved method. If it was the default bank account, the most recently added bank account whose name is matched or approved becomes the default (if any). Bank accounts can't be removed during the 72-hour payout pause after an account recovery.",
         "operationId": "deletePaymentMethod",
         "security": [
           {
@@ -1496,6 +1497,9 @@
         "responses": {
           "200": {
             "description": "Deleted"
+          },
+          "400": {
+            "description": "Not found (or already removed), or a bank account during the payout pause after an account recovery"
           }
         }
       }
@@ -5384,6 +5388,7 @@
           "Users"
         ],
         "summary": "Make a payment method the default",
+        "description": "A bank account can be the default only when its name is matched or approved, and not during the 72-hour payout pause after an account recovery. Removed methods can't be made the default.",
         "operationId": "setDefaultPaymentMethod",
         "security": [
           {
@@ -5407,6 +5412,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "400": {
+            "description": "Not found (or removed), a bank account whose name isn't confirmed, or the payout pause after an account recovery"
           }
         }
       }
