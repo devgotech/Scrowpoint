@@ -2399,7 +2399,22 @@ export interface EscrowTradeDTO {
   currency: string;
   createdAt: string;
   updatedAt?: string;
-  listing?: { id: string; brand?: string; model?: string; sellerId?: string };
+  /** The list sends whole orders; these are the parts the orders list uses. */
+  fulfillmentMethod?: DeliveryMethod;
+  itemPrice?: number;
+  deliveryFee?: number;
+  inspectionExpiresAt?: string;
+  buyerName?: string;
+  cancelReason?: string;
+  listing?: {
+    id: string;
+    brand?: string;
+    model?: string;
+    storage?: string;
+    sellerId?: string;
+    media?: { mediaUrl: string; mediaType?: string; sortOrder?: number }[];
+    seller?: { displayName?: string };
+  };
 }
 
 export interface ActivityNotificationDTO {

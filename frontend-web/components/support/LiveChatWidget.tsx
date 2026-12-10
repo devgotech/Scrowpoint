@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { SupportChatWindow } from "./SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
-import { hidesBottomBar, hidesChatButton, hidesSupportBubble } from "@/lib/app-chrome";
+import { hasBuyBar, hidesBottomBar, hidesChatButton, hidesSupportBubble } from "@/lib/app-chrome";
 
 /**
  * LiveChatWidget Component (Phase 5 §3 - Customer Support)
@@ -47,9 +47,9 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
   return (
     <div
       className={cn(
-        "fixed right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end",
-        // Sit above the mobile bottom bar only where that bar shows.
-        hidesBottomBar(pathname) ? "bottom-6" : "bottom-20",
+        "fixed right-4 z-50 flex flex-col items-end sm:right-6",
+        // Sit above the mobile bottom bar or a listing's buy bar, only where they show.
+        hasBuyBar(pathname) ? "bottom-28 lg:bottom-6" : hidesBottomBar(pathname) ? "bottom-6" : "bottom-20 sm:bottom-6",
         className
       )}
     >
