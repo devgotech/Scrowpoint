@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Loader2, Trash2, Video } from "lucide-react";
 import InspectionVideoRecorder, { type RecordedVideo } from "@/components/listing/InspectionVideoRecorder";
@@ -134,24 +135,13 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
 
       {!uploading && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openRecorder}
-            className="h-10 px-5 rounded-full bg-ink hover:bg-ink/90 text-white font-primary font-bold text-sm flex items-center gap-2"
-          >
-            <Video className="h-4 w-4" />
+          <Button onClick={openRecorder} leadingIcon={<Video aria-hidden="true" />}>
             {video ? "Record again" : "Record a video"}
-          </button>
+          </Button>
           {video && (
-            <button
-              type="button"
-              onClick={removeVideo}
-              disabled={removing}
-              className="h-10 px-4 rounded-full border border-ink/20 hover:border-ink/40 text-ink/80 font-mono text-micro uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {removing ? "Removing…" : "Remove"}
-            </button>
+            <Button variant="secondary" onClick={removeVideo} loading={removing} leadingIcon={<Trash2 aria-hidden="true" />}>
+              {removing ? "Removing…" : "Remove video"}
+            </Button>
           )}
         </div>
       )}

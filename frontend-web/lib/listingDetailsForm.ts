@@ -298,12 +298,23 @@ export interface Question {
   hint?: string;
   unit?: string;
   placeholder?: string;
+  /** A hint for one type of gadget, used instead of `hint` (where to find RAM differs). */
+  hintFor?: Partial<Record<string, string>>;
 }
 
 export const QUESTIONS: Record<string, Question> = {
-  ram: { label: "RAM", short: "RAM", unit: "GB", hint: "On Android: Settings › About phone." },
+  ram: {
+    label: "RAM",
+    short: "RAM",
+    unit: "GB",
+    hintFor: {
+      smartphone: "Settings › About phone.",
+      tablet: "Settings › About tablet.",
+      laptop: "Windows: Settings › System › About. Mac: Apple menu › About This Mac.",
+    },
+  },
   sim: { label: "SIM", short: "SIM type" },
-  processor: { label: "Processor", short: "processor", placeholder: "e.g. Intel Core i5-1135G7, Apple M2" },
+  processor: { label: "Processor", short: "processor", placeholder: "e.g. Intel Core i5, Apple M2" },
   storageType: { label: "Storage type", short: "storage type" },
   screenSizeInches: { label: "Screen size", short: "screen size", unit: "inches", hint: "e.g. 13.3 or 15.6" },
   graphics: { label: "Graphics", short: "graphics", placeholder: "e.g. Intel Iris Xe, RTX 3050" },

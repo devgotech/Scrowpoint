@@ -69,6 +69,7 @@ function Radios({
   hint,
   optional,
   columns = "sm:grid-cols-2",
+  wrap = false,
 }: {
   legend: string;
   name: string;
@@ -80,10 +81,12 @@ function Radios({
   hint?: string;
   optional?: boolean;
   columns?: string;
+  /** Short answers ("Dual SIM") sit side by side at their own width and wrap, instead of squeezing into equal columns. */
+  wrap?: boolean;
 }) {
   return (
     <ChoiceGroup legend={legend} error={error} hint={hint} optional={optional}>
-      <div className={`grid grid-cols-1 gap-2 ${columns}`}>
+      <div className={wrap ? "flex flex-wrap gap-2 [&>label]:whitespace-nowrap" : `grid grid-cols-1 gap-2 ${columns}`}>
         {options.map((option, index) => (
           <Choice
             key={option.id}
@@ -105,6 +108,7 @@ function Radios({
 function SpecQuestion({ def, ...props }: CommonProps & { def: SpecDef }) {
   const { details, errors, idPrefix } = props;
   const q = QUESTIONS[def.key] ?? { label: def.label };
+  const hint = q.hintFor?.[props.category] ?? q.hint;
   const required = isRequired(def, props.brand);
   const value = details.specs[def.key] ?? "";
   const error = errors[`spec.${def.key}`];
@@ -124,14 +128,14 @@ function SpecQuestion({ def, ...props }: CommonProps & { def: SpecDef }) {
           value={value}
           onSelect={(v) => setSpec(props, def.key, v)}
           error={error}
-          hint={q.hint}
+          hint={hint}
           optional={!required}
-          columns={options.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}
+          wrap
         />
       );
     }
     return (
-      <Field label={q.label} hint={q.hint} error={error} optional={!required} required={required} id={id}>
+      <Field label={q.label} hint={hint} error={error} optional={!required} required={required} id={id}>
         <Select value={value} onChange={(e) => setSpec(props, def.key, e.target.value)} placeholder="Choose one">
           {options.map((o) => (
             <option key={o.id} value={o.id}>
@@ -147,7 +151,7 @@ function SpecQuestion({ def, ...props }: CommonProps & { def: SpecDef }) {
     const isNotSure = value === NOT_SURE;
     return (
       <div className="flex flex-col gap-2">
-        <Field label={q.label} hint={q.hint} error={error} optional={!required} required={required} id={id}>
+        <Field label={q.label} hint={hint} error={error} optional={!required} required={required} id={id}>
           <div className="relative max-w-48">
             <Input
               inputMode={def.decimal ? "decimal" : "numeric"}
@@ -180,7 +184,7 @@ function SpecQuestion({ def, ...props }: CommonProps & { def: SpecDef }) {
   }
 
   return (
-    <Field label={q.label} hint={q.hint} error={error} optional={!required} required={required} id={id}>
+    <Field label={q.label} hint={hint} error={error} optional={!required} required={required} id={id}>
       <Input
         value={value}
         maxLength={MAX_SPEC_TEXT_LENGTH}
