@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -145,9 +146,16 @@ func TestListingSnapshotSurvivesSaveAndLoad(t *testing.T) {
 		t.Fatalf("restored order lost its snapshot: %+v", got)
 	}
 	want := *order.ListingSnapshot
-	want.TakenAt = want.TakenAt.Round(0)
-	if !reflect.DeepEqual(*got.ListingSnapshot, want) {
-		t.Errorf("restored snapshot = %+v, want %+v", got.ListingSnapshot, want)
+	restored := *got.ListingSnapshot
+	// Compare the time as an instant: after a save and load it can come back
+	// with a different *time.Location (UTC instead of Local, as on CI), which
+	// reflect.DeepEqual counts as different even though it's the same moment.
+	if !restored.TakenAt.Equal(want.TakenAt) {
+		t.Errorf("restored TakenAt = %v, want %v", restored.TakenAt, want.TakenAt)
+	}
+	restored.TakenAt, want.TakenAt = time.Time{}, time.Time{}
+	if !reflect.DeepEqual(restored, want) {
+		t.Errorf("restored snapshot = %+v, want %+v", restored, want)
 	}
 	if orders2.OrdersByID[oldID].ListingSnapshot != nil {
 		t.Error("an older order grew a snapshot")
