@@ -4,6 +4,7 @@ import { Suspense, type ReactNode } from "react";
 import "./globals.css";
 
 import { AuthProvider } from "@/components/providers/AuthContext";
+import { AccountActivityProvider } from "@/components/providers/AccountActivityProvider";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import { LiveChatWidget } from "@/components/support/LiveChatWidget";
 import { ReferralCapture } from "@/components/referrals/ReferralCapture";
@@ -39,17 +40,20 @@ export default function RootLayout({
         
         {/* The AuthProvider wraps the entire app so all components know the user's login state */}
         <AuthProvider>
-          <TooltipProvider delayDuration={300}>
-            {/* Each page renders its own <main>, header and footer. */}
-            <div className="flex flex-1 flex-col">{children}</div>
-            <Suspense fallback={null}>
-              <MobileBottomNav />
-            </Suspense>
-            <Suspense fallback={null}>
-              <LiveChatWidget />
-            </Suspense>
-            <ReferralCapture />
-          </TooltipProvider>
+          {/* One shared copy of the account's trades and notifications. */}
+          <AccountActivityProvider>
+            <TooltipProvider delayDuration={300}>
+              {/* Each page renders its own <main>, header and footer. */}
+              <div className="flex flex-1 flex-col">{children}</div>
+              <Suspense fallback={null}>
+                <MobileBottomNav />
+              </Suspense>
+              <Suspense fallback={null}>
+                <LiveChatWidget />
+              </Suspense>
+              <ReferralCapture />
+            </TooltipProvider>
+          </AccountActivityProvider>
         </AuthProvider>
       </body>
     </html>

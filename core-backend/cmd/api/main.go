@@ -186,6 +186,7 @@ func main() {
 	// Once a newer server has taken over, stop the background jobs (money
 	// included); requests are turned away until Render stops this server.
 	saveMonitor.OnReplaced(cancel)
+	shutdown := newShutdownOnce()
 
 	// Development may seed a demo admin; production uses an explicit one-time secret bootstrap.
 	if env == "development" && os.Getenv("SEED_DEV_ADMIN") != "false" {
@@ -317,6 +318,7 @@ func main() {
 	router.SetHealthDetails(func() map[string]interface{} {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}
 	})
+	router.SetHealthy(func() bool { return !saveMonitor.Replaced() })
 	persistingRouter := saveMonitor.Guard(services.PersistingHandler(router, persistState))
 
 	cronInterval := 30 * time.Second
@@ -348,27 +350,50 @@ func main() {
 		Handler: persistingRouter,
 	}
 
+	// A replaced server can't save anything, so it skips the final save.
+	stop := func() {
+		escrowWorker.Stop()
+		if !saveMonitor.Replaced() {
+			if err := persistState(context.Background()); err != nil {
+				log.Printf("[SHUTDOWN] Could not persist final application state: %v", err)
+			}
+		}
+		shutdownCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer sCancel()
+		_ = srv.Shutdown(shutdownCtx)
+		cancel()
+	}
+
 	go func() {
 		sigChan := make(chan os.Signal, 1)
 		signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 		<-sigChan
 
 		log.Println("[SHUTDOWN] Terminating server and background workers...")
-		escrowWorker.Stop()
-		if err := persistState(context.Background()); err != nil {
-			log.Printf("[SHUTDOWN] Could not persist final application state: %v", err)
-		}
-		shutdownCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer sCancel()
-		_ = srv.Shutdown(shutdownCtx)
-		cancel()
+		shutdown.Run(stop)
 	}()
+
+	// Once replaced, give the host a moment to move traffic to the new
+	// server, then exit with an error so the host restarts this one if it is
+	// still the live instance (it then claims saving again and reloads state).
+	saveMonitor.OnReplaced(func() {
+		grace := replacedExitGrace(os.Getenv("REPLACED_EXIT_AFTER_SECONDS"))
+		time.Sleep(grace)
+		log.Printf("[PERSIST] Another server took over saving %s ago; shutting this one down so traffic moves to the new server.", grace)
+		shutdown.Run(stop)
+		os.Exit(1)
+	})
 
 	log.Printf("[READY] Core Backend API listening on %s", serverAddr)
 	log.Println("[WORKER] 48-Hour Inspection Auto-Release & Dispute SLA Timer ACTIVE")
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("[FATAL] Server error: %v", err)
+	}
+	// ListenAndServe returns as soon as Shutdown starts; wait for it to finish.
+	shutdown.Wait()
+	if saveMonitor.Replaced() {
+		os.Exit(1)
 	}
 }
 
