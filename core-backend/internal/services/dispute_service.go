@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,6 +34,31 @@ type SellerResponseInput struct {
 	// purpose "shipping_proof"): the device before it went out, the box, a
 	// delivery receipt. Optional.
 	PhotoKeys []string `json:"photoKeys,omitempty"`
+	// VideoKeys are the seller's own videos (purpose "dispute_evidence"),
+	// at most MaxResponseVideos. Optional.
+	VideoKeys []string `json:"videoKeys,omitempty"`
+	// TrackingPhotoKeys are photos of the seller's proof of delivery: a
+	// waybill, a courier receipt or the tracking page (purpose
+	// "shipping_proof"). Kept apart from PhotoKeys so the mediator sees what
+	// they are. Optional.
+	TrackingPhotoKeys []string `json:"trackingPhotoKeys,omitempty"`
+}
+
+// sellerResponseItems is the seller's checked evidence for a response.
+type sellerResponseItems struct {
+	photos, videos, tracking []string
+}
+
+// withoutKeys returns keys minus any in drop, so one photo sent as both
+// proof of delivery and an ordinary photo is kept once.
+func withoutKeys(keys, drop []string) []string {
+	out := keys[:0:0]
+	for _, key := range keys {
+		if !slices.Contains(drop, key) {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 type DisputeVerdictInput struct {
@@ -359,15 +385,23 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 	if in.Decision == DecisionContest && len([]rune(notes)) < MinContestLength {
 		return nil, errors.New("say why you disagree, so the mediator can weigh it")
 	}
-	photos, err := checkProofPhotos(in.PhotoKeys, sellerID, 0, "")
-	if err != nil {
+	var items sellerResponseItems
+	var err error
+	if items.photos, err = checkProofPhotos(in.PhotoKeys, sellerID, 0, ""); err != nil {
 		return nil, err
 	}
+	if items.tracking, err = checkProofPhotos(in.TrackingPhotoKeys, sellerID, 0, ""); err != nil {
+		return nil, err
+	}
+	if items.videos, err = checkEvidenceVideos(in.VideoKeys, sellerID); err != nil {
+		return nil, err
+	}
+	items.photos = withoutKeys(items.photos, items.tracking)
 	if _, err := s.requireParty(disputeID, sellerID, partySeller); err != nil {
 		return nil, err
 	}
 
-	dispute, refundNow, err := s.respondLocked(disputeID, sellerID, in, notes, photos)
+	dispute, refundNow, err := s.respondLocked(disputeID, sellerID, in, notes, items)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +419,7 @@ func (s *DisputeService) RespondToDispute(ctx context.Context, disputeID, seller
 
 // respondLocked records the seller's response under s.Mu. refundNow is set
 // when the buyer is to be refunded straight away (see RespondToDispute).
-func (s *DisputeService) respondLocked(disputeID, sellerID uuid.UUID, in SellerResponseInput, notes string, photos []string) (*db.Dispute, bool, error) {
+func (s *DisputeService) respondLocked(disputeID, sellerID uuid.UUID, in SellerResponseInput, notes string, items sellerResponseItems) (*db.Dispute, bool, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -403,17 +437,30 @@ func (s *DisputeService) respondLocked(disputeID, sellerID uuid.UUID, in SellerR
 	now := time.Now()
 	dispute.SellerResponseNotes = notes
 	dispute.UpdatedAt = now
-	for _, key := range photos {
-		s.EvidenceByDsp[dispute.ID] = append(s.EvidenceByDsp[dispute.ID], db.DisputeEvidence{
+	add := func(kind db.EvidenceType, key, description string) {
+		evidence := db.DisputeEvidence{
 			ID:           uuid.New(),
 			DisputeID:    dispute.ID,
 			SubmittedBy:  sellerID,
-			EvidenceType: db.EvidenceTypePhoto,
+			EvidenceType: kind,
 			MediaURL:     key,
-			Description:  "Seller's photo with their response",
+			Description:  description,
 			CreatedAt:    now,
 			UpdatedAt:    now,
-		})
+		}
+		s.EvidenceByDsp[dispute.ID] = append(s.EvidenceByDsp[dispute.ID], evidence)
+		if kind == db.EvidenceTypeVideo {
+			s.MediaJobs.Enqueue(MediaJobDisputeVideo, "private", key, dispute.ID, evidence.ID)
+		}
+	}
+	for _, key := range items.tracking {
+		add(db.EvidenceTypeTracking, key, "Seller's proof of delivery (waybill or tracking)")
+	}
+	for _, key := range items.photos {
+		add(db.EvidenceTypePhoto, key, "Seller's photo with their response")
+	}
+	for _, key := range items.videos {
+		add(db.EvidenceTypeVideo, key, "Seller's video with their response")
 	}
 
 	if in.Decision == DecisionAcceptFault && dispute.IssueType == IssueNotReceived {

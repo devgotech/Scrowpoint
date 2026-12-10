@@ -179,9 +179,29 @@ function disputeAction(ctx: NextActionContext): NextAction {
     };
   }
   if (d.status === "open" || d.status === "evidence_collection") {
-    return buyer
-      ? { tone: "action", title: "Finish your report", reason: "Add your photos or video so the seller can respond." }
-      : { tone: "wait", title: "The buyer reported a problem", reason: "They're adding their evidence. You'll be asked to respond next.", waitingOn: "the buyer" };
+    const due = d.evidenceDeadline;
+    if (!buyer) {
+      return {
+        tone: "wait",
+        title: "The buyer reported a problem",
+        reason: "They're adding their evidence. You'll be asked to respond next.",
+        waitingOn: "the buyer",
+        deadline: due ? { label: "Evidence due", at: due } : undefined,
+      };
+    }
+    return d.issueType === "not_received"
+      ? {
+          tone: "action",
+          title: "Submit your report",
+          reason: "No photos needed. Press Submit to send it to the seller, who then has 24 hours to show it was delivered.",
+          deadline: due ? { label: "Goes to the seller on", at: due } : undefined,
+        }
+      : {
+          tone: "action",
+          title: "Add your photos or video",
+          reason: "Add photos or a video within 24 hours, then press Submit. If you add nothing, the dispute closes and the seller is paid.",
+          deadline: due ? { label: "Add them by", at: due } : undefined,
+        };
   }
   if (d.offer?.status === "pending" && !d.mediationOutcome) {
     const mustAnswer =

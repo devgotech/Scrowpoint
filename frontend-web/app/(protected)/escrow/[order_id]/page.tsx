@@ -193,10 +193,14 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           : "done"
       }
       heldAmountLabel={order?.totalAmount ? `₦${order.totalAmount.toLocaleString("en-NG")}` : undefined}
-      onOpenEvidenceModal={() => {
-        setChatOpen(false);
-        setDisputeMode("problem");
-      }}
+      onOpenEvidenceModal={
+        !isSeller && state === "inspection_period"
+          ? () => {
+              setChatOpen(false);
+              setDisputeMode("problem");
+            }
+          : undefined
+      }
       sheet={sheet}
       onClose={sheet ? () => setChatOpen(false) : undefined}
     />
@@ -361,7 +365,11 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
         orderId={orderId}
         orderAmount={orderData.totalDeposit}
         isOpen={disputeMode !== null}
-        onClose={() => setDisputeMode(null)}
+        onClose={() => {
+          setDisputeMode(null);
+          // A dispute may have opened even if the report wasn't finished.
+          disputeChanged();
+        }}
         onSubmitDispute={() => {
           room.setState("disputed");
           disputeChanged();

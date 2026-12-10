@@ -49,9 +49,12 @@ func (e DisputeOpened) Build(links Links) (string, Content) {
 		c.Paragraphs = []string{"The buyer reported a problem with " + e.Order.itemOr("this order") + ". You have 24 hours to respond in the escrow room with your side, photos or anything else that helps."}
 		return "Dispute opened on order " + e.Order.ref(), c
 	}
-	c.Preheader = "Add your evidence within 24 hours."
+	c.Preheader = "Add photos or a video within 24 hours, then press Submit."
 	c.Heading = "Your dispute is open"
-	c.Paragraphs = []string{"We've opened your dispute and the seller has been told. Add your evidence in the escrow room within 24 hours: an unboxing video and clear photos of the problem help most."}
+	c.Paragraphs = []string{
+		"Add photos or a video in the escrow room within 24 hours, then press Submit. If you add nothing, the dispute closes and the seller is paid.",
+		"Show the gadget's IMEI first, then the problem. If it never arrived, you don't need photos: press Submit and the seller is asked for proof of delivery.",
+	}
 	return "Your dispute on order " + e.Order.ref() + " is open", c
 }
 

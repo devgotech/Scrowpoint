@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
-import { Lock } from "lucide-react";
+import { Clock, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FileUploader } from "@/components/FileUploader";
 import { disputesApi } from "@/lib/api";
+import { type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
+import { EvidenceInputs, evidenceHint } from "@/components/escrow/dispute/EvidenceInputs";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
@@ -15,7 +16,8 @@ import { Textarea } from "@/components/ui/input";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Sub-modal / Action drawer inside the Escrow Room.
  * - Sub-case types: Not As Described (NAD), Dead on Arrival (DOA), Transit Damage, Counterfeit.
- * - Private direct-to-storage upload for device inspection video evidence.
+ * - Photos and/or videos of the problem (at least one; none for "not received"),
+ *   uploaded privately and attached to the dispute before it's submitted.
  * - Triggers state change in Postgres (DISPUTED), locks funds, pushes to Admin Dispute Queue.
  * - Token Compliance: 8px modal radius, 4px controls, Warning Amber (#ecc94b) and Destructive (#f56565).
  */
@@ -31,7 +33,7 @@ export interface EvidenceUploadFormProps {
     evidenceCount: number;
   }) => void;
   /**
-   * "problem": the item arrived with a fault (a video is required).
+   * "problem": the item arrived with a fault (a photo or video is required).
    * "not_received": the item never came; there's nothing to film, so the
    * seller is asked for proof of delivery instead.
    */
@@ -50,7 +52,8 @@ export function EvidenceUploadForm({
   const [chosenCategory, setCategory] = useState("not_as_described");
   const category = notReceived ? "not_received" : chosenCategory;
   const [description, setDescription] = useState("");
-  const [evidenceFiles, setEvidenceFiles] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<ProofPhoto[]>([]);
+  const [videos, setVideos] = useState<string[]>([]);
   const [pendingDisputeId, setPendingDisputeId] = useState<string | null>(null);
   const [linkedEvidenceKeys, setLinkedEvidenceKeys] = useState<string[]>([]);
   const [isEvidenceUploading, setIsEvidenceUploading] = useState(false);
@@ -68,8 +71,8 @@ export function EvidenceUploadForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim() || isEvidenceUploading) return;
-    if (!notReceived && evidenceFiles.length === 0) {
-      setSubmitError("Add a video of the problem first.");
+    if (!notReceived && photos.length + videos.length === 0) {
+      setSubmitError("Add at least one photo or video of the problem first.");
       return;
     }
 
@@ -91,29 +94,38 @@ export function EvidenceUploadForm({
       }
 
       const linkedKeys = new Set(linkedEvidenceKeys);
-      for (const mediaUrl of evidenceFiles) {
-        if (linkedKeys.has(mediaUrl)) continue;
+      const items = [
+        ...photos.map((photo) => ({ mediaUrl: photo.key, evidenceType: "photo" as const })),
+        ...videos.map((mediaUrl) => ({ mediaUrl, evidenceType: "video" as const })),
+      ];
+      for (const item of items) {
+        if (linkedKeys.has(item.mediaUrl)) continue;
         const added = await disputesApi.addEvidence(disputeId, {
-          mediaUrl,
-          evidenceType: "video",
+          ...item,
           description: `${category}: ${description.trim()}`,
         });
         if (!added.ok) {
-          throw new Error(added.error || "Could not attach the uploaded video to the dispute.");
+          throw new Error(
+            added.error ||
+              `Your dispute is open, but a ${item.evidenceType} didn't attach. Press Submit again, or add it from the order page within 24 hours.`
+          );
         }
-        linkedKeys.add(mediaUrl);
+        linkedKeys.add(item.mediaUrl);
         setLinkedEvidenceKeys(Array.from(linkedKeys));
       }
 
       const finalized = await disputesApi.finalizeEvidence(disputeId);
       if (!finalized.ok) {
-        throw new Error(finalized.error || "Could not finalize the dispute evidence.");
+        throw new Error(
+          finalized.error ||
+            "Your dispute is open, but it wasn't submitted. Press Submit again, or submit it from the order page within 24 hours."
+        );
       }
 
       onSubmitDispute({
         category,
         description,
-        evidenceCount: evidenceFiles.length,
+        evidenceCount: items.length,
       });
       onClose();
     } catch (error) {
@@ -126,7 +138,8 @@ export function EvidenceUploadForm({
   };
 
   const naira = `₦${Math.round(orderAmount).toLocaleString("en-NG")}`;
-  const canSubmit = !isSubmitting && !isEvidenceUploading && description.trim().length > 0 && (notReceived || evidenceFiles.length > 0);
+  const evidenceCount = photos.length + videos.length;
+  const canSubmit = !isSubmitting && !isEvidenceUploading && description.trim().length > 0 && (notReceived || evidenceCount > 0);
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
@@ -138,8 +151,23 @@ export function EvidenceUploadForm({
           <DialogDescription className="text-base text-ink-medium">
             {notReceived
               ? "Tell us what's happened. The seller then has 24 hours to show it was delivered, and a mediator decides."
-              : "Tell us what's wrong and add a short video of it. The seller can respond, and a mediator decides if you don't agree."}
+              : "Tell us what's wrong and add photos or a short video of it. The seller can respond, and a mediator decides if you don't agree."}
           </DialogDescription>
+        </div>
+
+        <div className="flex items-start gap-2.5 rounded-ui border border-state-warning/50 bg-state-warning/10 px-4 py-3 text-sm text-ink">
+          <Clock className="mt-0.5 size-4 shrink-0 text-state-warning-strong" aria-hidden="true" />
+          {notReceived ? (
+            <p>
+              <span className="font-semibold">No photos needed.</span> Tell us what happened and press Submit. The seller
+              then has 24 hours to show it was delivered.
+            </p>
+          ) : (
+            <p>
+              <span className="font-semibold">Add photos or a video, then press Submit.</span> Once a dispute is open you
+              have 24 hours to send them. If you add nothing, the dispute closes and the seller is paid.
+            </p>
+          )}
         </div>
 
         <p className="flex items-start gap-2.5 rounded-ui bg-paper px-4 py-3 text-sm text-ink">
@@ -180,23 +208,21 @@ export function EvidenceUploadForm({
           </Field>
 
           {!notReceived && (
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-ink">A video of the problem</p>
-              <p className="text-sm text-ink-medium">
-                Up to 60 seconds and 100 MB. Show the gadget&apos;s IMEI, then the fault. Only the seller and a mediator see it.
-              </p>
-              <FileUploader
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-medium text-ink">Photos or a video of the problem</legend>
+              <p className="rounded-ui bg-paper px-3 py-2.5 text-sm text-ink">{evidenceHint(category)}</p>
+              <EvidenceInputs
                 referenceId={orderId}
-                accept="video/mp4,video/quicktime,video/webm"
-                maxFiles={2}
-                multiple
-                onUploadStateChange={setIsEvidenceUploading}
-                onUploadComplete={(results) =>
-                  setEvidenceFiles((existing) => [...existing, ...results.map((result) => result.s3Key)])
-                }
-                onError={(error) => setSubmitError(error.message)}
+                photos={photos}
+                onPhotosChange={setPhotos}
+                onVideoUploaded={(keys) => setVideos((existing) => [...existing, ...keys])}
+                onVideoRemoved={(key) => setVideos((existing) => existing.filter((k) => k !== key))}
+                onBusyChange={setIsEvidenceUploading}
+                onError={setSubmitError}
+                photoLabel="Photos or screenshots"
+                photoHint="At least one photo or a video. Only the seller and a mediator see them."
               />
-            </div>
+            </fieldset>
           )}
 
           {submitError && (
@@ -210,7 +236,7 @@ export function EvidenceUploadForm({
               Go back
             </Button>
             <Button type="submit" variant="danger" loading={isSubmitting} disabled={!canSubmit}>
-              {isSubmitting ? "Sending" : isEvidenceUploading ? "Waiting for the video…" : "Send the report"}
+              {isSubmitting ? "Sending" : isEvidenceUploading ? "Waiting for the upload…" : "Submit"}
             </Button>
           </div>
         </form>

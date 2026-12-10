@@ -3,7 +3,10 @@
 import React, { useId, useRef, useState } from "react";
 import { CLIENT_HEADERS } from "@/lib/api";
 import { StateFigure } from "@/components/empty-states/StateFigure";
-import { ArrowUp, Camera, CheckCheck, EyeOff, Lock, ShieldAlert, X } from "lucide-react";
+import { ArrowUp, CheckCheck, EyeOff, ImagePlus, Loader2, Lock, ShieldAlert, X } from "lucide-react";
+import { prepareListingPhoto } from "@/lib/listingPhotos";
+import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
 import {
   SystemMilestoneBubble,
   type SystemMilestone,
@@ -38,6 +41,16 @@ export interface ChatMessage {
   milestoneData?: SystemMilestone;
   /** Your own message on its way to the server, or one that didn't get there. */
   status?: "sending" | "failed";
+}
+
+/** Longest photo caption the API accepts. */
+const MAX_CAPTION_LENGTH = 140;
+
+/** A photo picked for the next message, uploaded and waiting to be sent. */
+interface PendingPhoto {
+  key: string;
+  /** Local preview of the photo as uploaded. */
+  previewUrl: string;
 }
 
 /** How often the chat checks for new messages while the page is visible. */
@@ -79,6 +92,7 @@ export interface ChatMessageListProps {
   /** What's held for this trade, shown while a dispute pauses the chat. */
   heldAmountLabel?: string;
   className?: string;
+  /** Buyer only: opens "Report a problem". Shown as a labelled button in the header when set. */
   onOpenEvidenceModal?: () => void;
 }
 
@@ -174,6 +188,18 @@ export function ChatMessageList({
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const [pendingPhoto, setPendingPhoto] = useState<PendingPhoto | null>(null);
+  const [photoProgress, setPhotoProgress] = useState<number | null>(null);
+  const [caption, setCaption] = useState("");
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
+  // Local previews of photos picked here; freed when the chat closes.
+  const previewUrls = useRef<string[]>([]);
+  React.useEffect(() => {
+    const urls = previewUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
   // The photo link in use for each message, and when it was fetched.
   const photoLinks = useRef(new Map<string, { key: string; url: string; at: number }>());
 
@@ -290,9 +316,38 @@ export function ChatMessageList({
     return { masked, hidden };
   };
 
-  /** Sends a message; attachmentKey is a photo uploaded with purpose "chat_photo". */
-  const pushMessage = async (rawText: string, attachmentKey?: string) => {
+  /**
+   * Takes or picks a photo for the next message: re-saved in the browser
+   * (which removes its location and other camera data, as the API
+   * requires) and uploaded privately as a "chat_photo".
+   */
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setPhotoError(null);
+    setSendError(null);
+    setPhotoProgress(0);
+    try {
+      const prepared = await prepareListingPhoto(file);
+      const uploaded = await uploadToPresignedUrl(prepared, orderId, {
+        purpose: "chat_photo",
+        onProgress: setPhotoProgress,
+      });
+      const previewUrl = URL.createObjectURL(prepared);
+      previewUrls.current.push(previewUrl);
+      setPendingPhoto({ key: uploaded.s3Key, previewUrl });
+      inputRef.current?.focus();
+    } catch (err) {
+      setPhotoError(uploadErrorText(err, "The photo couldn't be uploaded. Please try again."));
+    } finally {
+      setPhotoProgress(null);
+    }
+  };
+
+  /** Sends a message, with the photo waiting to go if there is one. */
+  const pushMessage = async (rawText: string, photo?: PendingPhoto | null, photoCaption = "") => {
+    const attachmentKey = photo?.key;
     if ((!rawText.trim() && !attachmentKey) || isDisputed) return;
+    setSendError(null);
 
     const { masked, hidden } = maskForbiddenData(rawText);
 
@@ -316,12 +371,16 @@ export function ChatMessageList({
       senderName: viewerRole === "seller" ? sellerName : buyerName,
       text: masked,
       attachmentKey,
+      attachmentUrl: photo?.previewUrl,
+      attachmentCaption: attachmentKey ? photoCaption.trim() || undefined : undefined,
       timestamp: chatTime(new Date().toISOString()),
       status: "sending",
     };
 
     setMessages((prev) => [...prev, optimisticMessage]);
     setInputText("");
+    setPendingPhoto(null);
+    setCaption("");
 
     setTimeout(() => {
       if (chatScrollRef.current) {
@@ -342,12 +401,16 @@ export function ChatMessageList({
           headers: { "Content-Type": "application/json", ...CLIENT_HEADERS },
           body: JSON.stringify({
             text: rawText,
-            attachmentKey,
+            ...(attachmentKey ? { attachmentKey, attachmentCaption: photoCaption.trim() || undefined } : {}),
           }),
         }
       );
       if (!res.ok) {
         markFailed();
+        const failure = await res.json().catch(() => null);
+        if (res.status >= 400 && res.status < 500 && typeof failure?.error === "string") {
+          setSendError(failure.error);
+        }
         return;
       }
       const payload = await res.json();
@@ -374,8 +437,10 @@ export function ChatMessageList({
 
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    pushMessage(inputText);
+    if (photoProgress !== null) return;
+    void pushMessage(inputText, pendingPhoto, caption);
   };
+  const canSend = (inputText.trim().length > 0 || pendingPhoto !== null) && photoProgress === null;
 
 
   return (
@@ -405,6 +470,16 @@ export function ChatMessageList({
             {viewerRole === "seller" ? "Buyer" : "Seller"} · Order {orderLabel ?? orderId.slice(0, 8).toUpperCase()}
           </p>
         </div>
+        {onOpenEvidenceModal && viewerRole === "buyer" && !isDisputed && (
+          <button
+            type="button"
+            onClick={onOpenEvidenceModal}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-ink/25 px-3.5 text-sm font-medium text-ink transition-colors hover:border-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          >
+            <ShieldAlert className="size-4 text-state-error-strong" aria-hidden="true" />
+            Report a problem
+          </button>
+        )}
         {onClose && (
           <button
             type="button"
@@ -488,14 +563,38 @@ export function ChatMessageList({
                 >
                   <span className="sr-only">{isMe ? "You" : msg.senderName}: </span>
                   {msg.text && <MessageText text={msg.text} mine={isMe} />}
+                  {msg.attachmentKey && !msg.attachmentUrl && (
+                    <span className={cn("block text-sm italic", isMe ? "text-white/80" : "text-ink-medium", msg.text && "mt-1")}>
+                      Photo unavailable right now
+                    </span>
+                  )}
                   {msg.attachmentUrl && (
-                    <span className="mt-2 block overflow-hidden rounded-xl">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={msg.attachmentUrl}
-                        alt={msg.attachmentCaption || "Photo from the chat"}
-                        className="h-40 w-full object-cover"
-                      />
+                    <span className={cn("block overflow-hidden rounded-xl", msg.text && "mt-2")}>
+                      {msg.attachmentUrl.startsWith("blob:") ? (
+                        // Your own photo, still sending: the local copy.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={msg.attachmentUrl}
+                          alt={msg.attachmentCaption || "Your photo"}
+                          className="h-48 w-full min-w-48 object-cover"
+                        />
+                      ) : (
+                        <a
+                          href={msg.attachmentUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open the photo full size${msg.attachmentCaption ? `: ${msg.attachmentCaption}` : ""}`}
+                          className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                        >
+                          {/* Short-lived private link from the API. */}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={msg.attachmentUrl}
+                            alt={msg.attachmentCaption || "Photo from the chat"}
+                            className="h-48 w-full min-w-48 object-cover"
+                          />
+                        </a>
+                      )}
                       {msg.attachmentCaption && (
                         <span className={cn("block px-1 pt-1.5 text-sm", isMe ? "text-white/80" : "text-ink-medium")}>
                           {msg.attachmentCaption}
@@ -574,18 +673,90 @@ export function ChatMessageList({
               </div>
             )}
 
+            {(pendingPhoto || photoProgress !== null) && (
+              <div className="flex items-start gap-3 rounded-ui bg-paper p-2.5">
+                <div className="relative size-16 shrink-0 overflow-hidden rounded-ui border border-ink/10 bg-surface">
+                  {pendingPhoto ? (
+                    // Local copy of the photo just uploaded.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={pendingPhoto.previewUrl} alt="Photo to send" className="size-full object-cover" />
+                  ) : (
+                    <span className="flex size-full flex-col items-center justify-center gap-0.5 text-ink-medium">
+                      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                      <span className="font-mono text-caption">{photoProgress ?? 0}%</span>
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  {pendingPhoto ? (
+                    <>
+                      <label htmlFor={`${messageIdPrefix}-caption`} className="sr-only">
+                        Caption for the photo (optional)
+                      </label>
+                      <input
+                        id={`${messageIdPrefix}-caption`}
+                        type="text"
+                        value={caption}
+                        maxLength={MAX_CAPTION_LENGTH}
+                        onChange={(e) => setCaption(e.target.value)}
+                        placeholder="Add a caption (optional)"
+                        className="h-11 w-full rounded-ui border border-ink/20 bg-surface px-3 text-base text-ink outline-none placeholder:text-ink/45 focus:border-ink"
+                      />
+                      <p className="text-xs text-ink-medium">
+                        Only {counterpartName} and, if there&apos;s a problem, a mediator see it.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="pt-1 text-sm text-ink-medium" role="status">
+                      Uploading the photo…
+                    </p>
+                  )}
+                </div>
+                {pendingPhoto && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingPhoto(null);
+                      setCaption("");
+                    }}
+                    aria-label="Remove the photo"
+                    className="-m-1.5 flex size-11 shrink-0 items-center justify-center rounded-ui text-ink-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  >
+                    <X className="size-4" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {(photoError || sendError) && (
+              <p role="alert" className="text-sm text-state-error-strong">
+                {photoError || sendError}
+              </p>
+            )}
+
             <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-              {onOpenEvidenceModal && viewerRole === "buyer" && (
-                <button
-                  type="button"
-                  onClick={onOpenEvidenceModal}
-                  aria-label="Report a problem with the gadget"
-                  title="Report a problem"
-                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-                >
-                  <Camera className="size-5" aria-hidden="true" />
-                </button>
-              )}
+              <input
+                ref={photoInputRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
+                onChange={(e) => {
+                  void pickPhoto(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={photoProgress !== null}
+                aria-label="Add a photo"
+                title="Add a photo"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium transition-colors hover:bg-paper hover:text-ink disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+              >
+                <ImagePlus className="size-5" aria-hidden="true" />
+              </button>
               <div className="relative flex-1">
                 <input
                   ref={inputRef}
@@ -598,7 +769,7 @@ export function ChatMessageList({
                 />
                 <button
                   type="submit"
-                  disabled={!inputText.trim()}
+                  disabled={!canSend}
                   aria-label="Send"
                   className="absolute end-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-ink text-white transition-[opacity,transform] hover:bg-ink/80 active:scale-95 disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
                 >
