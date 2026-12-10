@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Checkout (R11).** Delivery, then your total, then one "Pay ₦X on Paystack" button with two trust lines. Delivery choices are radio buttons with their cost; failed loads have a Try again button; a buyer who already started paying is sent to finish in their escrow room; no order number before the order exists.
 - **Listing form fixes.** Short answers such as SIM type sit at their own width instead of wrapping inside cramped boxes; the RAM hint matches the gadget (phone, tablet or laptop); the processor example fits; the video buttons are 44px.
 - **Notifications and saved redesigned (R13).**
   - Notifications are headed "Notifications" and grouped by order: each order shows its gadget, what happens next and a status chip, then its updates (three, with "Show earlier updates"). Orders waiting on you come first under "Needs your action"; payouts and account updates sit last. All/Unread filter and "Mark all read" are 44px. A failed load shows an error with "Try again" instead of an empty inbox.
