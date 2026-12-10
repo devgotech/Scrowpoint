@@ -12,12 +12,15 @@ import { WalletBalance } from "@/components/wallet/WalletBalance";
 import { PayoutsList } from "@/components/wallet/PayoutsList";
 import { BankAccounts } from "@/components/wallet/BankAccounts";
 import { AddBankDialog } from "@/components/wallet/AddBankDialog";
+import { StatementDialog } from "@/components/wallet/StatementDialog";
 
 /**
  * Wallet: where the next payout goes, the seller's money in three amounts,
  * their payouts and their bank accounts. Payouts are automatic, so there is
  * nothing to withdraw. Each section loads and fails on its own; the state
  * lives in useWallet and each part is its own component (components/wallet).
+ * The eye button on "Your money" hides every amount on the page (<Amount>);
+ * "Get a statement" downloads or emails the payouts for a period.
  */
 
 export interface SellerWalletPageProps {
@@ -30,11 +33,17 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
   const [addOpen, setAddOpen] = useState(false);
   // A new key each time the dialog opens, so it starts from the first step.
   const [addKey, setAddKey] = useState(0);
+  const [statementOpen, setStatementOpen] = useState(false);
+  const [statementKey, setStatementKey] = useState(0);
 
   const canAddAccount = wallet.kycApproved === true && !wallet.payoutHoldUntil && wallet.accounts.state === "ready";
   const openAdd = () => {
     setAddKey((k) => k + 1);
     setAddOpen(true);
+  };
+  const openStatement = () => {
+    setStatementKey((k) => k + 1);
+    setStatementOpen(true);
   };
 
   return (
@@ -82,7 +91,7 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
               />
             </div>
             <div className="lg:col-start-1 lg:row-start-1">
-              <PayoutsList payouts={wallet.payouts} onRetry={wallet.loadPayouts} />
+              <PayoutsList payouts={wallet.payouts} onGetStatement={openStatement} />
             </div>
           </div>
         </div>
@@ -95,6 +104,13 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
         business={wallet.business}
         onBusinessChange={wallet.setBusiness}
         onSaved={wallet.loadAccounts}
+      />
+
+      <StatementDialog
+        key={`statement-${statementKey}`}
+        open={statementOpen}
+        onOpenChange={setStatementOpen}
+        accountEmail={wallet.accountEmail}
       />
 
       <DashboardUtilityBar />

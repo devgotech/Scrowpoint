@@ -281,7 +281,7 @@ func main() {
 	listingHandler := handlers.NewListingHandler(listingService)
 	orderHandler := handlers.NewOrderHandler(orderService)
 	escrowHandler := handlers.NewEscrowHandler(escrowService)
-	paymentHandler := handlers.NewPaymentHandler(paymentService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService).WithMailer(authHandler)
 	disputeHandler := handlers.NewDisputeHandler(disputeService)
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)

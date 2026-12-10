@@ -3,8 +3,9 @@
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SellerEarningsSummaryDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { Amount, HideAmountsButton } from "./Amount";
 import { SectionError } from "./SectionError";
-import { naira, type Loadable } from "./walletUtils";
+import type { Loadable } from "./walletUtils";
 
 /**
  * The seller's money in three plain amounts. Payouts are automatic, so there
@@ -56,9 +57,12 @@ export function WalletBalance({
       aria-busy={earnings.state === "loading" || undefined}
       className="rounded-card border border-ink/15 bg-surface shadow-soft-sm"
     >
-      <h2 id="balance-heading" className="sr-only">
-        Your money
-      </h2>
+      <div className="flex items-center justify-between gap-3 border-b border-ink/10 py-1 pl-5 pr-2 sm:pl-6">
+        <h2 id="balance-heading" className="font-primary text-lg font-semibold tracking-[-0.02em]">
+          Your money
+        </h2>
+        <HideAmountsButton />
+      </div>
       <dl className="grid grid-cols-1 divide-y divide-ink/10 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {items.map((item) => (
           <div key={item.key} className="flex flex-col gap-1 p-5 sm:p-6">
@@ -75,7 +79,7 @@ export function WalletBalance({
                   <Skeleton className={cn("my-1", item.strong ? "h-8 w-36" : "h-7 w-28")} />
                 </>
               ) : (
-                naira(item.value)
+                <Amount value={item.value} />
               )}
             </dd>
             <dd className="text-sm text-ink-medium">{item.hint}</dd>

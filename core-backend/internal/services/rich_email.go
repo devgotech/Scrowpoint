@@ -13,16 +13,18 @@ import (
 )
 
 // buildRichEmailMessage assembles an email with a plain-text and an HTML
-// version, and the HTML's inline images:
+// version, the HTML's inline images and any attachments:
 //
-//	multipart/alternative
-//	├── text/plain                (msg.Body)
-//	└── multipart/related
-//	    ├── text/html             (msg.HTML)
-//	    └── image/png …           (msg.Inline, referenced as cid:<ContentID>)
+//	multipart/mixed                   (only with attachments)
+//	├── multipart/alternative
+//	│   ├── text/plain                (msg.Body)
+//	│   └── multipart/related
+//	│       ├── text/html             (msg.HTML)
+//	│       └── image/png …           (msg.Inline, referenced as cid:<ContentID>)
+//	└── application/pdf, text/csv …  (msg.Attachments)
 //
-// Clients that can't show HTML show the text part. The same header rules as
-// buildEmailMessage apply.
+// Without HTML the first part is just the text. Clients that can't show HTML
+// show the text part. The same header rules as buildEmailMessage apply.
 func buildRichEmailMessage(from *mail.Address, toAddress, replyTo string, msg EmailMessage) (string, error) {
 	for _, r := range msg.Subject {
 		if r < ' ' || r == 0x7f {
@@ -34,9 +36,85 @@ func buildRichEmailMessage(from *mail.Address, toAddress, replyTo string, msg Em
 			return "", errors.New("inline file has invalid characters in its headers")
 		}
 	}
+	for _, file := range msg.Attachments {
+		if file.Filename == "" || file.ContentType == "" || strings.ContainsAny(file.ContentType+file.Filename, "\r\n<>\"\\") || strings.Contains(file.Filename, ";") {
+			return "", errors.New("attachment has invalid characters in its headers")
+		}
+	}
 
-	var body bytes.Buffer
-	alternative := multipart.NewWriter(&body)
+	// The readable part: text and HTML, or just text.
+	var content bytes.Buffer
+	var contentHeader textproto.MIMEHeader
+	if msg.HTML != "" {
+		boundary, err := writeAlternative(&content, msg)
+		if err != nil {
+			return "", err
+		}
+		contentHeader = textproto.MIMEHeader{"Content-Type": {`multipart/alternative; boundary="` + boundary + `"`}}
+	} else {
+		if err := writeQuotedPrintable(&content, msg.Body); err != nil {
+			return "", err
+		}
+		contentHeader = textproto.MIMEHeader{
+			"Content-Type":              {"text/plain; charset=UTF-8"},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		}
+	}
+
+	topHeader, body := contentHeader, content.Bytes()
+	if len(msg.Attachments) > 0 {
+		var mixed bytes.Buffer
+		mixedWriter := multipart.NewWriter(&mixed)
+		part, err := mixedWriter.CreatePart(contentHeader)
+		if err != nil {
+			return "", err
+		}
+		if _, err := part.Write(content.Bytes()); err != nil {
+			return "", err
+		}
+		for _, file := range msg.Attachments {
+			part, err := mixedWriter.CreatePart(textproto.MIMEHeader{
+				"Content-Type":              {file.ContentType + `; name="` + file.Filename + `"`},
+				"Content-Transfer-Encoding": {"base64"},
+				"Content-Disposition":       {`attachment; filename="` + file.Filename + `"`},
+			})
+			if err != nil {
+				return "", err
+			}
+			if _, err := part.Write([]byte(wrapBase64(file.Data))); err != nil {
+				return "", err
+			}
+		}
+		if err := mixedWriter.Close(); err != nil {
+			return "", err
+		}
+		topHeader = textproto.MIMEHeader{"Content-Type": {`multipart/mixed; boundary="` + mixedWriter.Boundary() + `"`}}
+		body = mixed.Bytes()
+	}
+
+	headers := []string{
+		"From: " + from.String(),
+		"To: <" + toAddress + ">",
+	}
+	if replyTo != "" {
+		headers = append(headers, "Reply-To: <"+replyTo+">")
+	}
+	headers = append(headers,
+		"Subject: "+mime.QEncoding.Encode("utf-8", msg.Subject),
+		"MIME-Version: 1.0",
+		"Content-Type: "+topHeader.Get("Content-Type"),
+	)
+	if cte := topHeader.Get("Content-Transfer-Encoding"); cte != "" {
+		headers = append(headers, "Content-Transfer-Encoding: "+cte)
+	}
+	headers = append(headers, "", string(body))
+	return strings.Join(headers, "\r\n"), nil
+}
+
+// writeAlternative writes the text and HTML (with its inline images) as a
+// multipart/alternative body and returns its boundary.
+func writeAlternative(w *bytes.Buffer, msg EmailMessage) (string, error) {
+	alternative := multipart.NewWriter(w)
 
 	text, err := alternative.CreatePart(textproto.MIMEHeader{
 		"Content-Type":              {"text/plain; charset=UTF-8"},
@@ -90,22 +168,7 @@ func buildRichEmailMessage(from *mail.Address, toAddress, replyTo string, msg Em
 	if err := alternative.Close(); err != nil {
 		return "", err
 	}
-
-	headers := []string{
-		"From: " + from.String(),
-		"To: <" + toAddress + ">",
-	}
-	if replyTo != "" {
-		headers = append(headers, "Reply-To: <"+replyTo+">")
-	}
-	headers = append(headers,
-		"Subject: "+mime.QEncoding.Encode("utf-8", msg.Subject),
-		"MIME-Version: 1.0",
-		`Content-Type: multipart/alternative; boundary="`+alternative.Boundary()+`"`,
-		"",
-		body.String(),
-	)
-	return strings.Join(headers, "\r\n"), nil
+	return alternative.Boundary(), nil
 }
 
 func writeQuotedPrintable(w interface{ Write([]byte) (int, error) }, text string) error {

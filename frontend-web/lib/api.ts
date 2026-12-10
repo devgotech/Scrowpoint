@@ -1180,10 +1180,85 @@ export const paymentsApi = {
   /** The seller's payouts, newest first. One per order; sent automatically when the order is released. */
   listPayouts: () => apiFetch<PayoutDTO[]>("/api/payouts"),
 
+  /**
+   * One page of the seller's payouts, newest first. Pass the previous page's
+   * nextCursor to continue; new payouts never shift later pages. needsAction
+   * (held or failed, whatever the filter) comes with the first page only.
+   */
+  listPayoutsPage: (params: { limit?: number; cursor?: string; status?: PayoutStatusFilter; q?: string } = {}) => {
+    const query = new URLSearchParams({ limit: String(params.limit ?? 20) });
+    if (params.cursor) query.set("cursor", params.cursor);
+    if (params.status && params.status !== "all") query.set("status", params.status);
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    return apiFetch<PayoutPageDTO>(`/api/payouts?${query.toString()}`);
+  },
+
+  /**
+   * The payout statement for a period (YYYY-MM-DD, inclusive) as a file.
+   * Resolves to the file and its name, or an error in plain words.
+   */
+  downloadStatement: async (params: {
+    from: string;
+    to: string;
+    format: "pdf" | "csv";
+  }): Promise<{ ok: true; blob: Blob; filename: string } | { ok: false; error: string }> => {
+    const query = new URLSearchParams({ from: params.from, to: params.to, format: params.format });
+    try {
+      const res = await fetch(`/api/payouts/statement?${query.toString()}`, {
+        headers: { ...CLIENT_HEADERS },
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        let message = "";
+        if ((res.headers.get("content-type") || "").includes("application/json")) {
+          const body = await res.json().catch(() => null);
+          message = body?.error || body?.message || "";
+        }
+        return { ok: false, error: friendlyApiError(message || `HTTP ${res.status}`, res.status) };
+      }
+      const disposition = res.headers.get("content-disposition") || "";
+      const filename =
+        /filename="([^"]+)"/.exec(disposition)?.[1] ??
+        `scrowpoint-statement-${params.from}_to_${params.to}.${params.format}`;
+      return { ok: true, blob: await res.blob(), filename };
+    } catch (err) {
+      return { ok: false, error: friendlyApiError(err instanceof Error ? err.message : "Network unreachable", 0) };
+    }
+  },
+
+  /** Emails the statement (a PDF and a CSV) to `email`. At most 5 a day. */
+  emailStatement: (payload: { from: string; to: string; email: string }) =>
+    apiFetch<{ message: string; sentTo: string }>("/api/payouts/statement/email", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   /** Buyer only: the refund for one of their orders (404 when there is none). */
   getOrderRefund: (orderId: string) =>
     apiFetch<RefundDTO>(`/api/orders/${encodeURIComponent(orderId)}/refund`),
 };
+
+/** all | paid (completed) | waiting (held or failed) | sending (pending or processing) */
+export type PayoutStatusFilter = "all" | "paid" | "waiting" | "sending";
+
+/** One month (Lagos time) of the payouts that match the filter, across all pages. */
+export interface PayoutMonthDTO {
+  /** "2026-12" */
+  month: string;
+  /** Completed payouts only. */
+  paidAmount: number;
+  count: number;
+}
+
+/** GET /api/payouts?limit=…: one page of payout history. */
+export interface PayoutPageDTO {
+  payouts: PayoutDTO[];
+  nextCursor?: string;
+  /** Every held or failed payout, whatever the filter. First page only (empty after). */
+  needsAction: PayoutDTO[];
+  /** Totals for the months on this page. */
+  months: PayoutMonthDTO[];
+}
 
 /** pending | processing | completed | failed | held */
 export type MoneyStatus = "pending" | "processing" | "completed" | "failed" | "held";

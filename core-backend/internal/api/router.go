@@ -30,12 +30,12 @@ type Router struct {
 	queueState          *handlers.AdminQueueStateHandler
 	mediaHandler        *handlers.MediaHandler
 	// healthDetails adds to /health, such as how saving is going.
-	healthDetails  func() map[string]interface{}
+	healthDetails func() map[string]interface{}
 	// healthy says whether the server is fit to take traffic; nil means yes.
-	healthy        func() bool
+	healthy func() bool
 	// buildCommit and buildBranch say which code is running (see SetBuildInfo).
-	buildCommit string
-	buildBranch string
+	buildCommit    string
+	buildBranch    string
 	staffHandler   *handlers.StaffHandler
 	rewardsHandler *handlers.RewardsHandler
 	jwtMw          *middleware.AuthMiddleware
@@ -680,6 +680,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.paymentHandler.RequestPayout(w, r, userID)
 		case path == "/api/payouts" && r.Method == http.MethodGet:
 			rt.paymentHandler.GetPayouts(w, r, userID)
+		case path == "/api/payouts/statement":
+			rt.paymentHandler.DownloadStatement(w, r, userID)
+		case path == "/api/payouts/statement/email":
+			rt.paymentHandler.EmailStatement(w, r, userID)
 
 		case path == "/api/disputes" && r.Method == http.MethodPost:
 			rt.disputeHandler.OpenDispute(w, r, userID)
