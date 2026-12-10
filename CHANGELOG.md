@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Sell form fixes (E3).** A failed publish now shows its message next to the Publish button, scrolls to it, moves focus to it and links to the first thing to fix; with no delivery method chosen it says "Choose how you'll deliver the gadget." Each photo that fails to upload is listed with its own reason and a Try again button (the others are unaffected). A passing IMEI or serial check says "Looks valid and isn't on another live listing." instead of repeating the help text.
 - **Listing page redesigned (R10).**
   - The buy button says "Buy with escrow", with "You pay at the next step; nothing is charged yet." "Lock funds", "Agreed Marketplace Price" and "Price in Escrow" are gone. Signed-in buyers see the price, escrow fee, processing and their total; sellers see "Edit listing" on their own listing.
   - Photos: the counter reads "1 of 3" (it read "010"), photos have alt text, arrows are 44px, and arrow keys and swipes move between them. The seller's video uses the browser's own controls, and its checklist no longer assumes a phone.

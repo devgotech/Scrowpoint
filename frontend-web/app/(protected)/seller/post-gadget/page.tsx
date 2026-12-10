@@ -115,9 +115,15 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
   /** Steps whose errors are showing (after Continue was pressed on them). */
   const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [publishError, setPublishError] = useState<{ message: string; needsKyc: boolean } | null>(null);
+  const [publishError, setPublishError] = useState<{
+    message: string;
+    needsKyc: boolean;
+    /** The first thing to fix: the step it is on and the id of its field. */
+    target?: { step: number; id: string };
+  } | null>(null);
   const [publishedListingId, setPublishedListingId] = useState<string | null>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const publishErrorRef = useRef<HTMLDivElement>(null);
 
   // Step 1: what it is.
   const [category, setCategory] = useState<ListingCategory>("smartphone");
@@ -144,6 +150,8 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
   const [photos, setPhotos] = useState<{ id: string; url: string }[]>([]);
   const [photoUploads, setPhotoUploads] = useState<{ id: string; name: string; progress: number }[]>([]);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  // Photos that failed to upload, each with its own reason and a way to retry it.
+  const [photoFailures, setPhotoFailures] = useState<{ id: string; file: File; message: string }[]>([]);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   // The optional inspection video, recorded in the browser.
@@ -313,7 +321,13 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       if (res.ok) {
         const payload = await res.json();
         const data = payload?.data || payload;
-        setImeiVerificationResult({ valid: Boolean(data.valid), message: String(data.message || "Checked.") });
+        // A pass is said briefly: the hint under the field already explains where to find the number.
+        setImeiVerificationResult({
+          valid: Boolean(data.valid),
+          message: data.valid
+            ? "Looks valid and isn't on another live listing."
+            : String(data.message || "We couldn't check that number."),
+        });
         setIsVerifyingImei(false);
         return;
       }
@@ -327,6 +341,37 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
     setIsVerifyingImei(false);
   };
 
+  /** Resizes, uploads and attaches one photo. A failure is kept with its file so it can be retried. */
+  const uploadOnePhoto = async (file: File) => {
+    const uploadId = crypto.randomUUID();
+    setPhotoUploads((current) => [...current, { id: uploadId, name: file.name, progress: 0 }]);
+    try {
+      const prepared = await prepareListingPhoto(file);
+      const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
+        purpose: "listing_photo",
+        onProgress: (progress) =>
+          setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
+      });
+      if (!uploaded.fileUrl) throw new Error("The photo was stored but has no address.");
+      const attached = await listingsApi.addDraftPhoto(uploaded.fileUrl);
+      if (!attached.ok || !attached.data) {
+        throw new Error(attached.error || "The photo couldn't be added to your listing.");
+      }
+      const media = attached.data;
+      setPhotos((current) => [...current, { id: media.id, url: media.mediaUrl }]);
+    } catch (error) {
+      const message =
+        error instanceof ListingPhotoError
+          ? error.message
+          : error instanceof Error
+          ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
+          : "The photo couldn't be uploaded.";
+      setPhotoFailures((current) => [...current, { id: uploadId, file, message }]);
+    } finally {
+      setPhotoUploads((current) => current.filter((item) => item.id !== uploadId));
+    }
+  };
+
   const handlePhotoFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setPhotoError(null);
@@ -338,34 +383,15 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 
     // One at a time: on mobile data, parallel uploads only slow each other down.
     for (const file of files) {
-      const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      setPhotoUploads((current) => [...current, { id: uploadId, name: file.name, progress: 0 }]);
-      try {
-        const prepared = await prepareListingPhoto(file);
-        const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
-          purpose: "listing_photo",
-          onProgress: (progress) =>
-            setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
-        });
-        if (!uploaded.fileUrl) throw new Error("The photo was stored but has no address.");
-        const attached = await listingsApi.addDraftPhoto(uploaded.fileUrl);
-        if (!attached.ok || !attached.data) {
-          throw new Error(attached.error || "The photo couldn't be added to your listing.");
-        }
-        const media = attached.data;
-        setPhotos((current) => [...current, { id: media.id, url: media.mediaUrl }]);
-      } catch (error) {
-        const message =
-          error instanceof ListingPhotoError
-            ? error.message
-            : error instanceof Error
-            ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-            : "The photo couldn't be uploaded.";
-        setPhotoError(`${file.name}: ${message}`);
-      } finally {
-        setPhotoUploads((current) => current.filter((item) => item.id !== uploadId));
-      }
+      await uploadOnePhoto(file);
     }
+  };
+
+  const retryPhoto = (failureId: string) => {
+    const failure = photoFailures.find((item) => item.id === failureId);
+    if (!failure) return;
+    setPhotoFailures((current) => current.filter((item) => item.id !== failureId));
+    void uploadOnePhoto(failure.file);
   };
 
   const handleRemovePhoto = async (photoId: string) => {
@@ -387,14 +413,21 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
         return;
       }
     }
-    const missing: string[] = [];
-    if (photos.length === 0) missing.push("at least one photo");
-    if (askingPriceKobo <= 0) missing.push("a price");
-    if (!pickupCity.trim()) missing.push("the city or area it ships from");
-    if (deliveryMethods.length === 0) missing.push("at least one way to deliver it");
-    if (needsDeliveryPayment && !deliveryFeeMode) missing.push("how the buyer pays for delivery");
+    const missing: { text: string; step: number; id: string }[] = [];
+    if (photos.length === 0) missing.push({ text: "Add at least one photo.", step: 3, id: "sell-photos" });
+    if (askingPriceKobo <= 0) missing.push({ text: "Add your price.", step: 4, id: "sell-price" });
+    if (!pickupCity.trim()) missing.push({ text: "Add the city or area it ships from.", step: 4, id: "ship-city" });
+    if (deliveryMethods.length === 0) {
+      missing.push({ text: "Choose how you'll deliver the gadget.", step: 4, id: "delivery-method-shipping" });
+    } else if (needsDeliveryPayment && !deliveryFeeMode) {
+      missing.push({ text: "Add how the buyer pays for delivery.", step: 4, id: "delivery-fee-checkout" });
+    }
     if (missing.length > 0) {
-      setPublishError({ message: `Add ${missing.join(", ")} before publishing.`, needsKyc: false });
+      setPublishError({
+        message: `${missing.map((item) => item.text).join(" ")} Then publish.`,
+        needsKyc: false,
+        target: { step: missing[0].step, id: missing[0].id },
+      });
       return;
     }
     if (photoUploads.length > 0) {
@@ -451,6 +484,24 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
           : published.error || "This listing could not be published.",
       needsKyc: published.status === 403,
     });
+  };
+
+  // A new publish error is scrolled into view and given focus, so it is never off screen.
+  useEffect(() => {
+    if (!publishError) return;
+    const node = publishErrorRef.current;
+    if (!node) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    node.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+    node.focus({ preventScroll: true });
+  }, [publishError]);
+
+  /** Takes the seller to the first thing the publish error asks them to fix. */
+  const goToPublishProblem = () => {
+    const target = publishError?.target;
+    if (!target) return;
+    if (target.step !== currentStep) goToStep(target.step);
+    else requestAnimationFrame(() => document.getElementById(target.id)?.focus());
   };
 
   const title = [brand, model.trim()].filter(Boolean).join(" ");
@@ -847,6 +898,44 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                         </p>
                       )}
 
+                      {photoFailures.length > 0 && (
+                        <ul role="alert" className="space-y-2">
+                          {photoFailures.map((failure) => (
+                            <li
+                              key={failure.id}
+                              className="flex flex-col gap-2 rounded-ui border border-state-error-strong/30 bg-state-error-strong/5 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+                            >
+                              <span className="flex min-w-0 items-start gap-1.5 text-state-error-strong">
+                                <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium">{failure.file.name}</span>
+                                  <span className="block">{failure.message}</span>
+                                </span>
+                              </span>
+                              <span className="flex shrink-0 gap-2">
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  onClick={() => retryPhoto(failure.id)}
+                                  disabled={photos.length + photoUploads.length >= MAX_PHOTOS}
+                                  aria-label={`Try again: ${failure.file.name}`}
+                                >
+                                  Try again
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setPhotoFailures((current) => current.filter((item) => item.id !== failure.id))}
+                                  aria-label={`Dismiss: ${failure.file.name}`}
+                                >
+                                  Dismiss
+                                </Button>
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
                       <p className="text-sm leading-relaxed text-ink-medium">
                         Photograph the {cat.noun} you are selling, not stock images. The first photo is the cover.
                         Photos are resized before upload, and their hidden location data is removed.
@@ -977,6 +1066,8 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 
               {publishError && (
                 <div
+                  ref={publishErrorRef}
+                  tabIndex={-1}
                   role="alert"
                   className="flex flex-col justify-between gap-3 rounded-card border border-state-error-strong/30 bg-state-error-strong/5 p-4 text-sm text-state-error-strong sm:flex-row sm:items-center"
                 >
@@ -984,6 +1075,11 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                     <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                     {publishError.message}
                   </span>
+                  {publishError.target && (
+                    <Button variant="secondary" size="sm" onClick={goToPublishProblem} className="shrink-0">
+                      {publishError.target.step === currentStep ? "Go to it" : "Go to that step"}
+                    </Button>
+                  )}
                   {publishError.needsKyc && (
                     <Link href="/verify-identity" className="shrink-0 font-semibold underline underline-offset-4 hover:text-ink">
                       Verify your identity
