@@ -1654,6 +1654,8 @@ export interface AdminDisputeCaseDTO {
   appealNeedsSenior?: boolean;
   /** The viewer's ruling limit (item price); 0 means none. A ruling above it waits for a senior. */
   viewerRulingLimit?: number;
+  /** The listing behind the order, to show what the seller declared. */
+  listingId?: string;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;

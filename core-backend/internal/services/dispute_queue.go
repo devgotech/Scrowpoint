@@ -45,6 +45,7 @@ type DisputeQueueSummary struct {
 // orderDetails is the gadget, the money and the two sides of a disputed order.
 type orderDetails struct {
 	gadget, buyerName, sellerName, currency string
+	listingID                               uuid.UUID
 	escrowState                             db.EscrowState
 	itemPrice, deliveryFee, fees, total     float64
 }
@@ -61,6 +62,7 @@ func (s *DisputeService) orderDetails(ctx context.Context, orderID uuid.UUID) (*
 		deliveryFee: order.DeliveryFee,
 		total:       order.TotalAmount,
 		buyerName:   order.BuyerName,
+		listingID:   order.ListingID,
 		sellerName:  "Seller",
 	}
 	if d.currency == "" {

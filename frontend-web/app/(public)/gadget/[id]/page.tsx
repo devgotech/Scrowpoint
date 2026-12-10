@@ -9,11 +9,12 @@ import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
 import { ListingGallery } from "@/components/listing/ListingGallery";
 import { ListingFacts } from "@/components/listing/ListingFacts";
+import { ListingDetails } from "@/components/listing/ListingDetails";
 import { BuyBox, nairaFromKobo } from "@/components/listing/BuyBox";
 import { ShareDialog } from "@/components/listing/ShareDialog";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
+import { listingsApi, ordersApi, type BackendListingDTO, type EscrowQuoteDTO } from "@/lib/api";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { toGadgetListing } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
@@ -43,7 +44,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
   const router = useRouter();
   const gadgetId = providedGadgetId ?? routeParams.id ?? "";
 
-  const [loaded, setLoaded] = useState<{ id: string; gadget: GadgetListingData | null } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; gadget: GadgetListingData | null; listing: BackendListingDTO | null } | null>(null);
   useEffect(() => {
     let mounted = true;
     listingsApi
@@ -51,14 +52,19 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
       .then((res) => {
         if (!mounted) return;
         const live = res.ok && res.data && res.data.status?.toLowerCase() === "live";
-        setLoaded({ id: gadgetId, gadget: live ? toGadgetListing(res.data!, { imageWidth: 1200 }) : null });
+        setLoaded({
+          id: gadgetId,
+          gadget: live ? toGadgetListing(res.data!, { imageWidth: 1200 }) : null,
+          listing: live ? res.data! : null,
+        });
       })
-      .catch(() => mounted && setLoaded({ id: gadgetId, gadget: null }));
+      .catch(() => mounted && setLoaded({ id: gadgetId, gadget: null, listing: null }));
     return () => {
       mounted = false;
     };
   }, [gadgetId]);
   const gadget = loaded?.id === gadgetId ? loaded.gadget : null;
+  const listing = loaded?.id === gadgetId ? loaded.listing : null;
   const status: Status = loaded?.id !== gadgetId ? "loading" : gadget ? "available" : "unavailable";
 
   // What this buyer would pay, from the server (fee tier, rewards, Paystack's
@@ -238,7 +244,10 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
           </aside>
 
           <div className="lg:col-span-7 lg:row-start-2">
-            <ListingFacts gadget={gadget} />
+            <div className="space-y-6">
+              <ListingFacts gadget={gadget} />
+              {listing && <ListingDetails listing={listing} />}
+            </div>
           </div>
         </div>
       </main>
