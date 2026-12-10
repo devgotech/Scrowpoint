@@ -738,6 +738,13 @@ export const listingsApi = {
       method: "DELETE",
     }),
 
+  /** Put the draft's photos in this order (the first is the cover). The video stays last. */
+  reorderDraftMedia: (mediaOrder: string[]) =>
+    apiFetch<{ message: string }>("/api/listings/draft/media/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ mediaOrder }),
+    }),
+
   /** Publish the draft. Needs photos, brand, model, price, IMEI, city and an approved identity check. */
   publish: () =>
     apiFetch<BackendListingDTO>("/api/listings", {
