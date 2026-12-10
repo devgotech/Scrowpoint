@@ -101,6 +101,10 @@ func (h *AdminIdentityHandler) ReviewPayoutAccount(w http.ResponseWriter, r *htt
 		return
 	}
 	method, err := h.payments.ReviewPayoutAccount(r.Context(), adminID, methodID, req.Approve, req.Reason)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrPayoutAccountNotFound) {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
@@ -145,6 +149,10 @@ func (h *AdminIdentityHandler) ReviewBusiness(w http.ResponseWriter, r *http.Req
 		return
 	}
 	business, err := h.payments.ReviewBusiness(r.Context(), adminID, businessID, req.Approve, req.BusinessName, req.Reason)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrBusinessReviewMissed) {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
@@ -188,6 +196,10 @@ func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *h
 		return
 	}
 	decision, err := h.auth.ReviewAccountRecovery(adminID, requestID, req.Approve, req.Note)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrRecoveryNotReviewing) {
 		JSONError(w, http.StatusConflict, err.Error())
 		return

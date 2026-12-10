@@ -336,9 +336,13 @@ type UserVerification struct {
 	Status          KYCStatus  `json:"status" db:"status"`
 	RejectionReason string     `json:"rejectionReason,omitempty" db:"rejection_reason"`
 	Metadata        []byte     `json:"metadata,omitempty" db:"metadata"`
-	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	// ReviewedBy and ReviewedAt say which staff member made the manual
+	// decision on this check, and when. Empty for checks the provider decided.
+	ReviewedBy *uuid.UUID `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	ReviewedAt *time.Time `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	CreatedAt  time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt  time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type SavedPaymentMethod struct {

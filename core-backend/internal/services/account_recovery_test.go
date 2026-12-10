@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -71,6 +72,9 @@ func TestAccountRecoveryApproval(t *testing.T) {
 	queue := auth.ListAccountRecoveries()
 	if len(queue) != 1 || queue[0].Request.ID != view.ID || queue[0].User.Email != "lost@example.com" || queue[0].Request.RequestIP != "1.2.3.4" {
 		t.Fatalf("queue = %+v", queue)
+	}
+	if _, err := auth.ReviewAccountRecovery(seller.ID, view.ID, true, "Confirmed by phone call and ID on file"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("reviewing your own recovery = %v, want the self-review refusal", err)
 	}
 	admin := uuid.New()
 	if _, err := auth.ReviewAccountRecovery(admin, view.ID, true, "ok"); err != ErrRecoveryReviewNote {

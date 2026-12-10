@@ -44,6 +44,8 @@ export interface PendingKYCRecord {
   selfieUrl?: string;
   previousAttempts?: number;
   previousRejections?: number;
+  /** The check belongs to the staff member looking at it: another admin must decide. */
+  isOwn?: boolean;
 }
 
 export interface KYCDecision {
@@ -317,6 +319,12 @@ function ReviewRow({
             </label>
           </div>
 
+          {item.isOwn && (
+            <p className="lg:col-span-2 text-sm text-ink/70">
+              This is your own identity check. Another admin has to review it.
+            </p>
+          )}
+
           {error && (
             <p role="alert" className="lg:col-span-2 text-sm text-state-error-strong">
               {error}
@@ -328,7 +336,7 @@ function ReviewRow({
               type="button"
               variant="outline"
               size="sm"
-              disabled={saving !== null}
+              disabled={saving !== null || item.isOwn}
               onClick={() => void submit(false)}
               className="h-9 px-3.5 rounded-full text-xs font-mono border-state-error/40 text-state-error-strong hover:bg-state-error/10 gap-1"
             >
@@ -339,7 +347,7 @@ function ReviewRow({
               type="button"
               variant="default"
               size="sm"
-              disabled={saving !== null}
+              disabled={saving !== null || item.isOwn}
               onClick={() => void submit(true)}
               className="h-9 px-3.5 rounded-full text-xs font-mono font-bold bg-trust-strong hover:bg-state-success-strong text-white gap-1"
             >

@@ -321,6 +321,9 @@ func (s *ModerationService) ResolveReport(ctx context.Context, adminID, reportID
 	if !ok {
 		return nil, ErrReportNotFound
 	}
+	if report.ReportedBy == adminID || report.TargetUserID == adminID {
+		return nil, ErrOwnReport
+	}
 	if report.Status != db.ReportStatusOpen {
 		return nil, ErrReportClosed
 	}

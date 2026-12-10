@@ -364,6 +364,9 @@ func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodI
 			if m.ID != methodID {
 				continue
 			}
+			if m.UserID == adminID {
+				return nil, ErrOwnPayoutAccount
+			}
 			if m.NameMatchStatus != PayoutNameReview {
 				return nil, errors.New("this account isn't waiting for review")
 			}
