@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Notifications and saved redesigned (R13).**
+  - Notifications are headed "Notifications" and grouped by order: each order shows its gadget, what happens next and a status chip, then its updates (three, with "Show earlier updates"). Orders waiting on you come first under "Needs your action"; payouts and account updates sit last. All/Unread filter and "Mark all read" are 44px. A failed load shows an error with "Try again" instead of an empty inbox.
+  - Saved uses the marketplace grid and loading cards. A gadget that sold or is in someone's escrow is greyed with "Sold" or "In escrow" across its photo. A failed load shows an error with "Try again".
+  - The orders list and notifications share one module for an order's next step, name, photo and chip.
+- **Unfinished listings.** The sell form saves what the seller types a moment after they stop, and at once when they leave the page, so nothing is lost and Your listings reminds them to finish it (only once the draft has something in it). Cancel asks "Discard this listing?" with "Save for later" or "Discard listing", and the reminder on Your listings has a Discard button too. New `DELETE /api/listings/draft` throws the draft away; before, a draft couldn't be deleted at all.
+- **Listing page fixes.** Share now opens a dialog with the link, a Copy button and "Share on WhatsApp" where the browser has no share sheet; before, it did nothing when the browser blocked the clipboard. The note under the gadget's details now says the buyer checks the gadget themselves, instead of "Scrowpoint hasn't inspected this gadget", which suggested Scrowpoint inspects some.
 - **Sell form fixes (E3).** A failed publish now shows its message next to the Publish button, scrolls to it, moves focus to it and links to the first thing to fix; with no delivery method chosen it says "Choose how you'll deliver the gadget." Each photo that fails to upload is listed with its own reason and a Try again button (the others are unaffected). A passing IMEI or serial check says "Looks valid and isn't on another live listing." instead of repeating the help text.
 - **Listing page redesigned (R10).**
   - The buy button says "Buy with escrow", with "You pay at the next step; nothing is charged yet." "Lock funds", "Agreed Marketplace Price" and "Price in Escrow" are gone. Signed-in buyers see the price, escrow fee, processing and their total; sellers see "Edit listing" on their own listing.

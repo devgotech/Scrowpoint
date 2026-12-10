@@ -663,10 +663,15 @@ export const listingsApi = {
   /** The seller's draft, created on first use; it keeps its photos between visits. */
   getDraft: () => apiFetch<BackendListingDTO>("/api/listings/draft"),
 
-  updateDraft: (input: ListingDraftInput) =>
+  /** Throw away the seller's unfinished listing; the sell page then starts empty. */
+  discardDraft: () => apiFetch<{ message: string }>("/api/listings/draft", { method: "DELETE" }),
+
+  /** `keepalive` lets the save finish when the page is closing. */
+  updateDraft: (input: ListingDraftInput, options: { keepalive?: boolean } = {}) =>
     apiFetch<BackendListingDTO>("/api/listings/draft", {
       method: "POST",
       body: JSON.stringify(input),
+      keepalive: options.keepalive,
     }),
 
   /** Attach a photo uploaded with `uploadToPresignedUrl(..., { purpose: "listing_photo" })`. */

@@ -1052,6 +1052,25 @@ func (s *ListingService) DeleteListing(ctx context.Context, sellerID, listingID 
 	return nil
 }
 
+// DiscardDraft throws away the seller's unfinished listing: a seller who
+// started one and changed their mind. The next visit to the sell page starts
+// an empty draft. With no draft there is nothing to do.
+func (s *ListingService) DiscardDraft(ctx context.Context, sellerID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	draft, exists := s.DraftsBySeller[sellerID]
+	if !exists || draft.Status != db.ListingDraft {
+		return nil
+	}
+	now := time.Now()
+	draft.Status = db.ListingRemoved
+	draft.DeletedAt = &now
+	draft.UpdatedAt = now
+	delete(s.DraftsBySeller, sellerID)
+	return nil
+}
+
 func (s *ListingService) LockListing(ctx context.Context, listingID uuid.UUID) error {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
