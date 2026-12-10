@@ -51,6 +51,7 @@ export default function MyListingsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
   const [deleting, setDeleting] = useState<BackendListingDTO | null>(null);
+  const [discarding, setDiscarding] = useState(false);
 
   const load = useCallback(async () => {
     const res = await listingsApi.mine();
@@ -68,7 +69,11 @@ export default function MyListingsPage() {
     void load();
   }, [load]);
 
-  const draft = (listings ?? []).find((l) => l.status === "draft");
+  // Opening the sell page saves an empty draft, so only remind the seller
+  // once they've put something in it.
+  const draft = (listings ?? []).find(
+    (l) => l.status === "draft" && Boolean(l.brand || l.model || l.price > 0 || l.imei || l.description || l.locationCity || l.media?.length),
+  );
   const published = (listings ?? []).filter((l) => l.status !== "draft");
   const shown = filter === "all" ? published : published.filter((l) => l.status === filter);
   const countOf = (f: Filter) => (f === "all" ? published.length : published.filter((l) => l.status === f).length);
@@ -83,6 +88,14 @@ export default function MyListingsPage() {
       setRowError({ id, message: message.charAt(0).toUpperCase() + message.slice(1) });
       return;
     }
+    await load();
+  };
+
+  /** Throws so the confirm dialog shows what went wrong. */
+  const discardDraft = async () => {
+    if (!draft) return;
+    const res = await listingsApi.discardDraft();
+    if (!res.ok) throw new Error(res.error || "We couldn't discard it. Try again.");
     await load();
   };
 
@@ -116,9 +129,14 @@ export default function MyListingsPage() {
               <p className="text-base">
                 You have an unfinished listing{draft.brand || draft.model ? `: ${titleOf(draft)}` : ""}.
               </p>
-              <ButtonLink href="/seller/post-gadget" variant="secondary">
-                Finish it
-              </ButtonLink>
+              <div className="flex gap-2">
+                <Button variant="ghost" onClick={() => setDiscarding(true)}>
+                  Discard
+                </Button>
+                <ButtonLink href="/seller/post-gadget" variant="secondary">
+                  Finish it
+                </ButtonLink>
+              </div>
             </div>
           )}
 
@@ -274,6 +292,17 @@ export default function MyListingsPage() {
         cancelLabel="Keep it"
         tone="danger"
         onConfirm={remove}
+      />
+
+      <ConfirmDialog
+        open={discarding}
+        onOpenChange={setDiscarding}
+        title="Discard your unfinished listing?"
+        description="Its details and photos are deleted and it won't be published. You can start a new listing any time."
+        confirmLabel="Discard it"
+        cancelLabel="Keep it"
+        tone="danger"
+        onConfirm={discardDraft}
       />
 
       <DashboardUtilityBar />

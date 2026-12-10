@@ -9,11 +9,13 @@ import {
   type BackendListingDTO,
   type DeliveryFeeMode,
   type DeliveryMethod,
+  type ListingDraftInput,
   type ListingMediaDTO,
 } from "@/lib/api";
 import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
 import { uploadToPresignedUrl } from "@/lib/s3";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
@@ -111,6 +113,7 @@ const FIELD_IDS: Record<FieldKey, string> = {
 export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostGadgetPageProps) {
   const { user } = useAuth();
 
+  const router = useRouter();
   const [currentStep, setCurrentStep] = useState<number>(1);
   /** Steps whose errors are showing (after Continue was pressed on them). */
   const [checkedSteps, setCheckedSteps] = useState<number[]>([]);
@@ -241,6 +244,99 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       active = false;
     };
   }, []);
+
+  // Save the details a moment after the seller stops typing, and when they
+  // leave, so their progress is kept and Your listings reminds them to finish.
+  // The server rejects a bad IMEI or battery figure, so those wait until valid.
+  const cleanImei = cleanDeviceNumber(imei);
+  const autosaveKey = JSON.stringify({
+    category,
+    brand,
+    model: model.trim(),
+    storage,
+    color: color.trim(),
+    condition: condition || undefined,
+    price: askingPriceKobo / 100,
+    currency: "NGN",
+    description: description.trim(),
+    ...(batteryNumber !== null && batteryNumber >= 0 && batteryNumber <= 100 ? { batteryHealth: batteryNumber } : {}),
+    ...(cleanImei && !deviceNumberProblem(cat, imei) ? { imei: cleanImei } : {}),
+    locationCity: pickupCity.trim(),
+    locationState: stateRegion,
+    deliveryMethods,
+    ...(needsDeliveryPayment && deliveryFeeMode ? { deliveryFeeMode } : {}),
+    deliveryFeeSameState: feeSameStateNaira,
+    deliveryFeeOtherState: feeOtherStateNaira,
+  } satisfies ListingDraftInput);
+  const savedKey = useRef<string | null>(null);
+  const unsavedKey = useRef<string | null>(null);
+  const discardedRef = useRef(false);
+
+  useEffect(() => {
+    if (!draftLoaded || publishedListingId || discardedRef.current) return;
+    // The first run is the draft as loaded: nothing new to save.
+    if (savedKey.current === null) {
+      savedKey.current = autosaveKey;
+      return;
+    }
+    if (autosaveKey === savedKey.current) {
+      unsavedKey.current = null;
+      return;
+    }
+    unsavedKey.current = autosaveKey;
+    const timer = window.setTimeout(() => {
+      savedKey.current = autosaveKey;
+      unsavedKey.current = null;
+      void listingsApi.updateDraft(JSON.parse(autosaveKey) as ListingDraftInput);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [autosaveKey, draftLoaded, publishedListingId]);
+
+  // Leaving the page (a link, the back button, closing the tab) saves at once.
+  useEffect(() => {
+    const flush = () => {
+      const key = unsavedKey.current;
+      if (!key || discardedRef.current) return;
+      unsavedKey.current = null;
+      savedKey.current = key;
+      void listingsApi.updateDraft(JSON.parse(key) as ListingDraftInput, { keepalive: true });
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  // Cancel on the first step: with anything filled in, ask whether to keep the
+  // draft for later or throw it away; with nothing, just leave.
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const hasProgress = Boolean(
+    brand || model.trim() || askingPriceKobo > 0 || imei.trim() || description.trim() || pickupCity.trim() || photos.length || video,
+  );
+
+  const cancel = () => {
+    if (hasProgress) setCancelOpen(true);
+    else router.push("/seller/dashboard");
+  };
+
+  const discardListing = async () => {
+    setDiscarding(true);
+    setDiscardError(null);
+    // Stop autosave first, so leaving the page doesn't save the draft again.
+    discardedRef.current = true;
+    unsavedKey.current = null;
+    const res = await listingsApi.discardDraft();
+    if (!res.ok) {
+      discardedRef.current = false;
+      setDiscarding(false);
+      setDiscardError(res.error || "We couldn't discard it. Try again.");
+      return;
+    }
+    router.push("/seller/listings");
+  };
 
   const changeCategory = (next: ListingCategory) => {
     if (next === category) return;
@@ -1050,9 +1146,9 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                     Back
                   </Button>
                 ) : (
-                  <ButtonLink href="/seller/dashboard" variant="ghost">
+                  <Button variant="ghost" onClick={cancel}>
                     Cancel
-                  </ButtonLink>
+                  </Button>
                 )}
 
                 {currentStep < 4 ? (
@@ -1137,6 +1233,28 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       </main>
 
       {/* Published */}
+      <Dialog open={cancelOpen} onOpenChange={(open) => !discarding && setCancelOpen(open)}>
+        <DialogContent>
+          <DialogTitle>Discard this listing?</DialogTitle>
+          <DialogDescription>
+            Its details and photos will be deleted. Or save it for later: Your listings will remind you to finish it.
+          </DialogDescription>
+          {discardError && (
+            <p role="alert" className="mt-4 rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+              {discardError}
+            </p>
+          )}
+          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <ButtonLink href="/seller/listings" variant="secondary">
+              Save for later
+            </ButtonLink>
+            <Button variant="danger" onClick={() => void discardListing()} loading={discarding}>
+              Discard listing
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={Boolean(publishedListingId)} onOpenChange={() => {}}>
         <DialogContent showCloseButton={false} className="text-center">
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-trust-strong/10" aria-hidden="true">

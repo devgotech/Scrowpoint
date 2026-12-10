@@ -3,13 +3,14 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, Check, Flag, Heart, MapPin, Share2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Flag, Heart, MapPin, Share2, ShieldCheck } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { type GadgetListingData } from "@/components/GadgetListingCard";
 import { ListingGallery } from "@/components/listing/ListingGallery";
 import { ListingFacts } from "@/components/listing/ListingFacts";
 import { BuyBox, nairaFromKobo } from "@/components/listing/BuyBox";
+import { ShareDialog } from "@/components/listing/ShareDialog";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listingsApi, ordersApi, type EscrowQuoteDTO } from "@/lib/api";
@@ -77,7 +78,8 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
 
   const saved = useSavedListings();
   const { user } = useAuth();
-  const [copied, setCopied] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareUrl, setShareUrl] = useState("");
   const [reporting, setReporting] = useState<"listing" | "user" | null>(null);
 
   if (!gadget) {
@@ -113,19 +115,20 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
   const isSaved = saved.isSaved(gadgetId);
   const condition = LISTING_CONDITIONS.find((c) => c.id === gadget.condition);
 
+  // Phones open their share sheet; elsewhere (or if it fails) a dialog
+  // with the link, a Copy button and WhatsApp.
   const share = async () => {
     const url = window.location.href;
-    if (navigator.share) {
+    setShareUrl(url);
+    if (typeof navigator.share === "function") {
       try {
         await navigator.share({ title: gadget.title, url });
         return;
-      } catch {
-        // Cancelled: fall through to copying the link.
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
       }
     }
-    await navigator.clipboard?.writeText(url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setShareOpen(true);
   };
 
   const openReport = (kind: "listing" | "user") => {
@@ -158,9 +161,10 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
             Marketplace
           </Link>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={share} leadingIcon={copied ? <Check aria-hidden="true" /> : <Share2 aria-hidden="true" />}>
-              <span aria-live="polite">{copied ? "Link copied" : "Share"}</span>
+            <Button variant="ghost" onClick={() => void share()} leadingIcon={<Share2 aria-hidden="true" />}>
+              Share
             </Button>
+            <ShareDialog open={shareOpen} onOpenChange={setShareOpen} title={gadget.title} url={shareUrl} />
             {!ownListing && (
               <Button
                 variant="ghost"

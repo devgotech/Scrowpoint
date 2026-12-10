@@ -84,6 +84,11 @@ export interface GadgetListingCardProps {
   showSaveButton?: boolean;
   onSelect?: (id: string) => void;
   href?: string;
+  /**
+   * A mark across the photo when the gadget can't be bought any more, like
+   * "Sold" on the saved page. The photo greys out behind it.
+   */
+  unavailable?: string;
 }
 
 /** Real listings have UUID ids; sample cards (sandbox, empty states) don't. */
@@ -98,6 +103,7 @@ export function GadgetListingCard({
   showSaveButton = true,
   onSelect,
   href,
+  unavailable,
 }: GadgetListingCardProps) {
   const [imageError, setImageError] = useState(false);
   const { user } = useAuth();
@@ -143,7 +149,10 @@ export function GadgetListingCard({
               alt=""
               loading="lazy"
               onError={() => setImageError(true)}
-              className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+              className={cn(
+                "size-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100",
+                unavailable && "opacity-60 grayscale",
+              )}
             />
           ) : (
             <div className="flex size-full flex-col items-center justify-center gap-2 text-ink/45">
@@ -151,7 +160,12 @@ export function GadgetListingCard({
               <span className="text-sm">No photo yet</span>
             </div>
           )}
-          {listing.videoUrl && (
+          {unavailable && (
+            <span className="absolute inset-0 flex items-center justify-center bg-ink/25">
+              <span className="rounded-full bg-ink px-3.5 py-1.5 text-sm font-semibold text-surface shadow-soft-sm">{unavailable}</span>
+            </span>
+          )}
+          {listing.videoUrl && !unavailable && (
             <span className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full bg-ink/80 py-1 pl-2 pr-2.5 text-xs font-medium text-surface backdrop-blur-sm">
               <Play className="size-3 fill-current" aria-hidden="true" />
               Video

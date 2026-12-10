@@ -45,8 +45,8 @@ export function ListingFacts({ gadget }: { gadget: GadgetListingData }) {
           ))}
         </dl>
         <p className="mt-6 border-t border-ink/10 pt-4 text-sm text-ink-medium">
-          Scrowpoint hasn&apos;t inspected this gadget. Your payment stays in escrow until it reaches you, and you have 48 hours to
-          check it. If it isn&apos;t as described, report it before then and the seller isn&apos;t paid.
+          You check the gadget yourself: it goes straight from the seller to you. Your payment stays in escrow until it reaches you,
+          and you have 48 hours to check it. If it isn&apos;t as described, report it before then and the seller isn&apos;t paid.
         </p>
       </section>
 

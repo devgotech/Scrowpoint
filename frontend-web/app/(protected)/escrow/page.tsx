@@ -2,17 +2,18 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, ChevronRight, Clock, Hand } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
 import { PageHeading } from "@/components/ui/page-heading";
-import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
+import { StatusChip } from "@/components/ui/status-chip";
 import { ListSkeleton, LoadError } from "@/components/ui/states";
 import { useAccountActivity, type EscrowTrade } from "@/components/providers/useAccountActivity";
-import { nextAction, type NextAction } from "@/components/escrow/nextAction";
+import type { NextAction } from "@/components/escrow/nextAction";
+import { actionChip, needsYou, tradeAction, tradeName, tradePhoto } from "@/components/escrow/tradeAction";
 import { deadlineDate } from "@/components/escrow/NextStepCard";
-import { escrowStateOf, useNow } from "@/components/escrow/useEscrowOrder";
+import { useNow } from "@/components/escrow/useEscrowOrder";
 import { mediaImageUrl } from "@/lib/mediaUrl";
 import { cn } from "@/lib/utils";
 
@@ -32,42 +33,17 @@ const SIDES: { id: Side; label: string }[] = [
   { id: "selling", label: "Selling" },
 ];
 
-const CHIP: Record<NextAction["tone"], { tone: ChipTone; icon: React.ComponentType<{ className?: string }> }> = {
-  action: { tone: "amber", icon: Hand },
-  problem: { tone: "red", icon: AlertTriangle },
-  wait: { tone: "slate", icon: Clock },
-  done: { tone: "green", icon: CheckCircle2 },
-};
 
 const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG")}`;
-
-function actionOf(t: EscrowTrade): NextAction {
-  const buying = t.side === "buying";
-  const createdAt = t.createdAt;
-  return nextAction({
-    role: buying ? "buyer" : "seller",
-    state: escrowStateOf(t.escrowState),
-    method: t.fulfillmentMethod ?? "shipping",
-    sellerName: t.listing?.seller?.displayName || "the seller",
-    buyerName: t.buyerName || "the buyer",
-    itemPrice: t.itemPrice ?? 0,
-    total: t.totalAmount,
-    sellerAmount: (t.itemPrice ?? 0) + (t.deliveryFee ?? 0),
-    // An unpaid order is cancelled 24 hours after it was placed.
-    paymentDeadline: createdAt ? new Date(Date.parse(createdAt) + 24 * 3_600_000).toISOString() : null,
-    inspectionEnds: t.inspectionExpiresAt ?? null,
-    cancelledByBuyer: t.cancelReason === "buyer_cancelled",
-  });
-}
 
 export default function EscrowTradesPage() {
   const { loaded, tradesFailed, trades, refresh } = useAccountActivity();
   const [side, setSide] = useState<Side>("all");
   const now = useNow(60_000);
 
-  const rows: Row[] = trades.map((trade) => ({ trade, action: actionOf(trade), now }));
+  const rows: Row[] = trades.map((trade) => ({ trade, action: tradeAction(trade), now }));
   const shown = side === "all" ? rows : rows.filter((r) => r.trade.side === side);
-  const needsYou = shown.filter((r) => r.action.tone === "action" || r.action.tone === "problem");
+  const yourTurn = shown.filter((r) => needsYou(r.action));
   const waiting = shown.filter((r) => r.action.tone === "wait");
   const finished = shown.filter((r) => r.action.tone === "done");
   const sells = trades.some((t) => t.side === "selling");
@@ -122,7 +98,7 @@ export default function EscrowTradesPage() {
                 </div>
               )}
 
-              <Group id="needs-you" title="Needs you" rows={needsYou} empty="Nothing needs you right now." />
+              <Group id="needs-you" title="Needs you" rows={yourTurn} empty="Nothing needs you right now." />
               <Group id="waiting" title="In progress" rows={waiting} />
               <Group id="finished" title="Finished" rows={finished} />
             </>
@@ -158,13 +134,10 @@ function Group({ id, title, rows, empty }: { id: string; title: string; rows: Ro
 
 function TradeRow({ row: { trade, action, now } }: { row: Row }) {
   const buying = trade.side === "buying";
-  const name = [trade.listing?.brand, trade.listing?.model, trade.listing?.storage].filter(Boolean).join(" ") || "Your gadget";
-  const photo = [...(trade.listing?.media ?? [])]
-    .filter((m) => (m.mediaType ?? "photo") === "photo")
-    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))[0]?.mediaUrl;
+  const name = tradeName(trade);
+  const photo = tradePhoto(trade);
   const other = buying ? trade.listing?.seller?.displayName : trade.buyerName;
-  const chip = CHIP[action.tone];
-  const chipLabel = action.tone === "action" ? "Your turn" : action.tone === "problem" ? "Problem" : action.tone === "done" ? "Finished" : action.waitingOn ? `Waiting on ${action.waitingOn}` : "In progress";
+  const chip = actionChip(action);
   const deadlinePassed = action.deadline && Date.parse(action.deadline.at) < now;
 
   return (
@@ -191,7 +164,7 @@ function TradeRow({ row: { trade, action, now } }: { row: Row }) {
         <p className="text-sm font-medium">{action.title}</p>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <StatusChip tone={chip.tone} icon={chip.icon} size="sm">
-            {chipLabel}
+            {chip.label}
           </StatusChip>
           {action.deadline && !deadlinePassed && (
             <span className="text-sm text-ink-medium">

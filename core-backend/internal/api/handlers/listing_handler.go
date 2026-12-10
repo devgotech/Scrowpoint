@@ -131,6 +131,15 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 		return
 	}
 
+	if r.Method == http.MethodDelete {
+		if err := h.listingService.DiscardDraft(r.Context(), sellerID); err != nil {
+			JSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Draft discarded"})
+		return
+	}
+
 	JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 }
 
