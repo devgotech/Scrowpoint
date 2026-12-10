@@ -7,61 +7,67 @@ export interface SiteFooterProps {
   className?: string;
   /** Show a "Home" link (off on the page that is home). */
   showHome?: boolean;
+  /** A shorter footer for in-app pages: help and legal links, no social row. */
+  compact?: boolean;
 }
 
 /**
- * The one footer for public, sign-in and focused pages: copyright, social
- * accounts and a few plain links, laid out like the waitlist. Before launch it
- * leaves out pages that only lead back to the waitlist.
+ * The one footer (R2): public, sign-in and in-app pages all use it. Before
+ * launch it leaves out pages that only lead back to the waitlist. We only set
+ * the cookies the site needs to work, so there's no cookie banner; the
+ * privacy policy explains them.
  */
-export function SiteFooter({ className, showHome = true }: SiteFooterProps) {
+export function SiteFooter({ className, showHome = true, compact = false }: SiteFooterProps) {
   const prelaunch = isWaitlistMode();
   const links = [
-    ...(prelaunch
+    ...(prelaunch || compact
       ? []
       : [
-          { href: "/pricing", label: "Pricing" },
-          { href: "/trust-and-safety", label: "Trust & safety" },
+          { href: "/pricing", label: "Fees" },
+          { href: "/trust-and-safety", label: "Trust and safety" },
         ]),
-    { href: "/support", label: "Support" },
-    { href: "/legal/privacy", label: "Privacy" },
+    { href: "/support", label: "Help" },
     { href: "/legal/terms", label: "Terms" },
-    { href: "#cookie-settings", label: "Cookie settings" },
-    ...(showHome ? [{ href: homeHref(), label: "Home" }] : []),
+    { href: "/legal/privacy", label: "Privacy and cookies" },
+    ...(showHome && !compact ? [{ href: homeHref(), label: "Home" }] : []),
   ];
 
+  const linkClass =
+    "inline-flex min-h-11 items-center rounded-ui px-1 font-secondary text-sm text-ink-medium underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
+
   return (
-    <footer className={cn("border-t border-ink-faint bg-paper px-5 py-10 sm:px-8", className)}>
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-6 font-mono text-caption text-ink/50 sm:flex-row">
-        <span className="order-3 sm:order-1">© {new Date().getFullYear()} Scrowpoint</span>
-        <ul aria-label="Scrowpoint on social media" className="order-1 flex items-center gap-1 sm:order-2">
-          {SOCIAL_LINKS.map(({ label, url, icon: Icon }) => (
-            <li key={label}>
-              {url ? (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={label}
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-ink/55 transition-colors hover:bg-ink/5 hover:text-ink"
-                >
-                  <Icon className="h-[18px] w-[18px]" stroke={1.6} />
-                </a>
-              ) : (
-                <span title={`${label}: coming soon`} className="flex h-10 w-10 items-center justify-center text-ink/30">
-                  <Icon className="h-[18px] w-[18px]" stroke={1.6} />
-                  <span className="sr-only">{label} (coming soon)</span>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-        <nav aria-label="Footer" className="order-2 flex flex-wrap justify-center gap-x-6 gap-y-2 sm:order-3">
-          {links.map((link) => (
-            <Link key={link.label} href={link.href} className="hover:text-ink">
-              {link.label}
-            </Link>
-          ))}
+    <footer className={cn("border-t border-ink-faint bg-paper px-5 sm:px-8 sm:pr-24", compact ? "py-4" : "py-10", className)}>
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 sm:flex-row sm:gap-6">
+        <p className="order-3 font-secondary text-sm text-ink-medium sm:order-1">© {new Date().getFullYear()} Scrowpoint</p>
+        {!compact && SOCIAL_LINKS.some((link) => link.url) && (
+          <ul aria-label="Scrowpoint on social media" className="order-1 flex items-center gap-1 sm:order-2">
+            {SOCIAL_LINKS.map(({ label, url, icon: Icon }) => (
+              <li key={label}>
+                {url ? (
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`${label} (opens in a new tab)`}
+                    className="flex size-11 items-center justify-center rounded-full text-ink-medium transition-colors hover:bg-ink/5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  >
+                    <Icon className="size-[18px]" stroke={1.6} aria-hidden="true" />
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+        <nav aria-label="Footer" className="order-2 sm:order-3">
+          <ul className="flex flex-wrap justify-center gap-x-5">
+            {links.map((link) => (
+              <li key={link.label}>
+                <Link href={link.href} className={linkClass}>
+                  {link.label}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </nav>
       </div>
     </footer>

@@ -206,7 +206,7 @@ function ForgotPasswordForm({
       </div>
 
       {/* Main Recovery Card */}
-      <div className="my-auto py-8 px-4 sm:px-6">
+      <main className="my-auto py-8 px-4 sm:px-6">
         <div className="border border-ink-faint bg-surface p-6 sm:p-8 w-full max-w-md mx-auto rounded-card">
           {/* Step Progress Strip */}
           <div className="mb-6">
@@ -592,7 +592,7 @@ function ForgotPasswordForm({
           )}
 
         </div>
-      </div>
+      </main>
 
       <MinimalistAuthFooter />
     </div>

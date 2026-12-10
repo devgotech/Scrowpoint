@@ -27,10 +27,9 @@ export default function RegisterPage({
     <div className="min-h-screen bg-paper text-ink flex flex-col justify-between antialiased font-secondary selection:bg-accent-orange selection:text-white">
       <AuthHeader onNavigateHome={onNavigateHome} />
 
-      {/* Main Card */}
-      <div className="my-auto py-8 px-4 sm:px-6">
+      <main className="my-auto py-8 px-4 sm:px-6">
         <AuthForm mode="register" onSubmitSuccess={onSuccess} />
-      </div>
+      </main>
 
       <MinimalistAuthFooter />
     </div>

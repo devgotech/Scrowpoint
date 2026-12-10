@@ -1,32 +1,18 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { AlertTriangle, CheckCircle2, Clock, CreditCard, Lock, Search, ShieldAlert, ShieldCheck, Truck } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { AlertTriangle, Check, Clock, CreditCard, Lock, Search, ShieldCheck, Truck, Undo2 } from "lucide-react";
+import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 
 /**
- * EscrowTrackerStepper Component for Scrowpoint.
+ * EscrowTrackerStepper: where the order is, at a glance (R12).
  *
- * Requirements (4_ui_system.md & UI Context Spec 2 Tier 3):
- * - Macro-view timeline component located in the page body of `/escrow/[id]`.
- * - Corner Radius: --radius-card (8px -> rounded-ui). Controls / inner cards: rounded-ui.
- * - Distinct views:
- *   - Desktop (>=768px): Full horizontal stepper timeline with connecting status lines.
- *   - Mobile (<768px): Vertical stepper timeline with full detail descriptions and timestamps.
- * - Strict Color Enforcement:
- *   - `FUNDS_HELD` must use the `trust` color (#22c55e) and MUST pulse when currently active.
- *   - Completed steps use solid trust checkmarks (#22c55e).
- *   - Warning / Disputed / Escalated branches use `warning` (#ecc94b) or `destructive` (#f56565).
- *   - Text on white uses --color-trust-strong (#15803d) for high-contrast accessibility.
- * - State Mapping (Go Backend models & Spec 2 enums):
- *   1. PENDING_PAYMENT / CREATED -> Buyer deposits funds into vault
- *   2. FUNDS_HELD -> Funds held securely in escrow (PULSES in green trust state)
- *   3. IN_TRANSIT -> Seller ships via verified courier with tracking
- *   4. INSPECTION_PERIOD -> Buyer gets 48 hours to inspect gadget hardware
- *   5. COMPLETED / RELEASED -> Funds released to seller wallet
- * - Typography: font-primary for headings, font-secondary for body, font-mono for tracking numbers & timestamps.
- * - Transitions: strict duration-200 ease-out transitions (NEVER bouncy).
+ * A headline that says what's happening now and who it's waiting on, then
+ * five steps on a line that grows in once and carries a soft light towards
+ * the current step. Each step takes the colour of its state (the same
+ * colours as the status island and the dashboard chips). Across on a
+ * laptop, down the page on a phone. Motion stops under reduced motion.
  */
 
 export type EscrowState =
@@ -58,18 +44,40 @@ export interface EscrowTrackerStepperProps {
   trackingNumber?: string;
   courierName?: string;
   className?: string;
-  /**
-   * When each step happened (ISO times), for a real order. Without it the
-   * stepper shows sample dates, for the /sandbox design gallery.
-   */
+  /** When each step happened (ISO times), for a real order. Without it the sandbox shows sample times. */
   times?: { shipped?: string; delivered?: string; completed?: string };
-  /**
-   * What happened to the money once the order settled, from the payout or
-   * refund itself (a payout can still be waiting for a bank account). Without
-   * it the last step says only that the order settled.
-   */
+  /** What happened to the money once the order settled, from the payout or refund itself. */
   settledNote?: string;
 }
+
+type Icon = React.ComponentType<{ className?: string }>;
+
+/** Colours per tone: the node when current, its soft halo and the chip. */
+const TONE: Record<ChipTone, { node: string; halo: string; text: string }> = {
+  amber: { node: "bg-amber-500 text-white", halo: "bg-amber-400/30", text: "text-amber-800" },
+  blue: { node: "bg-blue-600 text-white", halo: "bg-blue-500/25", text: "text-blue-800" },
+  violet: { node: "bg-violet-600 text-white", halo: "bg-violet-500/25", text: "text-violet-800" },
+  cyan: { node: "bg-cyan-700 text-white", halo: "bg-cyan-600/25", text: "text-cyan-800" },
+  green: { node: "bg-emerald-600 text-white", halo: "bg-emerald-500/25", text: "text-emerald-800" },
+  red: { node: "bg-red-600 text-white", halo: "bg-red-500/25", text: "text-red-800" },
+  slate: { node: "bg-slate-600 text-white", halo: "bg-slate-500/20", text: "text-slate-700" },
+};
+
+/** The headline for each state: what's happening and who it's waiting on. */
+const NOW: Record<EscrowState, { headline: string; waiting: string; tone: ChipTone; icon: Icon }> = {
+  created: { headline: "Waiting for payment", waiting: "Waiting on the buyer", tone: "amber", icon: Clock },
+  pending_payment: { headline: "Waiting for payment", waiting: "Waiting on the buyer", tone: "amber", icon: Clock },
+  funds_held: { headline: "Paid. The seller ships it next", waiting: "Waiting on the seller", tone: "blue", icon: Lock },
+  in_transit: { headline: "On its way to the buyer", waiting: "Waiting on delivery", tone: "violet", icon: Truck },
+  inspection_period: { headline: "The buyer is checking it", waiting: "48-hour check running", tone: "cyan", icon: Search },
+  disputed: { headline: "A problem was reported", waiting: "With a mediator", tone: "red", icon: AlertTriangle },
+  completed: { headline: "Done. The seller has been paid", waiting: "Order closed", tone: "green", icon: ShieldCheck },
+  released_manual: { headline: "Done. The seller has been paid", waiting: "Order closed", tone: "green", icon: ShieldCheck },
+  refunded: { headline: "The buyer was refunded", waiting: "Order closed", tone: "slate", icon: Undo2 },
+  cancelled: { headline: "Cancelled before payment", waiting: "Order closed", tone: "slate", icon: Clock },
+};
+
+type Step = EscrowStepDetail & { icon: Icon; tone: ChipTone };
 
 export function EscrowTrackerStepper({
   currentState = "funds_held",
@@ -80,326 +88,241 @@ export function EscrowTrackerStepper({
   settledNote,
   className,
 }: EscrowTrackerStepperProps) {
-  // Ordered linear path for standard escrow lifecycle
-  const steps = useMemo<EscrowStepDetail[]>(() => {
-    const isDisputed = currentState === "disputed";
-    const isRefunded = currentState === "refunded";
-
-    // Determine numerical progression rank
-    const rankMap: Record<EscrowState, number> = {
+  const steps = useMemo<Step[]>(() => {
+    const disputed = currentState === "disputed";
+    const refunded = currentState === "refunded";
+    const finished = currentState === "completed" || currentState === "released_manual" || refunded;
+    const rank: Record<EscrowState, number> = {
       created: 0,
       pending_payment: 0,
       funds_held: 1,
       in_transit: 2,
       inspection_period: 3,
+      disputed: 3,
       completed: 4,
       released_manual: 4,
-      disputed: 3,
       refunded: 4,
       cancelled: 0,
     };
-
-    const currentRank = rankMap[currentState] ?? 1;
+    const r = rank[currentState] ?? 1;
     // A real order shows only the times it has; the sandbox shows samples.
     const at = (sample: string, iso?: string) => {
       if (!times) return sample;
       if (!iso) return undefined;
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return undefined;
-      return `${d.toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" })} • ${d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true })}`;
+      return `${d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })} · ${d.toLocaleDateString("en-NG", { day: "numeric", month: "short" })}`;
     };
+    const done = (i: number) => r > i || (finished && i === 4);
+    const now = (i: number) => !finished && r === i && currentState !== "cancelled";
 
     return [
       {
         id: "step_payment",
-        title: "Escrow Deposit",
-        shortLabel: "Funded",
-        description: "The buyer paid through Paystack.",
-        timestamp: currentRank > 0 ? at("Oct 15, 2026 • 10:14 AM") : undefined,
-        isCompleted: currentRank > 0,
-        isCurrent: currentState === "created" || currentState === "pending_payment",
+        title: "Paid",
+        shortLabel: "Paid",
+        description: r > 0 ? "The buyer paid through Paystack." : "The buyer pays through Paystack.",
+        timestamp: r > 0 ? at("10:14 am · 15 Oct") : undefined,
+        isCompleted: done(0),
+        isCurrent: now(0),
+        icon: CreditCard,
+        tone: "amber",
       },
       {
         id: "step_funds_held",
-        title: "Funds Held Securely",
+        title: "Money held",
         shortLabel: "Held",
-        description:
-          "Scrowpoint holds the payment for this order. The seller has been told to send the gadget.",
-        timestamp: currentRank >= 1 ? at("Oct 15, 2026 • 10:15 AM") : undefined,
-        isCompleted: currentRank > 1,
-        isCurrent: currentState === "funds_held",
+        description: done(1)
+          ? "Scrowpoint held the payment until the trade ended."
+          : "Scrowpoint holds the payment. The seller has been told to send the gadget.",
+        timestamp: r >= 1 ? at("10:15 am · 15 Oct") : undefined,
+        isCompleted: done(1),
+        isCurrent: now(1),
+        icon: Lock,
+        tone: "blue",
       },
       {
         id: "step_in_transit",
         title: "Sent",
-        shortLabel: "In Transit",
+        shortLabel: "Sent",
         description:
-          currentRank >= 2
+          r >= 2
             ? trackingNumber
               ? `${courierName || "Courier"} tracking: ${trackingNumber}`
-              : "Shipped by the seller."
-            : "The seller sends it and records the delivery details.",
-        timestamp: currentRank >= 2 ? at("Oct 15, 2026 • 02:30 PM", times?.shipped) : undefined,
-        isCompleted: currentRank > 2,
-        isCurrent: currentState === "in_transit",
+              : "The seller has sent it."
+            : "The seller sends it and adds the delivery details.",
+        timestamp: r >= 2 ? at("2:30 pm · 15 Oct", times?.shipped) : undefined,
+        isCompleted: done(2),
+        isCurrent: now(2),
+        icon: Truck,
+        tone: "violet",
       },
       {
         id: "step_inspection",
-        title: isDisputed ? "Dispute Raised" : "48-Hour Inspection",
-        shortLabel: isDisputed ? "Disputed" : "Inspection",
-        description: isDisputed
-          ? "The payment stays held while a mediator looks at the evidence."
-          : "The buyer checks the battery, cameras, screen and network before the payment is released.",
-        timestamp: currentRank >= 3 ? at("Oct 16, 2026 • 09:00 AM", times?.delivered) : undefined,
-        isCompleted: currentRank > 3,
-        isCurrent: currentState === "inspection_period" || isDisputed,
-        isWarning: isDisputed,
+        title: disputed ? "Problem reported" : "48-hour check",
+        shortLabel: disputed ? "Disputed" : "Check",
+        description: disputed
+          ? "The payment stays held while a mediator looks at what both sides send."
+          : done(3)
+            ? "The buyer's check ended with no problem reported."
+            : "The buyer checks the battery, cameras, screen and network before the seller is paid.",
+        timestamp: r >= 3 ? at("9:00 am · 16 Oct", times?.delivered) : undefined,
+        isCompleted: done(3),
+        isCurrent: now(3),
+        isWarning: disputed,
+        icon: disputed ? AlertTriangle : Search,
+        tone: disputed ? "red" : "cyan",
       },
       {
         id: "step_payout",
-        title: isRefunded ? "Buyer Refunded" : "Funds Released",
-        shortLabel: isRefunded ? "Refunded" : "Settled",
+        title: refunded ? "Refunded" : "Seller paid",
+        shortLabel: refunded ? "Refunded" : "Paid out",
         description:
           settledNote ??
-          (isRefunded
-            ? "The buyer's payment is being returned to them."
-            : "The order is complete. The seller's payout is sent to their bank account."),
-        timestamp: currentRank >= 4 ? at("Oct 16, 2026 • 01:22 PM", times?.completed) : undefined,
-        isCompleted: currentRank > 4,
-        isCurrent: currentState === "completed" || isRefunded,
+          (refunded
+            ? "The buyer's payment is returned to them."
+            : finished
+              ? "The order is complete. The seller's payout goes to their bank account."
+              : "The seller is paid once the buyer accepts it or the 48 hours end."),
+        timestamp: finished ? at("1:22 pm · 16 Oct", times?.completed) : undefined,
+        isCompleted: done(4),
+        isCurrent: false,
+        icon: refunded ? Undo2 : ShieldCheck,
+        tone: refunded ? "slate" : "green",
       },
     ];
   }, [currentState, courierName, trackingNumber, times, settledNote]);
 
+  const now = NOW[currentState] ?? NOW.funds_held;
+  const currentIndex = steps.findIndex((s) => s.isCurrent);
+  const reached = currentIndex >= 0 ? currentIndex : steps.filter((s) => s.isCompleted).length - 1;
+  const progress = Math.max(0, reached) / (steps.length - 1);
+  const current = currentIndex >= 0 ? steps[currentIndex] : undefined;
+  const next = currentIndex >= 0 ? steps[currentIndex + 1] : undefined;
+  const fill = TONE[now.tone];
+
   return (
-    <div
-      role="region"
-      aria-label="Escrow Transaction Stepper"
-      className={cn(
-        "w-full border border-ink-faint bg-surface p-6 transition-all duration-200 ease-out rounded-card",
-        className
-      )}
+    <section
+      aria-label="Order progress"
+      className={cn("relative w-full overflow-hidden rounded-card border border-ink-faint bg-surface", className)}
     >
-      {/* Header Metadata */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-6 border-b border-ink-faint">
-        <div>
-          <span className="label">
-            Escrow Timeline Tracker
-          </span>
-          <h2 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink mt-0.5">
-            Order Reference: <span className="font-mono font-semibold text-ink">{orderNumber}</span>
-          </h2>
-        </div>
+      {/* A faint wash of the state's colour behind the headline. */}
+      <div aria-hidden="true" className={cn("pointer-events-none absolute -top-24 left-1/2 h-48 w-[70%] -translate-x-1/2 rounded-full blur-3xl", fill.halo)} />
 
-        {/* Current State Highlight Pill */}
-        <div className="flex items-center gap-2">
-          {currentState === "funds_held" ? (
-            <Badge
-              variant="trust"
-              className="gap-1.5 px-3 py-1 text-xs font-semibold animate-pulse"
-            >
-              <Lock className="h-3.5 w-3.5 text-trust" />
-              <span>PAYMENT HELD</span>
-            </Badge>
-          ) : currentState === "disputed" ? (
-            <Badge
-              variant="warning"
-              className="gap-1.5 px-3 py-1 text-xs font-semibold"
-            >
-              <ShieldAlert className="h-3.5 w-3.5 text-state-warning" />
-              <span>DISPUTE ARBITRATION</span>
-            </Badge>
-          ) : currentState === "completed" ? (
-            <Badge
-              variant="trust"
-              className="gap-1.5 px-3 py-1 text-xs font-semibold"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5 text-trust" />
-              <span>ESCROW SETTLED</span>
-            </Badge>
-          ) : (
-            <Badge variant="secondary" className="gap-1.5 px-3 py-1 text-xs font-semibold">
-              <Clock className="h-3.5 w-3.5" />
-              <span className="uppercase">{currentState.replace("_", " ")}</span>
-            </Badge>
-          )}
+      <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-7">
+        <div className="min-w-0">
+          <p className="text-sm text-ink-medium tabular-nums">Order {orderNumber}</p>
+          <h2 className="mt-1 font-primary text-2xl font-semibold leading-tight tracking-[-0.03em] sm:text-[28px]">{now.headline}</h2>
+          {current && <p className="mt-2 max-w-xl text-base leading-relaxed text-ink-medium">{current.description}</p>}
         </div>
+        <StatusChip tone={now.tone} icon={now.icon} className="self-start">
+          {now.waiting}
+        </StatusChip>
       </div>
 
-      {/* ====================================================================
-          1. DESKTOP VIEW: HORIZONTAL STEPPER TIMELINE (md:flex)
-          ==================================================================== */}
-      <div className="hidden md:block pt-8 pb-4">
-        <div className="relative flex items-center justify-between">
-          {/* Background Connecting Bar */}
-          <div className="absolute top-5 left-6 right-6 h-0.5 bg-ink-faint -z-0" />
-
-          {/* Stepper Node Items */}
-          {steps.map((step) => {
-            const isFundsHeld = step.id === "step_funds_held" && step.isCurrent;
-
-            return (
-              <div
-                key={step.id}
-                className="relative z-10 flex flex-1 flex-col items-center text-center px-2 group"
-              >
-                {/* Node Circle */}
-                <div
-                  className={cn(
-                    "flex h-11 w-11 items-center justify-center rounded-full border-2 transition-all duration-200 ease-out",
-                    step.isCompleted
-                      ? "border-trust bg-trust text-white"
-                      : isFundsHeld
-                      ? "border-trust bg-trust/15 text-trust-strong ring-4 ring-trust/20 animate-pulse"
-                      : step.isCurrent && step.isWarning
-                      ? "border-state-warning bg-state-warning/20 text-state-warning-strong ring-4 ring-state-warning/20"
-                      : step.isCurrent
-                      ? "border-ink bg-ink text-white ring-4 ring-ink/10"
-                      : "border-ink/15 bg-surface text-ink/50"
-                  )}
-                >
-                  {step.isCompleted ? (
-                    <CheckCircle2 className="h-6 w-6 stroke-[2.5]" />
-                  ) : isFundsHeld ? (
-                    <Lock className="h-5 w-5 fill-current" />
-                  ) : step.isCurrent && step.isWarning ? (
-                    <AlertTriangle className="h-5 w-5" />
-                  ) : step.id === "step_payment" ? (
-                    <CreditCard className="h-5 w-5" />
-                  ) : step.id === "step_in_transit" ? (
-                    <Truck className="h-5 w-5" />
-                  ) : step.id === "step_inspection" ? (
-                    <Search className="h-5 w-5" />
-                  ) : (
-                    <ShieldCheck className="h-5 w-5" />
-                  )}
-                </div>
-
-                {/* Title & Short Label */}
-                <span
-                  className={cn(
-                    "mt-3 font-primary text-xs font-medium tracking-[-0.02em] leading-tight",
-                    step.isCurrent
-                      ? isFundsHeld
-                        ? "text-trust-strong font-bold"
-                        : "text-ink font-bold"
-                      : step.isCompleted
-                      ? "text-ink"
-                      : "text-ink/55"
-                  )}
-                >
-                  {step.title}
-                </span>
-
-                {/* Subtitle / Timestamp */}
-                {step.timestamp ? (
-                  <span className="mt-1 font-mono text-caption text-ink/55">
-                    {step.timestamp.split("•")[1] || step.timestamp}
-                  </span>
-                ) : (
-                  <span className="mt-1 text-caption text-ink/45 font-secondary">
-                    {step.isCompleted ? "Done" : step.isCurrent ? "Now" : "Pending"}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Active Stage Callout Box */}
-        <div className="mt-8 bg-paper border border-ink-faint p-4 rounded-card">
-          <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center bg-trust/15 text-trust-strong">
-              <Lock className="h-4 w-4 text-trust" />
-            </div>
-            <div>
-              <h4 className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                Current Escrow Status:{" "}
-                <span className="text-trust-strong font-semibold">
-                  {currentState === "funds_held" ? "Payment held in escrow" : currentState.replace("_", " ").toUpperCase()}
-                </span>
-              </h4>
-              <p className="mt-1 font-secondary text-xs text-ink/70 leading-relaxed">
-                {steps.find((s) => s.isCurrent)?.description ||
-                  "Scrowpoint holds the payment until the trade ends."}
-              </p>
-            </div>
+      {/* Across, on a laptop */}
+      <div className="relative hidden px-7 pb-8 pt-4 md:block">
+        <div className="relative">
+          {/* The line runs between the first and last node centres (10% to 90%). */}
+          <div aria-hidden="true" className="absolute left-[10%] right-[10%] top-6 h-1 rounded-full bg-ink/10" />
+          <div
+            aria-hidden="true"
+            className="absolute left-[10%] top-6 h-1 overflow-hidden rounded-full"
+            style={{ width: `${progress * 80}%` }}
+          >
+            <div className="animate-track-grow h-full w-full origin-left rounded-full bg-ink" style={{ ["--grow-x" as string]: 0 }} />
+            {current && (
+              <div className="animate-track-travel absolute inset-0 rounded-full" />
+            )}
           </div>
+
+          <ol className="relative grid grid-cols-5">
+            {steps.map((step) => (
+              <li key={step.id} aria-current={step.isCurrent ? "step" : undefined} className="flex flex-col items-center px-2 text-center">
+                <Node step={step} />
+                <p className={cn("mt-3 font-primary text-base font-semibold leading-tight", !step.isCompleted && !step.isCurrent && "text-ink/55")}>
+                  {step.title}
+                </p>
+                <p className={cn("mt-1 text-sm tabular-nums", step.isCurrent ? cn("font-medium", TONE[step.tone].text) : "text-ink-medium")}>
+                  {step.isCurrent ? "Now" : step.timestamp ?? (step.isCompleted ? "Done" : "Next")}
+                </p>
+                <span className="sr-only">{step.isCompleted ? ", done" : step.isCurrent ? ", happening now" : ", not yet"}</span>
+              </li>
+            ))}
+          </ol>
         </div>
+
+        {next && (
+          <p className="mt-7 flex items-center justify-center gap-2 text-sm text-ink-medium">
+            <span className="rounded-full bg-paper px-2.5 py-0.5 font-semibold text-ink">Next</span>
+            {next.description}
+          </p>
+        )}
       </div>
 
-      {/* ====================================================================
-          2. MOBILE VIEW: VERTICAL STEPPER TIMELINE (md:hidden)
-          ==================================================================== */}
-      <div className="block md:hidden pt-6">
-        <div className="relative pl-6 space-y-6">
-          {/* Vertical Connecting Line */}
-          <div className="absolute top-2 bottom-4 left-[21px] w-0.5 bg-ink-faint" />
-
-          {steps.map((step) => {
-            const isFundsHeld = step.id === "step_funds_held" && step.isCurrent;
-
-            return (
-              <div key={step.id} className="relative flex items-start gap-4">
-                {/* Node Circle */}
-                <div
-                  className={cn(
-                    "absolute -left-6 flex h-8 w-8 items-center justify-center rounded-full border-2 transition-all duration-200 ease-out",
-                    step.isCompleted
-                      ? "border-trust bg-trust text-white"
-                      : isFundsHeld
-                      ? "border-trust bg-trust/15 text-trust-strong ring-4 ring-trust/20 animate-pulse"
-                      : step.isCurrent && step.isWarning
-                      ? "border-state-warning bg-state-warning/20 text-state-warning-strong ring-4 ring-state-warning/20"
-                      : step.isCurrent
-                      ? "border-ink bg-ink text-white ring-4 ring-ink/10"
-                      : "border-ink/15 bg-surface text-ink/50"
-                  )}
-                >
-                  {step.isCompleted ? (
-                    <CheckCircle2 className="h-4 w-4" />
-                  ) : isFundsHeld ? (
-                    <Lock className="h-3.5 w-3.5 fill-current" />
-                  ) : step.isCurrent && step.isWarning ? (
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                  ) : (
-                    <div className="h-2 w-2 rounded-full bg-current" />
-                  )}
-                </div>
-
-                {/* Content Box */}
-                <div className="flex-1 pl-4 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <h4
-                      className={cn(
-                        "font-primary text-sm font-medium tracking-[-0.02em]",
-                        isFundsHeld
-                          ? "text-trust-strong font-bold"
-                          : step.isCurrent
-                          ? "text-ink font-bold"
-                          : "text-ink"
-                      )}
-                    >
-                      {step.title}
-                    </h4>
-
-                    {step.timestamp && (
-                      <span className="font-mono text-caption text-ink/55">
-                        {step.timestamp.split("•")[1] || step.timestamp}
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="font-secondary text-xs text-ink/70 leading-relaxed">
-                    {step.description}
+      {/* Down the page, on a phone */}
+      <ol className="relative px-5 pb-6 pt-2 md:hidden">
+        {steps.map((step, i) => {
+          const last = i === steps.length - 1;
+          const lineDone = step.isCompleted && !last;
+          return (
+            <li key={step.id} aria-current={step.isCurrent ? "step" : undefined} className="relative flex gap-4 pb-6 last:pb-0">
+              {!last && (
+                <span aria-hidden="true" className="absolute bottom-0 left-[19px] top-11 w-1 overflow-hidden rounded-full bg-ink/10">
+                  {lineDone && <span className="animate-track-grow block h-full w-full origin-top rounded-full bg-ink" style={{ ["--grow-y" as string]: 0, ["--grow-x" as string]: 1 }} />}
+                </span>
+              )}
+              <Node step={step} small />
+              <div className={cn("min-w-0 flex-1 pt-1.5", step.isCurrent && "rounded-2xl")}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className={cn("font-primary text-base font-semibold", !step.isCompleted && !step.isCurrent && "text-ink/55")}>{step.title}</p>
+                  <p className={cn("shrink-0 text-sm tabular-nums", step.isCurrent ? cn("font-medium", TONE[step.tone].text) : "text-ink-medium")}>
+                    {step.isCurrent ? "Now" : step.timestamp ?? (step.isCompleted ? "Done" : "")}
                   </p>
                 </div>
+                {(step.isCurrent || step.isCompleted) && step !== current && (
+                  <p className="mt-0.5 text-sm leading-relaxed text-ink-medium">{step.description}</p>
+                )}
+                {!step.isCurrent && !step.isCompleted && <p className="mt-0.5 text-sm leading-relaxed text-ink/55">{step.description}</p>}
+                <span className="sr-only">{step.isCompleted ? ", done" : step.isCurrent ? ", happening now" : ", not yet"}</span>
               </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}
+
+/** One step's circle: ink with a tick when done, its colour with a halo when current, dashed when still to come. */
+function Node({ step, small }: { step: Step; small?: boolean }) {
+  const t = TONE[step.tone];
+  const Icon = step.icon;
+  return (
+    <span className={cn("relative z-10 flex shrink-0 items-center justify-center", small ? "size-10" : "size-12")}>
+      {step.isCurrent && (
+        <>
+          <span aria-hidden="true" className={cn("absolute inset-0 animate-ping rounded-full motion-reduce:animate-none", t.halo)} />
+          <span aria-hidden="true" className={cn("absolute -inset-1.5 rounded-full", t.halo)} />
+        </>
+      )}
+      <span
+        className={cn(
+          "relative flex size-full items-center justify-center rounded-full transition-colors duration-300",
+          step.isCompleted
+            ? "bg-ink text-surface"
+            : step.isCurrent
+              ? cn(t.node, "shadow-[0_6px_16px_-6px_rgba(17,17,19,0.45)]")
+              : "border-2 border-dashed border-ink/30 bg-surface text-ink/45",
+        )}
+      >
+        {step.isCompleted ? (
+          <Check className={small ? "size-4" : "size-5"} strokeWidth={3} aria-hidden="true" />
+        ) : (
+          <Icon className={small ? "size-4" : "size-5"} aria-hidden="true" />
+        )}
+      </span>
+    </span>
   );
 }
 

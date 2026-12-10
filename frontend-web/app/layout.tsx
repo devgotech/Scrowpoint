@@ -7,7 +7,6 @@ import { AuthProvider } from "@/components/providers/AuthContext";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import { LiveChatWidget } from "@/components/support/LiveChatWidget";
 import { ReferralCapture } from "@/components/referrals/ReferralCapture";
-import { CookieConsent } from "@/components/CookieConsent";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const spaceGrotesk = Space_Grotesk({
@@ -41,9 +40,8 @@ export default function RootLayout({
         {/* The AuthProvider wraps the entire app so all components know the user's login state */}
         <AuthProvider>
           <TooltipProvider delayDuration={300}>
-            <main>
-              {children}
-            </main>
+            {/* Each page renders its own <main>, header and footer. */}
+            <div className="flex flex-1 flex-col">{children}</div>
             <Suspense fallback={null}>
               <MobileBottomNav />
             </Suspense>
@@ -51,7 +49,6 @@ export default function RootLayout({
               <LiveChatWidget />
             </Suspense>
             <ReferralCapture />
-            <CookieConsent />
           </TooltipProvider>
         </AuthProvider>
       </body>

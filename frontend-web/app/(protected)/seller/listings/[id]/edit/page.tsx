@@ -113,7 +113,8 @@ export default function EditListingPage() {
       condition,
       storage: storage.trim() || undefined,
       color: color.trim() || undefined,
-      batteryHealth: batteryValue,
+      // 0 clears a saved figure; a console has no battery to report.
+      batteryHealth: listing.category === "gaming" ? 0 : batteryValue ?? 0,
       description: description.trim() || undefined,
       locationState: stateName,
       locationCity: city.trim(),
@@ -230,6 +231,7 @@ export default function EditListingPage() {
                     </label>
                     <input id="edit-color" value={color} onChange={(e) => setColor(e.target.value)} className={inputClass} />
                   </div>
+                  {listing.category !== "gaming" && (
                   <div className="space-y-2">
                     <label htmlFor="edit-battery" className="label block !opacity-100 text-ink font-bold">
                       Battery health (%)
@@ -243,7 +245,9 @@ export default function EditListingPage() {
                       onChange={(e) => setBattery(e.target.value)}
                       className={inputClass}
                     />
+                    <p className="text-xs text-ink/65">Leave it empty if the device doesn&apos;t show it.</p>
                   </div>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="edit-description" className="label block !opacity-100 text-ink font-bold">
