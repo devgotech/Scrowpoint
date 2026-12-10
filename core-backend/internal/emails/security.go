@@ -265,6 +265,31 @@ func (e GoogleLinked) Build(links Links) (string, Content) {
 	}
 }
 
+// GoogleUnlinked tells the user Google can no longer sign in to their account.
+type GoogleUnlinked struct {
+	security
+	GoogleEmail string
+	At          time.Time
+}
+
+func (GoogleUnlinked) Name() string { return "google_unlinked" }
+
+func (e GoogleUnlinked) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.GoogleEmail != "" {
+		rows = append(rows, Detail{Label: "Google account", Value: e.GoogleEmail})
+	}
+	return "Google sign-in was removed from your Scrowpoint account", Content{
+		Preheader:  "Was this you? Google can no longer sign in to your account.",
+		Heading:    "Google sign-in removed",
+		Paragraphs: []string{"Google can no longer be used to sign in to your Scrowpoint account. You can still sign in with your password."},
+		Details:    rows,
+		After:      []string{"If this was you, there's nothing to do."},
+		Action:     &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
+		Note:       notYou,
+	}
+}
+
 // TwoFactorChanged tells the user two-step sign-in was turned on or off. (Planned.)
 type TwoFactorChanged struct {
 	security

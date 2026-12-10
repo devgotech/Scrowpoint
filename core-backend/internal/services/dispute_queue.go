@@ -46,6 +46,7 @@ type DisputeQueueSummary struct {
 type orderDetails struct {
 	gadget, buyerName, sellerName, currency string
 	listingID                               uuid.UUID
+	snapshot                                *db.ListingSnapshot
 	escrowState                             db.EscrowState
 	itemPrice, deliveryFee, fees, total     float64
 }
@@ -63,6 +64,7 @@ func (s *DisputeService) orderDetails(ctx context.Context, orderID uuid.UUID) (*
 		total:       order.TotalAmount,
 		buyerName:   order.BuyerName,
 		listingID:   order.ListingID,
+		snapshot:    order.ListingSnapshot,
 		sellerName:  "Seller",
 	}
 	if d.currency == "" {

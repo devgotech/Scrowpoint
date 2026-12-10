@@ -455,6 +455,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		TotalAmount:       quote.TotalDue,
 		Currency:          quote.Currency,
 		Listing:           listing,
+		ListingSnapshot:   db.NewListingSnapshot(listing, now),
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}

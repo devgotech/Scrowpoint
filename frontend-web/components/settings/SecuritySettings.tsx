@@ -341,7 +341,7 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
         )}
       </div>
 
-      {loaded && <GoogleLink linked={googleLinked} hasPassword={!passwordUnset} onLinked={() => setGoogleLinked(true)} />}
+      {loaded && <GoogleLink />}
 
       <SignedInDevices />
 

@@ -4951,13 +4951,34 @@
       }
     },
     "/api/auth/link/google": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Whether Google is linked to the signed-in account",
+        "operationId": "googleLinkStatus",
+        "description": "The linked Google email is masked (`a...@gmail.com`), never returned in full. `needsPassword` and `needsTwoFactor` say which proofs linking or unlinking asks for; `canUnlink` is false when Google is the only way to sign in.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
       "post": {
         "tags": [
           "Auth"
         ],
         "summary": "Link a Google identity to the signed-in account",
         "operationId": "linkGoogle",
-        "description": "Replaces any Google account linked before. The account is emailed (`google_linked`) when the linked Google account changes. 400 if that Google account is linked to another Scrowpoint account.",
+        "description": "Needs the account password (if it has one) and the two-step code (if two-step sign-in is on); a live session alone is refused (400). Only a Google account with the same email as this account can be linked (400). 429 after 5 wrong passwords or codes in 15 minutes. Replaces any Google account linked before. The account is emailed (`google_linked`) and the change is audit-logged (`account.google_linked`). 400 if that Google account is linked to another Scrowpoint account.",
         "security": [
           {
             "BearerAuth": []
@@ -4976,11 +4997,58 @@
                   "credential": {
                     "type": "string",
                     "description": "Google ID token"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "twoFactorCode": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "credential"
                 ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/auth/unlink/google": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Unlink the Google account from the signed-in account",
+        "operationId": "unlinkGoogle",
+        "description": "Same confirmation as linking. 409 if nothing is linked, or if Google is the only way to sign in (set a password first). The account is emailed (`google_unlinked`) and the change is audit-logged (`account.google_unlinked`).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "twoFactorCode": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -30,6 +31,10 @@ type AuthHandler struct {
 	emailSender services.EmailSender
 	emailLog    *services.EmailLog
 	deletion    *services.AccountDeletion
+	// audit records account owners' sign-in method changes; nil records nothing.
+	audit services.AuditStore
+	// verifyGoogle checks a Google credential; nil uses Google's real keys.
+	verifyGoogle func(ctx context.Context, credential string) (*services.GoogleIdentity, error)
 	// background tracks security alerts still being sent after a response.
 	background sync.WaitGroup
 }
@@ -509,26 +514,51 @@ func (h *AuthHandler) IsKYCOnlySession(sessionID uuid.UUID) bool {
 	return h.authService.SessionScope(sessionID) == services.SessionScopeKYC
 }
 
+// GoogleLink handles GET /api/auth/link/google: whether Google is linked, as
+// a masked email, and which proofs linking or unlinking asks for.
+func (h *AuthHandler) GoogleLink(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	switch r.Method {
+	case http.MethodGet:
+		JSONSuccess(w, http.StatusOK, h.authService.GoogleLinkStatus(userID))
+	case http.MethodPost:
+		h.LinkGoogle(w, r, userID)
+	default:
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+// LinkGoogle handles POST /api/auth/link/google {credential, password,
+// twoFactorCode}. A live session isn't enough: the user must also confirm
+// with their password and, if two-step sign-in is on, a code. The Google
+// account must have the same email as this account.
 func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 	var req struct {
-		Credential string `json:"credential"`
+		Credential    string `json:"credential"`
+		Password      string `json:"password"`
+		TwoFactorCode string `json:"twoFactorCode"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Credential == "" {
 		JSONError(w, http.StatusBadRequest, "Google credential is required")
 		return
 	}
-	identity, err := services.VerifyGoogleIdentity(r.Context(), req.Credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+	verify := h.verifyGoogle
+	if verify == nil {
+		verify = func(ctx context.Context, credential string) (*services.GoogleIdentity, error) {
+			return services.VerifyGoogleIdentity(ctx, credential, os.Getenv("GOOGLE_OAUTH_CLIENT_ID"))
+		}
+	}
+	identity, err := verify(r.Context(), req.Credential)
 	if err != nil {
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	changed, replaced, err := h.authService.LinkGoogleAccountChanged(userID, identity)
+	changed, replaced, err := h.authService.LinkGoogleConfirmed(userID, identity, req.Password, req.TwoFactorCode)
 	if err != nil {
-		JSONError(w, http.StatusBadRequest, err.Error())
+		JSONError(w, reconfirmStatus(err), err.Error())
 		return
 	}
 	// A new way to sign in is worth telling the owner about: if someone else
@@ -536,7 +566,88 @@ func (h *AuthHandler) LinkGoogle(w http.ResponseWriter, r *http.Request, userID 
 	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil && changed {
 		h.sendLater(user.Email, emails.GoogleLinked{GoogleEmail: identity.Email, Replaced: replaced, At: time.Now()})
 	}
+	if changed {
+		h.recordAccountAudit(r, userID, "account.google_linked", map[string]interface{}{"googleEmail": services.MaskGoogleEmail(identity.Email), "replaced": replaced})
+	}
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Google account linked"})
+}
+
+// UnlinkGoogle handles POST /api/auth/unlink/google {password, twoFactorCode}.
+// It needs the same confirmation as linking, and is refused when Google is
+// the only way to sign in.
+func (h *AuthHandler) UnlinkGoogle(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var req struct {
+		Password      string `json:"password"`
+		TwoFactorCode string `json:"twoFactorCode"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	googleEmail, err := h.authService.UnlinkGoogle(userID, req.Password, req.TwoFactorCode)
+	if err != nil {
+		JSONError(w, reconfirmStatus(err), err.Error())
+		return
+	}
+	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil {
+		h.sendLater(user.Email, emails.GoogleUnlinked{GoogleEmail: googleEmail, At: time.Now()})
+	}
+	h.recordAccountAudit(r, userID, "account.google_unlinked", map[string]interface{}{"googleEmail": services.MaskGoogleEmail(googleEmail)})
+	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Google account unlinked"})
+}
+
+// reconfirmStatus picks the HTTP status for a link or unlink failure.
+func reconfirmStatus(err error) int {
+	switch {
+	case errors.Is(err, services.ErrReconfirmLocked):
+		return http.StatusTooManyRequests
+	case errors.Is(err, services.ErrReconfirmPassword), errors.Is(err, services.ErrTwoFactorRequired):
+		return http.StatusBadRequest
+	case errors.Is(err, services.ErrGoogleNeedsPassword), errors.Is(err, services.ErrGoogleNotLinked):
+		return http.StatusConflict
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+// WithAuditStore records sign-in method changes (Google linked or unlinked)
+// in the audit log.
+func (h *AuthHandler) WithAuditStore(store services.AuditStore) *AuthHandler {
+	h.audit = store
+	return h
+}
+
+// recordAccountAudit writes one audit entry for an account owner's own
+// security change. The change already happened; a failed write is logged.
+func (h *AuthHandler) recordAccountAudit(r *http.Request, userID uuid.UUID, action string, details map[string]interface{}) {
+	if h.audit == nil {
+		return
+	}
+	user, err := h.authService.GetUserByID(r.Context(), userID)
+	if err != nil {
+		return
+	}
+	entry := db.AuditEntry{
+		ID:         uuid.New(),
+		At:         time.Now().UTC(),
+		ActorID:    userID,
+		ActorName:  user.Name,
+		ActorRole:  string(user.Role),
+		Action:     action,
+		TargetType: "user",
+		TargetID:   userID.String(),
+		Details:    details,
+		IPAddress:  requestIP(r),
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	if err := h.audit.InsertAuditEntry(ctx, entry); err != nil {
+		log.Printf("[AUDIT] could not record %s for %s: %v", action, userID, err)
+	}
 }
 
 // PreviewOAuth is the unverified demo sign-in used by the preset accounts in

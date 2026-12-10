@@ -1,6 +1,5 @@
 "use client";
 
-import { InfoTip } from "@/components/ui/info-tip";
 import React, { useCallback, useEffect, useState } from "react";
 import { Loader2, LogOut, Monitor, Smartphone } from "lucide-react";
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -223,35 +222,122 @@ export function SignedInDevices() {
   );
 }
 
-export function GoogleLink({
-  linked,
-  hasPassword = true,
-  onLinked,
-}: {
-  linked: boolean;
-  /** False for Google and Facebook sign-ups that haven't set a password yet. */
-  hasPassword?: boolean;
-  onLinked: () => void;
-}) {
-  const [open, setOpen] = useState(false);
+type GoogleStatus = NonNullable<Awaited<ReturnType<typeof securityApi.googleLinkStatus>>["data"]>;
+
+const dialogInput =
+  "w-full h-11 px-3 border border-ink-faint bg-surface text-base text-ink focus:outline-none focus:border-ink rounded-ui";
+
+/**
+ * The Google row in Settings: "Not linked" with Link Google account, or
+ * "Linked as a...@gmail.com" with Unlink. Both open a confirm step that asks
+ * for the password (and the two-step code, if it's on). The server enforces
+ * all of it: only a Google account with the same email can be linked.
+ */
+export function GoogleLink() {
+  const [status, setStatus] = useState<GoogleStatus | null>(null);
+  const [mode, setMode] = useState<"link" | "unlink" | null>(null);
+  const [password, setPassword] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    let cancelled = false;
+    void securityApi.googleLinkStatus().then((res) => {
+      if (!cancelled && res.ok && res.data) setStatus(res.data);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!status) return null;
+  const linked = status.linked;
+
+  const close = () => {
+    setMode(null);
+    setPassword("");
+    setTwoFactorCode("");
+    setError(null);
+  };
+
+  const refresh = async () => {
+    const res = await securityApi.googleLinkStatus();
+    if (res.ok && res.data) setStatus(res.data);
+  };
+
+  const proof = () => ({
+    ...(status.needsPassword ? { password } : {}),
+    ...(status.needsTwoFactor ? { twoFactorCode: twoFactorCode.trim() } : {}),
+  });
+
+  const proofMissing =
+    (status.needsPassword && !password) || (status.needsTwoFactor && !twoFactorCode.trim());
+
   const link = async (credential: string) => {
     setBusy(true);
     setError(null);
-    setNotice(null);
-    const res = await securityApi.linkGoogle(credential);
+    const res = await securityApi.linkGoogle(credential, proof());
     setBusy(false);
     if (!res.ok) {
       setError(res.error || "Couldn't link that Google account.");
       return;
     }
-    setOpen(false);
+    close();
     setNotice("Google is linked. You can now sign in with it.");
-    onLinked();
+    await refresh();
   };
+
+  const unlink = async () => {
+    setBusy(true);
+    setError(null);
+    const res = await securityApi.unlinkGoogle(proof());
+    setBusy(false);
+    if (!res.ok) {
+      setError(res.error || "Couldn't unlink Google.");
+      return;
+    }
+    close();
+    setNotice("Google is unlinked. You can't sign in with it any more.");
+    await refresh();
+  };
+
+  const confirmFields = (
+    <>
+      {status.needsPassword && (
+        <div className="space-y-1">
+          <label htmlFor="google-confirm-password" className="text-sm font-medium text-ink">
+            Your password
+          </label>
+          <input
+            id="google-confirm-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={dialogInput}
+          />
+        </div>
+      )}
+      {status.needsTwoFactor && (
+        <div className="space-y-1">
+          <label htmlFor="google-confirm-code" className="text-sm font-medium text-ink">
+            Two-step code
+          </label>
+          <input
+            id="google-confirm-code"
+            inputMode="text"
+            autoComplete="one-time-code"
+            value={twoFactorCode}
+            onChange={(e) => setTwoFactorCode(e.target.value)}
+            className={`${dialogInput} w-44 font-mono tracking-[0.15em]`}
+          />
+          <p className="text-xs text-ink-medium">From your authenticator app, or a recovery code.</p>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-3 rounded-card border border-ink-faint bg-paper p-4">
@@ -271,10 +357,10 @@ export function GoogleLink({
             </p>
             <p className="mt-0.5 text-sm text-ink-medium">
               {linked
-                ? hasPassword
-                  ? "You can sign in with Google as well as your password."
-                  : "It's how you sign in until you set a password."
-                : "Link it to sign in with Google as well as your password."}
+                ? status.email
+                  ? `Linked as ${status.email}.${status.canUnlink ? "" : " Set a password to be able to unlink it."}`
+                  : `A Google account is linked.${status.canUnlink ? "" : " Set a password to be able to unlink it."}`
+                : "Not linked. Link the Google account that has the same email as this account."}
             </p>
           </div>
         </div>
@@ -282,11 +368,12 @@ export function GoogleLink({
           type="button"
           onClick={() => {
             setError(null);
-            setOpen(true);
+            setNotice(null);
+            setMode(linked ? "unlink" : "link");
           }}
           className={smallButton}
         >
-          {linked ? "Change" : "Link"}
+          {linked ? "Unlink" : "Link Google account"}
         </button>
       </div>
 
@@ -296,31 +383,51 @@ export function GoogleLink({
         </p>
       )}
 
-      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+      <Dialog open={mode !== null} onOpenChange={(next) => !busy && !next && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{linked ? "Link a different Google account" : "Link your Google account"}</DialogTitle>
+            <DialogTitle>{mode === "unlink" ? "Unlink Google?" : "Link your Google account"}</DialogTitle>
             <DialogDescription>
-              {linked
-                ? "Choose the Google account to use instead. The one linked now will stop working for sign-in."
-                : "Choose your Google account. After this you can sign in with Google as well as your password."}{" "}
-              We&apos;ll email you to confirm.
-              <InfoTip label="Which Google account?" className="ml-0.5 align-middle">
-                It can be a Google account with a different email from this one.
-              </InfoTip>
+              {mode === "unlink"
+                ? "Google will stop working for sign-in. You'll keep signing in with your password. We'll email you to confirm."
+                : "Confirm it's you, then choose your Google account. It must use the same email as this account. We'll email you to confirm."}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex justify-center py-2">
-            <GoogleSignInButton
-              mode="link"
-              disabled={busy}
-              onCredential={(c) => void link(c)}
-              onError={setError}
-              fallback={<p className="text-sm text-ink-medium">Google sign-in isn&apos;t available right now. Try again later.</p>}
-              className="w-full max-w-xs"
-            />
-          </div>
-          {busy && (
+
+          {mode === "unlink" && !status.canUnlink ? (
+            <p role="alert" className="text-sm text-state-error-strong">
+              Google is the only way you can sign in. Set a password first, then unlink Google.
+            </p>
+          ) : (
+            <form
+              className="space-y-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (mode === "unlink" && !proofMissing) void unlink();
+              }}
+            >
+              {confirmFields}
+              {mode === "link" && (
+                <div className="flex justify-center py-1">
+                  <GoogleSignInButton
+                    mode="link"
+                    disabled={busy || proofMissing}
+                    onCredential={(c) => void link(c)}
+                    onError={setError}
+                    fallback={<p className="text-sm text-ink-medium">Google sign-in isn&apos;t available right now. Try again later.</p>}
+                    className="w-full max-w-xs"
+                  />
+                </div>
+              )}
+              {mode === "unlink" && (
+                <button type="submit" disabled={busy || proofMissing} className={smallButton}>
+                  {busy ? "Unlinking…" : "Unlink Google"}
+                </button>
+              )}
+            </form>
+          )}
+
+          {busy && mode === "link" && (
             <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-medium">
               <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Linking…
             </p>
