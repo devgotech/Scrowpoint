@@ -15,6 +15,9 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Pagination } from "@/components/ui/pagination";
 import { listingsApi, type BackendListingDTO } from "@/lib/api";
 import { toGadgetListing } from "@/lib/listingView";
+import { CATEGORIES as SELL_CATEGORIES } from "@/lib/listingCategories";
+import { LISTING_ORIGINS } from "@/lib/listingSpecs";
+import { ORIGIN_CHOICES } from "@/lib/listingDetailsForm";
 import { cn } from "@/lib/utils";
 
 /**
@@ -43,6 +46,26 @@ const BRANDS = [
   "OnePlus", "Huawei", "Nokia", "Motorola", "Sony", "Microsoft", "Nintendo", "Dell", "HP", "Lenovo", "Asus", "Acer",
 ];
 
+/** Brands in the marketplace: the sell form's lists for every category, plus the ones this page always offered. */
+const ALL_BRANDS = uniqueSorted([...BRANDS, ...SELL_CATEGORIES.flatMap((c) => c.brands)]);
+
+/** Storage sizes, smallest first ("64GB" before "1TB"). */
+function storageBytes(s: string): number {
+  const n = parseFloat(s);
+  return /TB/i.test(s) ? n * 1000 : n;
+}
+const ALL_STORAGES = uniqueSorted(SELL_CATEGORIES.flatMap((c) => c.storages), (a, b) => storageBytes(a) - storageBytes(b));
+
+function uniqueSorted(list: string[], compare?: (a: string, b: string) => number): string[] {
+  const seen = new Map<string, string>();
+  for (const item of list) if (!seen.has(item.toLowerCase())) seen.set(item.toLowerCase(), item);
+  return [...seen.values()].sort(compare ?? ((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })));
+}
+
+/** Phones, tablets and laptops have a RAM answer; watches and consoles don't. */
+const CATEGORIES_WITH_RAM = ["smartphone", "tablet", "laptop"];
+const RAM_STEPS = [4, 8, 12, 16];
+
 const CONDITIONS = [
   { id: "mint", label: "Like new" },
   { id: "good", label: "Good" },
@@ -59,9 +82,50 @@ interface Filters {
   brand: string;
   condition: string;
   maxPrice: number;
+  origin: string;
+  storage: string;
+  minRam: number;
 }
 
-const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0 };
+const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0, origin: "all", storage: "all", minRam: 0 };
+
+/** The address keeps the search, every filter and the page, so links and Back work. */
+function readUrl(): { filters: Filters; search: string; page: number } {
+  const q = new URLSearchParams(window.location.search);
+  const pick = (name: string, allowed?: readonly string[]) => {
+    const v = (q.get(name) ?? "").trim();
+    return v && v.length <= 40 && (!allowed || allowed.includes(v)) ? v : "all";
+  };
+  const num = (name: string) => {
+    const n = Number(q.get(name));
+    return Number.isInteger(n) && n > 0 && n <= 100_000_000 ? n : 0;
+  };
+  return {
+    filters: {
+      category: pick("category", CATEGORIES.map((c) => c.id)),
+      brand: pick("brand"),
+      condition: pick("condition", CONDITIONS.map((c) => c.id)),
+      maxPrice: num("maxPrice"),
+      origin: pick("origin", LISTING_ORIGINS),
+      storage: pick("storage"),
+      minRam: Math.min(num("minRam"), 128),
+    },
+    search: (q.get("q") ?? "").trim().slice(0, 100),
+    page: pageFromUrl(),
+  };
+}
+
+/** Changes some address parameters (null removes one); page 1 and defaults leave no trace. */
+function patchUrl(changes: Record<string, string | null>, push: boolean) {
+  const url = new URL(window.location.href);
+  for (const [k, v] of Object.entries(changes)) {
+    if (v === null || v === "" || v === "all" || v === "0" || (k === "page" && v === "1")) url.searchParams.delete(k);
+    else url.searchParams.set(k, v);
+  }
+  if (url.href === window.location.href) return;
+  if (push) window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
 
 /** One query's results: `key` says which search and filters they answer. */
 interface CatalogResults {
@@ -88,23 +152,24 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
   const [page, setPage] = useState(1);
   const resultsTop = useRef<HTMLParagraphElement>(null);
 
-  // The page number comes from the address, and the back button moves between pages.
+  // Search, filters and page come from the address, and the back button moves between them.
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    const read = () => setPage(pageFromUrl());
+    const read = () => {
+      const from = readUrl();
+      setFilters(from.filters);
+      setSearchQuery(from.search);
+      setDebouncedSearch(from.search);
+      setPage(from.page);
+      setReady(true);
+    };
     void Promise.resolve().then(read);
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
   }, []);
 
   /** Puts the page in the address; page 1 has none. */
-  const writePage = (p: number, push: boolean) => {
-    const url = new URL(window.location.href);
-    if (p > 1) url.searchParams.set("page", String(p));
-    else url.searchParams.delete("page");
-    if (url.href === window.location.href) return;
-    if (push) window.history.pushState(null, "", url);
-    else window.history.replaceState(null, "", url);
-  };
+  const writePage = (p: number, push: boolean) => patchUrl({ page: String(p) }, push);
 
   const goToPage = (p: number) => {
     setPage(p);
@@ -125,7 +190,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
         if (prev !== next) {
           // A new search starts on page 1.
           setPage(1);
-          writePage(1, false);
+          patchUrl({ q: next, page: null }, false);
         }
         return next;
       });
@@ -141,12 +206,16 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
       brand: filters.brand,
       condition: filters.condition,
       maxPrice: filters.maxPrice || undefined,
+      origin: filters.origin,
+      storage: filters.storage,
+      minRam: filters.minRam || undefined,
     }),
     [debouncedSearch, filters],
   );
   const queryKey = JSON.stringify({ ...query, page });
 
   useEffect(() => {
+    if (!ready) return;
     let current = true;
     const key = JSON.stringify({ ...query, page });
     listingsApi.list({ ...query, page, limit: PAGE_SIZE }).then((res) => {
@@ -160,7 +229,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     return () => {
       current = false;
     };
-  }, [query, page, retry]);
+  }, [query, page, retry, ready]);
 
   const isLoading = results === null;
   // The previous results stay on screen, faded, while new ones load.
@@ -168,7 +237,14 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
   const listings = results?.items ?? [];
   const total = results?.total ?? 0;
   const loadError = results?.error ?? null;
-  const activeFilters = [filters.brand !== "all", filters.condition !== "all", filters.maxPrice > 0].filter(Boolean).length;
+  const activeFilters = [
+    filters.brand !== "all",
+    filters.condition !== "all",
+    filters.maxPrice > 0,
+    filters.origin !== "all",
+    filters.storage !== "all",
+    filters.minRam > 0,
+  ].filter(Boolean).length;
   const isFiltered = debouncedSearch !== "" || filters.category !== "all" || activeFilters > 0;
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -177,16 +253,47 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
 
   // A filter change starts again on page 1.
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => {
-    setFilters((f) => ({ ...f, [key]: value }));
+    const next: Filters = { ...filters, [key]: value };
+    // Choosing another category drops brand, storage and RAM choices it doesn't offer.
+    if (key === "category") {
+      const cat = SELL_CATEGORIES.find((c) => c.id === value);
+      if (cat) {
+        if (!cat.brands.some((b) => b.toLowerCase() === next.brand.toLowerCase())) next.brand = "all";
+        if (!cat.storages.includes(next.storage)) next.storage = "all";
+        if (!CATEGORIES_WITH_RAM.includes(cat.id)) next.minRam = 0;
+      }
+    }
+    setFilters(next);
     setPage(1);
-    writePage(1, false);
+    patchUrl(
+      {
+        category: next.category,
+        brand: next.brand,
+        condition: next.condition,
+        maxPrice: String(next.maxPrice),
+        origin: next.origin,
+        storage: next.storage,
+        minRam: String(next.minRam),
+        page: null,
+      },
+      true,
+    );
   };
   const reset = () => {
     setFilters(DEFAULT_FILTERS);
     setSearchQuery("");
+    setDebouncedSearch("");
     setPage(1);
-    writePage(1, false);
+    patchUrl(
+      { category: null, brand: null, condition: null, maxPrice: null, origin: null, storage: null, minRam: null, q: null, page: null },
+      true,
+    );
   };
+
+  const chosenCategory = SELL_CATEGORIES.find((c) => c.id === filters.category);
+  const brandOptions = withChosen(chosenCategory ? uniqueSorted(chosenCategory.brands) : ALL_BRANDS, filters.brand);
+  const storageOptions = withChosen(chosenCategory ? chosenCategory.storages : ALL_STORAGES, filters.storage);
+  const showRam = !chosenCategory || CATEGORIES_WITH_RAM.includes(chosenCategory.id);
 
   return (
     <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
@@ -283,7 +390,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:items-center sm:overflow-visible sm:px-0">
               <FilterSelect label="Brand" value={filters.brand} onChange={(v) => set("brand", v)}>
                 <option value="all">All brands</option>
-                {BRANDS.map((b) => (
+                {brandOptions.map((b) => (
                   <option key={b} value={b}>{b}</option>
                 ))}
               </FilterSelect>
@@ -307,6 +414,26 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                   </dl>
                 </InfoTip>
               </span>
+              <FilterSelect label="Where it's from" value={filters.origin} onChange={(v) => set("origin", v)}>
+                <option value="all">Anywhere</option>
+                {ORIGIN_CHOICES.map((o) => (
+                  <option key={o.id} value={o.id}>{o.title}</option>
+                ))}
+              </FilterSelect>
+              <FilterSelect label="Storage" value={filters.storage} onChange={(v) => set("storage", v)}>
+                <option value="all">Any storage</option>
+                {storageOptions.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </FilterSelect>
+              {showRam && (
+                <FilterSelect label="RAM" value={String(filters.minRam)} onChange={(v) => set("minRam", Number(v))}>
+                  <option value="0">Any RAM</option>
+                  {RAM_STEPS.map((gb) => (
+                    <option key={gb} value={gb}>{gb} GB or more</option>
+                  ))}
+                </FilterSelect>
+              )}
               <FilterSelect label="Highest price" value={String(filters.maxPrice)} onChange={(v) => set("maxPrice", Number(v))}>
                 <option value="0">Any price</option>
                 {PRICE_CAPS.map((cap) => (
@@ -341,8 +468,8 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
             ) : total === 0 ? (
               <EmptyState
                 figure={<StateFigure kind="no-match" />}
-                title="No gadgets match"
-                description="Try fewer words, another brand or a higher price."
+                title="No gadgets match these filters"
+                description="Try fewer words, another brand, a lower storage size or a higher price. Older listings may not list RAM or where it's from."
                 actionLabel="Clear all filters"
                 onAction={reset}
               />
@@ -376,6 +503,11 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
       <Footer />
     </div>
   );
+}
+
+/** Keeps a choice from the address in the list even when the list doesn't carry it. */
+function withChosen(options: string[], chosen: string): string[] {
+  return chosen === "all" || options.some((o) => o.toLowerCase() === chosen.toLowerCase()) ? options : [...options, chosen];
 }
 
 function Grid({ children }: { children: React.ReactNode }) {

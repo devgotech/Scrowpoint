@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,30 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
+	origin := strings.TrimSpace(q.Get("origin"))
+	if origin != "" && !slices.Contains(services.ListingOrigins, origin) {
+		JSONError(w, http.StatusBadRequest, "origin isn't a valid filter")
+		return
+	}
+	storage := strings.TrimSpace(q.Get("storage"))
+	if len(storage) > 20 {
+		JSONError(w, http.StatusBadRequest, "storage isn't a valid filter")
+		return
+	}
+	minRAM := 0
+	if v := strings.TrimSpace(q.Get("minRam")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 128 {
+			JSONError(w, http.StatusBadRequest, "minRam isn't a valid filter (1 to 128 GB)")
+			return
+		}
+		minRAM = n
+	}
+
 	filter := services.ListingFilter{
+		Origin:       origin,
+		Storage:      storage,
+		MinRAM:       minRAM,
 		Category:     q.Get("category"),
 		Brand:        q.Get("brand"),
 		Condition:    db.DeviceCondition(q.Get("condition")),
