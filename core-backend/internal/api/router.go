@@ -31,6 +31,8 @@ type Router struct {
 	mediaHandler        *handlers.MediaHandler
 	// healthDetails adds to /health, such as how saving is going.
 	healthDetails  func() map[string]interface{}
+	// healthy says whether the server is fit to take traffic; nil means yes.
+	healthy        func() bool
 	staffHandler   *handlers.StaffHandler
 	rewardsHandler *handlers.RewardsHandler
 	jwtMw          *middleware.AuthMiddleware
@@ -97,6 +99,12 @@ func NewRouter(
 // SetHealthDetails adds the returned fields to /health.
 func (rt *Router) SetHealthDetails(details func() map[string]interface{}) {
 	rt.healthDetails = details
+}
+
+// SetHealthy makes /health answer 503 "replaced" while healthy returns false,
+// so the host stops sending traffic here. Failing saves must not do this.
+func (rt *Router) SetHealthy(healthy func() bool) {
+	rt.healthy = healthy
 }
 
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
@@ -225,9 +233,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				health[key] = value
 			}
 		}
-		// Always 200: a failing probe gets the server restarted, losing
-		// unsaved state. Monitoring reads the details instead.
-		handlers.JSONSuccess(w, http.StatusOK, health)
+		// 200 even when saves are failing: a failing probe gets the server
+		// restarted, losing unsaved state. Monitoring reads the details instead.
+		// Only a replaced server (it holds nothing worth keeping) answers 503.
+		code := http.StatusOK
+		if rt.healthy != nil && !rt.healthy() {
+			code = http.StatusServiceUnavailable
+			health["status"] = "replaced"
+		}
+		handlers.JSONSuccess(w, code, health)
 		return
 	}
 
