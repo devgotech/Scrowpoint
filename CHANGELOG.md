@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Staff screens on phones.** In the support inbox, tapping a ticket opens the chat as its own screen (sliding in, at the newest message) with an "All tickets" button; the phone's back button returns to the list where you left it. Users and Reports scroll to the chosen item's details. Desktop is unchanged.
 - **Checkout (R11).** Delivery, then your total, then one "Pay ₦X on Paystack" button with two trust lines. Delivery choices are radio buttons with their cost; failed loads have a Try again button; a buyer who already started paying is sent to finish in their escrow room; no order number before the order exists.
 - **Listing form fixes.** Short answers such as SIM type sit at their own width instead of wrapping inside cramped boxes; the RAM hint matches the gadget (phone, tablet or laptop); the processor example fits; the video buttons are 44px.
 - **Notifications and saved redesigned (R13).**

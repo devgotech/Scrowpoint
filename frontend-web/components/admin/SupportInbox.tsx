@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Inbox, Mail, RefreshCw, Star, UserCheck, UserX } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Inbox, Mail, RefreshCw, Star, UserCheck, UserX } from "lucide-react";
 import {
   adminSupportApi,
   type SupportAgentRatingDTO,
@@ -83,6 +83,54 @@ export function SupportInbox() {
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const rootRef = useRef<HTMLElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  // True while a chat we opened on a phone has its own history entry, so the
+  // phone's back button (and our Back button) return to the list.
+  const pushedRef = useRef(false);
+  const scrollToThreadRef = useRef(false);
+
+  const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
+
+  const openTicket = (number: string) => {
+    setSelected(number);
+    setReply("");
+    if (isPhone()) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("ticket", number);
+      window.history.pushState({ supportTicket: number }, "", url);
+      pushedRef.current = true;
+      scrollToThreadRef.current = true;
+    }
+  };
+
+  const closeTicket = () => {
+    if (pushedRef.current) {
+      window.history.back();
+      return;
+    }
+    setSelected(null);
+    setTicket(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("ticket")) {
+      url.searchParams.delete("ticket");
+      window.history.replaceState(null, "", url);
+    }
+  };
+
+  // Back (the phone's or ours) closes the chat and shows the list again; the
+  // browser puts the list back where it was scrolled.
+  useEffect(() => {
+    const onPop = () => {
+      pushedRef.current = false;
+      const fromUrl = new URLSearchParams(window.location.search).get("ticket");
+      setSelected(fromUrl ? fromUrl.toUpperCase() : null);
+      if (!fromUrl) setTicket(null);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const loadList = useCallback(async (which: Filter) => {
     const res = await adminSupportApi.list(which);
@@ -150,6 +198,21 @@ export function SupportInbox() {
     };
   }, [selected, loadThread]);
 
+  // On a phone, bring the opened chat to the top once the list is hidden.
+  const threadReady = Boolean(selected && ticket?.ticketNumber === selected);
+  useEffect(() => {
+    if (!scrollToThreadRef.current || !threadReady) return;
+    scrollToThreadRef.current = false;
+    threadRef.current?.scrollIntoView({ block: "start" });
+  }, [threadReady]);
+
+  // Open each chat at its newest message, and follow new ones as they arrive.
+  const lastMessageId = messages[messages.length - 1]?.id;
+  useEffect(() => {
+    const box = messagesRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [selected, lastMessageId]);
+
   const sendReply = async (close: boolean) => {
     if (!ticket || !reply.trim()) return;
     setBusy(true);
@@ -199,7 +262,7 @@ export function SupportInbox() {
   };
 
   return (
-    <section className="border border-ink/15 bg-surface rounded-card">
+    <section ref={rootRef} className="scroll-mt-20 border border-ink/15 bg-surface rounded-card">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 border-b border-ink-faint">
         <div className="flex items-center gap-2">
           <Inbox className="h-4 w-4 text-trust-strong" />
@@ -250,7 +313,7 @@ export function SupportInbox() {
 
       <div className="grid lg:grid-cols-[360px_1fr] min-h-[520px]">
         {/* Ticket list */}
-        <ul className="border-b lg:border-b-0 lg:border-r border-ink-faint max-h-[640px] overflow-y-auto">
+        <ul className={cn("border-b lg:border-b-0 lg:border-r border-ink-faint lg:max-h-[640px] lg:overflow-y-auto", selected && "max-lg:hidden")}>
           {listError && <li className="p-4 text-xs text-state-error">{listError}</li>}
           {!listError && visibleTickets.length === 0 && (
             <li className="p-6 text-xs text-ink/60">No tickets here.</li>
@@ -259,7 +322,8 @@ export function SupportInbox() {
             <li key={t.ticketNumber}>
               <button
                 type="button"
-                onClick={() => setSelected(t.ticketNumber)}
+                onClick={() => openTicket(t.ticketNumber)}
+                aria-current={selected === t.ticketNumber || undefined}
                 className={cn(
                   "w-full text-left p-4 border-b border-ink-faint hover:bg-paper transition-colors",
                   selected === t.ticketNumber && "bg-paper"
@@ -292,9 +356,24 @@ export function SupportInbox() {
         </ul>
 
         {/* Thread */}
-        <div className="flex flex-col">
-          {!ticket && <p className="p-6 text-xs text-ink/60">Choose a ticket to read and reply.</p>}
-          {ticket && (
+        <div key={selected ?? "none"} ref={threadRef} className={cn("scroll-mt-16 flex flex-col", selected ? "max-lg:animate-pane-in" : "max-lg:hidden")}>
+          {selected && (
+            <div className="lg:hidden border-b border-ink-faint px-2 py-1">
+              <button
+                type="button"
+                onClick={closeTicket}
+                className="inline-flex min-h-11 items-center gap-2 rounded-ui px-2 text-sm font-semibold text-ink hover:bg-paper"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                All tickets
+              </button>
+            </div>
+          )}
+          {!selected && <p className="p-6 text-xs text-ink/60">Choose a ticket to read and reply.</p>}
+          {selected && ticket?.ticketNumber !== selected && (
+            <p role="status" className="p-6 text-xs text-ink/60">Opening {selected}…</p>
+          )}
+          {ticket && ticket.ticketNumber === selected && (
             <>
               <div className="p-4 border-b border-ink-faint space-y-1 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -379,7 +458,7 @@ export function SupportInbox() {
                 ) : null}
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/60 max-h-[420px]">
+              <div ref={messagesRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/60 max-h-[60vh] lg:max-h-[420px]">
                 {messages.map((m) => {
                   const fromCustomer = m.sender === "user";
                   return (

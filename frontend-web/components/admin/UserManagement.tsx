@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Search, ShieldAlert, UserCheck, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { adminApi, type AdminUserDetailDTO, type AdminUserSummaryDTO } from "@/lib/api";
@@ -112,6 +112,14 @@ export function UserManagement() {
     setPage(next);
   };
 
+  const detailRef = useRef<HTMLElement>(null);
+  // On a phone the detail sits under the list: bring it into view when one is picked.
+  const showDetail = () => {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      window.requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  };
+
   const openUser = async (id: string) => {
     setDetailError(null);
     setNotice(null);
@@ -119,9 +127,11 @@ export function UserManagement() {
     const result = await adminApi.getUser(id);
     if (!result.ok || !result.data) {
       setDetailError(result.error || "Could not load this account.");
+      showDetail();
       return;
     }
     setSelected(result.data);
+    showDetail();
   };
 
   useEffect(() => {
@@ -259,7 +269,7 @@ export function UserManagement() {
         )}
       </section>
 
-      <section className="border border-ink-faint bg-surface p-5 space-y-5 rounded-card lg:sticky lg:top-4">
+      <section ref={detailRef} className="scroll-mt-20 border border-ink-faint bg-surface p-5 space-y-5 rounded-card lg:sticky lg:top-4">
         {!selected && !detailError && (
           <p className="text-xs text-ink/60">Choose an account to see its details and suspend or reinstate it.</p>
         )}

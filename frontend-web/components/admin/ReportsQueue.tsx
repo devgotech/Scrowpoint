@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink, EyeOff, ShieldAlert, Trash2, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -151,8 +151,17 @@ export function ReportsQueue() {
     setPage(next);
   };
 
+  const detailRef = useRef<HTMLElement>(null);
+  // On a phone the detail sits under the list: bring it into view when one is picked.
+  const showDetail = () => {
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      window.requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  };
+
   const select = (id: string) => {
     setSelectedId(id);
+    showDetail();
     setNotes("");
     setActionError(null);
     setNotice(null);
@@ -279,7 +288,7 @@ export function ReportsQueue() {
         )}
       </section>
 
-      <section className="border border-ink/15 bg-surface rounded-card p-5 space-y-5 lg:sticky lg:top-24">
+      <section ref={detailRef} className="scroll-mt-20 border border-ink/15 bg-surface rounded-card p-5 space-y-5 lg:sticky lg:top-24">
         {!selected ? (
           <p className="text-sm text-ink/60">Pick a report to read it and decide what to do.</p>
         ) : (
