@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Shared building blocks for the redesign (R0).** One set of parts every redesigned page uses, built to WCAG 2.2 AA. Preview at `/sandbox/ui`.
+  - `Button` (primary, secondary, ghost, danger, link; 36/44/52px) with a loading state, and `ButtonLink` so a link styled as a button is one element. The primary hover darkens instead of turning orange (white on orange was 2.9:1).
+  - `Field` links a label, hint and error to its control; `Input` (16px text, 48px tall, optional ₦ prefix), `Select` (nothing chosen until the user picks), `Textarea`, and `ChoiceGroup`/`Choice` cards. Borders and placeholders now pass contrast.
+  - `ConfirmDialog`: the confirm button names the action, a failure shows inside the dialog, and it becomes a bottom sheet on phones.
+  - `LoadError`, `ListSkeleton` and `CardGridSkeleton` for loading and failed loads; `PageHeading` for the top of in-app pages. Motion stops under reduced motion.
+  - `EmptyState` no longer puts a button inside a link.
 - **Only true claims on the site (R1).** Removed badges, numbers and sample data the product doesn't back up.
   - Forgot password says payouts pause for 72 hours after a reset (it said 24h), without the made-up "Zero-Knowledge Password Recovery Protocol" and developer text.
   - Post a gadget no longer shows "SmileID Biometric Verified", "SmileID KYC", "Paystack Split-Settlement Ready" or the "Merchant Fee 0.00%" box to every seller.
