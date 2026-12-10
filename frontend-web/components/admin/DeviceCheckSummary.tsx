@@ -1,6 +1,6 @@
 import React from "react";
 import { ScanLine } from "lucide-react";
-import { ProofPhotos } from "@/components/escrow/DeviceCheckPanel";
+import { ProofPhotos } from "@/components/escrow/dispute/parts";
 import type { DeviceCheckDTO } from "@/lib/api";
 
 function Ending({ last4 }: { last4?: string }) {

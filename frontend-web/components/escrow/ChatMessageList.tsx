@@ -3,18 +3,7 @@
 import React, { useId, useRef, useState } from "react";
 import { CLIENT_HEADERS } from "@/lib/api";
 import { StateFigure } from "@/components/empty-states/StateFigure";
-import {
-  AlertTriangle,
-  Camera,
-  CheckCheck,
-  CheckCircle2,
-  MessageSquareHeart,
-  Send,
-  Shield,
-  ShieldAlert,
-  Sparkles,
-  X,
-} from "lucide-react";
+import { ArrowUp, Camera, CheckCheck, EyeOff, Lock, ShieldAlert, X } from "lucide-react";
 import {
   SystemMilestoneBubble,
   type SystemMilestone,
@@ -72,24 +61,74 @@ export interface ChatMessageListProps {
   viewerRole?: "buyer" | "seller";
   /** The signed-in user, to mark their own messages. */
   viewerId?: string | null;
+  /** Where the order is, so the suggested replies fit. */
+  stage?: ChatStage;
+  /** Full height with a close button, for the phone sheet. */
+  sheet?: boolean;
+  onClose?: () => void;
   /** What's held for this trade, shown while a dispute pauses the chat. */
   heldAmountLabel?: string;
   className?: string;
   onOpenEvidenceModal?: () => void;
 }
 
-const QUICK_REPLIES: Record<"buyer" | "seller", string[]> = {
-  buyer: [
-    "When will you ship it?",
-    "It's arrived, I'm checking it now.",
-    "Could you share the tracking number?",
-  ],
-  seller: [
-    "Thanks for your order! I'll ship it soon.",
-    "It's shipped; the tracking number is above.",
-    "Let me know if you have any questions.",
-  ],
+type ChatStage = "unpaid" | "paid" | "on_the_way" | "checking" | "done";
+
+/**
+ * Suggested replies, by side and stage. Shown only when it's your turn to
+ * answer and the box is empty; a tap fills the box so it can be edited.
+ */
+const SUGGESTIONS: Record<"buyer" | "seller", Record<ChatStage, string[]>> = {
+  buyer: {
+    unpaid: ["Is it still available?", "Does it come with a charger?"],
+    paid: ["When will you send it?", "Thanks, I've paid."],
+    on_the_way: ["Could you share the tracking number?", "Thanks, I'll let you know when it arrives."],
+    checking: ["It's arrived, I'm checking it now.", "All good, thank you!"],
+    done: ["Thanks, all good!"],
+  },
+  seller: {
+    unpaid: ["Yes, it's available.", "It comes with the original box and charger."],
+    paid: ["Thanks for your order! I'll send it today.", "I'll send it tomorrow morning."],
+    on_the_way: ["It's on its way. The tracking is on this page.", "Let me know when it arrives."],
+    checking: ["Let me know if you have any questions.", "Hope you enjoy it!"],
+    done: ["Thanks for buying!"],
+  },
 };
+
+/** The masks the server puts in place of contact details, and how to show them. */
+const MASKS: Record<string, string> = {
+  "[PHONE HIDDEN FOR SAFETY]": "Phone number hidden",
+  "[EMAIL HIDDEN FOR SAFETY]": "Email hidden",
+  "[EXTERNAL LINK HIDDEN]": "Link hidden",
+  "[BANK ACCOUNT HIDDEN FOR SAFETY]": "Account number hidden",
+};
+const MASK_PATTERN = /(\[(?:PHONE HIDDEN FOR SAFETY|EMAIL HIDDEN FOR SAFETY|EXTERNAL LINK HIDDEN|BANK ACCOUNT HIDDEN FOR SAFETY)\])/;
+
+/** Message text with each mask drawn as a small labelled tag. */
+function MessageText({ text, mine }: { text: string; mine: boolean }) {
+  const parts = text.split(MASK_PATTERN);
+  return (
+    <p className="whitespace-pre-wrap break-words">
+      {parts.map((part, i) =>
+        MASKS[part] ? (
+          <span
+            key={i}
+            className={cn(
+              "mx-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 align-baseline text-xs font-medium",
+              mine ? "bg-white/15 text-white" : "bg-ink/[0.07] text-ink-medium"
+            )}
+          >
+            <EyeOff className="size-3" aria-hidden="true" />
+            {MASKS[part]}
+          </span>
+        ) : (
+          <React.Fragment key={i}>{part}</React.Fragment>
+        )
+      )}
+    </p>
+  );
+}
+
 
 function initialsOf(name: string): string {
   const parts = name.replace(/\(.*?\)/g, "").trim().split(/\s+/).filter(Boolean);
@@ -109,6 +148,9 @@ export function ChatMessageList({
   viewerRole = "buyer",
   viewerId,
   heldAmountLabel,
+  stage = "paid",
+  sheet = false,
+  onClose,
   className,
   onOpenEvidenceModal,
 }: ChatMessageListProps) {
@@ -121,6 +163,7 @@ export function ChatMessageList({
   const counterpartName = viewerRole === "seller" ? buyerName : sellerName;
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // GET /api/orders/{id}/messages, on open and then every few seconds while
   // the page is visible, so the other side's messages show without a reload.
@@ -193,6 +236,12 @@ export function ChatMessageList({
     };
   }, [loadOrderMessages]);
 
+  // Keep the newest message in view as messages arrive, like any chat app.
+  React.useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages.length]);
+
   // Mirrors the server's check (SanitizeTradeChatMessage) so the message
   // shows as it will be saved: phone and account numbers on their own, not
   // digits inside a longer code such as a tracking number.
@@ -229,7 +278,7 @@ export function ChatMessageList({
           ? hidden[0]
           : `${hidden.slice(0, -1).join(", ")} and ${hidden[hidden.length - 1]}`;
       setRegexWarning(
-        `We hid ${what} in your message. Keeping the conversation and payment inside Scrowpoint keeps your trade protected.`
+        `We hid ${what} from your message. Trades agreed outside Scrowpoint aren't protected, so keep contact and payment here.`
       );
     } else {
       setRegexWarning(null);
@@ -294,6 +343,17 @@ export function ChatMessageList({
     }
   };
 
+  // Suggest replies only when it's your turn: nothing said yet, or the
+  // other side spoke last. Typing anything hides them.
+  const lastSpoken = [...messages].reverse().find((m) => !m.isMilestone);
+  const lastIsMine = lastSpoken
+    ? lastSpoken.senderId
+      ? Boolean(viewerId) && lastSpoken.senderId === viewerId
+      : lastSpoken.sender === viewerRole
+    : false;
+  const suggestions = SUGGESTIONS[viewerRole][stage];
+  const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
+
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     pushMessage(inputText);
@@ -301,199 +361,150 @@ export function ChatMessageList({
 
 
   return (
-    <div
+    <section
+      aria-label={`Messages with ${counterpartName}`}
       className={cn(
-        "flex flex-col h-[680px] border border-ink-faint bg-surface overflow-hidden rounded-ui",
+        "flex flex-col overflow-hidden bg-surface",
+        sheet ? "h-full" : "h-[640px] rounded-card border border-ink/15 shadow-soft-md",
         className
       )}
     >
-      {/* 1. Friendly Trade Conversation Header */}
-      <div className="p-4 sm:px-5 border-b border-ink-faint bg-surface flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {/* Overlapping Participant Avatars */}
-          <div className="flex -space-x-2">
-            <div
-              className="h-9 w-9 rounded-full bg-ink text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
-              title={sellerName}
-            >
-              {initialsOf(sellerName)}
-            </div>
-            <div
-              className="h-9 w-9 rounded-full bg-accent-orange text-white font-mono text-xs font-bold flex items-center justify-center ring-2 ring-white"
-              title={buyerName}
-            >
-              {initialsOf(buyerName)}
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-primary text-sm font-bold tracking-[-0.02em] text-ink">
-                Trade Chat
-              </h3>
-            </div>
-            <p className="font-secondary text-xs text-ink/65">
-              Chat directly with{" "}
-              <strong className="font-semibold text-ink">{counterpartName}</strong>
-            </p>
-          </div>
+      {/* Who you're talking to */}
+      <header className="flex items-center gap-3 border-b border-ink/10 px-4 py-3 sm:px-5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white",
+            viewerRole === "seller" ? "bg-accent-orange" : "bg-ink"
+          )}
+        >
+          {initialsOf(counterpartName)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-base font-semibold text-ink">{counterpartName}</h2>
+          <p className="flex items-center gap-1 truncate text-sm text-ink-medium">
+            <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+            {viewerRole === "seller" ? "Buyer" : "Seller"} · Order {orderLabel ?? orderId.slice(0, 8).toUpperCase()}
+          </p>
         </div>
-
-        {/* Friendly Protection Pill */}
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3 py-1 font-mono text-caption font-bold uppercase tracking-wider text-trust-strong">
-          <Shield className="h-3 w-3 text-trust" />
-          <span>Protected Chat • {orderLabel ?? orderId.slice(0, 8).toUpperCase()}</span>
-        </div>
-      </div>
-
-      {/* Reassuring Welcome Strip */}
-      <div className="bg-surface-muted border-b border-ink/10 px-4 sm:px-5 py-2 flex items-center justify-between gap-2 text-meta font-secondary text-ink/75">
-        <div className="flex items-center gap-2">
-          <MessageSquareHeart className="h-3.5 w-3.5 text-accent-orange shrink-0" />
-          <span>
-            Ask questions, share unboxing photos, or confirm delivery right here.
-            Everything is saved to protect both of you.
-          </span>
-        </div>
-      </div>
-
-      {/* 2. Dispute Read-Only Banner */}
-      {isDisputed && (
-        <div className="bg-state-error-strong text-white px-5 py-3 flex items-center justify-between text-xs font-secondary">
-          <div className="flex items-center gap-2">
-            <ShieldAlert className="h-4 w-4 shrink-0" />
-            <span>
-              <strong>Mediation Specialist Joined:</strong> Chat is paused while
-              our team reviews the report.{heldAmountLabel ? ` The ${heldAmountLabel} stays held until it's resolved.` : " The payment stays held until it's resolved."}
-            </span>
-          </div>
-          <span className="font-mono text-caption uppercase tracking-wider bg-black/25 px-2.5 py-0.5 shrink-0">
-            Under Review
-          </span>
-        </div>
-      )}
-
-      {/* 3. Polite Trust Shield Toast */}
-      {regexWarning && (
-        <div className="bg-state-warning/20 border-b border-state-warning/50 text-state-warning-strong px-5 py-3 flex items-start justify-between gap-3 text-xs font-secondary">
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-warning-strong" />
-            <span>{regexWarning}</span>
-          </div>
+        {onClose && (
           <button
             type="button"
-            onClick={() => setRegexWarning(null)}
-            className="text-state-warning-strong hover:text-ink p-0.5"
-            aria-label="Dismiss notice"
+            onClick={onClose}
+            aria-label="Close messages"
+            className="-me-2 flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           >
-            <X className="h-4 w-4" />
+            <X className="size-5" aria-hidden="true" />
           </button>
-        </div>
+        )}
+      </header>
+
+      {isDisputed && (
+        <p className="flex items-start gap-2 border-b border-state-error/20 bg-state-error/10 px-4 py-3 text-sm text-state-error-strong sm:px-5">
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>
+            Messages are paused while a mediator looks at the problem.
+            {heldAmountLabel ? ` The ${heldAmountLabel} stays held until it's decided.` : " The money stays held until it's decided."}
+          </span>
+        </p>
       )}
 
-      {/* 4. Message & Milestone Stream */}
-      <div
-        ref={chatScrollRef}
-        className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-paper"
-      >
+      {/* The conversation */}
+      <div ref={chatScrollRef} className="flex-1 space-y-1 overflow-y-auto bg-paper/60 px-3 py-4 sm:px-4" aria-live="polite">
+        <p className="mx-auto mb-3 max-w-xs text-center text-xs leading-relaxed text-ink-medium">
+          Messages stay with this order, and a mediator can read them if there&apos;s a problem. Phone numbers, links and
+          account numbers are hidden.
+        </p>
+
         {messages.length === 0 && (
-          <div className="flex flex-col items-center gap-2 py-6 text-center">
-            <StateFigure kind="no-messages" className="max-w-xs" />
-            <p className="max-w-xs font-secondary text-xs text-ink/60">
-              No messages yet. Questions about the gadget or delivery go here, so they stay on record.
+          <div className="flex flex-col items-center gap-2 py-4 text-center">
+            <StateFigure kind="no-messages" className="max-w-[14rem]" />
+            <p className="max-w-xs text-sm text-ink-medium">
+              No messages yet. Ask {counterpartName} anything about the gadget or delivery.
             </p>
           </div>
         )}
-        {messages.map((msg) => {
-          if (msg.isMilestone && msg.milestoneData) {
-            return (
-              <SystemMilestoneBubble
-                key={msg.id}
-                milestone={msg.milestoneData}
-              />
-            );
-          }
 
-          const isMe = msg.senderId
-            ? Boolean(viewerId) && msg.senderId === viewerId
-            : msg.sender === viewerRole;
-          const initials = initialsOf(msg.senderName);
+        {messages.map((msg, index) => {
+          if (msg.isMilestone && msg.milestoneData) {
+            return <SystemMilestoneBubble key={msg.id} milestone={msg.milestoneData} />;
+          }
+          const mineOf = (m: ChatMessage) =>
+            m.senderId ? Boolean(viewerId) && m.senderId === viewerId : m.sender === viewerRole;
+          const isMe = mineOf(msg);
+          // Messages in a row from the same person sit together: one name, one avatar.
+          const prev = messages[index - 1];
+          const next = messages[index + 1];
+          const firstOfRun = !prev || prev.isMilestone || mineOf(prev) !== isMe || prev.senderName !== msg.senderName;
+          const lastOfRun = !next || next.isMilestone || mineOf(next) !== isMe || next.senderName !== msg.senderName;
 
           return (
             <div
               key={msg.id}
-              className={cn(
-                "flex items-end gap-2.5 max-w-[88%] sm:max-w-[80%]",
-                isMe ? "ml-auto flex-row-reverse" : "mr-auto"
-              )}
+              className={cn("flex items-end gap-2", isMe ? "justify-end" : "justify-start", firstOfRun && index > 0 && "pt-3")}
             >
-              {/* Sender Avatar */}
-              <div
-                className={cn(
-                  "h-7 w-7 rounded-full shrink-0 font-mono text-caption font-bold flex items-center justify-center",
-                  isMe
-                    ? "bg-accent-orange text-white"
-                    : "bg-ink text-white"
-                )}
-              >
-                {initials}
-              </div>
-
-              <div
-                className={cn(
-                  "flex flex-col",
-                  isMe ? "items-end" : "items-start"
-                )}
-              >
-                <div className="flex items-center gap-2 mb-1 px-0.5">
-                  <span className="font-primary text-meta font-bold text-ink/75">
-                    {isMe ? "You" : msg.senderName}
-                  </span>
-                  <span className="font-mono text-caption text-ink/50">
-                    {msg.timestamp}
-                  </span>
-                </div>
-
-                <div
+              {!isMe && (
+                <span
+                  aria-hidden="true"
                   className={cn(
-                    "p-3.5 text-xs sm:text-[13px] font-secondary leading-relaxed",
-                    isMe
-                      ? "bg-ink text-white"
-                      : "bg-surface text-ink border border-ink-faint rounded-card"
+                    "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
+                    msg.sender === "seller" ? "bg-ink" : msg.sender === "admin" ? "bg-violet-600" : "bg-accent-orange",
+                    !lastOfRun && "invisible"
                   )}
                 >
-                  <p>{msg.text}</p>
+                  {initialsOf(msg.senderName)}
+                </span>
+              )}
 
+              <div className={cn("flex max-w-[82%] flex-col", isMe ? "items-end" : "items-start")}>
+                {firstOfRun && !isMe && msg.sender === "admin" && (
+                  <span className="mb-1 px-1 text-xs font-medium text-ink-medium">{msg.senderName} · Scrowpoint</span>
+                )}
+                <div
+                  className={cn(
+                    "rounded-[1.25rem] px-3.5 py-2.5 text-[0.9375rem] leading-snug",
+                    isMe ? "bg-ink text-white" : "border border-ink/10 bg-surface text-ink",
+                    lastOfRun && (isMe ? "rounded-br-md" : "rounded-bl-md"),
+                    msg.status === "sending" && "opacity-70"
+                  )}
+                >
+                  <span className="sr-only">{isMe ? "You" : msg.senderName}: </span>
+                  {msg.text && <MessageText text={msg.text} mine={isMe} />}
                   {msg.attachmentUrl && (
-                    <div className="mt-2.5 border border-white/15 bg-black/20 overflow-hidden">
+                    <span className="mt-2 block overflow-hidden rounded-xl">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={msg.attachmentUrl}
-                        alt={msg.attachmentCaption || "Shared gadget photo"}
-                        className="h-36 w-full object-cover"
+                        alt={msg.attachmentCaption || "Photo of the gadget"}
+                        className="h-40 w-full object-cover"
                       />
-                      {msg.attachmentCaption && (
-                        <div className="px-2.5 py-1.5 text-caption font-mono text-white/80 flex items-center gap-1.5">
-                          <CheckCircle2 className="h-3 w-3 text-trust" />
-                          <span>{msg.attachmentCaption}</span>
-                        </div>
-                      )}
-                    </div>
+                    </span>
                   )}
                 </div>
-
-                {isMe && msg.status === "sending" && (
-                  <div className="mt-1 px-0.5 text-caption font-mono text-ink/50">Sending…</div>
-                )}
-                {isMe && msg.status === "failed" && (
-                  <div className="mt-1 px-0.5 text-caption font-mono text-destructive">
-                    Not sent. Check your connection and send it again.
-                  </div>
-                )}
-                {isMe && !msg.status && (
-                  <div className="flex items-center gap-1 mt-1 px-0.5 text-caption font-mono text-trust-strong">
-                    <CheckCheck className="h-3 w-3" />
-                    <span>Delivered • Saved to Trade Record</span>
-                  </div>
+                {lastOfRun && (
+                  <span
+                    className={cn(
+                      "mt-1 flex items-center gap-1 px-1 text-xs",
+                      msg.status === "failed" ? "text-state-error-strong" : "text-ink-medium"
+                    )}
+                  >
+                    {msg.status === "failed" ? (
+                      "Not sent. Check your connection and try again."
+                    ) : msg.status === "sending" ? (
+                      "Sending…"
+                    ) : (
+                      <>
+                        {msg.timestamp}
+                        {isMe && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <CheckCheck className="size-3.5" aria-hidden="true" />
+                            <span>Sent</span>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </span>
                 )}
               </div>
             </div>
@@ -501,70 +512,81 @@ export function ChatMessageList({
         })}
       </div>
 
-      {/* 5. Quick Replies & Friendly Input Dock */}
-      <div className="bg-surface border-t border-ink-faint p-3.5 sm:p-4 space-y-3">
+      {/* Writing a message */}
+      <div className="space-y-2.5 border-t border-ink/10 bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
         {isDisputed ? (
-          <div className="bg-surface-muted border border-ink-faint p-3 text-center font-secondary text-xs text-ink/75 rounded-card">
-            Direct chat is paused while your dedicated mediation officer reviews
-            the inspection photos.
-          </div>
+          <p className="text-center text-sm text-ink-medium">You can write again once the mediator has decided.</p>
         ) : (
           <>
-            {/* One-Tap Quick Reply Suggestions */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-              <span className="font-mono text-caption uppercase tracking-wider text-ink/50 shrink-0 flex items-center gap-1 pr-1">
-                <Sparkles className="h-3 w-3 text-accent-orange" />
-                <span>Quick reply:</span>
-              </span>
-              {QUICK_REPLIES[viewerRole].map((suggestion) => (
+            {regexWarning && (
+              <div role="status" className="flex items-start gap-2 rounded-ui bg-paper px-3 py-2.5 text-sm text-ink">
+                <EyeOff className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+                <p className="flex-1 leading-snug">{regexWarning}</p>
                 <button
-                  key={suggestion}
                   type="button"
-                  onClick={() => pushMessage(suggestion)}
-                  className="shrink-0 px-2.5 py-1 border border-ink/15 bg-paper hover:bg-ink hover:text-white hover:border-ink text-meta font-secondary text-ink/80 transition-colors rounded-card"
+                  onClick={() => setRegexWarning(null)}
+                  className="-m-2 flex size-11 shrink-0 items-center justify-center rounded-ui text-ink-medium hover:text-ink"
+                  aria-label="Dismiss"
                 >
-                  {suggestion}
+                  <X className="size-4" aria-hidden="true" />
                 </button>
-              ))}
-            </div>
+              </div>
+            )}
 
-            {/* Message Input Bar */}
-            <form
-              onSubmit={handleSendMessage}
-              className="flex items-center gap-2"
-            >
+            {showSuggestions && (
+              <div className="flex flex-wrap gap-2" aria-label="Suggested replies" role="group">
+                {suggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    onClick={() => {
+                      setInputText(suggestion);
+                      inputRef.current?.focus();
+                    }}
+                    className="min-h-9 rounded-full border border-ink/20 bg-surface px-3.5 text-sm text-ink transition-colors hover:border-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleSendMessage} className="flex items-center gap-2">
               {onOpenEvidenceModal && viewerRole === "buyer" && (
                 <button
                   type="button"
                   onClick={onOpenEvidenceModal}
-                  title="Report a hardware issue"
-                  className="h-11 w-11 border border-ink/15 bg-paper text-ink/70 hover:text-ink hover:border-ink transition-colors flex items-center justify-center shrink-0 rounded-ui"
+                  aria-label="Report a problem with the gadget"
+                  title="Report a problem"
+                  className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium transition-colors hover:bg-paper hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                 >
-                  <Camera className="h-4 w-4" />
+                  <Camera className="size-5" aria-hidden="true" />
                 </button>
               )}
-
-              <input
-                type="text"
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                placeholder={`Write a message to ${counterpartName}…`}
-                className="flex-1 h-11 px-3.5 rounded-ui border border-ink/15 bg-surface text-xs sm:text-sm font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink"
-              />
-
-              <button
-                type="submit"
-                disabled={!inputText.trim()}
-                className="btn-primary h-11 px-5 rounded-full bg-ink text-white hover:bg-accent-orange disabled:opacity-40 text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center gap-1.5 shrink-0"
-              >
-                <span>Send</span>
-                <Send className="h-3.5 w-3.5" />
-              </button>
+              <div className="relative flex-1">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  aria-label={`Message ${counterpartName}`}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
+                  placeholder={`Message ${counterpartName}`}
+                  className="h-12 w-full rounded-full border border-ink/20 bg-paper/60 pe-14 ps-4 text-base text-ink outline-none transition-colors placeholder:text-ink/45 focus:border-ink focus:bg-surface"
+                />
+                <button
+                  type="submit"
+                  disabled={!inputText.trim()}
+                  aria-label="Send"
+                  className="absolute end-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-ink text-white transition-[opacity,transform] hover:bg-ink/80 active:scale-95 disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+                >
+                  <ArrowUp className="size-4.5" aria-hidden="true" />
+                </button>
+              </div>
             </form>
           </>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 

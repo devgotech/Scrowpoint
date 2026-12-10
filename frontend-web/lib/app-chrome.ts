@@ -38,3 +38,12 @@ export function hidesBottomBar(pathname: string | null | undefined) {
 export function hidesChatButton(pathname: string | null | undefined) {
   return matches(NO_CHAT_BUTTON, pathname);
 }
+
+/**
+ * An order's escrow room has its own "Message" button for the trade chat,
+ * so the floating support bubble stays out of the way there; the room links
+ * to support instead, and that link still opens the same support window.
+ */
+export function hidesSupportBubble(pathname: string | null | undefined) {
+  return /^\/escrow\/[^/]+\/?$/.test(pathname ?? "");
+}

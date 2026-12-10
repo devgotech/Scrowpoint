@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { SupportChatWindow } from "./SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
-import { hidesBottomBar, hidesChatButton } from "@/lib/app-chrome";
+import { hidesBottomBar, hidesChatButton, hidesSupportBubble } from "@/lib/app-chrome";
 
 /**
  * LiveChatWidget Component (Phase 5 §3 - Customer Support)
@@ -40,6 +40,9 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
 
   // Hidden on landing, sign-in and admin screens (lib/app-chrome.ts).
   if (hidesChatButton(pathname)) return null;
+  // On an order page the bubble is hidden, but a "Talk to support" link can still open the window.
+  const bubbleHidden = hidesSupportBubble(pathname);
+  if (bubbleHidden && !isOpen) return null;
 
   return (
     <div
