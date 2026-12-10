@@ -45,6 +45,29 @@ export function pendingInviteCode(): string | undefined {
   }
 }
 
+/** The friend's code kept for this visitor, from a ?ref= link or typed in at sign-up. */
+export function pendingFriendCode(): string | undefined {
+  return readStored()?.ref;
+}
+
+/**
+ * Keeps a friend's code typed in at sign-up, so it's claimed as soon as the
+ * account exists (the same way as a ?ref= link). Returns false if the code
+ * isn't the right shape. An empty code clears a typed one.
+ */
+export function saveFriendCode(code: string): boolean {
+  const ref = code.trim();
+  if (ref && !CODE.test(ref)) return false;
+  try {
+    const prev = readStored();
+    const next: Stored = { invite: prev?.invite, ref: ref || undefined, savedAt: Date.now() };
+    localStorage.setItem(STORE_KEY, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: nothing to keep */
+  }
+  return true;
+}
+
 /**
  * Keeps ?invite= (founding invite) and ?ref= (a friend's link) from whatever
  * page someone lands on, then, once they're signed in, sends them to the

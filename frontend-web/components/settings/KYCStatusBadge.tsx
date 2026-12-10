@@ -49,7 +49,7 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className 
         </div>
 
         <div className="col-start-2 flex min-w-0 flex-col items-start gap-1.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-2">
-          <span className="font-primary text-xs font-bold leading-4 text-trust-strong">
+          <span className="font-medium leading-4 text-trust-strong">
             Government ID Verified
           </span>
           <span className="shrink-0 whitespace-nowrap border border-trust/30 bg-surface px-1.5 py-0.5 font-mono text-micro uppercase tracking-wider font-bold leading-3 text-trust-strong rounded-card">
@@ -84,8 +84,8 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className 
           <Clock className="h-5 w-5" />
         </div>
         <div>
-          <span className="font-primary text-xs font-bold text-state-warning-strong">Verification in review</span>
-          <p className="font-secondary text-meta text-ink/65 mt-0.5">
+          <span className="font-medium text-state-warning-strong">Verification in review</span>
+          <p className="text-sm text-ink-medium mt-0.5">
             Smile ID is checking your ID number and selfie. This usually takes a few minutes.
           </p>
         </div>
@@ -106,10 +106,10 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className 
           <ShieldAlert className="h-5 w-5" />
         </div>
         <div>
-          <span className="font-primary text-xs font-bold text-state-error-strong">
+          <span className="font-medium text-state-error-strong">
             {rejected ? "Verification failed" : "Identity not verified"}
           </span>
-          <p className="font-secondary text-meta text-ink/65 mt-0.5">
+          <p className="text-sm text-ink-medium mt-0.5">
             {rejected
               ? reason || "Smile ID couldn't verify your identity. You can try again."
               : "Verify your ID to list gadgets for sale and get paid."}

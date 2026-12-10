@@ -2,7 +2,9 @@
 
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Lock, Smartphone } from "lucide-react";
+import { Download, Lock, ShieldCheck, Smartphone } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { CopyButton, CopyIconButton } from "@/components/ui/copy-button";
 import { cn } from "@/lib/utils";
 import { authApi, securityApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -25,12 +27,12 @@ export interface SecuritySettingsProps {
 
 type TwoFactorStep =
   | { kind: "idle" }
-  | { kind: "setup"; secret: string; qr: string }
+  | { kind: "setup"; secret: string; qr: string; otpauthUrl: string }
   | { kind: "recovery"; codes: string[] }
   | { kind: "disable" };
 
 const codeInputClass =
-  "w-40 h-11 px-3 border border-ink/15 bg-surface rounded-ui text-center font-mono tracking-[0.25em] text-base text-ink focus:outline-none focus:border-ink";
+  "w-44 h-12 px-3 border border-ink/20 bg-surface rounded-ui text-center font-mono tracking-[0.25em] text-lg text-ink focus:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
 function Toggle({ on, disabled, onClick, label }: { on: boolean; disabled?: boolean; onClick: () => void; label: string }) {
   return (
@@ -103,7 +105,7 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
       return;
     }
     const qr = await QRCode.toDataURL(res.data.otpauthUrl, { margin: 1, width: 200 });
-    setStep({ kind: "setup", secret: res.data.secret, qr });
+    setStep({ kind: "setup", secret: res.data.secret, qr, otpauthUrl: res.data.otpauthUrl });
   };
 
   const confirmSetup = async () => {
@@ -148,7 +150,7 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
   };
 
   return (
-    <div className={cn("border border-ink-faint bg-surface p-6 space-y-6 rounded-card", className)}>
+    <div className={cn("border border-ink-faint bg-surface p-4 sm:p-6 space-y-4 sm:space-y-6 rounded-card", className)}>
       <p className="text-sm text-ink-medium">How you sign in, and the checks that keep your account and your money safe.</p>
 
       {loaded ? (
@@ -169,10 +171,10 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
               <Smartphone className="h-4 w-4" />
             </div>
             <div>
-              <div className="font-primary text-xs font-bold text-ink">
+              <div className="font-medium text-ink">
                 Two-step sign-in {twoFactorOn && <span className="text-trust-strong">· On</span>}
               </div>
-              <div className="font-secondary text-meta text-ink/65 leading-relaxed">
+              <div className="text-sm text-ink-medium">
                 Ask for a code from an authenticator app when you sign in and when you withdraw.
               </div>
             </div>
@@ -190,101 +192,151 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
         </div>
 
         {step.kind === "setup" && (
-          <div className="border-t border-ink-faint pt-4 space-y-3">
-            <p className="font-secondary text-xs text-ink/80">
-              1. Scan this with your authenticator app (Google Authenticator, Authy, 1Password…).
-            </p>
-            {/* eslint-disable-next-line @next/next/no-img-element -- generated data: URL */}
-            <img src={step.qr} alt="QR code for your authenticator app" width={160} height={160} className="border border-ink-faint bg-white p-1" />
-            <p className="font-secondary text-meta text-ink/60">
-              Can&apos;t scan? Enter this key instead:{" "}
-              <code className="font-mono text-ink break-all">{step.secret.match(/.{1,4}/g)?.join(" ")}</code>
-            </p>
-            <p className="font-secondary text-xs text-ink/80">2. Enter the 6-digit code the app shows.</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                aria-label="Authenticator code"
-                placeholder="000000"
-                className={codeInputClass}
-              />
-              <button
-                type="button"
-                disabled={code.length !== 6 || busy}
-                onClick={() => void confirmSetup()}
-                className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
-              >
-                Turn on
-              </button>
-              <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
-                Cancel
-              </button>
-            </div>
+          <div className="space-y-5 border-t border-ink-faint pt-4">
+            <p className="font-medium">Set up two-step sign-in</p>
+            <ol className="space-y-5">
+              <li className="space-y-3">
+                <StepLabel n={1}>Add Scrowpoint to your authenticator app</StepLabel>
+                <p className="text-sm text-ink-medium">
+                  Use an app like Google Authenticator, Microsoft Authenticator or 1Password.
+                </p>
+                {/* On a phone the code can't be scanned from its own screen: open the app instead. */}
+                <a
+                  href={step.otpauthUrl}
+                  className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-surface hover:bg-accent-orange lg:hidden"
+                >
+                  <Smartphone className="size-4" aria-hidden="true" />
+                  Open in authenticator app
+                </a>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- generated data: URL */}
+                  <img
+                    src={step.qr}
+                    alt="QR code to scan with your authenticator app"
+                    width={168}
+                    height={168}
+                    className="size-42 shrink-0 rounded-ui border border-ink-faint bg-white p-2 max-lg:hidden"
+                  />
+                  <div className="min-w-0 space-y-1.5">
+                    <p className="text-sm text-ink-medium">
+                      <span className="lg:hidden">Or enter this setup key in the app:</span>
+                      <span className="max-lg:hidden">Scan the code, or enter this setup key in the app:</span>
+                    </p>
+                    <div className="flex items-center gap-2 rounded-ui border border-ink-faint bg-surface py-1 pl-3 pr-3.5">
+                      <code className="min-w-0 flex-1 font-mono text-sm leading-6 tracking-wide text-ink" translate="no">
+                        {step.secret.match(/.{1,4}/g)?.join(" ")}
+                      </code>
+                      <CopyIconButton text={step.secret} label="Copy setup key" />
+                    </div>
+                  </div>
+                </div>
+              </li>
+              <li className="space-y-3">
+                <StepLabel n={2}>Enter the 6-digit code the app shows</StepLabel>
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (code.length === 6 && !busy) void confirmSetup();
+                  }}
+                >
+                  <input
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setError(null);
+                    }}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    aria-label="6-digit code from your authenticator app"
+                    placeholder="000000"
+                    className={codeInputClass}
+                  />
+                  <Button type="submit" disabled={code.length !== 6} loading={busy}>
+                    Turn on
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={reset} disabled={busy}>
+                    Cancel
+                  </Button>
+                </form>
+              </li>
+            </ol>
           </div>
         )}
 
         {step.kind === "recovery" && (
-          <div className="border-t border-ink-faint pt-4 space-y-3">
-            <p className="font-primary text-xs font-bold text-ink">Two-step sign-in is on. Save these recovery codes.</p>
-            <p className="font-secondary text-meta text-ink/70">
-              Each works once if you lose your phone. They won&apos;t be shown again.
+          <div className="space-y-3 border-t border-ink-faint pt-4" role="status">
+            <p className="flex items-center gap-2 font-medium text-trust-strong">
+              <ShieldCheck className="size-5" aria-hidden="true" />
+              Two-step sign-in is on
             </p>
-            <ul className="grid grid-cols-2 gap-1 font-mono text-sm text-ink bg-surface border border-ink-faint p-3 rounded-ui">
-              {step.codes.map((c) => (
-                <li key={c}>{c}</li>
-              ))}
-            </ul>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(step.codes.join("\n"));
-                  setNotice("Recovery codes copied.");
-                }}
-                className="h-11 px-5 rounded-full border border-ink/20 hover:border-ink text-sm font-semibold inline-flex items-center gap-1.5"
-              >
-                <Copy className="h-3.5 w-3.5" /> Copy
-              </button>
-              <button
-                type="button"
-                onClick={reset}
-                className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold"
-              >
-                I&apos;ve saved them
-              </button>
+            <div className="space-y-3 rounded-ui border border-state-warning/40 bg-state-warning/10 p-4">
+              <p className="font-medium">Save your recovery codes</p>
+              <p className="text-sm text-ink-medium">
+                If you lose your phone, each code signs you in once. Keep them somewhere safe, like a password manager. You
+                won&apos;t see them again.
+              </p>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-ui border border-ink-faint bg-surface p-3 font-mono text-sm text-ink" translate="no">
+                {step.codes.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+              <div className="flex flex-wrap gap-2">
+                <CopyButton text={step.codes.join("\n")} label="Copy codes" srLabel="Copy recovery codes" size="md" />
+                <Button
+                  variant="secondary"
+                  leadingIcon={<Download aria-hidden="true" />}
+                  onClick={() => {
+                    const blob = new Blob([`Scrowpoint recovery codes\n\n${step.codes.join("\n")}\n`], { type: "text/plain" });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = "scrowpoint-recovery-codes.txt";
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  Download
+                </Button>
+              </div>
             </div>
+            <Button onClick={reset}>I&apos;ve saved them</Button>
           </div>
         )}
 
         {step.kind === "disable" && (
-          <div className="border-t border-ink-faint pt-4 space-y-2">
-            <p className="font-secondary text-xs text-ink/80">
-              To turn it off, enter a code from your authenticator app (or a recovery code).
+          <div className="space-y-3 border-t border-ink-faint pt-4">
+            <p className="font-medium">Turn off two-step sign-in?</p>
+            <p className="text-sm text-ink-medium">
+              Your account will only need your password. Enter a code from your authenticator app, or one of your recovery codes.
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (code.length >= 6 && !busy) void confirmDisable();
+              }}
+            >
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 9))}
+                onChange={(e) => {
+                  setCode(e.target.value.toUpperCase().replace(/\s+/g, "").slice(0, 9));
+                  setError(null);
+                }}
                 autoComplete="one-time-code"
+                autoCapitalize="characters"
+                spellCheck={false}
                 aria-label="Authenticator or recovery code"
                 placeholder="000000"
                 className={codeInputClass}
               />
-              <button
-                type="button"
-                disabled={code.length < 6 || busy}
-                onClick={() => void confirmDisable()}
-                className="h-11 px-5 rounded-full bg-state-error-strong disabled:opacity-50 text-white text-sm font-semibold"
-              >
+              <Button type="submit" variant="danger" disabled={code.length < 6} loading={busy}>
                 Turn off
-              </button>
-              <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
-                Cancel
-              </button>
-            </div>
+              </Button>
+              <Button type="button" variant="ghost" onClick={reset} disabled={busy}>
+                Keep it on
+              </Button>
+            </form>
           </div>
         )}
       </div>
@@ -300,8 +352,8 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
             <Lock className="h-4 w-4" />
           </div>
           <div>
-            <div className="font-primary text-xs font-bold text-ink">Sign out when inactive</div>
-            <div className="font-secondary text-meta text-ink/65 leading-relaxed">
+            <div className="font-medium text-ink">Sign out when inactive</div>
+            <div className="text-sm text-ink-medium">
               End your session after 30 minutes without activity, on every device.
             </div>
           </div>
@@ -320,3 +372,14 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
 }
 
 export default SecuritySettings;
+
+function StepLabel({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <p className="flex items-center gap-2.5 font-medium">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-semibold text-surface" aria-hidden="true">
+        {n}
+      </span>
+      {children}
+    </p>
+  );
+}

@@ -198,7 +198,7 @@ export function AvatarChangeCard({
             <h4 className="font-primary text-sm font-bold text-ink">
               {displayName}
             </h4>
-            <p className="font-secondary text-xs text-ink/65 leading-relaxed mt-0.5">
+            <p className="text-sm text-ink-medium mt-0.5">
               A JPEG or PNG photo, at least 200×200 pixels. We crop it square and remove its
               location data before anyone sees it.
             </p>
@@ -237,14 +237,14 @@ export function AvatarChangeCard({
 
           {/* Inline Feedback Messages */}
           {successMessage && (
-            <div className="flex items-center gap-2 p-2.5 bg-trust/10 border border-trust/20 text-trust-strong text-xs font-secondary animate-in fade-in duration-200">
+            <div className="flex items-center gap-2 p-2.5 bg-trust/10 border border-trust/20 text-trust-strong text-sm animate-in fade-in duration-200">
               <Check className="h-4 w-4 shrink-0 text-trust" />
               <span>{successMessage}</span>
             </div>
           )}
 
           {errorMessage && (
-            <div className="flex items-center gap-2 p-2.5 bg-state-error/10 border border-state-error/20 text-state-error-strong text-xs font-secondary animate-in fade-in duration-200">
+            <div className="flex items-center gap-2 p-2.5 bg-state-error/10 border border-state-error/20 text-state-error-strong text-sm animate-in fade-in duration-200">
               <span>{errorMessage}</span>
             </div>
           )}
@@ -258,7 +258,7 @@ export function AvatarChangeCard({
           onClick={() => setShowIcons((v) => !v)}
           aria-expanded={showIcons}
           aria-controls="avatar-icon-options"
-          className="flex items-center gap-1.5 text-xs font-semibold text-ink/75 hover:text-ink"
+          className="flex min-h-11 items-center gap-1.5 text-sm font-semibold text-ink/75 hover:text-ink"
         >
           <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showIcons && "rotate-180")} />
           <span>{showIcons ? "Hide icons" : "Don't want to use a photo? Use an icon instead"}</span>

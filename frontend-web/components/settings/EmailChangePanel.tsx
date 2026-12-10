@@ -79,7 +79,7 @@ export function EmailChangePanel({
             autoComplete="email"
             className={input}
           />
-          <p className="font-secondary text-meta text-ink/60">
+          <p className="text-sm text-ink-medium">
             We&apos;ll send a code to {currentEmail} and another to the new address.
           </p>
           <div className="flex gap-2">
@@ -97,7 +97,7 @@ export function EmailChangePanel({
         </form>
       ) : (
         <form onSubmit={confirm} className="space-y-2">
-          <p className="font-secondary text-xs text-ink/80">
+          <p className="text-sm text-ink">
             Enter the codes we sent. They expire in 10 minutes.
           </p>
           {sent.preview && <p className="font-mono text-meta text-ink/60">{sent.preview}</p>}

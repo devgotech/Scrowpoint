@@ -93,7 +93,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
     return (
       <div role="status" className={cn("border border-ink-faint bg-surface p-6 space-y-3 rounded-card", className)}>
         <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Your account is deleted</h3>
-        <p className="font-secondary text-xs text-ink/70">
+        <p className="text-sm text-ink">
           You&apos;ve been signed out everywhere. We&apos;ve emailed you a confirmation.
         </p>
         <button
@@ -108,8 +108,8 @@ export function DeleteAccountCard({ className }: { className?: string }) {
   }
 
   return (
-    <div className={cn("border border-ink-faint bg-surface p-6 space-y-4 rounded-card", className)}>
-      <div className="flex items-start justify-between gap-4">
+    <div className={cn("border border-ink-faint bg-surface p-5 sm:p-6 space-y-4 rounded-card", className)}>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm text-ink-medium">
             Remove your profile and sign-in for good. This can&apos;t be undone.
@@ -119,7 +119,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
           <button
             type="button"
             onClick={() => setStep("review")}
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-state-error-strong px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error-strong hover:text-white"
+            className="inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-full border border-state-error-strong px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error-strong hover:text-white"
           >
             Delete account
           </button>
@@ -128,11 +128,11 @@ export function DeleteAccountCard({ className }: { className?: string }) {
 
       {step === "review" && (
         <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
-          {!check && !error && <p className="font-secondary text-xs text-ink/60">Checking your account...</p>}
+          {!check && !error && <p className="text-sm text-ink-medium">Checking your account...</p>}
           {check && !check.canDelete && (
             <div className="space-y-2">
-              <p className="font-secondary text-xs font-bold text-ink">You can&apos;t delete your account yet:</p>
-              <ul className="list-disc pl-5 space-y-1 font-secondary text-xs text-ink/80">
+              <p className="text-sm font-medium text-ink">You can&apos;t delete your account yet:</p>
+              <ul className="list-disc pl-5 space-y-1 text-sm text-ink">
                 {check.blockers.map((b) => (
                   <li key={b}>{b}</li>
                 ))}
@@ -140,7 +140,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
             </div>
           )}
           {check?.canDelete && (
-            <div className="space-y-3 font-secondary text-xs text-ink/80">
+            <div className="space-y-3 text-sm text-ink">
               <div>
                 <p className="font-bold text-ink">What we delete</p>
                 <p>
@@ -185,7 +185,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
 
       {step === "code" && sent && (
         <form onSubmit={confirm} className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
-          <p className="font-secondary text-xs text-ink/80">Enter the code we emailed you. It expires in 15 minutes.</p>
+          <p className="text-sm text-ink">Enter the code we emailed you. It expires in 15 minutes.</p>
           {sent.preview && <p className="font-mono text-meta text-ink/60">{sent.preview}</p>}
           <label className="block space-y-1">
             <span className="label">Code from the email</span>

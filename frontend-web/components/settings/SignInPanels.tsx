@@ -2,7 +2,8 @@
 
 import { InfoTip } from "@/components/ui/info-tip";
 import React, { useCallback, useEffect, useState } from "react";
-import { Loader2, Monitor, Smartphone } from "lucide-react";
+import { Loader2, LogOut, Monitor, Smartphone } from "lucide-react";
+import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { securityApi, type SignedInSessionDTO } from "@/lib/api";
 
@@ -29,8 +30,48 @@ const isPhone = (device: string) => /android|iphone|ipad|phone/i.test(device);
 const smallButton =
   "shrink-0 h-11 px-4 rounded-full border border-ink/20 bg-surface hover:border-ink disabled:opacity-50 text-sm font-semibold text-ink transition-colors";
 
-/** Devices listed before "Show all"; the current one sorts first. */
+/** Other devices listed before "Show all". */
 const DEVICES_SHOWN = 3;
+
+/** The IP without its port ("10.24.90.231:50674" → "10.24.90.231"); hides local ones. */
+function ipOf(raw?: string): string {
+  if (!raw) return "";
+  const v6 = raw.match(/^\[(.+)\](?::\d+)?$/);
+  const ip = v6 ? v6[1] : raw.replace(/:\d+$/, "");
+  return ip === "::1" || ip === "127.0.0.1" ? "" : ip;
+}
+
+function DeviceRow({ s, action }: { s: SignedInSessionDTO; action?: React.ReactNode }) {
+  const Icon = isPhone(s.device) ? Smartphone : Monitor;
+  const ip = ipOf(s.ipAddress);
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-medium" aria-hidden="true">
+        <Icon className="size-5" />
+      </span>
+      <div className="min-w-0 flex-1 basis-48">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+          <span>{s.device || "Unknown browser"}</span>
+          {s.current && <span className="rounded-full bg-trust/15 px-2 py-0.5 text-xs font-medium text-trust-strong">This device</span>}
+        </p>
+        <p className="text-sm text-ink-medium">
+          {s.current ? "Active now" : when(s.lastActiveAt)}
+          <span aria-hidden="true"> · </span>
+          <span className="whitespace-nowrap">Signed in {signedIn(s.signedInAt)}</span>
+          {ip && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span className="font-mono text-xs" translate="no">
+                {ip}
+              </span>
+            </>
+          )}
+        </p>
+      </div>
+      {action && <div className="ml-[3.25rem] sm:ml-0">{action}</div>}
+    </li>
+  );
+}
 
 export function SignedInDevices() {
   const [sessions, setSessions] = useState<SignedInSessionDTO[] | null>(null);
@@ -73,108 +114,111 @@ export function SignedInDevices() {
   };
 
   const endOthers = async () => {
-    setBusy("all");
     setError(null);
     setNotice(null);
     const res = await securityApi.endOtherSessions();
-    setBusy(null);
-    setConfirmAll(false);
-    if (!res.ok) {
-      setError(res.error || "Couldn't sign the other devices out.");
-      return;
-    }
+    if (!res.ok) throw new Error(res.error || "Couldn't sign the other devices out.");
     setNotice("Every other device is signed out.");
     void load();
   };
 
-  const others = sessions?.filter((s) => !s.current).length ?? 0;
+  const current = sessions?.find((s) => s.current);
+  const others = sessions?.filter((s) => !s.current) ?? [];
+  const shown = showAll ? others : others.slice(0, DEVICES_SHOWN);
 
   return (
-    <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
+    <div className="space-y-4 rounded-card border border-ink-faint bg-paper p-3 sm:p-5">
       <div>
-        <div className="font-primary text-xs font-bold text-ink">Signed-in devices</div>
-        <div className="font-secondary text-meta text-ink/65 leading-relaxed">
+        <p className="font-medium">Signed-in devices</p>
+        <p className="mt-0.5 text-sm text-ink-medium">
           Where your account is signed in. If you don&apos;t recognise one, sign it out and change your password.
-        </div>
+        </p>
       </div>
 
       {sessions === null && !error ? (
-        <div className="flex items-center gap-2 text-meta text-ink/60">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading
-        </div>
+        <p role="status" className="flex items-center gap-2 text-sm text-ink-medium">
+          <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Loading your devices…
+        </p>
       ) : (
-        <ul className="divide-y divide-ink-faint border border-ink-faint bg-surface rounded-ui">
-          {(sessions ?? []).slice(0, showAll ? undefined : DEVICES_SHOWN).map((s) => {
-            const Icon = isPhone(s.device) ? Smartphone : Monitor;
-            return (
-              <li key={s.id} className="flex items-center gap-3 p-3">
-                <Icon className="h-4 w-4 shrink-0 text-ink/70" aria-hidden />
-                <div className="min-w-0 flex-1">
-                  <div className="font-primary text-xs font-bold text-ink truncate">
-                    {s.device || "Unknown browser"}
-                    {s.current && (
-                      <span className="ml-2 rounded-full bg-trust/15 px-2 py-0.5 font-mono text-caption uppercase tracking-wider text-trust-strong">
-                        This device
-                      </span>
-                    )}
-                  </div>
-                  <div className="font-secondary text-meta text-ink/60 truncate">
-                    {s.current ? "Active now" : when(s.lastActiveAt)} · Signed in {signedIn(s.signedInAt)}
-                    {s.ipAddress ? ` · ${s.ipAddress}` : ""}
-                  </div>
-                </div>
-                {!s.current && (
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => void end(s.id)}
-                    className={smallButton}
-                    aria-label={`Sign out ${s.device || "this device"}`}
-                  >
-                    {busy === s.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Sign out"}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {(sessions?.length ?? 0) > DEVICES_SHOWN && (
-        <button
-          type="button"
-          onClick={() => setShowAll((v) => !v)}
-          aria-expanded={showAll}
-          className="min-h-11 text-sm font-medium text-ink underline underline-offset-4"
-        >
-          {showAll ? "Show fewer devices" : `Show all ${sessions?.length} devices`}
-        </button>
+        <>
+          {current && (
+            <ul className="rounded-ui border border-ink-faint bg-surface px-3">
+              <DeviceRow s={current} />
+            </ul>
+          )}
+
+          {others.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-ink-medium">
+                Other devices <span className="tabular-nums">({others.length})</span>
+              </p>
+              <ul className="divide-y divide-ink-faint rounded-ui border border-ink-faint bg-surface px-3">
+                {shown.map((s) => (
+                  <DeviceRow
+                    key={s.id}
+                    s={s}
+                    action={
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => void end(s.id)}
+                        className={smallButton}
+                        aria-label={`Sign out ${s.device || "this device"}`}
+                      >
+                        {busy === s.id ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : "Sign out"}
+                      </button>
+                    }
+                  />
+                ))}
+              </ul>
+              {others.length > DEVICES_SHOWN && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  aria-expanded={showAll}
+                  className="min-h-11 text-sm font-medium text-ink underline underline-offset-4"
+                >
+                  {showAll ? "Show fewer" : `Show all ${others.length} other devices`}
+                </button>
+              )}
+            </div>
+          )}
+
+          {others.length === 0 && sessions && <p className="text-sm text-ink-medium">You&apos;re not signed in anywhere else.</p>}
+
+          {others.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setConfirmAll(true)}
+              className="inline-flex h-11 items-center gap-2 rounded-full border border-state-error-strong/40 px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error/10"
+            >
+              <LogOut className="size-4" aria-hidden="true" />
+              Sign out of all other devices
+            </button>
+          )}
+        </>
       )}
 
-      {others > 0 &&
-        (confirmAll ? (
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirm signing out other devices">
-            <span className="font-secondary text-meta text-ink">
-              Sign out of {others === 1 ? "the other device" : `all ${others} other devices`}?
-            </span>
-            <button type="button" disabled={busy !== null} onClick={() => void endOthers()} className={smallButton}>
-              {busy === "all" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Yes, sign them out"}
-            </button>
-            <button type="button" disabled={busy !== null} onClick={() => setConfirmAll(false)} className={smallButton}>
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button type="button" onClick={() => setConfirmAll(true)} className={smallButton}>
-            Sign out of all other devices
-          </button>
-        ))}
+      <ConfirmDialog
+        open={confirmAll}
+        onOpenChange={setConfirmAll}
+        title={others.length === 1 ? "Sign out the other device?" : `Sign out all ${others.length} other devices?`}
+        description="They'll need your password to sign in again. This device stays signed in."
+        confirmLabel="Sign them out"
+        tone="danger"
+        onConfirm={endOthers}
+      />
 
       {error && (
-        <p role="alert" className="text-meta text-state-error-strong">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}
-      {notice && <p className="text-meta text-trust-strong">{notice}</p>}
+      {notice && (
+        <p role="status" className="text-sm text-trust-strong">
+          {notice}
+        </p>
+      )}
     </div>
   );
 }
@@ -189,11 +233,10 @@ export function GoogleLink({
   hasPassword?: boolean;
   onLinked: () => void;
 }) {
-  const [changing, setChanging] = useState(false);
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [available, setAvailable] = useState(true);
 
   const link = async (credential: string) => {
     setBusy(true);
@@ -205,70 +248,101 @@ export function GoogleLink({
       setError(res.error || "Couldn't link that Google account.");
       return;
     }
-    setChanging(false);
+    setOpen(false);
     setNotice("Google is linked. You can now sign in with it.");
     onLinked();
   };
 
-  if (!available && !linked) return null;
-
-  const showButton = !linked || changing;
-
   return (
-    <div className="border border-ink-faint bg-paper p-4 space-y-3 rounded-card">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="font-primary text-xs font-bold text-ink">Sign in with Google</div>
-          <div className="font-secondary text-meta text-ink/65 leading-relaxed">
-            {linked
-              ? hasPassword
-                ? "A Google account is linked, so you can sign in with Google as well as your password."
-                : "A Google account is linked. It's how you sign in until you set a password."
-              : (
-                <>
-                  Link your Google account to sign in with Google as well as your password.
-                  <InfoTip label="Which Google account?" className="ml-0.5 align-middle">
-                    It can be a Google account with a different email from this one.
-                  </InfoTip>
-                </>
+    <div className="space-y-3 rounded-card border border-ink-faint bg-paper p-4">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-ui border border-ink-faint bg-surface" aria-hidden="true">
+            <GoogleMark />
+          </span>
+          <div>
+            <p className="flex flex-wrap items-center gap-2 font-medium">
+              Google
+              {linked ? (
+                <span className="rounded-full bg-trust/15 px-2 py-0.5 text-xs font-medium text-trust-strong">Linked</span>
+              ) : (
+                <span className="rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium text-ink-medium">Not linked</span>
               )}
+            </p>
+            <p className="mt-0.5 text-sm text-ink-medium">
+              {linked
+                ? hasPassword
+                  ? "You can sign in with Google as well as your password."
+                  : "It's how you sign in until you set a password."
+                : "Link it to sign in with Google as well as your password."}
+            </p>
           </div>
         </div>
-        {linked && !changing && (
-          <button type="button" onClick={() => setChanging(true)} className={smallButton}>
-            Change
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setOpen(true);
+          }}
+          className={smallButton}
+        >
+          {linked ? "Change" : "Link"}
+        </button>
       </div>
-      {showButton && (
-        <div className="space-y-2">
-          {linked && (
-            <p className="font-secondary text-meta text-ink/70">
-              Pick the Google account to link instead. The one linked now will no longer sign in.
-            </p>
-          )}
-          <GoogleSignInButton
-            mode="link"
-            disabled={busy}
-            onCredential={(c) => void link(c)}
-            onError={setError}
-            onAvailabilityChange={setAvailable}
-            fallback={<p className="text-meta text-ink/60">Google sign-in isn&apos;t available right now.</p>}
-            className="max-w-xs"
-          />
-          {linked && (
-            <button type="button" onClick={() => setChanging(false)} className={smallButton}>
-              Cancel
-            </button>
-          )}
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="text-meta text-state-error-strong">
-          {error}
+
+      {notice && (
+        <p role="status" className="text-sm text-trust-strong">
+          {notice}
         </p>
       )}
-      {notice && <p className="text-meta text-trust-strong">{notice}</p>}
+
+      <Dialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{linked ? "Link a different Google account" : "Link your Google account"}</DialogTitle>
+            <DialogDescription>
+              {linked
+                ? "Choose the Google account to use instead. The one linked now will stop working for sign-in."
+                : "Choose your Google account. After this you can sign in with Google as well as your password."}{" "}
+              We&apos;ll email you to confirm.
+              <InfoTip label="Which Google account?" className="ml-0.5 align-middle">
+                It can be a Google account with a different email from this one.
+              </InfoTip>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-center py-2">
+            <GoogleSignInButton
+              mode="link"
+              disabled={busy}
+              onCredential={(c) => void link(c)}
+              onError={setError}
+              fallback={<p className="text-sm text-ink-medium">Google sign-in isn&apos;t available right now. Try again later.</p>}
+              className="w-full max-w-xs"
+            />
+          </div>
+          {busy && (
+            <p role="status" className="flex items-center justify-center gap-2 text-sm text-ink-medium">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Linking…
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-state-error-strong">
+              {error}
+            </p>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-4">
+      <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.66-.22-2.45H12v4.63h6.46a5.52 5.52 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.56-5.17 3.56-8.81z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.88-3c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A12 12 0 0 0 12 24z" />
+      <path fill="#FBBC05" d="M5.29 14.29A7.2 7.2 0 0 1 4.91 12c0-.8.14-1.57.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4.01-3.1z" />
+      <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4.01 3.1C6.23 6.86 8.88 4.75 12 4.75z" />
+    </svg>
   );
 }
