@@ -169,3 +169,18 @@ export function deviceNumberProblem(cat: CategoryConfig, raw: string): string | 
   }
   return null;
 }
+
+export type ListingCondition = "mint" | "good" | "fair" | "salvage";
+
+/** The condition choices, shared by the sell form and Edit listing. */
+export const LISTING_CONDITIONS: { id: ListingCondition; title: string; description: string }[] = [
+  { id: "mint", title: "Like new", description: "No marks you can see. Everything works." },
+  { id: "good", title: "Good", description: "Light marks from normal use. Everything works." },
+  { id: "fair", title: "Fair", description: "Clear scratches or dents. Everything works." },
+  { id: "salvage", title: "For parts or repair", description: "Something doesn't work. Say what in the notes." },
+];
+
+/** A known category, or phones for anything older or unknown. */
+export function asCategory(value: string | undefined | null): ListingCategory {
+  return CATEGORIES.some((c) => c.id === value) ? (value as ListingCategory) : "smartphone";
+}

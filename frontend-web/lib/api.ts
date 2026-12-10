@@ -780,7 +780,9 @@ export interface BackendOrderDTO {
     storage?: string;
     color?: string;
     condition?: string;
-    media?: { mediaUrl: string; mediaType?: string }[];
+    batteryHealth?: number;
+    description?: string;
+    media?: { mediaUrl: string; mediaType?: string; sortOrder?: number }[];
     seller?: { displayName?: string };
   };
 }

@@ -1,12 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { Lock } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/seller/DeliverySettingsFields";
+import { PageHeading } from "@/components/ui/page-heading";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { ListSkeleton, LoadError } from "@/components/ui/states";
 import {
   NIGERIAN_STATES,
   listingDeliveryMethods,
@@ -14,9 +18,9 @@ import {
   type BackendListingDTO,
   type DeliveryFeeMode,
   type DeliveryMethod,
-  type ListingDraftInput,
 } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { LISTING_CONDITIONS, asCategory, categoryConfig, type ListingCondition } from "@/lib/listingCategories";
+import { listingPhotoUrls } from "@/lib/listingView";
 import ListingVideoField from "@/components/listing/ListingVideoField";
 import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 
@@ -24,21 +28,12 @@ import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
  * Screen: Edit a listing (seller)
  * Route: app/(protected)/seller/listings/[id]/edit/page.tsx
  *
- * Price, condition, details, where it ships from and delivery. The device
- * itself (brand, model, IMEI) and its photos stay as published.
+ * Price, condition, details, where it ships from and delivery, with the same
+ * fields as the sell form. The gadget itself (brand, model, IMEI) and its
+ * photos stay as published.
  */
 
-type Condition = NonNullable<ListingDraftInput["condition"]>;
-
-const CONDITIONS: { id: Condition; label: string }[] = [
-  { id: "mint", label: "Mint" },
-  { id: "good", label: "Good" },
-  { id: "fair", label: "Fair" },
-  { id: "salvage", label: "For parts" },
-];
-
-const inputClass =
-  "h-11 w-full rounded-ui border border-ink/15 bg-surface px-3.5 text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none";
+type FieldKey = "price" | "battery" | "notes" | "city" | "delivery";
 
 export default function EditListingPage() {
   const router = useRouter();
@@ -47,11 +42,14 @@ export default function EditListingPage() {
 
   const [listing, setListing] = useState<BackendListingDTO | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const formRef = useRef<HTMLFormElement>(null);
 
   const [price, setPrice] = useState(0);
-  const [condition, setCondition] = useState<Condition>("good");
+  const [condition, setCondition] = useState<ListingCondition>("good");
   const [storage, setStorage] = useState("");
   const [color, setColor] = useState("");
   const [battery, setBattery] = useState<string>("");
@@ -67,14 +65,19 @@ export default function EditListingPage() {
     let active = true;
     listingsApi.mine().then((res) => {
       if (!active) return;
-      const found = res.ok ? (res.data ?? []).find((l) => l.id === id) : undefined;
-      if (!found || found.status === "draft") {
-        setLoadError(res.ok ? "We couldn't find that listing." : res.error || "We couldn't load the listing.");
+      if (!res.ok) {
+        setLoadError(res.error || "Check your connection and try again.");
         return;
       }
+      const found = (res.data ?? []).find((l) => l.id === id);
+      if (!found || found.status === "draft") {
+        setLoadError("We couldn't find that listing among yours.");
+        return;
+      }
+      setLoadError(null);
       setListing(found);
       setPrice(found.price);
-      setCondition(found.condition);
+      setCondition(found.condition as ListingCondition);
       setStorage(found.storage ?? "");
       setColor(found.color ?? "");
       setBattery(found.batteryHealth ? String(found.batteryHealth) : "");
@@ -89,22 +92,34 @@ export default function EditListingPage() {
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, version]);
 
+  const cat = categoryConfig(asCategory(listing?.category));
+  const storageOptions = storage && !cat.storages.includes(storage) ? [storage, ...cat.storages] : cat.storages;
   const locked = listing && listing.status !== "live" && listing.status !== "removed";
   const needsPayment = methods.some((m) => m !== "local_handoff");
+  const title = listing ? [listing.brand, listing.model].filter(Boolean).join(" ") : "Edit listing";
+  const photos = listing ? listingPhotoUrls(listing, 240) : [];
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!listing) return;
     setSaveError(null);
-    if (!(price > 0)) return setSaveError("Enter a price above ₦0.");
-    if (!city.trim()) return setSaveError("Add the city or area it ships from.");
-    if (methods.length === 0) return setSaveError("Choose at least one way the buyer can get it.");
-    if (needsPayment && !feeMode) return setSaveError("Choose how the buyer pays for delivery.");
-    const batteryValue = battery.trim() === "" ? undefined : Number(battery);
+    const batteryValue = cat.hasBattery && battery.trim() !== "" ? Number(battery) : undefined;
+    const next: Partial<Record<FieldKey, string>> = {};
+    if (!(price > 0)) next.price = "Enter a price above ₦0.";
     if (batteryValue !== undefined && (!Number.isInteger(batteryValue) || batteryValue < 1 || batteryValue > 100)) {
-      return setSaveError("Battery health is a percentage from 1 to 100.");
+      next.battery = "Enter a whole number from 1 to 100, or leave it empty.";
+    }
+    if (condition === "salvage" && !description.trim()) next.notes = "Say what doesn't work.";
+    if (!city.trim()) next.city = "Add the city or area it ships from.";
+    if (methods.length === 0) next.delivery = "Choose at least one way the buyer can get it.";
+    else if (needsPayment && !feeMode) next.delivery = "Choose how the buyer pays for delivery.";
+    setErrors(next);
+    if (Object.keys(next).length > 0) {
+      // Take the seller to the first problem.
+      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-error]")?.focus());
+      return;
     }
 
     setSaving(true);
@@ -113,8 +128,8 @@ export default function EditListingPage() {
       condition,
       storage: storage.trim() || undefined,
       color: color.trim() || undefined,
-      // 0 clears a saved figure; a console has no battery to report.
-      batteryHealth: listing.category === "gaming" ? 0 : batteryValue ?? 0,
+      // 0 clears a saved figure; a gadget without a battery figure reports none.
+      batteryHealth: batteryValue ?? 0,
       description: description.trim() || undefined,
       locationState: stateName,
       locationCity: city.trim(),
@@ -125,213 +140,215 @@ export default function EditListingPage() {
     });
     setSaving(false);
     if (!res.ok) {
-      setSaveError(res.error || "We couldn't save your changes. Please try again.");
+      setSaveError(res.error || "We couldn't save your changes. Try again.");
       return;
     }
     router.push("/seller/listings");
   };
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full py-8 sm:py-12">
-        <div className="mx-auto max-w-3xl px-4 sm:px-8 space-y-8">
-          <div className="pb-6 border-b border-ink-faint">
-            <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-2">
-              <Link
-                href="/seller/listings"
-                className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>My listings</span>
-              </Link>
-              <span aria-hidden="true" className="text-ink/25">
-                /
-              </span>
-              <span className="font-bold text-ink">Edit</span>
-            </div>
-            <h1 className="font-primary text-3xl font-bold tracking-[-0.04em] text-ink">
-              {listing ? [listing.brand, listing.model].filter(Boolean).join(" ") : "Edit listing"}
-            </h1>
-            <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-              Changes apply to new orders. The phone itself, its IMEI and photos stay as published; to change those,
-              delete this listing and post it again. You can add or replace the inspection video at any time.
-            </p>
-          </div>
+      <main className="w-full flex-1 py-8 sm:py-12">
+        <div className="mx-auto max-w-3xl space-y-6 px-4 sm:px-8">
+          <PageHeading
+            back={{ href: "/seller/listings", label: "Your listings" }}
+            title={title}
+            description="Changes apply to new orders. A buyer who has already ordered keeps the price and delivery they agreed to."
+          />
 
           {loadError ? (
-            <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
-              {loadError}{" "}
-              <Link href="/seller/listings" className="font-bold underline">
-                Back to my listings
-              </Link>
-            </div>
+            <LoadError title="We couldn't load this listing" description={loadError} onRetry={() => setVersion((v) => v + 1)} />
           ) : !listing ? (
-            <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading the listing…</p>
+            <ListSkeleton rows={3} />
           ) : locked ? (
-            <div role="status" className="border border-ink-faint bg-surface p-5 text-sm text-ink/75 rounded-card">
-              {listing.status === "sold"
-                ? "This gadget has been sold, so the listing can't be changed."
-                : "A buyer has an open order on this listing, so it can't be changed until that order is cancelled or completed."}
+            <div role="status" className="space-y-4 rounded-card border border-ink/15 bg-surface p-6">
+              <p className="text-base">
+                {listing.status === "sold"
+                  ? "This gadget has been sold, so the listing can't be changed."
+                  : "A buyer has an open order on this listing, so it can't be changed until that order is cancelled or finished."}
+              </p>
+              <ButtonLink href="/seller/listings" variant="secondary">
+                Back to your listings
+              </ButtonLink>
             </div>
           ) : (
             <>
-            <form onSubmit={save} className="border border-ink-faint bg-surface p-6 sm:p-8 space-y-8 rounded-card">
-              <section className="space-y-5">
-                <span className="label block">[01] Price and condition</span>
-                <div className="space-y-2">
-                  <label htmlFor="edit-price" className="label block !opacity-100 text-ink font-bold">
-                    Price (₦)
-                  </label>
-                  <input
-                    id="edit-price"
-                    type="number"
-                    min={1}
-                    step={1}
-                    value={price || ""}
-                    onChange={(e) => setPrice(Math.max(0, Math.round(Number(e.target.value) || 0)))}
-                    className={cn(inputClass, "font-mono text-lg font-bold")}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <span className="label block !opacity-100 text-ink font-bold">Condition</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Condition">
-                    {CONDITIONS.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={condition === c.id}
-                        onClick={() => setCondition(c.id)}
-                        className={cn(
-                          "h-10 border font-mono text-xs uppercase tracking-wider rounded-ui transition-colors",
-                          condition === c.id ? "bg-ink text-white border-ink font-bold" : "bg-surface text-ink/70 border-ink/15 hover:border-ink"
-                        )}
-                      >
-                        {c.label}
-                      </button>
+              {/* What can't change, and why. */}
+              <section aria-labelledby="fixed-title" className="rounded-card border border-ink/15 bg-surface p-5 sm:p-6">
+                <h2 id="fixed-title" className="flex items-center gap-2 text-base font-semibold">
+                  <Lock className="size-4 text-ink-medium" aria-hidden="true" />
+                  Stays as published
+                </h2>
+                <p className="mt-1 text-sm text-ink-medium">
+                  The gadget, its IMEI or serial, and its photos can&apos;t change, so buyers know they&apos;re getting what
+                  they saw. To change them, delete this listing and post it again.
+                </p>
+                <div className="mt-4 flex items-center gap-3">
+                  <div className="flex gap-2 overflow-x-auto">
+                    {photos.slice(0, 5).map((src, i) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={src} src={src} alt={`Photo ${i + 1}`} className="size-16 shrink-0 rounded-ui border border-ink/10 object-cover" />
                     ))}
                   </div>
-                </div>
-              </section>
-
-              <section className="space-y-5">
-                <span className="label block">[02] Details</span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-2">
-                    <label htmlFor="edit-storage" className="label block !opacity-100 text-ink font-bold">
-                      Storage
-                    </label>
-                    <input id="edit-storage" value={storage} onChange={(e) => setStorage(e.target.value)} placeholder="e.g. 256GB" className={inputClass} />
-                  </div>
-                  <div className="space-y-2">
-                    <label htmlFor="edit-color" className="label block !opacity-100 text-ink font-bold">
-                      Colour
-                    </label>
-                    <input id="edit-color" value={color} onChange={(e) => setColor(e.target.value)} className={inputClass} />
-                  </div>
-                  {listing.category !== "gaming" && (
-                  <div className="space-y-2">
-                    <label htmlFor="edit-battery" className="label block !opacity-100 text-ink font-bold">
-                      Battery health (%)
-                    </label>
-                    <input
-                      id="edit-battery"
-                      type="number"
-                      min={1}
-                      max={100}
-                      value={battery}
-                      onChange={(e) => setBattery(e.target.value)}
-                      className={inputClass}
-                    />
-                    <p className="text-xs text-ink/65">Leave it empty if the device doesn&apos;t show it.</p>
-                  </div>
+                  {listing.imeiLast4 && (
+                    <p className="ms-auto shrink-0 text-sm text-ink-medium">
+                      IMEI or serial ending <span className="font-mono text-ink">{listing.imeiLast4}</span>
+                    </p>
                   )}
                 </div>
-                <div className="space-y-2">
-                  <label htmlFor="edit-description" className="label block !opacity-100 text-ink font-bold">
-                    Description
-                  </label>
-                  <textarea
-                    id="edit-description"
-                    rows={4}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="w-full rounded-ui border border-ink/15 bg-surface px-3.5 py-3 text-sm text-ink focus:border-ink focus:ring-1 focus:ring-ink focus:outline-none"
-                  />
-                </div>
               </section>
 
-              <section className="space-y-6">
-                <span className="label block">[03] Delivery</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <label htmlFor="edit-state" className="label block !opacity-100 text-ink font-bold">
-                      State it ships from
-                    </label>
-                    <select id="edit-state" value={stateName} onChange={(e) => setStateName(e.target.value)} className={inputClass}>
-                      {NIGERIAN_STATES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
+              <form ref={formRef} onSubmit={save} noValidate className="space-y-10 rounded-card border border-ink/15 bg-surface p-5 sm:p-8">
+                <section aria-labelledby="price-title" className="space-y-6">
+                  <h2 id="price-title" className="font-primary text-xl font-semibold tracking-[-0.02em]">
+                    Price and condition
+                  </h2>
+                  <Field label="Your price" hint="All of it is paid to you. The buyer pays the escrow fee on top." error={errors.price} id="edit-price" required>
+                    <Input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      step={1000}
+                      leading="₦"
+                      value={price || ""}
+                      onChange={(e) => setPrice(Math.max(0, Math.round(Number(e.target.value) || 0)))}
+                      className="font-semibold tabular-nums"
+                    />
+                  </Field>
+                  <ChoiceGroup legend="Condition">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {LISTING_CONDITIONS.map((item) => (
+                        <Choice
+                          key={item.id}
+                          name="edit-condition"
+                          value={item.id}
+                          checked={condition === item.id}
+                          onChange={() => setCondition(item.id)}
+                          title={item.title}
+                          description={item.description}
+                        />
                       ))}
-                    </select>
+                    </div>
+                  </ChoiceGroup>
+                </section>
+
+                <section aria-labelledby="details-title" className="space-y-6">
+                  <h2 id="details-title" className="font-primary text-xl font-semibold tracking-[-0.02em]">
+                    Details
+                  </h2>
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                    <Field label="Storage" id="edit-storage" optional>
+                      <Select value={storage} onChange={(e) => setStorage(e.target.value)} placeholder="Choose a size">
+                        {storageOptions.map((size) => (
+                          <option key={size} value={size}>
+                            {size}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Colour" hint={cat.colorExample} id="edit-color" optional>
+                      <Input value={color} onChange={(e) => setColor(e.target.value)} />
+                    </Field>
                   </div>
-                  <div className="space-y-2">
-                    <label htmlFor="edit-city" className="label block !opacity-100 text-ink font-bold">
-                      City or area
-                    </label>
-                    <input id="edit-city" value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Ikeja" className={inputClass} />
+                  {cat.hasBattery && (
+                    <Field label="Battery health" hint={cat.batteryHint} error={errors.battery} id="edit-battery" optional>
+                      <div className="relative max-w-40">
+                        <Input
+                          id="edit-battery"
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          max={100}
+                          value={battery}
+                          onChange={(e) => setBattery(e.target.value)}
+                          className="pr-10"
+                        />
+                        <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
+                          %
+                        </span>
+                      </div>
+                    </Field>
+                  )}
+                  <Field
+                    label="Notes for the buyer"
+                    hint="What's in the box (charger, cables, receipt), any repairs, and anything a buyer should know."
+                    error={errors.notes}
+                    optional={condition !== "salvage"}
+                    required={condition === "salvage"}
+                    id="edit-notes"
+                  >
+                    <Textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+                  </Field>
+                </section>
+
+                <section aria-labelledby="delivery-title" className="space-y-6">
+                  <h2 id="delivery-title" className="font-primary text-xl font-semibold tracking-[-0.02em]">
+                    Where it ships from and delivery
+                  </h2>
+                  <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+                    <Field label="State it ships from" id="edit-state" required>
+                      <Select value={stateName} onChange={(e) => setStateName(e.target.value)}>
+                        {NIGERIAN_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="City or area" hint="e.g. Ikeja" error={errors.city} id="edit-city" required>
+                      <Input value={city} onChange={(e) => setCity(e.target.value)} autoComplete="address-level2" />
+                    </Field>
                   </div>
+                  <DeliverySettingsFields
+                    methods={methods}
+                    onToggleMethod={(m) => setMethods((current) => toggleDeliveryMethod(current, m))}
+                    feeMode={feeMode}
+                    onFeeModeChange={setFeeMode}
+                    feeSameState={feeSame}
+                    onFeeSameStateChange={setFeeSame}
+                    feeOtherState={feeOther}
+                    onFeeOtherStateChange={setFeeOther}
+                    stateName={stateName}
+                  />
+                  {errors.delivery && (
+                    <p role="alert" data-error tabIndex={-1} className="text-sm text-state-error-strong focus:outline-none">
+                      {errors.delivery}
+                    </p>
+                  )}
+                </section>
+
+                {saveError && (
+                  <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+                    {saveError}
+                  </p>
+                )}
+
+                <div className="flex flex-col-reverse gap-3 border-t border-ink/10 pt-6 sm:flex-row sm:justify-end">
+                  <ButtonLink href="/seller/listings" variant="secondary">
+                    Cancel
+                  </ButtonLink>
+                  <Button type="submit" loading={saving} disabled={saving}>
+                    {saving ? "Saving" : "Save changes"}
+                  </Button>
                 </div>
-                <DeliverySettingsFields
-                  methods={methods}
-                  onToggleMethod={(m) => setMethods((current) => toggleDeliveryMethod(current, m))}
-                  feeMode={feeMode}
-                  onFeeModeChange={setFeeMode}
-                  feeSameState={feeSame}
-                  onFeeSameStateChange={setFeeSame}
-                  feeOtherState={feeOther}
-                  onFeeOtherStateChange={setFeeOther}
-                  stateName={stateName}
-                />
-              </section>
+              </form>
 
-              {saveError && (
-                <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
-                  {saveError}
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-ink-faint">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="h-11 px-6 rounded-full bg-accent-orange hover:bg-accent-orange/90 text-white font-primary font-bold text-sm transition-colors disabled:opacity-50"
-                >
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
-                <Link href="/seller/listings" className="h-11 px-4 inline-flex items-center font-mono text-xs uppercase tracking-wider text-ink/70 hover:text-ink">
-                  Cancel
-                </Link>
-              </div>
-            </form>
-
-            {/* The video saves on its own, without "Save changes". */}
-            <ListingVideoField
-              video={listingVideo(listing)}
-              code={videoCodeFor(listing.id)}
-              attach={(url, seconds) => listingsApi.setVideo(listing.id, url, seconds)}
-              remove={() => listingsApi.removeVideo(listing.id)}
-              onChange={(video) =>
-                setListing((current) =>
-                  current
-                    ? { ...current, media: [...(current.media ?? []).filter((m) => m.mediaType !== "video"), ...(video ? [video] : [])] }
-                    : current
-                )
-              }
-            />
+              {/* The video saves on its own, without "Save changes". */}
+              <ListingVideoField
+                video={listingVideo(listing)}
+                code={videoCodeFor(listing.id)}
+                attach={(url, seconds) => listingsApi.setVideo(listing.id, url, seconds)}
+                remove={() => listingsApi.removeVideo(listing.id)}
+                onChange={(video) =>
+                  setListing((current) =>
+                    current
+                      ? { ...current, media: [...(current.media ?? []).filter((m) => m.mediaType !== "video"), ...(video ? [video] : [])] }
+                      : current
+                  )
+                }
+              />
             </>
           )}
         </div>

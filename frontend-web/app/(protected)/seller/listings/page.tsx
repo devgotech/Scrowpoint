@@ -2,31 +2,35 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Eye, EyeOff, Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Lock, Pencil, Plus, Radio, ShoppingBag, Trash2, Truck } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
+import { PageHeading } from "@/components/ui/page-heading";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
+import { ListSkeleton, LoadError } from "@/components/ui/states";
 import { listingDeliveryMethods, listingsApi, type BackendListingDTO } from "@/lib/api";
 import { listingPhotoUrls } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 
 /**
- * Screen: My listings (seller)
+ * Screen: Your listings (seller)
  * Route: app/(protected)/seller/listings/page.tsx
  *
- * Every listing the seller has published, with edit, unpublish / relist and
- * delete. A listing with an open order, or a sold one, can't be changed.
+ * Every listing the seller has published, with edit, unpublish or relist,
+ * and delete. A listing with an open order, or a sold one, can't be changed.
  */
 
 type Filter = "all" | "live" | "removed" | "locked" | "sold";
 
-const STATUS: Record<string, { label: string; tone: string; hint: string }> = {
-  live: { label: "Live", tone: "bg-trust-strong/10 text-trust-strong", hint: "Buyers can see and buy it." },
-  removed: { label: "Unpublished", tone: "bg-ink/10 text-ink/70", hint: "Hidden from buyers. Relist it when you're ready." },
-  locked: { label: "Order open", tone: "bg-accent-orange/15 text-accent-orange", hint: "A buyer has an order on it, so it can't be changed." },
-  sold: { label: "Sold", tone: "bg-ink text-white", hint: "Sold listings stay here as a record." },
-  draft: { label: "Draft", tone: "bg-state-warning/15 text-state-warning-strong", hint: "Not published yet." },
+const STATUS: Record<string, { label: string; tone: ChipTone; icon: React.ComponentType<{ className?: string }>; hint: string }> = {
+  live: { label: "Live", tone: "green", icon: Radio, hint: "Buyers can see and buy it." },
+  removed: { label: "Unpublished", tone: "slate", icon: EyeOff, hint: "Hidden from buyers. Relist it when you're ready." },
+  locked: { label: "Order open", tone: "amber", icon: Lock, hint: "A buyer has an order on it, so it can't be changed for now." },
+  sold: { label: "Sold", tone: "blue", icon: ShoppingBag, hint: "Sold listings stay here as a record." },
 };
 
 const FILTERS: { id: Filter; label: string }[] = [
@@ -37,13 +41,8 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "sold", label: "Sold" },
 ];
 
-function naira(amount: number): string {
-  return `₦${Math.round(amount).toLocaleString("en-NG")}`;
-}
-
-function titleOf(l: BackendListingDTO): string {
-  return [l.brand, l.model, l.storage].filter(Boolean).join(" ") || "Untitled gadget";
-}
+const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG")}`;
+const titleOf = (l: BackendListingDTO) => [l.brand, l.model, l.storage].filter(Boolean).join(" ") || "Untitled gadget";
 
 export default function MyListingsPage() {
   const [listings, setListings] = useState<BackendListingDTO[] | null>(null);
@@ -51,13 +50,12 @@ export default function MyListingsPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<BackendListingDTO | null>(null);
 
   const load = useCallback(async () => {
     const res = await listingsApi.mine();
     if (!res.ok) {
-      setLoadError(res.error || "We couldn't load your listings. Please refresh to try again.");
-      setListings([]);
+      setLoadError(res.error || "Check your connection and try again.");
       return;
     }
     setLoadError(null);
@@ -75,225 +73,186 @@ export default function MyListingsPage() {
   const shown = filter === "all" ? published : published.filter((l) => l.status === filter);
   const countOf = (f: Filter) => (f === "all" ? published.length : published.filter((l) => l.status === f).length);
 
-  const act = async (id: string, action: "unpublish" | "relist" | "remove") => {
+  const act = async (id: string, action: "unpublish" | "relist") => {
     setBusyId(id);
     setRowError(null);
     const res = await listingsApi[action](id);
     setBusyId(null);
-    setConfirmDelete(null);
     if (!res.ok) {
-      const message = res.error || "That didn't work. Please try again.";
+      const message = res.error || "That didn't work. Try again.";
       setRowError({ id, message: message.charAt(0).toUpperCase() + message.slice(1) });
       return;
     }
     await load();
   };
 
+  /** Throws so the confirm dialog shows what went wrong. */
+  const remove = async () => {
+    if (!deleting) return;
+    const res = await listingsApi.remove(deleting.id);
+    if (!res.ok) throw new Error(res.error || "We couldn't delete it. Try again.");
+    await load();
+  };
+
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full py-8 sm:py-12">
-        <div className="mx-auto max-w-[1440px] px-4 sm:px-8 space-y-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-ink-faint">
-            <div>
-              <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-2">
-                <Link
-                  href="/seller/dashboard"
-                  className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Merchant Desk</span>
-                </Link>
-                <span aria-hidden="true" className="text-ink/25">
-                  /
-                </span>
-                <span className="font-bold text-ink">My listings</span>
-              </div>
-              <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                MY LISTINGS<span className="text-accent-orange">.</span>
-              </h1>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                Change a price or delivery, hide a gadget for a while, or delete it.
-              </p>
-            </div>
-            <Link
-              href="/seller/post-gadget"
-              className="h-10 px-5 rounded-full bg-accent-orange hover:bg-accent-orange/90 text-white text-xs font-primary font-bold inline-flex items-center gap-2 transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Post a gadget</span>
-            </Link>
-          </div>
+      <main className="w-full flex-1 py-8 sm:py-12">
+        <div className="mx-auto max-w-5xl space-y-6 px-4 sm:px-8">
+          <PageHeading
+            back={{ href: "/seller/dashboard", label: "Selling" }}
+            title="Your listings"
+            description="Change a price or delivery, hide a gadget for a while, or delete it."
+            actions={
+              <ButtonLink href="/seller/post-gadget" leadingIcon={<Plus aria-hidden="true" />}>
+                Post a gadget
+              </ButtonLink>
+            }
+          />
 
           {draft && (
-            <div className="border border-state-warning/40 bg-state-warning/10 p-4 rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <p className="text-xs text-state-warning-strong">
-                You have an unfinished listing{draft.brand || draft.model ? ` (${titleOf(draft)})` : ""}.
+            <div className="flex flex-col gap-3 rounded-card border border-ink/15 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-base">
+                You have an unfinished listing{draft.brand || draft.model ? `: ${titleOf(draft)}` : ""}.
               </p>
-              <Link href="/seller/post-gadget" className="font-mono text-xs font-bold uppercase tracking-wider text-ink underline">
+              <ButtonLink href="/seller/post-gadget" variant="secondary">
                 Finish it
-              </Link>
+              </ButtonLink>
             </div>
           )}
 
-          {loadError && (
-            <div role="alert" className="border border-state-error/40 bg-state-error/10 p-4 text-xs text-state-error-strong rounded-card">
-              {loadError}
-            </div>
-          )}
-
-          {listings === null ? (
-            <p className="font-mono text-xs uppercase tracking-wider text-ink/55">Loading your listings…</p>
+          {loadError ? (
+            <LoadError title="We couldn't load your listings" description={loadError} onRetry={load} />
+          ) : listings === null ? (
+            <ListSkeleton rows={4} />
           ) : published.length === 0 ? (
-            !loadError && (
-              <EmptyState
-                title="No listings yet"
-                description="When you post a gadget it shows up here, and you can edit, hide or delete it."
-                figure={<StateFigure kind="empty-shelf" />}
-                actionLabel="Post a gadget"
-                actionHref="/seller/post-gadget"
-              />
-            )
+            <EmptyState
+              title="No listings yet"
+              description="When you post a gadget it shows up here, and you can edit, hide or delete it."
+              figure={<StateFigure kind="empty-shelf" />}
+              actionLabel="Post a gadget"
+              actionHref="/seller/post-gadget"
+            />
           ) : (
             <>
-              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter listings">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === f.id}
-                    onClick={() => setFilter(f.id)}
-                    className={cn(
-                      "h-9 px-4 border font-mono text-xs uppercase tracking-wider rounded-full transition-colors",
-                      filter === f.id
-                        ? "bg-ink text-white border-ink font-bold"
-                        : "bg-surface text-ink/70 border-ink/15 hover:border-ink hover:text-ink"
-                    )}
-                  >
-                    {f.label} <span className="opacity-60">({countOf(f.id)})</span>
-                  </button>
-                ))}
+              <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+                <div className="flex w-max gap-2" role="group" aria-label="Show listings">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      aria-pressed={filter === f.id}
+                      onClick={() => setFilter(f.id)}
+                      className={cn(
+                        "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2",
+                        filter === f.id
+                          ? "border-ink bg-ink font-semibold text-white"
+                          : "border-ink/20 bg-surface text-ink hover:border-ink"
+                      )}
+                    >
+                      {f.label}
+                      <span className={cn("tabular-nums", filter === f.id ? "text-white/70" : "text-ink-medium")}>{countOf(f.id)}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {shown.length === 0 ? (
-                <p className="font-secondary text-sm text-ink/60">Nothing here.</p>
+                <p className="rounded-card border border-dashed border-ink/20 p-8 text-center text-base text-ink-medium">
+                  No {FILTERS.find((f) => f.id === filter)?.label.toLowerCase()} listings.
+                </p>
               ) : (
-                <ul className="border border-ink-faint bg-surface divide-y divide-ink-faint rounded-card">
+                <ul className="divide-y divide-ink/10 overflow-hidden rounded-card border border-ink/15 bg-surface">
                   {shown.map((l) => {
                     const status = STATUS[l.status] ?? STATUS.live;
                     const photo = listingPhotoUrls(l, 160)[0];
                     const busy = busyId === l.id;
                     const canChange = l.status === "live" || l.status === "removed";
-                    const needsDelivery = canChange && !l.deliveryFeeMode && !listingDeliveryMethods(l).every((m) => m === "local_handoff");
+                    const needsDelivery =
+                      canChange && !l.deliveryFeeMode && !listingDeliveryMethods(l).every((m) => m === "local_handoff");
+                    const editHref = `/seller/listings/${encodeURIComponent(l.id)}/edit`;
                     return (
-                      <li key={l.id} className="p-4 sm:p-5 flex flex-col md:flex-row md:flex-wrap md:items-center gap-4">
-                        <div className="flex items-center gap-4 flex-1 min-w-0">
-                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-ui border border-ink-faint bg-paper">
-                            {photo ? (
+                      <li key={l.id} className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
+                        <div className="flex min-w-0 flex-1 items-start gap-4">
+                          <div className="size-16 shrink-0 overflow-hidden rounded-ui border border-ink/10 bg-paper sm:size-20">
+                            {photo && (
                               // eslint-disable-next-line @next/next/no-img-element
-                              <img src={photo} alt="" className="h-full w-full object-cover" />
-                            ) : null}
+                              <img src={photo} alt="" className="size-full object-cover" />
+                            )}
                           </div>
-                          <div className="min-w-0 space-y-1">
+                          <div className="min-w-0 space-y-1.5">
+                            <Link
+                              href={`/gadget/${encodeURIComponent(l.id)}`}
+                              className="block truncate text-base font-semibold text-ink hover:underline hover:underline-offset-4"
+                            >
+                              {titleOf(l)}
+                            </Link>
+                            <p className="text-base font-semibold tabular-nums">{naira(l.price)}</p>
                             <div className="flex flex-wrap items-center gap-2">
-                              <Link
-                                href={`/gadget/${encodeURIComponent(l.id)}`}
-                                className="font-primary text-base font-bold tracking-[-0.02em] text-ink hover:underline truncate"
-                              >
-                                {titleOf(l)}
-                              </Link>
-                              <span className={cn("px-2 py-0.5 font-mono text-caption font-bold uppercase tracking-wider rounded-full", status.tone)}>
+                              <StatusChip tone={status.tone} icon={status.icon} size="sm">
                                 {status.label}
-                              </span>
+                              </StatusChip>
+                              <span className="text-sm text-ink-medium">{status.hint}</span>
                             </div>
-                            <div className="font-mono text-sm font-bold text-ink">{naira(l.price)}</div>
-                            <p className="text-meta text-ink/60">{status.hint}</p>
                             {needsDelivery && (
-                              <p className="text-meta text-state-warning-strong">
-                                Add delivery details so buyers know how they&apos;ll get it.
+                              <p className="flex items-start gap-1.5 text-sm text-state-warning-strong">
+                                <Truck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                                <span>
+                                  Buyers can&apos;t order until you{" "}
+                                  <Link href={editHref} className="font-medium underline underline-offset-4">
+                                    add delivery details
+                                  </Link>
+                                  .
+                                </span>
                               </p>
                             )}
                           </div>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                          {canChange && (
-                            <Link
-                              href={`/seller/listings/${encodeURIComponent(l.id)}/edit`}
-                              className="h-9 px-3.5 border border-ink/15 bg-surface hover:border-ink text-xs font-mono uppercase tracking-wider font-bold text-ink inline-flex items-center gap-1.5 rounded-ui transition-colors"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
+                        {canChange && (
+                          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                            <ButtonLink href={editHref} variant="secondary" leadingIcon={<Pencil aria-hidden="true" />}>
                               Edit
-                            </Link>
-                          )}
-                          {l.status === "live" && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => act(l.id, "unpublish")}
-                              className="h-9 px-3.5 border border-ink/15 bg-surface hover:border-ink text-xs font-mono uppercase tracking-wider font-bold text-ink inline-flex items-center gap-1.5 rounded-ui transition-colors disabled:opacity-50"
-                            >
-                              <EyeOff className="h-3.5 w-3.5" />
-                              Unpublish
-                            </button>
-                          )}
-                          {l.status === "removed" && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => act(l.id, "relist")}
-                              className="h-9 px-3.5 border border-ink bg-ink text-white hover:bg-ink/90 text-xs font-mono uppercase tracking-wider font-bold inline-flex items-center gap-1.5 rounded-ui transition-colors disabled:opacity-50"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Relist
-                            </button>
-                          )}
-                          {canChange &&
-                            (confirmDelete === l.id ? (
-                              <span className="inline-flex items-center gap-2">
-                                <span className="text-meta text-ink/70">Delete for good?</span>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => act(l.id, "remove")}
-                                  className="h-9 px-3.5 bg-state-error text-white text-xs font-mono uppercase tracking-wider font-bold rounded-ui disabled:opacity-50"
-                                >
-                                  Delete
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDelete(null)}
-                                  className="h-9 px-3 text-xs font-mono uppercase tracking-wider text-ink/70 hover:text-ink"
-                                >
-                                  Keep
-                                </button>
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
+                            </ButtonLink>
+                            {l.status === "live" ? (
+                              <Button
+                                variant="secondary"
+                               
+                                loading={busy}
                                 disabled={busy}
-                                onClick={() => setConfirmDelete(l.id)}
-                                aria-label={`Delete ${titleOf(l)}`}
-                                className="h-9 px-3 border border-ink/15 bg-surface hover:border-state-error hover:text-state-error text-ink/70 inline-flex items-center rounded-ui transition-colors disabled:opacity-50"
+                                onClick={() => act(l.id, "unpublish")}
+                                leadingIcon={busy ? undefined : <EyeOff aria-hidden="true" />}
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            ))}
-                        </div>
+                                Unpublish
+                              </Button>
+                            ) : (
+                              <Button
+                               
+                                loading={busy}
+                                disabled={busy}
+                                onClick={() => act(l.id, "relist")}
+                                leadingIcon={busy ? undefined : <Eye aria-hidden="true" />}
+                              >
+                                Relist
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              disabled={busy}
+                              onClick={() => setDeleting(l)}
+                              aria-label={`Delete ${titleOf(l)}`}
+                              className="text-ink-medium hover:text-state-error-strong"
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </Button>
+                          </div>
+                        )}
 
                         {rowError?.id === l.id && (
-                          <p role="alert" className="md:basis-full text-xs text-state-error-strong">
+                          <p role="alert" className="text-sm text-state-error-strong sm:basis-full">
                             {rowError.message}
-                            {needsDelivery && (
-                              <>
-                                {" "}
-                                <Link href={`/seller/listings/${encodeURIComponent(l.id)}/edit`} className="font-bold underline">
-                                  Add delivery details
-                                </Link>
-                              </>
-                            )}
                           </p>
                         )}
                       </li>
@@ -305,6 +264,17 @@ export default function MyListingsPage() {
           )}
         </div>
       </main>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title={deleting ? `Delete ${titleOf(deleting)}?` : "Delete this listing?"}
+        description="It's removed for good and buyers can't see it. To sell it again you'd post it from the start. If you only want to hide it for a while, unpublish it instead."
+        confirmLabel="Delete it"
+        cancelLabel="Keep it"
+        tone="danger"
+        onConfirm={remove}
+      />
 
       <DashboardUtilityBar />
     </div>
