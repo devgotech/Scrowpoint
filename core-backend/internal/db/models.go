@@ -419,6 +419,18 @@ type Listing struct {
 	Storage       string          `json:"storage,omitempty" db:"storage"`
 	Color         string          `json:"color,omitempty" db:"color"`
 	BatteryHealth int             `json:"batteryHealth,omitempty" db:"battery_health"`
+	// Facts buyers see (context_docs/18_listing_details.md). All optional on
+	// older listings. Origin is one of the services.ListingOrigins values;
+	// Faults, Repairs and InTheBox come from fixed lists; WarrantyUntil is
+	// "YYYY-MM"; Specs holds the per-category answers (values are strings,
+	// numbers as digit strings). The lists and their checks live in
+	// services/listing_specs.go.
+	Origin        string            `json:"origin,omitempty" db:"-"`
+	Faults        []string          `json:"faults,omitempty" db:"-"`
+	Repairs       []string          `json:"repairs,omitempty" db:"-"`
+	InTheBox      []string          `json:"inTheBox,omitempty" db:"-"`
+	WarrantyUntil string            `json:"warrantyUntil,omitempty" db:"-"`
+	Specs         map[string]string `json:"specs,omitempty" db:"-"`
 	// IMEI is the full IMEI or serial number. Public listing responses blank
 	// it (see PublicCopy) and show only ImeiLast4; the seller and the buyer of
 	// an order see it in full.
