@@ -92,7 +92,7 @@ func (f *returnFixture) disputed(t *testing.T) *db.Dispute {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	if _, err := f.disputes.SubmitEvidence(f.ctx, dispute.ID, f.buyer.ID, SubmitEvidenceInput{EvidenceType: db.EvidenceTypeVideo, MediaURL: "dispute_evidence/x.mp4"}); err != nil {
+	if _, err := f.disputes.SubmitEvidence(f.ctx, dispute.ID, f.buyer.ID, SubmitEvidenceInput{EvidenceType: db.EvidenceTypeVideo, MediaURL: "dispute_evidence/" + f.buyer.ID.String() + "/" + uuid.NewString() + ".mp4"}); err != nil {
 		t.Fatalf("SubmitEvidence: %v", err)
 	}
 	if _, err := f.disputes.FinalizeEvidenceSubmission(f.ctx, dispute.ID, f.buyer.ID); err != nil {

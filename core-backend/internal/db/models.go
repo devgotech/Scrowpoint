@@ -1066,6 +1066,12 @@ type OrderChatMessage struct {
 	SenderRole           string    `json:"sender" db:"sender_role"`
 	SenderName           string    `json:"senderName" db:"sender_name"`
 	Text                 string    `json:"text" db:"message_text"`
+	// AttachmentKey is a chat photo in private storage ("chat_photo/<sender>/<id>.jpg").
+	// The API swaps it for a short-lived AttachmentURL when the chat is read.
+	AttachmentKey string `json:"attachmentKey,omitempty" db:"attachment_key"`
+	// AttachmentURL is a 5-minute link to AttachmentKey in API responses.
+	// Messages saved before keys were used may hold a stored URL; it is only
+	// shown when it points at Scrowpoint's own storage.
 	AttachmentURL        string    `json:"attachmentUrl,omitempty" db:"attachment_url"`
 	AttachmentCaption    string    `json:"attachmentCaption,omitempty" db:"attachment_caption"`
 	Sanitized            bool      `json:"sanitized" db:"sanitized"`

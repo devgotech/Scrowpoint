@@ -114,8 +114,14 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 	now := time.Now()
 	releasedCount := 0
 
+	// Copy what's needed while holding the lock: the orders themselves change
+	// under it (ReleaseFundsToSeller, disputes), so they aren't read after.
+	type expired struct {
+		id        uuid.UUID
+		expiresAt time.Time
+	}
 	w.orderService.Mu.RLock()
-	var expiredOrders []*db.Order
+	var expiredOrders []expired
 	for _, order := range w.orderService.OrdersByID {
 		if order.DeletedAt != nil {
 			continue
@@ -124,22 +130,22 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 		if order.EscrowState == db.EscrowStateInspectionPeriod &&
 			order.InspectionExpiresAt != nil &&
 			now.After(*order.InspectionExpiresAt) {
-			expiredOrders = append(expiredOrders, order)
+			expiredOrders = append(expiredOrders, expired{id: order.ID, expiresAt: *order.InspectionExpiresAt})
 		}
 	}
 	w.orderService.Mu.RUnlock()
 
 	for _, order := range expiredOrders {
-		log.Printf("[CRON-AUTO-RELEASE] Processing Order %s (Expired at: %s)", order.ID, order.InspectionExpiresAt.Format(time.RFC3339))
+		log.Printf("[CRON-AUTO-RELEASE] Processing Order %s (Expired at: %s)", order.id, order.expiresAt.Format(time.RFC3339))
 
 		updatedOrder, err := w.escrowService.ReleaseFundsToSeller(
 			ctx,
-			order.ID,
+			order.id,
 			false,
 			fmt.Sprintf("Auto-released by background cron: 48-hour inspection window elapsed at %s with zero disputes filed.", now.Format(time.RFC3339)),
 		)
 		if err != nil {
-			log.Printf("[CRON-ERROR] Failed to auto-release order %s: %v", order.ID, err)
+			log.Printf("[CRON-ERROR] Failed to auto-release order %s: %v", order.id, err)
 			continue
 		}
 
@@ -197,49 +203,16 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 	return releasedCount
 }
 
+// ProcessDisputeDeadlines runs the buyer's dispute deadlines: the 24-hour
+// evidence window (send the case to the seller, or dismiss it when there is
+// no evidence) and the 72-hour return window. The dispute service does the
+// work under its own lock; the worker never reads its maps directly.
 func (w *EscrowWorker) ProcessDisputeDeadlines(ctx context.Context) int {
 	now := time.Now()
-	processedCount := 0
-
-	w.disputeService.Mu.RLock()
-	var disputesToCheck []*db.Dispute
-	for _, d := range w.disputeService.DisputesByID {
-		disputesToCheck = append(disputesToCheck, d)
+	evidence := w.disputeService.ExpireEvidenceWindows(ctx, now)
+	returns := w.disputeService.ExpireReturnWindows(ctx, now)
+	if evidence.Finalized > 0 {
+		log.Printf("[CRON-DISPUTE] Sent %d disputes to the seller after the evidence window ended", evidence.Finalized)
 	}
-	w.disputeService.Mu.RUnlock()
-
-	for _, d := range disputesToCheck {
-		if d.Status == db.DisputeStatusEvidenceCollection && d.EvidenceDeadline != nil && now.After(*d.EvidenceDeadline) {
-			evidenceList := w.disputeService.EvidenceByDsp[d.ID]
-			if len(evidenceList) == 0 {
-				log.Printf("[CRON-DISPUTE] Buyer failed to upload evidence within 24h for Dispute %s. Dismissing dispute.", d.ID)
-				w.disputeService.Mu.Lock()
-				d.Status = db.DisputeStatusResolved
-				outcome := db.MediationOutcomeReleaseToSeller
-				d.MediationOutcome = &outcome
-				d.MediatorNotes = "Dispute dismissed automatically: Buyer failed to upload required proof within the 24-hour window."
-				d.UpdatedAt = now
-				w.disputeService.Mu.Unlock()
-
-				_, _ = w.escrowService.ReleaseFundsToSeller(ctx, d.OrderID, true, "Buyer failed to submit dispute evidence within 24h deadline")
-				processedCount++
-			}
-		}
-
-		if d.ReturnDeadline != nil && now.After(*d.ReturnDeadline) && d.ReturnTrackingNumber == "" && d.Status == db.DisputeStatusAdminMediation {
-			log.Printf("[CRON-DISPUTE] Buyer failed to ship return within 72h for Dispute %s. Auto-releasing funds to seller.", d.ID)
-			w.disputeService.Mu.Lock()
-			d.Status = db.DisputeStatusResolved
-			outcome := db.MediationOutcomeReleaseToSeller
-			d.MediationOutcome = &outcome
-			d.MediatorNotes = "Dispute closed in seller's favor: Buyer did not provide return tracking within the 72-hour shipping deadline."
-			d.UpdatedAt = now
-			w.disputeService.Mu.Unlock()
-
-			_, _ = w.escrowService.ReleaseFundsToSeller(ctx, d.OrderID, true, "Buyer exceeded 72-hour return shipping window without tracking")
-			processedCount++
-		}
-	}
-
-	return processedCount
+	return evidence.Finalized + evidence.Dismissed + returns
 }

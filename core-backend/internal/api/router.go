@@ -77,6 +77,9 @@ func NewRouter(
 	if disputeHandler != nil {
 		disputeHandler.SetMedia(mediaHandler)
 	}
+	if orderHandler != nil {
+		orderHandler.SetMedia(mediaHandler)
+	}
 	if paymentHandler != nil {
 		paymentHandler.SetMedia(mediaHandler)
 	}

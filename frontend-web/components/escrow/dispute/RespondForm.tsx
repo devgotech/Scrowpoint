@@ -115,11 +115,18 @@ export function RespondForm({
         )}
       </p>
       <ul className="text-sm text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
-        <li>
-          <span className="font-bold text-ink">Accept a return:</span> the buyer sends the device
-          back within 72 hours. You check it&apos;s the same one, in the same condition, and then
-          they&apos;re refunded.
-        </li>
+        {notReceived ? (
+          <li>
+            <span className="font-bold text-ink">Refund the buyer:</span> if it never reached them,
+            they get their money back now, including the escrow fee.
+          </li>
+        ) : (
+          <li>
+            <span className="font-bold text-ink">Accept a return:</span> the buyer sends the device
+            back within 72 hours. You check it&apos;s the same one, in the same condition, and then
+            they&apos;re refunded.
+          </li>
+        )}
         {offerItemPrice ? (
           <li>
             <span className="font-bold text-ink">Offer part of the money back:</span> the buyer keeps
@@ -127,8 +134,9 @@ export function RespondForm({
           </li>
         ) : null}
         <li>
-          <span className="font-bold text-ink">Contest the claim:</span> a mediator looks at both
-          sides and decides. The money stays held until then.
+          <span className="font-bold text-ink">{notReceived ? "I delivered it:" : "Contest the claim:"}</span>{" "}
+          {notReceived ? "show your proof of delivery and a mediator decides." : "a mediator looks at both sides and decides."}{" "}
+          The money stays held until then.
         </li>
       </ul>
       <div className="space-y-1.5">
@@ -167,13 +175,23 @@ export function RespondForm({
         <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your response">
           <p className="text-sm text-ink leading-relaxed">
             {confirming === "accept_fault"
-              ? "Accept a return? The buyer sends the device back, and once you confirm it's the same one they're refunded. You can't change this later."
-              : "Contest the claim? A mediator decides using both sides' evidence. You can't change this later."}
+              ? notReceived
+                ? "Refund the buyer? They get their money back now, including the escrow fee, and you aren't paid for this order. You can't change this later."
+                : "Accept a return? The buyer sends the device back, and once you confirm it's the same one they're refunded. You can't change this later."
+              : notReceived
+                ? "Contest it with your proof of delivery? A mediator decides using both sides' evidence. You can't change this later."
+                : "Contest the claim? A mediator decides using both sides' evidence. You can't change this later."}
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <button type="button" disabled={busy} onClick={() => void send()} className={primaryButton}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              <span>{confirming === "accept_fault" ? "Yes, accept a return" : "Yes, contest it"}</span>
+              <span>
+                {confirming === "accept_fault"
+                  ? notReceived
+                    ? "Yes, refund the buyer"
+                    : "Yes, accept a return"
+                  : "Yes, contest it"}
+              </span>
             </button>
             <button type="button" disabled={busy} onClick={() => setConfirming(null)} className={secondaryButton}>
               Go back
@@ -184,7 +202,7 @@ export function RespondForm({
         <div className="flex flex-col sm:flex-row gap-2">
           <button type="button" disabled={uploading} onClick={() => ask("accept_fault")} className={primaryButton}>
             <RotateCcw className="h-4 w-4 text-accent-orange" />
-            <span>Accept a return</span>
+            <span>{notReceived ? "Refund the buyer" : "Accept a return"}</span>
           </button>
           {offerItemPrice ? (
             <button
@@ -200,7 +218,7 @@ export function RespondForm({
             </button>
           ) : null}
           <button type="button" disabled={uploading} onClick={() => ask("contest")} className={secondaryButton}>
-            Contest the claim
+            {notReceived ? "I delivered it: contest with proof" : "Contest the claim"}
           </button>
         </div>
       )}

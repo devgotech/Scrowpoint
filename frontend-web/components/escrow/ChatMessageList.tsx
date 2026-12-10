@@ -29,7 +29,10 @@ export interface ChatMessage {
   senderName: string;
   text: string;
   timestamp: string;
+  /** A short-lived link to the photo, made by the server from attachmentKey. */
   attachmentUrl?: string;
+  /** The photo in Scrowpoint's private storage. */
+  attachmentKey?: string;
   attachmentCaption?: string;
   isMilestone?: boolean;
   milestoneData?: SystemMilestone;
@@ -39,6 +42,13 @@ export interface ChatMessage {
 
 /** How often the chat checks for new messages while the page is visible. */
 const CHAT_REFRESH_MS = 5000;
+
+/**
+ * Photo links from the server last 5 minutes. Each refresh brings a new
+ * link, so a photo's first link is kept for 4 minutes to stop it reloading
+ * every few seconds.
+ */
+const PHOTO_LINK_REUSE_MS = 4 * 60 * 1000;
 
 /** A message's time in the reader's own time zone. */
 function chatTime(createdAt: unknown, fallback?: unknown): string {
@@ -164,6 +174,8 @@ export function ChatMessageList({
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  // The photo link in use for each message, and when it was fetched.
+  const photoLinks = useRef(new Map<string, { key: string; url: string; at: number }>());
 
   // GET /api/orders/{id}/messages, on open and then every few seconds while
   // the page is visible, so the other side's messages show without a reload.
@@ -179,10 +191,20 @@ export function ChatMessageList({
       const payload = await res.json();
       const items = payload?.data || payload;
       if (!Array.isArray(items)) return;
+      const now = Date.now();
+      const photoLink = (id: string, key: string | undefined, url: string | undefined) => {
+        if (!url) return undefined;
+        const kept = photoLinks.current.get(id);
+        if (kept && kept.key === (key ?? "") && now - kept.at < PHOTO_LINK_REUSE_MS) return kept.url;
+        photoLinks.current.set(id, { key: key ?? "", url, at: now });
+        return url;
+      };
       const mapped: ChatMessage[] = items.map((m: Record<string, unknown>, idx: number) => {
         const time = chatTime(m.createdAt, m.timestamp);
+        const id = String(m.id || `srv-m-${idx}`);
+        const attachmentKey = m.attachmentKey ? String(m.attachmentKey) : undefined;
         return {
-          id: String(m.id || `srv-m-${idx}`),
+          id,
           senderId: m.senderId ? String(m.senderId) : undefined,
           sender:
             m.sender === "seller" || m.sender === "admin"
@@ -193,7 +215,8 @@ export function ChatMessageList({
           ),
           text: String(m.text || ""),
           timestamp: time,
-          attachmentUrl: m.attachmentUrl ? String(m.attachmentUrl) : undefined,
+          attachmentUrl: photoLink(id, attachmentKey, m.attachmentUrl ? String(m.attachmentUrl) : undefined),
+          attachmentKey,
           attachmentCaption: m.attachmentCaption
             ? String(m.attachmentCaption)
             : undefined,
@@ -267,8 +290,9 @@ export function ChatMessageList({
     return { masked, hidden };
   };
 
-  const pushMessage = async (rawText: string, attachmentUrl?: string) => {
-    if ((!rawText.trim() && !attachmentUrl) || isDisputed) return;
+  /** Sends a message; attachmentKey is a photo uploaded with purpose "chat_photo". */
+  const pushMessage = async (rawText: string, attachmentKey?: string) => {
+    if ((!rawText.trim() && !attachmentKey) || isDisputed) return;
 
     const { masked, hidden } = maskForbiddenData(rawText);
 
@@ -284,10 +308,6 @@ export function ChatMessageList({
       setRegexWarning(null);
     }
 
-    const attachmentCaption = attachmentUrl
-      ? "Unboxing & Settings > About verification photo"
-      : undefined;
-
     const optimisticId = `m-${messageIdPrefix}-${messageSequence.current++}`;
     const optimisticMessage: ChatMessage = {
       id: optimisticId,
@@ -295,8 +315,7 @@ export function ChatMessageList({
       sender: viewerRole,
       senderName: viewerRole === "seller" ? sellerName : buyerName,
       text: masked,
-      attachmentUrl,
-      attachmentCaption,
+      attachmentKey,
       timestamp: chatTime(new Date().toISOString()),
       status: "sending",
     };
@@ -323,8 +342,7 @@ export function ChatMessageList({
           headers: { "Content-Type": "application/json", ...CLIENT_HEADERS },
           body: JSON.stringify({
             text: rawText,
-            attachmentUrl,
-            attachmentCaption,
+            attachmentKey,
           }),
         }
       );
@@ -475,9 +493,14 @@ export function ChatMessageList({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={msg.attachmentUrl}
-                        alt={msg.attachmentCaption || "Photo of the gadget"}
+                        alt={msg.attachmentCaption || "Photo from the chat"}
                         className="h-40 w-full object-cover"
                       />
+                      {msg.attachmentCaption && (
+                        <span className={cn("block px-1 pt-1.5 text-sm", isMe ? "text-white/80" : "text-ink-medium")}>
+                          {msg.attachmentCaption}
+                        </span>
+                      )}
                     </span>
                   )}
                 </div>
