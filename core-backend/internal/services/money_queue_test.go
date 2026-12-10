@@ -53,7 +53,10 @@ func TestAdminPayoutQueuePutsProblemsFirstAndSaysWhoRetried(t *testing.T) {
 		t.Fatalf("counts after retry = %+v", view.Counts)
 	}
 
-	f.payments.SweepMoney(f.ctx, time.Now())
+	// Send at a time clearly after the first payout finished. The Windows clock
+	// ticks coarsely, so two real "now" values can be equal and the order of
+	// the two completed rows would then be a coin flip.
+	f.payments.SweepMoney(f.ctx, time.Now().Add(time.Minute))
 	view = f.payments.MoneyQueueView(f.ctx)
 	if view.Counts.Completed != 2 || view.Items[0].ID != first.ID || view.Items[0].DoneAt == nil {
 		t.Fatalf("after sending: counts %+v, first %+v", view.Counts, view.Items[0])

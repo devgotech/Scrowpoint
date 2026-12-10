@@ -402,7 +402,7 @@ func (s *SupportService) CustomerConversations(viewerUserID string, sessionIDs [
 		}
 	}
 
-	sort.Slice(tickets, func(i, j int) bool { return tickets[i].UpdatedAt.After(tickets[j].UpdatedAt) })
+	sort.Slice(tickets, func(i, j int) bool { return ticketNewer(tickets[i], tickets[j]) })
 	if len(tickets) > MaxCustomerConversations {
 		tickets = tickets[:MaxCustomerConversations]
 	}
@@ -446,7 +446,7 @@ func (s *SupportService) ListTickets(ctx context.Context, status string) []Suppo
 		}
 		out = append(out, summary)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
+	sort.Slice(out, func(i, j int) bool { return ticketNewer(&out[i].SupportTicket, &out[j].SupportTicket) })
 	return out
 }
 
@@ -795,4 +795,17 @@ func (s *SupportService) RatingsSummary(ctx context.Context, onlyStaffID string)
 		return out[i].Count > out[j].Count
 	})
 	return out
+}
+
+// ticketNewer orders tickets most recently updated first. Tickets updated at
+// the same instant (the map they come from has no order) are ordered by when
+// they were opened, then by session id, so the list never shuffles.
+func ticketNewer(a, b *db.SupportTicket) bool {
+	if !a.UpdatedAt.Equal(b.UpdatedAt) {
+		return a.UpdatedAt.After(b.UpdatedAt)
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	return a.SessionID > b.SessionID
 }

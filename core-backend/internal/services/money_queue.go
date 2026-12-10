@@ -148,9 +148,15 @@ func (s *PaymentService) MoneyQueueView(ctx context.Context) MoneyQueueView {
 			return gi < gj
 		}
 		if gi == moneyCompleted {
-			return items[i].UpdatedAt.After(items[j].UpdatedAt)
+			if !items[i].UpdatedAt.Equal(items[j].UpdatedAt) {
+				return items[i].UpdatedAt.After(items[j].UpdatedAt)
+			}
+		} else if !items[i].CreatedAt.Equal(items[j].CreatedAt) {
+			return items[i].CreatedAt.Before(items[j].CreatedAt)
 		}
-		return items[i].CreatedAt.Before(items[j].CreatedAt)
+		// Same moment (one sweep handles several rows at one timestamp):
+		// fall back to the id so the order never changes between refreshes.
+		return items[i].ID.String() < items[j].ID.String()
 	})
 
 	// Keep every open item and only the most recent completed ones.
