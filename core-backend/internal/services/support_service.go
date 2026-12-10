@@ -468,6 +468,13 @@ func (s *SupportService) GetTicketThread(ctx context.Context, ticketNumber strin
 	return &tc, messages, nil
 }
 
+// isOwnTicket reports whether the signed-in account that opened the ticket is
+// this staff member. A guest's ticket is never "own": a guest can type any
+// email, so only the signed-in account id counts.
+func isOwnTicket(ticket *db.SupportTicket, staffID uuid.UUID) bool {
+	return ticket.SignedIn && ticket.UserID != "" && ticket.UserID == staffID.String()
+}
+
 // ReplyAsStaff adds a support team reply to a ticket. Only the assigned agent
 // can reply; an unassigned ticket is assigned to whoever replies first, so two
 // agents never answer the same customer at once.
@@ -484,6 +491,9 @@ func (s *SupportService) ReplyAsStaff(ctx context.Context, ticketNumber string, 
 	ticket, ok := s.ticketsByNumber[strings.ToUpper(strings.TrimSpace(ticketNumber))]
 	if !ok {
 		return nil, nil, ErrSupportTicketNotFound
+	}
+	if isOwnTicket(ticket, staffID) {
+		return nil, nil, ErrOwnTicket
 	}
 	if ticket.Status == SupportStatusClosed {
 		return nil, nil, ErrSupportConversationClosed
@@ -529,6 +539,9 @@ func (s *SupportService) SetTicketClosed(ctx context.Context, ticketNumber strin
 	ticket, ok := s.ticketsByNumber[strings.ToUpper(strings.TrimSpace(ticketNumber))]
 	if !ok {
 		return nil, ErrSupportTicketNotFound
+	}
+	if isOwnTicket(ticket, staffID) {
+		return nil, ErrOwnTicket
 	}
 	now := time.Now()
 	if closed {
@@ -704,6 +717,9 @@ func (s *SupportService) AssignTicket(ctx context.Context, ticketNumber, action 
 	ticket, ok := s.ticketsByNumber[strings.ToUpper(strings.TrimSpace(ticketNumber))]
 	if !ok {
 		return nil, ErrSupportTicketNotFound
+	}
+	if isOwnTicket(ticket, staffID) {
+		return nil, ErrOwnTicket
 	}
 	now := time.Now()
 	me := staffID.String()
