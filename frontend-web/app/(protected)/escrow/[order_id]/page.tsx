@@ -20,6 +20,7 @@ import { statusBarStateOf, useDeviceCheck, useEscrowOrder } from "@/components/e
 import { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
 import { OrderReviewPanel } from "@/components/reviews/Reviews";
 import { LoadError } from "@/components/ui/states";
+import { announceActivityChanged } from "@/components/providers/AccountActivityProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ordersApi, type DeliveryMethod, type ParkDeliveryDTO } from "@/lib/api";
@@ -42,7 +43,16 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const room = useEscrowOrder(orderId);
   const { order, state, shipment, isSeller } = room;
   const { check, reload: reloadCheck } = useDeviceCheck(orderId, `${state}:${shipment.waybill}:${room.version}`);
-  const payment = usePaystackPayment(orderId, { onChanged: room.reload, onOrder: room.mergeOrder });
+  const payment = usePaystackPayment(orderId, {
+    onChanged: () => {
+      room.reload();
+      announceActivityChanged();
+    },
+    onOrder: (next) => {
+      room.mergeOrder(next);
+      announceActivityChanged();
+    },
+  });
 
   const [disputeMode, setDisputeMode] = useState<"problem" | "not_received" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -141,6 +151,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       return;
     }
     room.mergeOrder(res.data);
+    announceActivityChanged();
     focusNextStep();
   };
 
@@ -148,12 +159,14 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     const res = await ordersApi.release(orderId);
     if (!res.ok || !res.data) throw new Error(res.error || "The payment wasn't released. Try again.");
     room.mergeOrder(res.data);
+    announceActivityChanged();
     focusNextStep();
   };
 
   const shipped = (next: { carrier: string; trackingNumber: string; park?: ParkDeliveryDTO }) => {
     room.setShipment({ courier: next.carrier, waybill: next.trackingNumber, park: next.park ?? null });
     room.setState("in_transit");
+    announceActivityChanged();
     focusNextStep();
   };
 
@@ -191,6 +204,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const disputeChanged = () => {
     reloadCheck();
     room.reload();
+    announceActivityChanged();
   };
 
   return (
