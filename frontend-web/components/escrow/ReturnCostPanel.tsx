@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2, Receipt } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
-import { ProofPhotos } from "@/components/escrow/DeviceCheckPanel";
+import { ProofPhotos } from "@/components/escrow/dispute/parts";
 import { disputesApi, type ProofPhotoDTO, type ReturnCostDTO } from "@/lib/api";
 
 /**
@@ -23,8 +23,8 @@ const money = (amount: number, currency = "NGN") => {
 };
 
 const inputClass =
-  "w-full h-11 border border-ink-faint bg-paper px-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui";
-const labelClass = "font-mono text-caption uppercase tracking-wider font-bold text-ink/70";
+  "h-12 w-full rounded-ui border border-ink/30 bg-surface px-4 text-base text-ink placeholder:text-ink/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink";
+const labelClass = "text-sm font-medium text-ink";
 
 export function ReturnCostPanel({
   orderId,
@@ -130,13 +130,13 @@ export function ReturnCostPanel({
 
   return (
     <div className="border border-ink-faint bg-paper p-3 space-y-2 rounded-card">
-      <div className="flex items-center gap-2 text-xs font-bold text-ink">
+      <div className="flex items-center gap-2 text-sm font-semibold text-ink">
         <Receipt className="h-4 w-4" />
         <span>Return delivery cost</span>
       </div>
-      <p className="font-secondary text-xs text-ink/80 leading-relaxed">{line}</p>
+      <p className="text-sm text-ink/80 leading-relaxed">{line}</p>
       {cost.decisionNotes && (cost.status === "declined" || cost.status === "owed") && (
-        <p className="font-secondary text-xs text-ink/70 leading-relaxed whitespace-pre-line">&ldquo;{cost.decisionNotes}&rdquo;</p>
+        <p className="text-sm text-ink/70 leading-relaxed whitespace-pre-line">&ldquo;{cost.decisionNotes}&rdquo;</p>
       )}
       {role === "buyer" && <ProofPhotos photos={receipts} label="Your receipt" />}
     </div>
@@ -155,13 +155,13 @@ function ClaimForm({ orderId, disputeId, onDone }: { orderId: string; disputeId:
   if (!open) {
     return (
       <div className="border border-ink-faint bg-paper p-3 space-y-2 rounded-card">
-        <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+        <p className="text-sm text-ink/80 leading-relaxed">
           Paid to send it back? If the seller is found at fault, they pay for the return. Send us the receipt.
         </p>
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-ink px-3.5 py-1.5 font-mono text-caption font-bold uppercase tracking-wider text-ink hover:bg-ink hover:text-white transition-colors"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-ink/45 px-5 text-sm font-semibold text-ink hover:bg-paper disabled:opacity-45"
         >
           <Receipt className="h-3.5 w-3.5" /> Add the receipt
         </button>
@@ -201,7 +201,7 @@ function ClaimForm({ orderId, disputeId, onDone }: { orderId: string; disputeId:
 
   return (
     <form onSubmit={submit} className="border border-ink-faint bg-paper p-3 space-y-3 rounded-card" noValidate>
-      <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+      <p className="text-sm text-ink/80 leading-relaxed">
         If the seller is found at fault, we take this from their next payout and send it to your bank account.
       </p>
       <div className="space-y-1.5">
@@ -243,7 +243,7 @@ function ClaimForm({ orderId, disputeId, onDone }: { orderId: string; disputeId:
         />
       </div>
       {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}
@@ -251,7 +251,7 @@ function ClaimForm({ orderId, disputeId, onDone }: { orderId: string; disputeId:
         <button
           type="submit"
           disabled={busy || uploading}
-          className="inline-flex items-center gap-1.5 rounded-full bg-ink text-white px-4 py-2 font-mono text-caption font-bold uppercase tracking-wider hover:bg-accent-orange disabled:opacity-60"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-ink px-5 text-sm font-semibold text-surface hover:bg-ink/80 disabled:opacity-45"
         >
           {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           {busy ? "Sending…" : "Send the receipt"}
@@ -259,7 +259,7 @@ function ClaimForm({ orderId, disputeId, onDone }: { orderId: string; disputeId:
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded-full border border-ink/20 px-4 py-2 font-mono text-caption font-bold uppercase tracking-wider text-ink/70 hover:border-ink"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-ink/45 px-5 text-sm font-semibold text-ink hover:bg-paper disabled:opacity-45"
         >
           Cancel
         </button>

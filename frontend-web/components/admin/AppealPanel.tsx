@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Gavel, Loader2 } from "lucide-react";
 import { adminApi, type AdminAppealDTO, type ProofPhotoDTO } from "@/lib/api";
-import { ProofPhotos } from "@/components/escrow/DeviceCheckPanel";
+import { ProofPhotos } from "@/components/escrow/dispute/parts";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 
 const when = (iso?: string) =>

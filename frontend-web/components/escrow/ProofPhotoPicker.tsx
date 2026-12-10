@@ -116,11 +116,11 @@ export function ProofPhotoPicker({
       <div>
         <label
           htmlFor={inputId}
-          className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
+          className="text-sm font-medium text-ink"
         >
           {label}
         </label>
-        {hint && <p className="font-secondary text-meta text-ink/65 mt-0.5">{hint}</p>}
+        {hint && <p className="text-sm text-ink/65 mt-0.5">{hint}</p>}
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -155,7 +155,7 @@ export function ProofPhotoPicker({
             className="flex h-20 w-20 flex-col items-center justify-center gap-1 border border-dashed border-ink/40 rounded-ui bg-surface hover:border-ink hover:bg-paper text-ink/70 transition-colors"
           >
             <Camera className="h-5 w-5" />
-            <span className="font-mono text-caption uppercase tracking-wider">Add</span>
+            <span className="text-sm">Add</span>
           </button>
         )}
       </div>
@@ -174,7 +174,7 @@ export function ProofPhotoPicker({
       />
 
       {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}

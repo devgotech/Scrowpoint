@@ -1,16 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  AlertTriangle,
-  Scale,
-  ShieldAlert,
-  X,
-} from "lucide-react";
+import { Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FileUploader } from "@/components/FileUploader";
 import { disputesApi } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
 
 /**
  * EvidenceUploadForm Component (Phase 3 §3)
@@ -60,21 +57,19 @@ export function EvidenceUploadForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const categories = [
-    { id: "not_as_described", label: "Not As Described", desc: "Significant cosmetic scratches or altered storage" },
-    { id: "dead_on_arrival", label: "Dead On Arrival (DOA)", desc: "Will not power on or reboot looping" },
-    { id: "hardware_defect", label: "Hardware Defect", desc: "FaceID failure, battery service, broken speakers" },
-    { id: "transit_damage", label: "Courier Transit Damage", desc: "Cracked box or broken screen upon unboxing" },
-    { id: "counterfeit", label: "Counterfeit / Locked", desc: "iCloud locked, blacklisted IMEI or fake clone" },
+    { id: "not_as_described", label: "It's not as described", desc: "Different model, storage or colour, or worse condition than the listing said." },
+    { id: "dead_on_arrival", label: "It doesn't turn on", desc: "Won't power on, or keeps restarting." },
+    { id: "hardware_defect", label: "Something doesn't work", desc: "For example Face ID, the battery, the speakers or a camera." },
+    { id: "transit_damage", label: "It was damaged on the way", desc: "A crushed box, or a cracked screen when you opened it." },
+    { id: "counterfeit", label: "It's fake or locked", desc: "Signed in to someone else's account, a blocked IMEI, or a copy." },
   ];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!description.trim() || isEvidenceUploading) return;
     if (!notReceived && evidenceFiles.length === 0) {
-      setSubmitError("Upload at least one video before submitting the dispute.");
+      setSubmitError("Add a video of the problem first.");
       return;
     }
 
@@ -130,167 +125,97 @@ export function EvidenceUploadForm({
     }
   };
 
+  const naira = `₦${Math.round(orderAmount).toLocaleString("en-NG")}`;
+  const canSubmit = !isSubmitting && !isEvidenceUploading && description.trim().length > 0 && (notReceived || evidenceFiles.length > 0);
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60 backdrop-blur-xs animate-in fade-in duration-200"
-    >
-      <div className="relative w-full max-w-lg border border-ink/15 bg-surface p-6 shadow-2xl overflow-y-auto max-h-[90vh] space-y-6 rounded-card">
-        {/* Header */}
-        <div className="flex items-start justify-between pb-4 border-b border-ink-faint">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center bg-state-warning/20 border border-state-warning/40 text-state-warning-strong">
-              <ShieldAlert className="h-5 w-5 text-state-warning" />
-            </div>
-            <div>
-              <span className="font-mono text-caption font-bold uppercase tracking-wider text-state-warning-strong">
-                {notReceived ? "Not arrived" : "Report a problem"}
-              </span>
-              <h2 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink">
-                {notReceived ? "Report Item Not Received" : "Open a Dispute"}
-              </h2>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-ink/60 hover:bg-surface-muted hover:text-ink"
-          >
-            <X className="h-5 w-5" />
-          </button>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <div className="space-y-2 pe-8">
+          <DialogTitle className="font-primary text-2xl font-semibold leading-tight tracking-[-0.03em]">
+            {notReceived ? "It hasn't arrived" : "Report a problem"}
+          </DialogTitle>
+          <DialogDescription className="text-base text-ink-medium">
+            {notReceived
+              ? "Tell us what's happened. The seller then has 24 hours to show it was delivered, and a mediator decides."
+              : "Tell us what's wrong and add a short video of it. The seller can respond, and a mediator decides if you don't agree."}
+          </DialogDescription>
         </div>
 
-        {/* What happens next */}
-        <div className="border border-state-error/40 bg-state-error/10 p-3.5 flex items-start gap-2.5 text-xs text-state-error-strong">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-state-error" />
-          <div>
-            <strong className="block mb-0.5">The payment stays held:</strong>
-            Once you submit this, the ₦{orderAmount.toLocaleString()} isn&apos;t released or refunded until a Scrowpoint mediator decides.
-            {notReceived && " The seller then has 24 hours to show proof the item was delivered to you."}
-          </div>
-        </div>
+        <p className="flex items-start gap-2.5 rounded-ui bg-paper px-4 py-3 text-sm text-ink">
+          <Lock className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+          <span>
+            Your {naira} stays held while this is sorted out. The 48-hour timer stops, and nothing is paid to the seller
+            until it&apos;s decided.
+          </span>
+        </p>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Dispute Category Radio Group */}
+        <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           {!notReceived && (
-          <div className="space-y-2">
-            <label className="label block">
-              Issue Classification
-            </label>
-            <div className="space-y-1.5">
+            <ChoiceGroup legend="What's wrong?">
               {categories.map((cat) => (
-                <label
+                <Choice
                   key={cat.id}
-                  className={cn(
-                    "flex items-start gap-3 p-3 border cursor-pointer transition-all duration-200 ease-out",
-                    category === cat.id
-                      ? "border-ink bg-paper ring-1 ring-ink"
-                      : "border-ink-faint bg-surface hover:bg-paper"
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="dispute-category"
-                    checked={category === cat.id}
-                    onChange={() => setCategory(cat.id)}
-                    className="mt-0.5 text-ink focus:ring-ink"
-                  />
-                  <div>
-                    <span className="font-primary text-xs font-bold text-ink block">
-                      {cat.label}
-                    </span>
-                    <span className="font-secondary text-meta text-ink/65 block mt-0.5">
-                      {cat.desc}
-                    </span>
-                  </div>
-                </label>
+                  name="dispute-category"
+                  value={cat.id}
+                  checked={category === cat.id}
+                  onChange={(value) => setCategory(value)}
+                  title={cat.label}
+                  description={cat.desc}
+                />
               ))}
-            </div>
-          </div>
+            </ChoiceGroup>
           )}
 
-          {/* Description Textarea */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="dispute-desc"
-              className="label block"
-            >
-              {notReceived ? "What happened?" : "Detailed Defect Description"}
-            </label>
-            <textarea
-              id="dispute-desc"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder={
-                notReceived
-                  ? "e.g. Tracking hasn't moved since Monday and the courier says they have no record of the parcel."
-                  : "Explain exactly what is wrong (e.g. Battery health is 78% instead of 97% stated, screen digitizer has dead touch line)..."
-              }
-              className="w-full p-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-card"
-            />
-          </div>
+          <Field
+            label={notReceived ? "What happened?" : "Describe the problem"}
+            hint={
+              notReceived
+                ? "For example: the tracking hasn't moved since Monday, and the courier has no record of it."
+                : "For example: the battery health is 78%, not the 97% on the listing."
+            }
+            required
+          >
+            <Textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
 
-          {/* Private Video Evidence */}
           {!notReceived && (
-          <div className="space-y-2">
-            <label className="label block">
-              Device Inspection Video
-            </label>
-            <p className="font-secondary text-xs text-ink/65">
-              Up to 60 seconds and 100 MB. Record at 1080p/30fps when possible; the original is kept in private storage.
-            </p>
-            <FileUploader
-              referenceId={orderId}
-              accept="video/mp4,video/quicktime,video/webm"
-              maxFiles={2}
-              multiple
-              onUploadStateChange={setIsEvidenceUploading}
-              onUploadComplete={(results) =>
-                setEvidenceFiles((existing) => [
-                  ...existing,
-                  ...results.map((result) => result.s3Key),
-                ])
-              }
-              onError={(error) => setSubmitError(error.message)}
-            />
-          </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-ink">A video of the problem</p>
+              <p className="text-sm text-ink-medium">
+                Up to 60 seconds and 100 MB. Show the gadget&apos;s IMEI, then the fault. Only the seller and a mediator see it.
+              </p>
+              <FileUploader
+                referenceId={orderId}
+                accept="video/mp4,video/quicktime,video/webm"
+                maxFiles={2}
+                multiple
+                onUploadStateChange={setIsEvidenceUploading}
+                onUploadComplete={(results) =>
+                  setEvidenceFiles((existing) => [...existing, ...results.map((result) => result.s3Key)])
+                }
+                onError={(error) => setSubmitError(error.message)}
+              />
+            </div>
           )}
 
           {submitError && (
-            <p role="alert" className="text-xs text-state-error-strong">
+            <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
               {submitError}
             </p>
           )}
 
-          {/* Action CTAs */}
-          <div className="pt-4 border-t border-ink-faint flex items-center justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onClose}
-              className="h-10 text-xs"
-            >
-              Cancel
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
+              Go back
             </Button>
-
-            <Button
-              type="submit"
-              variant="destructive"
-              size="sm"
-              disabled={isSubmitting || isEvidenceUploading || !description.trim() || (!notReceived && evidenceFiles.length === 0)}
-              className="h-10 px-5 text-xs font-semibold gap-2 bg-state-error hover:bg-state-error-hover text-white"
-            >
-              <Scale className="h-4 w-4" />
-              <span>{isSubmitting ? "Submitting Evidence..." : "Submit and Open Dispute"}</span>
+            <Button type="submit" variant="danger" loading={isSubmitting} disabled={!canSubmit}>
+              {isSubmitting ? "Sending" : isEvidenceUploading ? "Waiting for the video…" : "Send the report"}
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

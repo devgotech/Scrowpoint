@@ -29,10 +29,10 @@ const when = (iso?: string) =>
 const SHARES = [25, 50, 75];
 
 const primaryButton =
-  "btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-60 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2";
+  "inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-surface transition-colors hover:bg-ink/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 disabled:opacity-45";
 const secondaryButton =
-  "w-full h-11 rounded-full border border-ink-faint bg-surface hover:bg-paper disabled:opacity-60 text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors";
-const labelClass = "font-mono text-caption uppercase tracking-wider font-bold text-ink/70";
+  "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-ink/45 bg-surface px-5 text-sm font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 disabled:opacity-45";
+const labelClass = "text-sm font-medium text-ink";
 
 /** Seller: offer part of the item price back instead of taking the device back. */
 export function OfferForm({
@@ -78,7 +78,7 @@ export function OfferForm({
 
   return (
     <div className="border border-ink-faint bg-paper p-3 space-y-3 rounded-card">
-      <p className="font-secondary text-xs text-ink/80 leading-relaxed">
+      <p className="text-sm text-ink/80 leading-relaxed">
         Offer part of the {naira(itemPrice)} back and the buyer keeps the device. If they accept, the dispute ends and
         you&apos;re paid the rest. If they decline, or don&apos;t answer within 48 hours, a mediator decides.
       </p>
@@ -94,7 +94,7 @@ export function OfferForm({
                 type="button"
                 aria-pressed={on}
                 onClick={() => setAmount(String(v))}
-                className={`rounded-full border px-3 py-1.5 font-mono text-caption font-bold uppercase tracking-wider transition-colors ${
+                className={`min-h-11 rounded-full border px-4 text-sm font-medium transition-colors ${
                   on ? "bg-ink text-white border-ink" : "border-ink/20 text-ink/75 hover:border-ink"
                 }`}
               >
@@ -116,7 +116,7 @@ export function OfferForm({
           className="w-full h-11 border border-ink-faint bg-surface px-3 text-sm text-ink focus:outline-none focus:border-ink rounded-ui"
         />
         {valid && (
-          <p className="font-secondary text-xs text-ink/65">
+          <p className="text-sm text-ink/65">
             You&apos;d be paid {naira(itemPrice - value)} of the item price, plus any delivery fee.
           </p>
         )}
@@ -136,13 +136,13 @@ export function OfferForm({
         />
       </div>
       {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}
       {confirming ? (
         <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your offer">
-          <p className="font-secondary text-xs text-ink leading-relaxed">
+          <p className="text-sm text-ink leading-relaxed">
             Offer {naira(value)} back if the buyer keeps it? You can&apos;t change or withdraw it; the buyer has 48 hours
             to answer.
           </p>
@@ -159,7 +159,7 @@ export function OfferForm({
       ) : (
         <div className="flex flex-col sm:flex-row gap-2">
           <button type="button" onClick={ask} className={primaryButton}>
-            <HandCoins className="h-4 w-4 text-accent-orange" />
+            <HandCoins className="h-4 w-4 " />
             <span>Send the offer</span>
           </button>
           <button type="button" onClick={onCancel} className={secondaryButton}>
@@ -208,16 +208,16 @@ export function OfferAnswer({
 
   return (
     <div className="border border-accent-orange/40 bg-paper p-3 space-y-3 rounded-card">
-      <div className="flex items-center gap-2 text-xs font-bold text-ink">
-        <HandCoins className="h-4 w-4 text-accent-orange" />
+      <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+        <HandCoins className="h-4 w-4 " />
         <span>
           {fromMediator
             ? `The mediator suggests ${naira(offer.amount)} back to the buyer, who keeps the device`
             : `The seller offers ${naira(offer.amount)} back if you keep it`}
         </span>
       </div>
-      {offer.notes && <p className="font-secondary text-xs text-ink/80 leading-relaxed">&ldquo;{offer.notes}&rdquo;</p>}
-      <ul className="font-secondary text-xs text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
+      {offer.notes && <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{offer.notes}&rdquo;</p>}
+      <ul className="text-sm text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
         <li>
           <span className="font-bold text-ink">Accept:</span>{" "}
           {role === "buyer"
@@ -230,18 +230,18 @@ export function OfferAnswer({
           the device sent back, a release to the seller, or a partial refund. The money stays held until then.
         </li>
       </ul>
-      <p className="font-secondary text-xs text-ink/70">
+      <p className="text-sm text-ink/70">
         Answer by <span className="font-bold text-ink">{when(offer.expiresAt)}</span>. If you don&apos;t, a mediator
         decides.
       </p>
       {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}
       {confirming ? (
         <div className="border border-ink p-3 space-y-3 rounded-card bg-surface" role="group" aria-label="Confirm your answer">
-          <p className="font-secondary text-xs text-ink leading-relaxed">
+          <p className="text-sm text-ink leading-relaxed">
             {confirming === "accept"
               ? role === "buyer"
                 ? `Keep the device and get ${naira(offer.amount)} back? You can't change this later.`

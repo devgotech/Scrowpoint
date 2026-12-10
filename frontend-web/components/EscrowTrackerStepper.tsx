@@ -48,6 +48,8 @@ export interface EscrowTrackerStepperProps {
   times?: { shipped?: string; delivered?: string; completed?: string };
   /** What happened to the money once the order settled, from the payout or refund itself. */
   settledNote?: string;
+  /** Leave out the headline when a Next step card above already says it. */
+  hideHeadline?: boolean;
 }
 
 type Icon = React.ComponentType<{ className?: string }>;
@@ -86,6 +88,7 @@ export function EscrowTrackerStepper({
   courierName,
   times,
   settledNote,
+  hideHeadline = false,
   className,
 }: EscrowTrackerStepperProps) {
   const steps = useMemo<Step[]>(() => {
@@ -209,6 +212,12 @@ export function EscrowTrackerStepper({
       {/* A faint wash of the state's colour behind the headline. */}
       <div aria-hidden="true" className={cn("pointer-events-none absolute -top-24 left-1/2 h-48 w-[70%] -translate-x-1/2 rounded-full blur-3xl", fill.halo)} />
 
+      {hideHeadline ? (
+        <div className="relative flex items-center justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
+          <h2 className="text-sm font-medium text-ink-medium">Progress</h2>
+          <p className="text-sm text-ink-medium tabular-nums">Order {orderNumber}</p>
+        </div>
+      ) : (
       <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-7">
         <div className="min-w-0">
           <p className="text-sm text-ink-medium tabular-nums">Order {orderNumber}</p>
@@ -219,6 +228,7 @@ export function EscrowTrackerStepper({
           {now.waiting}
         </StatusChip>
       </div>
+      )}
 
       {/* Across, on a laptop */}
       <div className="relative hidden px-7 pb-8 pt-4 md:block">

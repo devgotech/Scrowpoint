@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, PackageX, Truck } from "lucide-react";
 import { adminApi, type AdminReturnCostDTO, type ReturnCostStatus } from "@/lib/api";
-import { ProofPhotos } from "@/components/escrow/DeviceCheckPanel";
+import { ProofPhotos } from "@/components/escrow/dispute/parts";
 import { cn } from "@/lib/utils";
 
 /**

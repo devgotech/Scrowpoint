@@ -5,6 +5,14 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **The escrow room leads with one Next step card (R12).** Each order now says, at the top, what happens next, whose turn it is, why, and the deadline as a date with a countdown, followed by the only actions for that step.
+  - Buyers: pay on Paystack, check for a payment, or cancel with a confirmation; say it's arrived or hasn't; and, during the 48-hour check, tick four checks (IMEI or serial, model, that it works, no account lock) before "Release payment" turns on and asks to confirm. Disputes (respond, offers, returns, the ruling and appeals) show in the same card.
+  - Sellers: sending an order is three numbered steps that say what to do and why (photos before sealing, the last 4 of the IMEI or serial, the courier and tracking). Errors no longer show the listing's IMEI ending.
+  - The progress tracker stays under the card without repeating its headline. The order summary and device record fold away. The "Desk" headers and the old settled pop-up are gone.
+  - The "Report a problem" form uses the shared dialog (Escape closes it, a bottom sheet on phones) with plain wording.
+  - Trade chat: rounded bubbles on both sides, grouped by sender, a simpler header and a pill message box. Hidden phone numbers, emails, links and account numbers show as small labelled tags, and the notice about them sits by the message box. Suggested replies fit the order's stage, show only when it's your turn, and fill the box instead of sending. On phones the chat opens full screen from a "Message" button.
+  - Order pages hide the floating support bubble so it isn't confused with the trade chat; each Next step card links to support instead.
+  - Code: the 982-line page and the 1,138-line DeviceCheckPanel are split into hooks (useEscrowOrder, usePaystackPayment), a nextAction map, BuyerNextStep, SellerNextStep, ShipmentDetails and dispute parts.
 - **A sell form for every kind of gadget.** The form asked laptops, watches and consoles phone questions, and pre-filled claims the seller never made.
   - Each category has its own brands (Tecno, Infinix, itel and Xiaomi for phones; Nintendo and Microsoft for consoles; Garmin for watches; "Another brand" to type one), storage sizes, examples, and where to find the IMEI or serial number.
   - The account-lock question fits the category (iCloud or Google, Apple ID or Microsoft account, watch Activation Lock, console account). Consoles aren't asked for battery health.
