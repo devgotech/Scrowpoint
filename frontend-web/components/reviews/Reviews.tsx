@@ -363,7 +363,7 @@ export function SellerReviews({ sellerId }: { sellerId: string }) {
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="font-secondary text-xs font-semibold text-ink underline underline-offset-2 hover:text-accent-orange"
+            className="-mx-1 inline-flex min-h-11 items-center px-1 font-secondary text-sm font-semibold text-ink underline underline-offset-4 hover:text-accent-orange focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           >
             {open ? "Hide reviews" : `Read ${data.ratingCount === 1 ? "the review" : `the ${data.ratingCount} reviews`}`}
           </button>

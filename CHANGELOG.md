@@ -5,6 +5,12 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Listing page redesigned (R10).**
+  - The buy button says "Buy with escrow", with "You pay at the next step; nothing is charged yet." "Lock funds", "Agreed Marketplace Price" and "Price in Escrow" are gone. Signed-in buyers see the price, escrow fee, processing and their total; sellers see "Edit listing" on their own listing.
+  - Photos: the counter reads "1 of 3" (it read "010"), photos have alt text, arrows are 44px, and arrow keys and swipes move between them. The seller's video uses the browser's own controls, and its checklist no longer assumes a phone.
+  - Share (the phone's share sheet where there is one), Save and the report links are 44px. The 880-line page is split into ListingGallery, ListingFacts and BuyBox.
+  - On phones the price and "Buy with escrow" stay at the bottom of the screen; the bottom tab bar is hidden on listing pages, as on checkout, and the support button sits above the buy bar.
+- **The orders list says what happens next (R13, part).** Each order shows the same next step as its order page, a "Your turn", "Waiting on…" or "Finished" chip, and the deadline ("Check by Fri, 11 Dec, 11:24 pm"). Orders that need you come first, then those in progress, then finished ones. Rows show the gadget's photo and who it's with, and sellers can filter by buying or selling.
 - **Buyers can see the listing's photos in the escrow room.** A "What you bought" section shows every listing photo (tap to enlarge, then Previous/Next or the arrow keys), the condition, storage, colour, battery, the IMEI or serial ending and the seller's notes, so the gadget that arrives can be checked against what was shown. It starts open while the order is on its way, being checked or disputed. Sellers see it as "Your listing".
 - **Your listings and Edit listing redesigned (R16).**
   - Your listings: 44px buttons, a loading skeleton, a load error with Try again, status chips with icons, filters that scroll on phones, and a confirm dialog for Delete that suggests Unpublish for hiding a gadget for a while. A listing without delivery details says buyers can't order until they're added.
