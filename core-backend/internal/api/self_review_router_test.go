@@ -34,6 +34,7 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 		return u
 	}
 	owner, other := signUp("self-owner@example.com", "Owner Admin"), signUp("self-other@example.com", "Other Admin")
+	owner.Role = db.RoleBuyer // set back to admin once their check is in
 	tokens := middleware.NewAuthMiddleware("self-review-secret")
 	token := func(u *db.User) string {
 		tok, err := tokens.GenerateToken(u, uuid.New(), time.Hour)
@@ -69,6 +70,9 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SubmitKYC: %v", err)
 	}
+	// Staff can't start an identity check, so the case this guards is a
+	// customer who sent one and was then hired: the check is theirs.
+	owner.Role = db.RoleAdmin
 	stored := func() *db.UserVerification { return kyc.Verifications[owner.ID][0] }
 	review := func(as *db.User) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+check.ID.String()+"/review", strings.NewReader(`{"approve":true}`))
