@@ -28,10 +28,10 @@ func TestListingVideoIsOptionalOneAndChecked(t *testing.T) {
 	auth.Mu.Unlock()
 	service := NewListingService(auth)
 	service.MediaBaseURL = testMediaBaseURL
-	if _, err := service.UpdateDraft(ctx, seller.ID, DraftListingInput{
-		Brand: "Apple", Model: "iPhone 13", Condition: db.ConditionGood, Storage: "128GB", Price: 300000, IMEI: "490154203237518",
+	if _, err := service.UpdateDraft(ctx, seller.ID, withDetails(DraftListingInput{
+		Category: "smartphone", Brand: "Apple", Model: "iPhone 13", Condition: db.ConditionGood, Storage: "128GB", Price: 300000, IMEI: "490154203237518",
 		LocationCity: "Ikeja", LocationState: "Lagos", DeliveryFeeMode: db.DeliveryFeeOnCollection,
-	}); err != nil {
+	})); err != nil {
 		t.Fatal(err)
 	}
 

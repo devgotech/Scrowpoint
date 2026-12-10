@@ -9,6 +9,20 @@ import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/selle
 import { PageHeading } from "@/components/ui/page-heading";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import {
+  ListingConditionFields,
+  ListingHardwareFields,
+  ListingOriginField,
+} from "@/components/seller/ListingDetailsFields";
+import {
+  EMPTY_DETAILS,
+  conditionErrors,
+  detailFieldId,
+  detailsFromListing,
+  detailsPayload,
+  hardwareErrors,
+  type ListingDetailsState,
+} from "@/lib/listingDetailsForm";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { ListSkeleton, LoadError } from "@/components/ui/states";
 import {
@@ -33,7 +47,10 @@ import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
  * photos stay as published.
  */
 
-type FieldKey = "price" | "battery" | "notes" | "city" | "delivery";
+/** This page's own fields, and the details questions ("origin", "spec.ram" and so on). */
+type FieldKey = string;
+
+const FIELD_IDS: Record<string, string> = { price: "edit-price", notes: "edit-notes", city: "edit-city" };
 
 export default function EditListingPage() {
   const router = useRouter();
@@ -53,6 +70,10 @@ export default function EditListingPage() {
   const [storage, setStorage] = useState("");
   const [color, setColor] = useState("");
   const [battery, setBattery] = useState<string>("");
+  // Where it's from, faults, repairs, the box, the warranty and the answers per
+  // type of gadget. Older listings have none of them yet.
+  const [details, setDetails] = useState<ListingDetailsState>(EMPTY_DETAILS);
+  const changeDetails = (patch: Partial<ListingDetailsState>) => setDetails((current) => ({ ...current, ...patch }));
   const [description, setDescription] = useState("");
   const [stateName, setStateName] = useState("Lagos");
   const [city, setCity] = useState("");
@@ -81,6 +102,7 @@ export default function EditListingPage() {
       setStorage(found.storage ?? "");
       setColor(found.color ?? "");
       setBattery(found.batteryHealth ? String(found.batteryHealth) : "");
+      setDetails(detailsFromListing(found));
       setDescription(found.description ?? "");
       setStateName(found.locationState || "Lagos");
       setCity(found.locationCity ?? "");
@@ -94,7 +116,9 @@ export default function EditListingPage() {
     };
   }, [id, version]);
 
-  const cat = categoryConfig(asCategory(listing?.category));
+  const category = asCategory(listing?.category);
+  const brand = listing?.brand ?? "";
+  const cat = categoryConfig(category);
   const storageOptions = storage && !cat.storages.includes(storage) ? [storage, ...cat.storages] : cat.storages;
   const locked = listing && listing.status !== "live" && listing.status !== "removed";
   const needsPayment = methods.some((m) => m !== "local_handoff");
@@ -108,9 +132,9 @@ export default function EditListingPage() {
     const batteryValue = cat.hasBattery && battery.trim() !== "" ? Number(battery) : undefined;
     const next: Partial<Record<FieldKey, string>> = {};
     if (!(price > 0)) next.price = "Enter a price above ₦0.";
-    if (batteryValue !== undefined && (!Number.isInteger(batteryValue) || batteryValue < 1 || batteryValue > 100)) {
-      next.battery = "Enter a whole number from 1 to 100, or leave it empty.";
-    }
+    // Older listings can be saved without the new details, so nothing here is
+    // required; whatever is answered must still make sense.
+    Object.assign(next, conditionErrors(category, brand, details, battery, false), hardwareErrors(category, brand, details, false));
     if (condition === "salvage" && !description.trim()) next.notes = "Say what doesn't work.";
     if (!city.trim()) next.city = "Add the city or area it ships from.";
     if (methods.length === 0) next.delivery = "Choose at least one way the buyer can get it.";
@@ -118,7 +142,11 @@ export default function EditListingPage() {
     setErrors(next);
     if (Object.keys(next).length > 0) {
       // Take the seller to the first problem.
-      requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-error]")?.focus());
+      const first = Object.keys(next).find((key) => key !== "delivery");
+      requestAnimationFrame(() => {
+        const target = first ? document.getElementById(FIELD_IDS[first] ?? detailFieldId("edit", first)) : null;
+        (target ?? formRef.current?.querySelector<HTMLElement>("[aria-invalid='true'], [data-error]"))?.focus();
+      });
       return;
     }
 
@@ -130,6 +158,7 @@ export default function EditListingPage() {
       color: color.trim() || undefined,
       // 0 clears a saved figure; a gadget without a battery figure reports none.
       batteryHealth: batteryValue ?? 0,
+      ...detailsPayload(category, brand, details, battery),
       description: description.trim() || undefined,
       locationState: stateName,
       locationCity: city.trim(),
@@ -217,6 +246,7 @@ export default function EditListingPage() {
                       className="font-semibold tabular-nums"
                     />
                   </Field>
+                  <ListingOriginField details={details} onChange={changeDetails} errors={errors} idPrefix="edit" />
                   <ChoiceGroup legend="Condition">
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {LISTING_CONDITIONS.map((item) => (
@@ -252,28 +282,27 @@ export default function EditListingPage() {
                       <Input value={color} onChange={(e) => setColor(e.target.value)} />
                     </Field>
                   </div>
-                  {cat.hasBattery && (
-                    <Field label="Battery health" hint={cat.batteryHint} error={errors.battery} id="edit-battery" optional>
-                      <div className="relative max-w-40">
-                        <Input
-                          id="edit-battery"
-                          type="number"
-                          inputMode="numeric"
-                          min={1}
-                          max={100}
-                          value={battery}
-                          onChange={(e) => setBattery(e.target.value)}
-                          className="pr-10"
-                        />
-                        <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
-                          %
-                        </span>
-                      </div>
-                    </Field>
-                  )}
+                  <ListingHardwareFields
+                    category={category}
+                    brand={brand}
+                    details={details}
+                    onChange={changeDetails}
+                    errors={errors}
+                    idPrefix="edit"
+                  />
+                  <ListingConditionFields
+                    category={category}
+                    brand={brand}
+                    details={details}
+                    onChange={changeDetails}
+                    errors={errors}
+                    idPrefix="edit"
+                    battery={battery}
+                    onBatteryChange={setBattery}
+                  />
                   <Field
                     label="Notes for the buyer"
-                    hint="What's in the box (charger, cables, receipt), any repairs, and anything a buyer should know."
+                    hint="Anything else a buyer should know."
                     error={errors.notes}
                     optional={condition !== "salvage"}
                     required={condition === "salvage"}
