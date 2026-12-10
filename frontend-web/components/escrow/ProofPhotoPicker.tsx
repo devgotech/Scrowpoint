@@ -2,8 +2,9 @@
 
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Camera, Loader2, X } from "lucide-react";
-import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
+import { prepareListingPhoto } from "@/lib/listingPhotos";
 import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
 
 /** Most photos one step takes (the API allows 6). */
 export const MAX_PROOF_PHOTOS = 6;
@@ -89,13 +90,7 @@ export function ProofPhotoPicker({
         photosRef.current = next;
         onChange(next);
       } catch (err) {
-        const message =
-          err instanceof ListingPhotoError
-            ? err.message
-            : err instanceof Error
-            ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-            : "The photo couldn't be uploaded.";
-        setError(`${file.name}: ${message}`);
+        setError(`${file.name}: ${uploadErrorText(err, "The photo couldn't be uploaded.")}`);
       } finally {
         setUploading((current) => current.filter((item) => item.id !== uploadId));
       }

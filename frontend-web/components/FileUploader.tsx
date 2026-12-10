@@ -53,6 +53,8 @@ export interface FileUploaderProps {
   onUploadStateChange?: (uploading: boolean) => void;
   /** Callback fired on error */
   onError?: (err: Error) => void;
+  /** Told when an uploaded file is removed from the list, so its key can be dropped too. */
+  onRemove?: (result: UploadResult) => void;
   className?: string;
 }
 
@@ -121,6 +123,7 @@ export function FileUploader({
   onUploadComplete,
   onUploadStateChange,
   onError,
+  onRemove,
   className,
 }: FileUploaderProps) {
   const [files, setFiles] = useState<UploadedFileState[]>([]);
@@ -249,6 +252,8 @@ export function FileUploader({
   };
 
   const removeFile = (fileName: string) => {
+    const removed = files.find((f) => f.file.name === fileName)?.result;
+    if (removed) onRemove?.(removed);
     setFiles((prev) => {
       const filtered = prev.filter((f) => {
         if (f.file.name === fileName && f.previewUrl) {

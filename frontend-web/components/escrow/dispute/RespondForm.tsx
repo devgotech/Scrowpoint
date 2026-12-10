@@ -12,6 +12,7 @@ import {
 import {
   OfferForm,
 } from "@/components/escrow/OfferPanels";
+import { EvidenceInputs } from "@/components/escrow/dispute/EvidenceInputs";
 import {
   disputesApi,
 } from "@/lib/api";
@@ -60,7 +61,12 @@ export function RespondForm({
   const [offering, setOffering] = useState(false);
   const [notes, setNotes] = useState("");
   const [photos, setPhotos] = useState<ProofPhoto[]>([]);
-  const [uploading, setUploading] = useState(false);
+  const [videos, setVideos] = useState<string[]>([]);
+  // Proof of delivery for "never arrived": a waybill, courier receipt or tracking page.
+  const [trackingPhotos, setTrackingPhotos] = useState<ProofPhoto[]>([]);
+  const [mediaUploading, setMediaUploading] = useState(false);
+  const [trackingUploading, setTrackingUploading] = useState(false);
+  const uploading = mediaUploading || trackingUploading;
   const [confirming, setConfirming] = useState<"accept_fault" | "contest" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +74,7 @@ export function RespondForm({
   const ask = (decision: "accept_fault" | "contest") => {
     setError(null);
     if (uploading) {
-      setError("Wait for the photos to finish uploading.");
+      setError("Wait for the uploads to finish.");
       return;
     }
     if (decision === "contest" && notes.trim().length < MIN_CONTEST_LENGTH) {
@@ -86,6 +92,8 @@ export function RespondForm({
       decision: confirming,
       notes: notes.trim(),
       photoKeys: photos.map((photo) => photo.key),
+      videoKeys: videos,
+      trackingPhotoKeys: trackingPhotos.map((photo) => photo.key),
     });
     setBusy(false);
     if (!res.ok) {
@@ -158,17 +166,31 @@ export function RespondForm({
         />
         <p className="font-mono text-caption text-ink/50 text-right">{notes.length}/1000</p>
       </div>
-      <ProofPhotoPicker
+      {notReceived && (
+        <ProofPhotoPicker
+          referenceId={orderId}
+          photos={trackingPhotos}
+          onChange={setTrackingPhotos}
+          onBusyChange={setTrackingUploading}
+          label="Proof of delivery"
+          hint="A photo of the signed waybill, the courier's receipt or the tracking page showing it was delivered. This is what the mediator looks at first."
+        />
+      )}
+      <EvidenceInputs
         referenceId={orderId}
         photos={photos}
-        onChange={setPhotos}
-        onBusyChange={setUploading}
-        label="Your photos (optional)"
-        hint={
+        onPhotosChange={setPhotos}
+        onVideoUploaded={(keys) => setVideos((existing) => [...existing, ...keys])}
+        onVideoRemoved={(key) => setVideos((existing) => existing.filter((k) => k !== key))}
+        onBusyChange={setMediaUploading}
+        onError={setError}
+        photoLabel={notReceived ? "Other photos (optional)" : "Your photos (optional)"}
+        photoHint={
           notReceived
-            ? "A delivery receipt, a signed waybill or a chat with the courier."
+            ? "A chat with the courier, or the parcel when you handed it over."
             : "The device working before you sent it, its IMEI or *#06# screen, the box."
         }
+        videoLabel={notReceived ? "A video (optional)" : "A video (optional): the device working before you sent it"}
       />
       <ErrorText error={error} />
       {confirming ? (

@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 
@@ -56,4 +57,30 @@ func checkEvidenceKey(kind db.EvidenceType, key string, submitter uuid.UUID) err
 		return ErrEvidenceType
 	}
 	return nil
+}
+
+// MaxResponseVideos caps the videos a seller sends with their response.
+const MaxResponseVideos = 2
+
+// checkEvidenceVideos validates the videos sent with a response: each a
+// dispute_evidence upload by owner, no repeats, at most MaxResponseVideos.
+// It returns the cleaned list.
+func checkEvidenceVideos(keys []string, owner uuid.UUID) ([]string, error) {
+	seen := make(map[string]bool, len(keys))
+	clean := make([]string, 0, len(keys))
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" || seen[key] {
+			continue
+		}
+		if !ValidEvidenceVideoKey(key, owner) {
+			return nil, ErrEvidenceNotOurs
+		}
+		seen[key] = true
+		clean = append(clean, key)
+	}
+	if len(clean) > MaxResponseVideos {
+		return nil, fmt.Errorf("add at most %d videos", MaxResponseVideos)
+	}
+	return clean, nil
 }
