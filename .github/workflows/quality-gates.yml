@@ -39,6 +39,12 @@ jobs:
         working-directory: core-backend
         run: go test ./...
 
+      - name: Run Go tests with the race detector
+        working-directory: core-backend
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -count=1 ./...
+
       - name: Run Go vet
         working-directory: core-backend
         run: go vet ./...

@@ -26,5 +26,6 @@ var (
 	ErrOwnCredit        = newSelfReviewError("You can't change credit on your own account. Ask another admin.")
 	ErrOwnReport        = newSelfReviewError("You can't decide a report you made or that is about you. Ask another admin.")
 	ErrOwnDispute       = newSelfReviewError("You can't act on a dispute on your own order. Ask another admin.")
+	ErrOwnTicket        = newSelfReviewError("You can't handle your own support ticket. Ask another team member.")
 	ErrOwnReverify      = newSelfReviewError("You can't ask for your own identity check again. Ask another admin.")
 )
