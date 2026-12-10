@@ -47,6 +47,7 @@ import {
   CATEGORIES,
   OTHER_BRAND,
   categoryConfig,
+  LISTING_CONDITIONS,
   cleanDeviceNumber,
   deviceNumberProblem,
   type ListingCategory,
@@ -83,12 +84,7 @@ const CATEGORY_ICONS: Record<ListingCategory, React.ComponentType<{ className?: 
   gaming: Gamepad2,
 };
 
-const CONDITIONS: { id: DeviceCondition; title: string; description: string }[] = [
-  { id: "mint", title: "Like new", description: "No marks you can see. Everything works." },
-  { id: "good", title: "Good", description: "Light marks from normal use. Everything works." },
-  { id: "fair", title: "Fair", description: "Clear scratches or dents. Everything works." },
-  { id: "salvage", title: "For parts or repair", description: "Something doesn't work. Say what in the notes." },
-];
+const CONDITIONS = LISTING_CONDITIONS;
 
 const STEPS = [
   { num: 1, title: "Details", desc: "Model, storage, serial" },

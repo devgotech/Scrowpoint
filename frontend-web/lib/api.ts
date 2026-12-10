@@ -4,6 +4,8 @@
  * using the httpOnly session cookie and graceful offline/preview fallback.
  */
 
+import { friendlyApiError } from "@/lib/apiErrors";
+
 export interface ApiEnvelope<T> {
   status?: string;
   message?: string;
@@ -104,7 +106,7 @@ export async function apiFetch<T = unknown>(
         ok: false,
         status: res.status,
         data: null,
-        error: payload?.error || payload?.message || `HTTP ${res.status}`,
+        error: friendlyApiError(payload?.error || payload?.message || `HTTP ${res.status}`, res.status),
       };
     }
 
@@ -123,7 +125,7 @@ export async function apiFetch<T = unknown>(
       ok: false,
       status: 0,
       data: null,
-      error: err instanceof Error ? err.message : "Network unreachable",
+      error: friendlyApiError(err instanceof Error ? err.message : "Network unreachable", 0),
     };
   }
 }
@@ -780,7 +782,9 @@ export interface BackendOrderDTO {
     storage?: string;
     color?: string;
     condition?: string;
-    media?: { mediaUrl: string; mediaType?: string }[];
+    batteryHealth?: number;
+    description?: string;
+    media?: { mediaUrl: string; mediaType?: string; sortOrder?: number }[];
     seller?: { displayName?: string };
   };
 }

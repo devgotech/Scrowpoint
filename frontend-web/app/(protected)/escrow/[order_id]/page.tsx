@@ -12,6 +12,7 @@ import { OrderSummaryCard, type EscrowOrderData } from "@/components/escrow/Orde
 import { ChatMessageList } from "@/components/escrow/ChatMessageList";
 import { EvidenceUploadForm } from "@/components/escrow/EvidenceUploadForm";
 import { DeviceCheckDetails } from "@/components/escrow/DeviceCheckDetails";
+import { ListingSnapshot } from "@/components/escrow/ListingSnapshot";
 import { NextStepCard } from "@/components/escrow/NextStepCard";
 import { BuyerNextStep } from "@/components/escrow/BuyerNextStep";
 import { SellerNextStep } from "@/components/escrow/SellerNextStep";
@@ -307,6 +308,14 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                   )}
 
                   <div className="divide-y divide-ink/10 rounded-card border border-ink/15 bg-surface">
+                    {listing && (
+                      <Fold
+                        title={isSeller ? "Your listing" : "What you bought"}
+                        defaultOpen={!isSeller && ["in_transit", "inspection_period", "disputed"].includes(room.state)}
+                      >
+                        <ListingSnapshot listing={listing} itemName={itemName} isSeller={isSeller} />
+                      </Fold>
+                    )}
                     <Fold title="Order and payment">
                       <OrderSummaryCard order={orderData} />
                     </Fold>
@@ -367,9 +376,9 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
 }
 
 /** A section that folds away: native details/summary, so keyboard and screen readers just work. */
-function Fold({ title, children }: { title: string; children: React.ReactNode }) {
+function Fold({ title, defaultOpen, children }: { title: string; defaultOpen?: boolean; children: React.ReactNode }) {
   return (
-    <details className="group">
+    <details className="group" open={defaultOpen}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-5 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink [&::-webkit-details-marker]:hidden">
         {title}
         <ChevronDown className="size-5 text-ink-medium transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
