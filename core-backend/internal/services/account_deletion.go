@@ -302,6 +302,7 @@ func (d *AccountDeletion) eraseAccount(userID uuid.UUID) DeletedAccount {
 	for sub, id := range s.GoogleAccounts {
 		if id == userID {
 			delete(s.GoogleAccounts, sub)
+			delete(s.GoogleEmails, sub)
 		}
 	}
 	for sub, id := range s.FacebookAccounts {

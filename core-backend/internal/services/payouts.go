@@ -50,6 +50,7 @@ var ErrPayoutsAutomatic = errors.New("payouts are automatic now: each completed 
 // Reasons shown to the seller on a held or failed payout.
 const (
 	reasonNeedsKYC      = "Verify your identity so we can pay you."
+	reasonStaffAccount  = "This is a staff account, and staff accounts aren't paid out."
 	reasonRecoveryHold  = "Payouts are paused for a few days after your account was recovered."
 	reasonNoAccount     = "Add a bank account in your own name so we can pay you."
 	reasonReaddAccount  = "Add your bank account again so we can pay you (we need to re-check it with Paystack)."
@@ -304,8 +305,12 @@ func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID
 		return payoutTarget{reason: reasonNoAccount}
 	}
 	s.authService.Mu.RLock()
-	kyc := seller.KYCStatus
+	kyc, staff := seller.KYCStatus, db.IsStaffRole(seller.Role)
 	s.authService.Mu.RUnlock()
+	if staff {
+		// Staff accounts are never paid out. Held, an admin sees why.
+		return payoutTarget{reason: reasonStaffAccount}
+	}
 	if kyc != db.KYCApproved {
 		return payoutTarget{reason: reasonNeedsKYC}
 	}
@@ -883,6 +888,9 @@ func (s *PaymentService) RetryPayout(adminID, id uuid.UUID) (*db.Payout, error) 
 	if p == nil || (p.OrderID == nil && p.ReturnCostID == nil) {
 		return nil, errors.New("payout not found")
 	}
+	if p.SellerID == adminID {
+		return nil, ErrOwnMoney
+	}
 	if p.Status != db.PayoutStatusFailed && p.Status != db.PayoutStatusHeld {
 		return nil, ErrNothingToRetry
 	}
@@ -903,6 +911,9 @@ func (s *PaymentService) RetryRefund(adminID, id uuid.UUID) (*db.Refund, error) 
 	r, ok := s.refunds[id]
 	if !ok {
 		return nil, errors.New("refund not found")
+	}
+	if r.BuyerID == adminID {
+		return nil, ErrOwnMoney
 	}
 	if r.Status != db.RefundStatusFailed && r.Status != db.RefundStatusHeld {
 		return nil, ErrNothingToRetry

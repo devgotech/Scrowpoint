@@ -298,6 +298,8 @@ func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, admi
 		result, err = h.paymentService.RetryPayout(adminID, id)
 	}
 	switch {
+	case errors.Is(err, services.ErrSelfReview):
+		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrNothingToRetry):
 		JSONError(w, http.StatusConflict, err.Error())
 	case err != nil:
@@ -390,7 +392,7 @@ func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	method, err := h.paymentService.AddPayoutAccount(r.Context(), userID, in)
-	if errors.Is(err, services.ErrPayoutKYCRequired) {
+	if errors.Is(err, services.ErrPayoutKYCRequired) || services.IsStaffRefusal(err) {
 		JSONError(w, http.StatusForbidden, err.Error())
 		return
 	}

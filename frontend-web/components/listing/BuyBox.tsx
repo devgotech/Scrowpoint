@@ -20,12 +20,15 @@ export function BuyBox({
   quote,
   status,
   ownListing,
+  staff = false,
   onBuy,
 }: {
   gadget: GadgetListingData;
   quote: EscrowQuoteDTO | null;
   status: "loading" | "available" | "unavailable";
   ownListing: boolean;
+  /** Staff accounts moderate the marketplace, so they can't buy. */
+  staff?: boolean;
   onBuy: () => void;
 }) {
   const deliveryLater =
@@ -77,6 +80,10 @@ export function BuyBox({
             Edit listing
           </ButtonLink>
         </div>
+      ) : staff ? (
+        <p className="rounded-ui bg-surface-muted p-4 text-sm text-ink-medium">
+          Staff accounts can&apos;t buy. To buy a gadget, use a personal account.
+        </p>
       ) : (
         <div className="space-y-2">
           <Button size="lg" className="w-full" onClick={onBuy} disabled={status !== "available"} loading={status === "loading"}>

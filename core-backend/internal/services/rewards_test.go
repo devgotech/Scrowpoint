@@ -451,6 +451,12 @@ func TestCancelCreditNeedsAReason(t *testing.T) {
 	if _, err := f.rewards.CancelCredit(buyer.ID, admin, "  ", time.Now()); !errors.Is(err, ErrCancelReasonRequired) {
 		t.Fatalf("err = %v, want ErrCancelReasonRequired", err)
 	}
+	if _, err := f.rewards.CancelCredit(buyer.ID, buyer.ID, "Fake accounts", time.Now()); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("cancelling your own credit = %v, want the self-review refusal", err)
+	}
+	if got := f.balance(buyer.ID); got != 4000 {
+		t.Fatalf("balance = %.2f after a refused cancel, want 4000", got)
+	}
 	got, err := f.rewards.CancelCredit(buyer.ID, admin, "Fake accounts", time.Now())
 	if err != nil || got != 4000 {
 		t.Fatalf("cancelled %.2f, err %v; want 4000", got, err)

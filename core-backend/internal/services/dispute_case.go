@@ -50,13 +50,15 @@ type DisputeCase struct {
 	ViewerRulingLimit float64 `json:"viewerRulingLimit"`
 
 	// ListingID is the listing behind the order, so the mediator view can show
-	// what the seller declared (as the listing is now; orders keep no snapshot yet, E7).
-	ListingID   string         `json:"listingId,omitempty"`
-	Gadget      string         `json:"gadget"`
-	EscrowState db.EscrowState `json:"escrowState"`
-	Currency    string         `json:"currency"`
-	ItemPrice   float64        `json:"itemPrice"`
-	DeliveryFee float64        `json:"deliveryFee"`
+	// what the seller declared.
+	ListingID string `json:"listingId,omitempty"`
+	// ListingSnapshot is the listing as it was when the buyer ordered (E7); nil on older orders, where the live listing is all there is.
+	ListingSnapshot *db.ListingSnapshot `json:"listingSnapshot,omitempty"`
+	Gadget          string              `json:"gadget"`
+	EscrowState     db.EscrowState      `json:"escrowState"`
+	Currency        string              `json:"currency"`
+	ItemPrice       float64             `json:"itemPrice"`
+	DeliveryFee     float64             `json:"deliveryFee"`
 	// Fees is the escrow and payment processing fees the buyer paid:
 	// TotalAmount less the item price and delivery fee.
 	Fees        float64 `json:"fees"`
@@ -117,6 +119,10 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 	c.BuyerName, c.SellerName, c.Gadget = o.buyerName, o.sellerName, o.gadget
 	if o.listingID != uuid.Nil {
 		c.ListingID = o.listingID.String()
+	}
+	if o.snapshot != nil {
+		snap := *o.snapshot
+		c.ListingSnapshot = &snap
 	}
 
 	if chat, err := s.orderService.GetOrderMessages(ctx, dispute.OrderID.String(), actorID); err == nil && chat != nil {

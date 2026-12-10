@@ -44,6 +44,7 @@ type authState struct {
 	TokensByValue       map[string]*VerificationToken
 	MediatorInvitations map[string]*MediatorInvitation
 	GoogleAccounts      map[string]uuid.UUID
+	GoogleEmails        map[string]string
 	TwoFactor           map[uuid.UUID]*TwoFactorState
 	FacebookAccounts    map[string]uuid.UUID
 	Recoveries          map[uuid.UUID]*AccountRecovery
@@ -135,6 +136,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		TokensByValue:       s.Auth.TokensByValue,
 		MediatorInvitations: s.Auth.MediatorInvitations,
 		GoogleAccounts:      s.Auth.GoogleAccounts,
+		GoogleEmails:        s.Auth.GoogleEmails,
 		TwoFactor:           s.Auth.TwoFactor,
 		FacebookAccounts:    s.Auth.FacebookAccounts,
 		Recoveries:          s.Auth.Recoveries,
@@ -300,6 +302,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if auth.GoogleAccounts != nil {
 		s.Auth.GoogleAccounts = auth.GoogleAccounts
+	}
+	if auth.GoogleEmails != nil {
+		s.Auth.GoogleEmails = auth.GoogleEmails
 	}
 	if auth.TwoFactor != nil {
 		s.Auth.TwoFactor = auth.TwoFactor

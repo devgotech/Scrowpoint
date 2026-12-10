@@ -66,6 +66,12 @@ type AuthService struct {
 	// GoogleAccounts maps a Google account's stable subject ID to the user it
 	// signs in as.
 	GoogleAccounts map[string]uuid.UUID
+	// GoogleEmails is the email each linked Google account had when it was
+	// linked, by subject ID. Links made before this was kept have none.
+	GoogleEmails map[string]string
+	// reconfirmFailures are recent wrong passwords or codes when confirming a
+	// Google link or unlink (not saved).
+	reconfirmFailures map[uuid.UUID][]time.Time
 	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
 	FacebookAccounts map[string]uuid.UUID
 	// passwordSets are codes emailed for Settings > Set a password (not saved).
@@ -84,6 +90,9 @@ type AuthService struct {
 	// Signing in to an existing account never goes through it. It's called
 	// with Mu held, so it must not call back into AuthService.
 	SignupGate func(email, inviteCode string) error
+	// OnBecameStaff, when set, runs (without Mu held) after an account's role
+	// changes to a staff role, so its fee credit can be cleared.
+	OnBecameStaff func(userID uuid.UUID)
 }
 
 func NewAuthService() *AuthService {
@@ -95,6 +104,7 @@ func NewAuthService() *AuthService {
 		TokensByValue:       make(map[string]*VerificationToken),
 		MediatorInvitations: make(map[string]*MediatorInvitation),
 		GoogleAccounts:      make(map[string]uuid.UUID),
+		GoogleEmails:        make(map[string]string),
 		FacebookAccounts:    make(map[string]uuid.UUID),
 		KYCHandoffs:         make(map[string]*KYCHandoff),
 		TwoFactor:           make(map[uuid.UUID]*TwoFactorState),
@@ -801,6 +811,9 @@ func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdenti
 	}
 	if owner, linked := s.GoogleAccounts[identity.Subject]; linked {
 		if owner == userID {
+			if identity.Email != "" {
+				s.setGoogleEmailLocked(identity.Subject, identity.Email)
+			}
 			return nil
 		}
 		return errors.New("this Google account is already linked to another Scrowpoint account")
@@ -808,10 +821,19 @@ func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdenti
 	for sub, owner := range s.GoogleAccounts {
 		if owner == userID {
 			delete(s.GoogleAccounts, sub)
+			delete(s.GoogleEmails, sub)
 		}
 	}
 	s.GoogleAccounts[identity.Subject] = userID
+	s.setGoogleEmailLocked(identity.Subject, identity.Email)
 	return nil
+}
+
+func (s *AuthService) setGoogleEmailLocked(subject, email string) {
+	if s.GoogleEmails == nil {
+		s.GoogleEmails = make(map[string]string)
+	}
+	s.GoogleEmails[subject] = strings.ToLower(strings.TrimSpace(email))
 }
 
 // claimUnverifiedAccountLocked runs when a sign-in provider proves ownership of an email

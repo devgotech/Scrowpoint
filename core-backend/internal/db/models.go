@@ -336,9 +336,13 @@ type UserVerification struct {
 	Status          KYCStatus  `json:"status" db:"status"`
 	RejectionReason string     `json:"rejectionReason,omitempty" db:"rejection_reason"`
 	Metadata        []byte     `json:"metadata,omitempty" db:"metadata"`
-	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	// ReviewedBy and ReviewedAt say which staff member made the manual
+	// decision on this check, and when. Empty for checks the provider decided.
+	ReviewedBy *uuid.UUID `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	ReviewedAt *time.Time `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	CreatedAt  time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt  time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type SavedPaymentMethod struct {
@@ -635,7 +639,9 @@ type Order struct {
 	CancelledAt  *time.Time `json:"cancelledAt,omitempty" db:"cancelled_at"`
 	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
 	Listing      *Listing   `json:"listing,omitempty" db:"-"`
-	Buyer        *User      `json:"buyer,omitempty" db:"-"`
+	// ListingSnapshot is what the seller promised when the order was created (E7); unlike Listing it never changes. Nil on older orders.
+	ListingSnapshot *ListingSnapshot `json:"listingSnapshot,omitempty" db:"-"`
+	Buyer           *User            `json:"buyer,omitempty" db:"-"`
 	// BuyerName is the buyer's first name, which is all the seller is shown.
 	BuyerName string     `json:"buyerName,omitempty" db:"-"`
 	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
@@ -866,12 +872,12 @@ type DisputeEvidence struct {
 	// PosterKey and PlaybackKey are a video's poster image and smaller 720p
 	// copy in the private bucket, once the media service has made them;
 	// DurationSec its measured length.
-	PosterKey   string    `json:"posterKey,omitempty" db:"-"`
-	PlaybackKey string    `json:"playbackKey,omitempty" db:"-"`
-	DurationSec int       `json:"durationSec,omitempty" db:"-"`
-	CreatedAt   time.Time `json:"createdAt" db:"created_at"`
-	UpdatedAt    time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt    *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	PosterKey   string     `json:"posterKey,omitempty" db:"-"`
+	PlaybackKey string     `json:"playbackKey,omitempty" db:"-"`
+	DurationSec int        `json:"durationSec,omitempty" db:"-"`
+	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Appeal struct {

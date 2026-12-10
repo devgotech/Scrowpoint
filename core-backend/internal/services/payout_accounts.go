@@ -116,6 +116,9 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffCannotTrade
+	}
 	if user.KYCStatus != db.KYCApproved {
 		return nil, ErrPayoutKYCRequired
 	}
@@ -360,6 +363,9 @@ func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodI
 		for _, m := range methods {
 			if m.ID != methodID {
 				continue
+			}
+			if m.UserID == adminID {
+				return nil, ErrOwnPayoutAccount
 			}
 			if m.NameMatchStatus != PayoutNameReview {
 				return nil, errors.New("this account isn't waiting for review")

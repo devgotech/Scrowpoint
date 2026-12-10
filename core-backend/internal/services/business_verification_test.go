@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/db"
 )
 
@@ -117,10 +119,14 @@ func TestVerifyBusinessWithCAC(t *testing.T) {
 	if list := service2.ListBusinessesForReview(ctx); len(list) != 1 || list[0].LegalName != "CHIDI OBI" {
 		t.Fatalf("review list = %+v", list)
 	}
-	if _, err := service2.ReviewBusiness(ctx, other.ID, held.ID, true, "", "no"); err == nil {
+	if _, err := service2.ReviewBusiness(ctx, other.ID, held.ID, true, "Gadget Hub Nig Ltd", "Checked on CAC"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("a staff member reviewing their own business = %v, want the self-review refusal", err)
+	}
+	reviewer := uuid.New()
+	if _, err := service2.ReviewBusiness(ctx, reviewer, held.ID, true, "", "no"); err == nil {
 		t.Fatal("approved without a reason")
 	}
-	approved, err := service2.ReviewBusiness(ctx, other.ID, held.ID, true, "Gadget Hub Nig Ltd", "CAC search shows Chidi Obi as director")
+	approved, err := service2.ReviewBusiness(ctx, reviewer, held.ID, true, "Gadget Hub Nig Ltd", "CAC search shows Chidi Obi as director")
 	if err != nil || approved.Status != db.BusinessVerified || approved.BusinessName != "GADGET HUB NIG LTD" || approved.Source != "admin" {
 		t.Fatalf("approved = %+v, %v", approved, err)
 	}

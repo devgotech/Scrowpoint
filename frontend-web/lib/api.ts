@@ -738,6 +738,13 @@ export const listingsApi = {
       method: "DELETE",
     }),
 
+  /** Put the draft's photos in this order (the first is the cover). The video stays last. */
+  reorderDraftMedia: (mediaOrder: string[]) =>
+    apiFetch<{ message: string }>("/api/listings/draft/media/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ mediaOrder }),
+    }),
+
   /** Publish the draft. Needs photos, brand, model, price, IMEI, city and an approved identity check. */
   publish: () =>
     apiFetch<BackendListingDTO>("/api/listings", {
@@ -749,6 +756,32 @@ export const listingsApi = {
 // ============================================================================
 // 4. ORDERS & ESCROW VAULT STATE MACHINE API
 // ============================================================================
+/** The listing as it was when an order was made; never holds the full IMEI. */
+export interface ListingSnapshotDTO {
+  category?: string;
+  brand: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  condition: "mint" | "good" | "fair" | "salvage";
+  batteryHealth?: number;
+  price: number;
+  currency?: string;
+  description?: string;
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  warrantyUntil?: string;
+  specs?: Record<string, string>;
+  imeiLast4?: string;
+  imeiVerified?: boolean;
+  /** Photo URLs in display order. */
+  photos?: string[];
+  /** When the snapshot was taken (the order was made). */
+  takenAt: string;
+}
+
 export interface BackendOrderDTO {
   id: string;
   listing_id: string;
@@ -768,6 +801,8 @@ export interface BackendOrderDTO {
   created_at?: string;
   // Fields as the Go API sends them (camelCase).
   listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
   buyerId?: string;
   /** The buyer's first name: all the seller is shown of them. */
   buyerName?: string;
@@ -1665,6 +1700,8 @@ export interface AdminDisputeCaseDTO {
   viewerRulingLimit?: number;
   /** The listing behind the order, to show what the seller declared. */
   listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -2209,14 +2246,31 @@ export const securityApi = {
   /** Signs every other device out. */
   endOtherSessions: () =>
     apiFetch<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
+  /** Whether Google is linked (as a masked email) and which proofs linking asks for. */
+  googleLinkStatus: () =>
+    apiFetch<{
+      linked: boolean;
+      /** Masked, like a...@gmail.com. May be empty for older links. */
+      email?: string;
+      needsPassword: boolean;
+      needsTwoFactor: boolean;
+      canUnlink: boolean;
+    }>("/api/auth/link/google"),
   /**
-   * Lets the Google account behind this ID token sign in to the account,
-   * replacing any Google account linked before. The account is emailed.
+   * Lets the Google account behind this ID token sign in to the account. Needs
+   * the password (and the two-step code if it's on); the Google account must
+   * have the same email as this one. The account is emailed.
    */
-  linkGoogle: (credential: string) =>
+  linkGoogle: (credential: string, proof: { password?: string; twoFactorCode?: string } = {}) =>
     apiFetch<{ message: string }>("/api/auth/link/google", {
       method: "POST",
-      body: JSON.stringify({ credential }),
+      body: JSON.stringify({ credential, ...proof }),
+    }),
+  /** Removes the linked Google account. Same confirmation as linking. */
+  unlinkGoogle: (proof: { password?: string; twoFactorCode?: string }) =>
+    apiFetch<{ message: string }>("/api/auth/unlink/google", {
+      method: "POST",
+      body: JSON.stringify(proof),
     }),
   setSessionIdleLock: (sessionIdleLock: boolean) =>
     apiFetch<AuthUserDTO>("/api/auth/security", {

@@ -23,6 +23,12 @@ import { NOT_SURE, specsFor, type SpecDef } from "@/lib/listingSpecs";
 
 type Row = { label: string; value: string };
 
+/** The listing facts this renders: a live listing, or an order's snapshot of one (E7). */
+export type ListingDetailsSource = Partial<Pick<
+  BackendListingDTO,
+  "category" | "condition" | "storage" | "batteryHealth" | "origin" | "faults" | "repairs" | "inTheBox" | "warrantyUntil" | "specs"
+>>;
+
 /** Specs shown in their own rows, in their own place. */
 const OWN_ROWS = new Set(["batteryHealth", "accountLock", "networkLockedTo"]);
 
@@ -52,7 +58,7 @@ function specValue(def: SpecDef, raw: string, specs: Record<string, string>): st
   return optionLabel(def.key, raw).replace(/_/g, " ");
 }
 
-function warrantyText(listing: BackendListingDTO): string | undefined {
+function warrantyText(listing: ListingDetailsSource): string | undefined {
   const match = /^(\d{4})-(\d{2})$/.exec(listing.warrantyUntil ?? "");
   if (match) {
     const month = MONTHS[Number(match[2]) - 1];
@@ -63,7 +69,7 @@ function warrantyText(listing: BackendListingDTO): string | undefined {
 }
 
 /** The "Details" rows, in reading order, without the unanswered ones. */
-export function detailRows(listing: BackendListingDTO): Row[] {
+export function detailRows(listing: ListingDetailsSource): Row[] {
   const category = asCategory(listing.category?.toLowerCase());
   const specs = listing.specs ?? {};
   const rows: Row[] = [];
@@ -105,14 +111,14 @@ function repairLines(repairs: string[] | undefined): string[] {
   return repairs.map((r) => (r === "other" ? "Other (see the seller's notes)" : (REPAIR_LABELS[r] ?? r)));
 }
 
-export function hasListingDetails(listing: BackendListingDTO): boolean {
+export function hasListingDetails(listing: ListingDetailsSource): boolean {
   return detailRows(listing).length > 0 || faultLines(listing.faults).length > 0 || repairLines(listing.repairs).length > 0;
 }
 
 export interface ListingDetailsProps {
-  listing: BackendListingDTO;
-  /** "page" is the public listing page; "staff" is the smaller mediator view. */
-  variant?: "page" | "staff";
+  listing: ListingDetailsSource;
+  /** "page" is the public listing page; "staff" is the smaller mediator view; "plain" is the page text without its card, to sit inside another section. */
+  variant?: "page" | "staff" | "plain";
   /** Heading for the Details section. */
   title?: string;
   /** Prefix for heading ids, so two on one page don't clash. */
@@ -141,7 +147,7 @@ export function ListingDetails({ listing, variant = "page", title = "Details", i
   return (
     <section
       aria-labelledby={`${idPrefix}-details-title`}
-      className={staff ? "space-y-4" : "rounded-card border border-ink/15 bg-surface p-5 sm:p-6 space-y-6"}
+      className={staff ? "space-y-4" : variant === "plain" ? "space-y-6" : "rounded-card border border-ink/15 bg-surface p-5 sm:p-6 space-y-6"}
     >
       {rows.length > 0 && (
         <div>

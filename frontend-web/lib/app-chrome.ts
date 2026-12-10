@@ -27,8 +27,10 @@ const signIn = under("/login", "/register", "/forgot-password", "/mediator-invit
 const payingOrChecking = under("/checkout", "/verify-identity", "/kyc-handoff");
 // Admin screens: /admin/*, plus the (admin) route group's /dashboard and /disputes.
 const admin = under("/admin", "/dashboard", "/disputes");
+// Selling a gadget: one job, with its own Back / Continue bar at the bottom.
+const sellForm: Match = (path) => /^\/(seller\/)?post-gadget\/?$/.test(path);
 
-const NO_BOTTOM_BAR: Match[] = [landing, signIn, payingOrChecking, escrowRoom, listingPage, admin];
+const NO_BOTTOM_BAR: Match[] = [landing, signIn, payingOrChecking, escrowRoom, listingPage, sellForm, admin];
 const NO_CHAT_BUTTON: Match[] = [landing, signIn, admin];
 
 const matches = (rules: Match[], pathname: string | null | undefined) => Boolean(pathname) && rules.some((rule) => rule(pathname!));
@@ -47,7 +49,13 @@ export function hidesChatButton(pathname: string | null | undefined) {
  * to support instead, and that link still opens the same support window.
  */
 export function hidesSupportBubble(pathname: string | null | undefined) {
-  return /^\/escrow\/[^/]+\/?$/.test(pathname ?? "");
+  // The sell form does the same: a "Need help?" link at the top opens the window.
+  return /^\/escrow\/[^/]+\/?$/.test(pathname ?? "") || sellForm(pathname ?? "");
+}
+
+/** The sell page has a Back / Continue bar fixed to the bottom on phones and tablets, so the chat window opens above it. */
+export function hasStepActionBar(pathname: string | null | undefined) {
+  return /^\/(seller\/)?post-gadget\/?$/.test(pathname ?? "");
 }
 
 /** A listing page has a sticky buy bar on phones and tablets, so the chat button sits above it. */
