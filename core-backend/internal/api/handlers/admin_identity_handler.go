@@ -283,3 +283,10 @@ func (h *AdminIdentityHandler) EmailStats(w http.ResponseWriter, r *http.Request
 	}
 	JSONSuccess(w, http.StatusOK, h.emailLog.Stats(days))
 }
+
+// GoogleLinks handles GET /api/admin/google-links: Google links made before
+// the same-email rule whose Google email is unknown or differs from the
+// account's. Emails are masked.
+func (h *AdminIdentityHandler) GoogleLinks(w http.ResponseWriter, r *http.Request) {
+	JSONSuccess(w, http.StatusOK, h.auth.GoogleLinkReview())
+}

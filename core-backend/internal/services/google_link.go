@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"sort"
 	"strings"
 	"time"
 
@@ -177,4 +178,58 @@ func (s *AuthService) UnlinkGoogle(userID uuid.UUID, password, code string) (goo
 	delete(s.GoogleAccounts, subject)
 	delete(s.GoogleEmails, subject)
 	return googleEmail, nil
+}
+
+// GoogleLinkReviewItem is one Google link that predates the same-email rule.
+// Emails are masked; Reason is "unknown" (no Google email stored yet) or
+// "different" (the Google email isn't the account's).
+type GoogleLinkReviewItem struct {
+	UserID       uuid.UUID `json:"userId"`
+	GoogleEmail  string    `json:"googleEmail,omitempty"`
+	AccountEmail string    `json:"accountEmail"`
+	Reason       string    `json:"reason"`
+}
+
+// GoogleLinkReport is the staff view of Google links whose stored Google
+// email is unknown or differs from the account email. When a link was made
+// isn't recorded, so it isn't shown.
+type GoogleLinkReport struct {
+	Count     int                    `json:"count"`
+	Unknown   int                    `json:"unknown"`
+	Different int                    `json:"different"`
+	Links     []GoogleLinkReviewItem `json:"links"`
+}
+
+// GoogleLinkReview lists the links the owner may want to look at, masked.
+func (s *AuthService) GoogleLinkReview() GoogleLinkReport {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	out := GoogleLinkReport{Links: []GoogleLinkReviewItem{}}
+	for sub, owner := range s.GoogleAccounts {
+		user := s.UsersByID[owner]
+		if user == nil || user.DeletedAt != nil {
+			continue
+		}
+		stored := s.GoogleEmails[sub]
+		reason := ""
+		switch {
+		case stored == "":
+			reason = "unknown"
+			out.Unknown++
+		case !strings.EqualFold(stored, strings.TrimSpace(user.Email)):
+			reason = "different"
+			out.Different++
+		default:
+			continue
+		}
+		out.Links = append(out.Links, GoogleLinkReviewItem{
+			UserID:       owner,
+			GoogleEmail:  MaskGoogleEmail(stored),
+			AccountEmail: MaskGoogleEmail(user.Email),
+			Reason:       reason,
+		})
+	}
+	sort.Slice(out.Links, func(i, j int) bool { return out.Links[i].UserID.String() < out.Links[j].UserID.String() })
+	out.Count = len(out.Links)
+	return out
 }
