@@ -32,8 +32,8 @@ import SettingsProfilePage from "../(protected)/settings/profile/page";
 import NotificationsPage from "../(protected)/notifications/page";
 
 // Phase 6 Screens
-import AdminDashboardPage from "../(admin)/dashboard/page";
-import ArbitrationRoomPage from "../(admin)/disputes/[case_id]/page";
+import AdminDisputesPage from "../admin/disputes/page";
+import ArbitrationRoomPage from "../admin/disputes/[case_id]/page";
 
 // Design System Sandbox
 import SandboxPage from "../sandbox/page";
@@ -309,14 +309,14 @@ function AppInner() {
       id: "phase6_admin_dashboard",
       phase: "Phase 6: Admin",
       label: "14. Admin Triage",
-      routePath: "app/(admin)/dashboard/page.tsx",
-      urlPath: "/admin/dashboard",
+      routePath: "app/admin/disputes/page.tsx",
+      urlPath: "/admin/disputes",
     },
     {
       id: "phase6_admin_dispute",
       phase: "Phase 6: Admin",
       label: "15. Arbitration Room",
-      routePath: "app/(admin)/disputes/[case_id]/page.tsx",
+      routePath: "app/admin/disputes/[case_id]/page.tsx",
       urlPath: `/admin/disputes/${selectedCaseId}`,
       badge: "Mediation",
     },
@@ -772,7 +772,7 @@ function AppInner() {
                     }}
                     onNavigateDisputes={() => {
                       setActiveRoute("phase6_admin_dashboard");
-                      navigate("/admin/dashboard");
+                      navigate("/admin/disputes");
                     }}
                   />
                 )}
@@ -808,28 +808,12 @@ function AppInner() {
 
                 {/* 14. Dispute Triage & Pending KYC (Admin Dashboard) */}
                 {activeRoute === "phase6_admin_dashboard" && (
-                  <AdminDashboardPage
-                    onSelectCase={(caseId) => {
-                      setSelectedCaseId(caseId);
-                      setActiveRoute("phase6_admin_dispute");
-                      navigate(`/admin/disputes/${caseId}`);
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                  />
+                  <AdminDisputesPage />
                 )}
 
                 {/* 15. The Arbitration Room (Case Review) */}
                 {activeRoute === "phase6_admin_dispute" && (
-                  <ArbitrationRoomPage
-                    caseId={selectedCaseId}
-                    onBackToDashboard={() => {
-                      setActiveRoute("phase6_admin_dashboard");
-                      navigate("/admin/dashboard");
-                    }}
-                  />
+                  <ArbitrationRoomPage caseId={selectedCaseId} />
                 )}
 
                 {/* 16. Live Design System & Component Documentation Registry */}

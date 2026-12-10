@@ -739,6 +739,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.queueState.Get(w, r, userID, claims.Role, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
+				case path == "/api/admin/metrics":
+					rt.adminHandler.GetMetrics(w, r)
 				case path == "/api/admin/support/tickets":
 					rt.supportHandler.ListTickets(w, r)
 				case len(parts) == 5 && parts[2] == "support" && parts[3] == "tickets":

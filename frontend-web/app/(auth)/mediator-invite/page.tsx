@@ -58,7 +58,7 @@ function MediatorInvitationForm() {
       kycStatus: "pending",
       emailVerifiedAt: user.emailVerifiedAt || new Date().toISOString(),
     });
-    router.replace(role === "support" ? "/admin/support" : "/admin/dashboard");
+    router.replace(role === "support" ? "/admin/support" : role === "admin" ? "/admin" : "/admin/disputes");
   };
 
   return (

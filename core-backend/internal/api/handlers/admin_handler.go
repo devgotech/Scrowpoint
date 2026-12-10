@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -246,6 +247,27 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSONSuccess(w, http.StatusOK, summary)
+}
+
+// GetMetrics handles GET /api/admin/metrics?range=today|30d|90d: the numbers
+// behind the staff overview (sales, orders, new people, queues), in
+// Africa/Lagos days.
+func (h *AdminHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	metrics, err := h.moderationService.GetAdminMetrics(r.Context(), r.URL.Query().Get("range"), time.Now())
+	if err != nil {
+		if errors.Is(err, services.ErrBadMetricsRange) {
+			JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		JSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	JSONSuccess(w, http.StatusOK, metrics)
 }
 
 // Escalate handles POST /api/admin/disputes/{id}/escalate: a mediator hands

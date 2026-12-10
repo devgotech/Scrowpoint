@@ -44,15 +44,20 @@ type IdentityLookupData struct {
 	PayoutAccounts []db.SavedPaymentMethod `json:"payoutAccounts"`
 }
 
-// Lookup handles GET /api/admin/identity/lookup?email=...
+// Lookup handles GET /api/admin/identity/lookup?email=... The value may be
+// the account's email or its ID.
 func (h *AdminIdentityHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
 	if email == "" {
 		JSONError(w, http.StatusBadRequest, "email is required")
 		return
 	}
+	accountID, idErr := uuid.Parse(email)
 	h.auth.Mu.RLock()
 	found := h.auth.UsersByEmail[email]
+	if found == nil && idErr == nil {
+		found = h.auth.UsersByID[accountID]
+	}
 	var user *db.User
 	if found != nil {
 		snapshot := *found
@@ -60,6 +65,10 @@ func (h *AdminIdentityHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auth.Mu.RUnlock()
 	if user == nil {
+		if idErr == nil {
+			JSONError(w, http.StatusNotFound, "No account has that ID")
+			return
+		}
 		JSONError(w, http.StatusNotFound, "No account uses that email")
 		return
 	}

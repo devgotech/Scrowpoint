@@ -4,10 +4,11 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { adminApi, type AuditEntryDTO, type AuditQuery, type StaffMemberDTO } from "@/lib/api";
 
 /** Each action in words. */
-const ACTION_LABELS: Record<string, string> = {
+export const ACTION_LABELS: Record<string, string> = {
   "dispute.ruled": "Ruled on a dispute",
   "dispute.ruling_proposed": "Proposed a ruling for a senior to approve",
   "dispute.ruling_approved": "Approved a proposed ruling",
@@ -156,14 +157,15 @@ export function AuditLogScreen() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="font-primary text-2xl font-bold tracking-[-0.04em]">Audit log</h1>
-        <p className="text-xs text-ink/65 mt-1">
-          Every ruling, appeal decision, payout and refund retry, credit, identity and bank-account review, suspension,
-          staff change and report outcome, with who did it and what they entered. Entries can&apos;t be edited or
-          deleted. Support chats and case steps have their own history on the ticket and the case.
-        </p>
-      </div>
+      <AdminPageHeading
+        title="Audit log"
+        description="Who did what with money and access, and what they entered. Entries can't be edited or deleted."
+      />
+      <p className="text-sm text-ink-medium">
+        Covers every ruling, appeal decision, payout and refund retry, credit, identity and bank-account review,
+        suspension, staff change and report outcome. Support chats and case steps have their own history on the ticket
+        and the case.
+      </p>
 
       <div className="flex flex-wrap items-end gap-2">
         <label className="space-y-1">

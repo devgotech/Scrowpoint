@@ -179,9 +179,11 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       return;
     }
     const defaultPath =
-      authenticatedRole === "admin" || authenticatedRole === "mediator" || authenticatedRole === "senior_mediator"
-        ? "/admin/dashboard"
-        : authenticatedRole === "support"
+      authenticatedRole === "admin"
+        ? "/admin"
+        : authenticatedRole === "mediator" || authenticatedRole === "senior_mediator"
+          ? "/admin/disputes"
+          : authenticatedRole === "support"
           ? "/admin/support"
           : authenticatedRole === "seller"
             ? "/seller/dashboard"

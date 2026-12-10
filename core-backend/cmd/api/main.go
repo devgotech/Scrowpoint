@@ -113,6 +113,7 @@ func main() {
 		log.Println("[INFO] Sign-ups are invite-only (set SIGNUP_MODE=open to allow anyone)")
 	}
 	supportService := services.NewSupportService()
+	moderationService.SetMetricsSources(escrowService, paymentService, supportService)
 	foundingService := services.NewFoundingService(authService, waitlistService)
 
 	// Fee rewards: founding and friend discounts and credit in every fee

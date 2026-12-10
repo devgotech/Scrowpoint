@@ -4,7 +4,6 @@
  * screen.
  */
 export const PROTECTED_PREFIXES = [
-  "/dashboard",
   "/seller",
   "/settings",
   "/notifications",
@@ -12,7 +11,6 @@ export const PROTECTED_PREFIXES = [
   "/escrow",
   "/saved",
   "/admin",
-  "/disputes",
   "/verify-identity",
 ];
 

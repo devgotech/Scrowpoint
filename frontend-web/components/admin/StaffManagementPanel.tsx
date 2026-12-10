@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ShieldCheck, UserX, UserCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import {
   adminApi,
@@ -85,6 +86,8 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // The staff member waiting for "Deactivate …?".
+  const [deactivating, setDeactivating] = useState<StaffMemberDTO | null>(null);
 
   const applyResult = useCallback(
     (result: Awaited<ReturnType<typeof adminApi.listStaff>>) => {
@@ -112,16 +115,13 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
     };
   }, [applyResult, refreshKey]);
 
-  const toggleActive = async (member: StaffMemberDTO) => {
+  const toggleActive = (member: StaffMemberDTO) => {
+    if (member.isActive) setDeactivating(member);
+    else void setActive(member);
+  };
+
+  const setActive = async (member: StaffMemberDTO) => {
     const deactivating = member.isActive;
-    if (
-      deactivating &&
-      !window.confirm(
-        `Deactivate ${member.name}? They will be signed out immediately and their open cases returned to the queue.`
-      )
-    ) {
-      return;
-    }
     setBusyId(member.id);
     setNotice(null);
     const result = await adminApi.setStaffActive(member.id, !deactivating);
@@ -203,7 +203,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
                   variant="outline"
                   size="sm"
                   disabled={busyId === member.id}
-                  onClick={() => void toggleActive(member)}
+                  onClick={() => toggleActive(member)}
                   className={cn(
                     "gap-1.5 rounded-full",
                     member.isActive && "text-state-error-strong border-state-error/40"
@@ -250,6 +250,20 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
             ))}
           </ul>
         </div>
+      )}
+
+      {deactivating && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeactivating(null);
+          }}
+          title={`Deactivate ${deactivating.name}?`}
+          description="They will be signed out immediately and their open cases returned to the queue."
+          confirmLabel="Deactivate"
+          tone="danger"
+          onConfirm={() => setActive(deactivating)}
+        />
       )}
     </section>
   );

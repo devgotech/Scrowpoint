@@ -1622,6 +1622,74 @@ export interface AdminSummaryDTO {
   currency: string;
 }
 
+export type AdminMetricsRange = "today" | "30d" | "90d";
+
+/** One Africa/Lagos day of GET /api/admin/metrics. */
+export interface AdminMetricsDayDTO {
+  /** "2026-12-10" */
+  date: string;
+  salesValue: number;
+  orders: number;
+  newUsers: number;
+  newBuyers: number;
+  newSellers: number;
+  disputesOpened: number;
+}
+
+export interface AdminMetricsTotalsDTO {
+  /** Order totals (what buyers paid) for orders paid in the period. */
+  salesValue: number;
+  orders: number;
+  /** Our fee on orders completed in the period. */
+  feesEarned: number;
+  newUsers: number;
+  newBuyers: number;
+  newSellers: number;
+  disputesOpened: number;
+  /** A fraction. Left out when no order was paid. */
+  disputeRate?: number;
+  /** A fraction: first ID checks Smile ID approved with no staff review. Left out when none finished. */
+  identityPassRate?: number;
+  identityChecksFinished: number;
+}
+
+export interface AdminMetricsQueueDTO {
+  count: number;
+  oldestWaitingSince?: string;
+  /** Disputes: cases whose current step is past its deadline. */
+  pastDeadline?: number;
+  /** Payouts: the total of the failed and held items. */
+  amountHeld?: number;
+  /** Support: open tickets nobody has taken. */
+  unassigned?: number;
+}
+
+/** GET /api/admin/metrics: the numbers behind the staff overview (amounts in naira, days in Lagos time). */
+export interface AdminMetricsDTO {
+  range: AdminMetricsRange;
+  timezone: string;
+  currency: string;
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  /** One entry per day, oldest first: 30 or 90 days, or the last 14 for "today". */
+  series: AdminMetricsDayDTO[];
+  totals: AdminMetricsTotalsDTO;
+  /** The same stretch one period earlier. */
+  previous: AdminMetricsTotalsDTO;
+  stages: {
+    awaitingShipment: number;
+    shipped: number;
+    buyerChecking: number;
+    inDispute: number;
+    completedInRange: number;
+  };
+  queues: Record<"disputes" | "identity" | "payouts" | "support" | "reports", AdminMetricsQueueDTO>;
+  topCategories: { category: string; salesValue: number; orders: number }[];
+  generatedAt: string;
+}
+
 /** What happened to an email: sent or not by us, then what Resend reported. */
 export type EmailResult = "sent" | "preview" | "failed" | "suppressed" | "delivered" | "bounced" | "complained";
 
@@ -1997,6 +2065,10 @@ export const reportsApi = {
 
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary", { cache: "no-store" }),
+
+  /** Admin only: sales, orders, new people and the staff queues for a period. */
+  getMetrics: (range: AdminMetricsRange = "30d") =>
+    apiFetch<AdminMetricsDTO>(`/api/admin/metrics?range=${range}`, { cache: "no-store" }),
 
   /** Admin only: emails sent, delivered, bounced and complained about, and blocked addresses. */
   getEmailStats: (days = 30) =>

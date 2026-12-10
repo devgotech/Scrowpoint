@@ -25,8 +25,9 @@ const landing = under("/waitlist");
 const listingPage: Match = (path) => /^\/gadget\/[^/]+\/?$/.test(path);
 const signIn = under("/login", "/register", "/forgot-password", "/mediator-invite");
 const payingOrChecking = under("/checkout", "/verify-identity", "/kyc-handoff");
-// Admin screens: /admin/*, plus the (admin) route group's /dashboard and /disputes.
-const admin = under("/admin", "/dashboard", "/disputes");
+// Staff screens: everything under /admin. (/dashboard and /disputes/* only
+// redirect there now, in next.config.ts.)
+const admin = under("/admin");
 // Selling a gadget: one job, with its own Back / Continue bar at the bottom.
 const sellForm: Match = (path) => /^\/(seller\/)?post-gadget\/?$/.test(path);
 

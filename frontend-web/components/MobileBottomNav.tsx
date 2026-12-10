@@ -53,7 +53,7 @@ export function MobileBottomNav({ className, activeEscrowTradesCount, onNavigate
         { label: "Market", icon: Store, href: "/marketplace", active: currentPath === "/" || under("/marketplace", "/gadget") },
         { label: "Orders", icon: Package, href: "/escrow", active: under("/escrow", "/checkout"), count: openCount },
         ...(isStaff
-          ? [{ label: "Desk", icon: LayoutDashboard, href: isSupport ? "/admin/support" : "/admin/dashboard", active: under("/admin") }]
+          ? [{ label: "Desk", icon: LayoutDashboard, href: isSupport ? "/admin/support" : isMediator ? "/admin/disputes" : "/admin", active: under("/admin") }]
           : [{ label: "Selling", icon: LayoutDashboard, href: "/seller/dashboard", active: under("/seller") }]),
         { label: "Account", icon: User, href: "/settings/profile", active: under("/settings", "/notifications", "/saved", "/verify-identity") },
       ]

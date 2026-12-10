@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { Search, ShieldAlert, UserCheck, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { adminApi, type AdminUserDetailDTO, type AdminUserSummaryDTO } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/dialog";
 
 const field = "h-10 px-3 border border-ink/15 bg-surface text-xs text-ink focus:border-ink outline-none rounded-ui";
 const pill = "h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-40";
@@ -64,6 +65,7 @@ export function UserManagement() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmSuspend, setConfirmSuspend] = useState(false);
 
   // Search again (from page 1) a moment after the filters stop changing.
   useEffect(() => {
@@ -142,17 +144,15 @@ export function UserManagement() {
     // Only the link the page was opened with.
   }, []);
 
-  const act = async () => {
+  const act = () => {
+    if (!selected) return;
+    if (!selected.isSuspended) setConfirmSuspend(true);
+    else void carryOut();
+  };
+
+  const carryOut = async () => {
     if (!selected) return;
     const suspending = !selected.isSuspended;
-    if (
-      suspending &&
-      !window.confirm(
-        `Suspend ${selected.name}? They'll be signed out at once and emailed your reason.`
-      )
-    ) {
-      return;
-    }
     setBusy(true);
     setDetailError(null);
     const result = suspending
@@ -180,10 +180,9 @@ export function UserManagement() {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] items-start">
       <section className="border border-ink-faint bg-surface p-5 space-y-4 rounded-card">
         <div>
-          <h1 className="font-primary text-xl font-bold tracking-[-0.03em]">Customer accounts</h1>
+          <h2 className="font-primary text-xl font-bold tracking-[-0.03em]">Customer accounts</h2>
           <p className="mt-1 text-xs text-ink/65">
-            Find a buyer or seller by name, email, phone, store name or account ID. Staff accounts are in the staff
-            panel on the admin desk.
+            Find a buyer or seller by name, email, phone, store name or account ID. Staff accounts are under Staff.
           </p>
         </div>
 
@@ -352,7 +351,7 @@ export function UserManagement() {
                 <button
                   type="button"
                   disabled={busy || !reasonOk}
-                  onClick={() => void act()}
+                  onClick={act}
                   className={cn(
                     pill,
                     "inline-flex items-center gap-1.5 text-white",
@@ -371,6 +370,15 @@ export function UserManagement() {
                 )}
               </div>
               {notice && <p role="status" className="text-xs text-trust-strong">{notice}</p>}
+              <ConfirmDialog
+                open={confirmSuspend}
+                onOpenChange={setConfirmSuspend}
+                title={`Suspend ${selected.name}?`}
+                description="They'll be signed out at once and emailed your reason."
+                confirmLabel="Suspend"
+                tone="danger"
+                onConfirm={carryOut}
+              />
             </div>
 
             <div className="border-t border-ink-faint pt-4">

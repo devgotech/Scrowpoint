@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { AlertTriangle, Check, ChevronDown, IdCard, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
 /**
@@ -133,9 +134,9 @@ export function KYCManualApprovalQueue({
         <div>
           <div className="flex items-center gap-2">
             <IdCard className="h-4 w-4 text-ink" />
-            <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">
+            <h2 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">
               Identity checks to review
-            </h3>
+            </h2>
           </div>
           <p className="font-secondary text-xs text-ink/65 mt-0.5">
             Checks Smile ID couldn&apos;t decide, and ID uploads from people who couldn&apos;t use Smile ID.
@@ -183,15 +184,22 @@ function ReviewRow({
   const [legalName, setLegalName] = useState(item.verifiedName || item.legalName || "");
   const [saving, setSaving] = useState<"approve" | "reject" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The decision waiting for "are you sure?".
+  const [confirming, setConfirming] = useState<"approve" | "reject" | null>(null);
   const waitingForSmileId = item.status === "pending";
   const manual = item.source === "manual_upload";
 
-  const submit = async (approve: boolean) => {
+  const submit = (approve: boolean) => {
     setError(null);
     if (!approve && reason.trim().length < 5) {
       setError("Write the reason the person will see before rejecting.");
       return;
     }
+    setConfirming(approve ? "approve" : "reject");
+  };
+
+  // Runs from the dialog. A failure throws, so the dialog stays open and shows it.
+  const save = async (approve: boolean) => {
     setSaving(approve ? "approve" : "reject");
     const result = await onDecide({
       approve,
@@ -199,7 +207,7 @@ function ReviewRow({
       legalName: approve && legalName.trim() ? legalName.trim() : undefined,
     });
     setSaving(null);
-    if (!result.ok) setError(result.error || "The decision wasn't saved. Try again.");
+    if (!result.ok) throw new Error(result.error || "The decision wasn't saved. Try again.");
   };
 
   return (
@@ -337,7 +345,7 @@ function ReviewRow({
               variant="outline"
               size="sm"
               disabled={saving !== null || item.isOwn}
-              onClick={() => void submit(false)}
+              onClick={() => submit(false)}
               className="h-9 px-3.5 rounded-full text-xs font-mono border-state-error/40 text-state-error-strong hover:bg-state-error/10 gap-1"
             >
               <X className="h-3.5 w-3.5" />
@@ -348,7 +356,7 @@ function ReviewRow({
               variant="default"
               size="sm"
               disabled={saving !== null || item.isOwn}
-              onClick={() => void submit(true)}
+              onClick={() => submit(true)}
               className="h-9 px-3.5 rounded-full text-xs font-mono font-bold bg-trust-strong hover:bg-state-success-strong text-white gap-1"
             >
               <Check className="h-3.5 w-3.5" />
@@ -357,6 +365,34 @@ function ReviewRow({
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirming(null);
+        }}
+        title={
+          confirming === "reject"
+            ? `Reject ${item.userName}'s identity check?`
+            : `Approve ${item.userName}'s identity check?`
+        }
+        description={
+          confirming === "reject"
+            ? "They'll be emailed your reason and asked to try again."
+            : legalName.trim()
+              ? `They'll be emailed that they're verified. Their legal name is saved as ${legalName.trim()}, and payout bank accounts must be in that name.`
+              : "They'll be emailed that they're verified."
+        }
+        confirmLabel={confirming === "reject" ? "Reject" : "Approve"}
+        tone={confirming === "reject" ? "danger" : "default"}
+        onConfirm={() => save(confirming !== "reject")}
+      >
+        {confirming === "reject" && (
+          <blockquote className="rounded-ui border border-ink-faint bg-paper px-4 py-3 text-sm text-ink">
+            {reason.trim()}
+          </blockquote>
+        )}
+      </ConfirmDialog>
     </div>
   );
 }

@@ -501,6 +501,151 @@ components:
           type: string
         location:
           type: string
+    AdminMetricsTotals:
+      type: object
+      description: One period summed up. Amounts are in naira.
+      properties:
+        salesValue:
+          type: number
+          description: Order totals (what buyers paid, fees included) for orders paid in the period
+        orders:
+          type: integer
+          description: Orders paid in the period
+        feesEarned:
+          type: number
+          description: The escrow fee on orders completed in the period
+        newUsers:
+          type: integer
+          description: Buyer and seller accounts created in the period
+        newBuyers:
+          type: integer
+        newSellers:
+          type: integer
+        disputesOpened:
+          type: integer
+        disputeRate:
+          type: number
+          description: Disputes opened divided by orders paid, as a fraction. Left out when no order was paid.
+        identityPassRate:
+          type: number
+          description: Share of first ID checks started in the period and finished that Smile ID approved with no staff review,
+            as a fraction. Left out when none finished.
+        identityChecksFinished:
+          type: integer
+          description: How many first ID checks the pass rate is out of
+    AdminMetricsQueue:
+      type: object
+      properties:
+        count:
+          type: integer
+        oldestWaitingSince:
+          type: string
+          format: date-time
+          description: Left out when the queue is empty
+        pastDeadline:
+          type: integer
+          description: Disputes only. Cases whose current step is past its deadline.
+        amountHeld:
+          type: number
+          description: Payouts only. The total of the failed and held payouts and refunds.
+        unassigned:
+          type: integer
+          description: Support only. Open tickets nobody has taken.
+    AdminMetrics:
+      type: object
+      properties:
+        range:
+          type: string
+          enum:
+          - today
+          - 30d
+          - 90d
+        timezone:
+          type: string
+          example: Africa/Lagos
+        currency:
+          type: string
+          example: NGN
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        previousFrom:
+          type: string
+          format: date-time
+        previousTo:
+          type: string
+          format: date-time
+        series:
+          type: array
+          description: One entry per Lagos day, oldest first
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                example: '2026-12-10'
+              salesValue:
+                type: number
+              orders:
+                type: integer
+              newUsers:
+                type: integer
+              newBuyers:
+                type: integer
+              newSellers:
+                type: integer
+              disputesOpened:
+                type: integer
+        totals:
+          $ref: '#/components/schemas/AdminMetricsTotals'
+        previous:
+          $ref: '#/components/schemas/AdminMetricsTotals'
+        stages:
+          type: object
+          description: Where orders stand now, plus those completed in the period
+          properties:
+            awaitingShipment:
+              type: integer
+            shipped:
+              type: integer
+            buyerChecking:
+              type: integer
+            inDispute:
+              type: integer
+            completedInRange:
+              type: integer
+        queues:
+          type: object
+          properties:
+            disputes:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            identity:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            payouts:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            support:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            reports:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+        topCategories:
+          type: array
+          description: Up to six listing categories by sales value in the period, highest first
+          items:
+            type: object
+            properties:
+              category:
+                type: string
+                example: phones
+              salesValue:
+                type: number
+              orders:
+                type: integer
+        generatedAt:
+          type: string
+          format: date-time
 paths:
   /health:
     get:
@@ -2757,6 +2902,44 @@ paths:
           description: Dashboard summary
         '403':
           description: Admin role required
+  /api/admin/metrics:
+    get:
+      tags:
+      - Admin
+      summary: Numbers for the staff overview
+      description: 'Sales, orders, new people, disputes and the staff queues for a period, counted in Africa/Lagos days. An order counts on the day it was paid (its first escrow deposit), not the day it was created; `salesValue` is the order total the buyer paid. `feesEarned` is the escrow fee on orders completed in the period. New people are buyer and seller accounts (staff are left out). `disputeRate` is disputes opened divided by orders paid, as a fraction, and is left out when no order was paid. `identityPassRate` is the share of first ID checks started in the period and finished that Smile ID approved with no staff review, and is left out when none finished. `previous` is the same stretch one period earlier (for `today`, yesterday up to the same time). `series` has one entry per day: 30 or 90 days, or the last 14 days for `today`. `queues` match the queue pages: every case not resolved, the identity review list, payouts and refunds that failed or are held, open support tickets and open reports. Amounts are in naira.'
+      operationId: adminMetrics
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: range
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - today
+          - 30d
+          - 90d
+          default: 30d
+      responses:
+        '200':
+          description: The metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminMetrics'
+                  error:
+                    type: string
+                    nullable: true
+        '400':
+          description: range must be today, 30d or 90d
+        '403':
+          description: Admin role required
   /api/admin/queue-state:
     get:
       tags:
@@ -4630,11 +4813,14 @@ paths:
       - name: email
         in: query
         required: true
+        description: The account's email, or its ID
         schema:
           type: string
       responses:
         '200':
           description: OK
+        '404':
+          description: No account uses that email or has that ID
   /api/admin/business-verifications/review:
     get:
       tags:

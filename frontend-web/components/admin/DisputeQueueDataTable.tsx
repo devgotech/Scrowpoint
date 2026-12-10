@@ -178,7 +178,7 @@ export function DisputeQueueDataTable({
         <div>
           <div className="flex items-center gap-2">
             <Scale className="h-4 w-4 text-ink" />
-            <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Dispute queue</h3>
+            <h2 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Dispute queue</h2>
           </div>
           <p className="font-secondary text-xs text-ink/65 mt-0.5">
             Cases waiting on us come first, then the nearest deadline.

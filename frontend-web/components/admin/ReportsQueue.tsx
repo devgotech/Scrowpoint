@@ -11,6 +11,8 @@ import {
   type ReportAction,
   type ReportCountsDTO,
 } from "@/lib/api";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { splitQuestion } from "@/components/admin/confirm-text";
 
 const field = "h-10 px-3 border border-ink/15 bg-surface text-xs text-ink focus:border-ink outline-none rounded-ui";
 const pill = "h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-40";
@@ -106,6 +108,8 @@ export function ReportsQueue() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The action waiting for "are you sure?".
+  const [confirming, setConfirming] = useState<ReportAction | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -170,9 +174,13 @@ export function ReportsQueue() {
   const selected = reports.find((r) => r.id === selectedId) ?? null;
   const notesOk = notes.trim().length >= MIN_NOTES;
 
-  const act = async (action: ReportAction) => {
+  const act = (action: ReportAction) => {
     if (!selected || !notesOk) return;
-    if (!window.confirm(ACTIONS[action].confirm(selected))) return;
+    setConfirming(action);
+  };
+
+  const carryOut = async (action: ReportAction) => {
+    if (!selected || !notesOk) return;
     setBusy(true);
     setActionError(null);
     const result = await adminApi.resolveReport(selected.id, action, notes.trim());
@@ -415,7 +423,7 @@ export function ReportsQueue() {
                     <button
                       type="button"
                       disabled={busy || !notesOk}
-                      onClick={() => void act("hide_review")}
+                      onClick={() => act("hide_review")}
                       className={cn(pill, "inline-flex items-center gap-1.5 bg-state-error-strong text-white")}
                     >
                       <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -426,7 +434,7 @@ export function ReportsQueue() {
                     <button
                       type="button"
                       disabled={busy || !notesOk || selected.listingStatus === "locked" || selected.listingStatus === "sold"}
-                      onClick={() => void act("remove_listing")}
+                      onClick={() => act("remove_listing")}
                       className={cn(pill, "inline-flex items-center gap-1.5 bg-state-error-strong text-white")}
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -436,7 +444,7 @@ export function ReportsQueue() {
                   <button
                     type="button"
                     disabled={busy || !notesOk}
-                    onClick={() => void act("suspend_user")}
+                    onClick={() => act("suspend_user")}
                     className={cn(pill, "inline-flex items-center gap-1.5 bg-state-error-strong text-white")}
                   >
                     <UserX className="h-3.5 w-3.5" aria-hidden="true" />
@@ -445,7 +453,7 @@ export function ReportsQueue() {
                   <button
                     type="button"
                     disabled={busy || !notesOk}
-                    onClick={() => void act("resolve")}
+                    onClick={() => act("resolve")}
                     className={cn(pill, "inline-flex items-center gap-1.5 bg-ink text-white")}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -454,7 +462,7 @@ export function ReportsQueue() {
                   <button
                     type="button"
                     disabled={busy || !notesOk}
-                    onClick={() => void act("dismiss")}
+                    onClick={() => act("dismiss")}
                     className={cn(pill, "inline-flex items-center gap-1.5 border border-ink/15 text-ink")}
                   >
                     <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -471,6 +479,20 @@ export function ReportsQueue() {
           </>
         )}
       </section>
+      {selected && confirming && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setConfirming(null);
+          }}
+          {...splitQuestion(ACTIONS[confirming].confirm(selected))}
+          confirmLabel={
+            confirming === "suspend_user" && selected.targetUserSuspended ? "Close as suspended" : ACTIONS[confirming].label
+          }
+          tone={confirming === "dismiss" || confirming === "resolve" ? "default" : "danger"}
+          onConfirm={() => carryOut(confirming)}
+        />
+      )}
     </div>
   );
 }
