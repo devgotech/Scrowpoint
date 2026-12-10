@@ -184,7 +184,7 @@ func (h *KYCHandler) ListPending(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, reviews)
 }
 
-func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
+func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request, adminID uuid.UUID) {
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	if len(parts) < 5 {
 		JSONError(w, http.StatusBadRequest, "Verification ID is required")
@@ -208,8 +208,12 @@ func (h *KYCHandler) AdminReview(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updatedRecord, err := h.kycService.ReviewIdentityCheck(r.Context(), verifID, services.KYCReviewInput{
-		Approve: req.Approve, Reason: req.Reason, LegalName: req.LegalName,
+		ReviewerID: adminID, Approve: req.Approve, Reason: req.Reason, LegalName: req.LegalName,
 	})
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrKYCReviewSuperseded) {
 		JSONError(w, http.StatusConflict, err.Error())
 		return
@@ -246,6 +250,10 @@ func (h *KYCHandler) AdminRequestReverification(w http.ResponseWriter, r *http.R
 		return
 	}
 	record, err := h.kycService.RequestReverification(r.Context(), adminID, userID, req.Reason)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return

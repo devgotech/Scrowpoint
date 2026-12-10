@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +79,9 @@ func TestPayoutAccountNameCheckAndReview(t *testing.T) {
 	queue := service.ListPayoutAccountsForReview(ctx)
 	if len(queue) != 1 || queue[0].Account.ID != held.ID || queue[0].UserEmail != "seller@example.com" {
 		t.Fatalf("review queue = %+v", queue)
+	}
+	if _, err := service.ReviewPayoutAccount(ctx, seller.ID, held.ID, true, "Business account; CAC docs checked"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("reviewing your own payout account = %v, want the self-review refusal", err)
 	}
 	admin := uuid.New()
 	if _, err := service.ReviewPayoutAccount(ctx, admin, held.ID, true, ""); err == nil {

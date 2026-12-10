@@ -888,6 +888,9 @@ func (s *PaymentService) RetryPayout(adminID, id uuid.UUID) (*db.Payout, error) 
 	if p == nil || (p.OrderID == nil && p.ReturnCostID == nil) {
 		return nil, errors.New("payout not found")
 	}
+	if p.SellerID == adminID {
+		return nil, ErrOwnMoney
+	}
 	if p.Status != db.PayoutStatusFailed && p.Status != db.PayoutStatusHeld {
 		return nil, ErrNothingToRetry
 	}
@@ -908,6 +911,9 @@ func (s *PaymentService) RetryRefund(adminID, id uuid.UUID) (*db.Refund, error) 
 	r, ok := s.refunds[id]
 	if !ok {
 		return nil, errors.New("refund not found")
+	}
+	if r.BuyerID == adminID {
+		return nil, ErrOwnMoney
 	}
 	if r.Status != db.RefundStatusFailed && r.Status != db.RefundStatusHeld {
 		return nil, ErrNothingToRetry

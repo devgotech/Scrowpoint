@@ -813,7 +813,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
-					rt.kycHandler.AdminReview(w, r)
+					rt.kycHandler.AdminReview(w, r, userID)
 				default:
 					handlers.JSONError(w, http.StatusNotFound, "Admin endpoint not found")
 				}

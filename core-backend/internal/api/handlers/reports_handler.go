@@ -79,6 +79,8 @@ func (h *AdminHandler) ResolveReport(w http.ResponseWriter, r *http.Request, adm
 		JSONSuccess(w, http.StatusOK, result)
 	case errors.Is(err, services.ErrReportNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, services.ErrSelfReview):
+		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrReportClosed), errors.Is(err, services.ErrListingInEscrow), errors.Is(err, services.ErrListingSold):
 		JSONError(w, http.StatusConflict, err.Error())
 	default:

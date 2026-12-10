@@ -626,9 +626,20 @@ func (s *DisputeService) isOrderParty(ctx context.Context, orderID, userID uuid.
 // CanStaffAccessDispute is used by read endpoints (e.g. evidence) to keep
 // mediators to the cases assigned to them.
 func (s *DisputeService) CanStaffAccessDispute(disputeID, actorID uuid.UUID, role db.UserRole) bool {
+	// Staff who are the buyer or seller on the order see it as a party only.
+	s.Mu.RLock()
+	dispute, exists := s.DisputesByID[disputeID]
+	var orderID uuid.UUID
+	if exists {
+		orderID = dispute.OrderID
+	}
+	s.Mu.RUnlock()
+	if !exists || s.orderParty(orderID, actorID) != "" {
+		return false
+	}
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
-	dispute, exists := s.DisputesByID[disputeID]
+	dispute, exists = s.DisputesByID[disputeID]
 	return exists && canHandleLocked(dispute, actorID, role)
 }
 

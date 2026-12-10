@@ -292,6 +292,9 @@ func (r *RewardService) CancelCredit(userID, adminID uuid.UUID, reason string, n
 	if len(reason) < 5 {
 		return 0, ErrCancelReasonRequired
 	}
+	if userID == adminID {
+		return 0, ErrOwnCredit
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	total := 0.0

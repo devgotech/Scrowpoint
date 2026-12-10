@@ -1001,7 +1001,10 @@ func (s *KYCService) ListPendingReviews(ctx context.Context) []PendingKYCReview 
 
 // KYCReviewInput is an admin's decision on an identity check.
 type KYCReviewInput struct {
-	Approve bool
+	// ReviewerID is the staff member deciding. It's required, can't be the
+	// person the check belongs to, and is recorded on the check.
+	ReviewerID uuid.UUID
+	Approve    bool
 	// Reason is shown to the user when rejecting (required then).
 	Reason string
 	// LegalName, when approving, is the full name as printed on the ID. It
@@ -1016,13 +1019,16 @@ var (
 )
 
 // AdminReviewDecision approves or rejects an identity check.
-func (s *KYCService) AdminReviewDecision(ctx context.Context, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
-	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{Approve: approve, Reason: reason})
+func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
+	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason})
 }
 
 // ReviewIdentityCheck records an admin's decision on the person's latest
 // identity check and tells them the result.
 func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uuid.UUID, in KYCReviewInput) (*db.UserVerification, error) {
+	if in.ReviewerID == uuid.Nil {
+		return nil, errors.New("a decision must say who made it")
+	}
 	reason := strings.TrimSpace(in.Reason)
 	if !in.Approve && len(reason) < 5 {
 		return nil, ErrKYCRejectReasonRequired
@@ -1045,6 +1051,10 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 	if target == nil {
 		s.Mu.Unlock()
 		return nil, errors.New("verification record not found")
+	}
+	if in.ReviewerID == target.UserID {
+		s.Mu.Unlock()
+		return nil, ErrOwnIdentityCheck
 	}
 	if !latest {
 		s.Mu.Unlock()
@@ -1077,6 +1087,8 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 		user.KYCStatus = db.KYCRejected
 	}
 	target.UpdatedAt = now
+	reviewer := in.ReviewerID
+	target.ReviewedBy, target.ReviewedAt = &reviewer, &now
 	user.UpdatedAt = now
 	current, currentLegalName := user.KYCStatus, user.LegalName
 	s.authService.Mu.Unlock()
@@ -1640,6 +1652,9 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	reason = strings.TrimSpace(reason)
 	if len(reason) < 5 {
 		return nil, ErrReverificationReasonRequired
+	}
+	if adminID == userID {
+		return nil, ErrOwnReverify
 	}
 	now := time.Now()
 

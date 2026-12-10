@@ -275,6 +275,17 @@ func (s *DisputeService) Escalate(ctx context.Context, disputeID, staffID uuid.U
 		return nil, ErrDisputeForbidden
 	}
 
+	s.Mu.RLock()
+	first, found := s.DisputesByID[disputeID]
+	var orderID uuid.UUID
+	if found {
+		orderID = first.OrderID
+	}
+	s.Mu.RUnlock()
+	if found && s.isOrderParty(ctx, orderID, staffID) {
+		return nil, ErrOwnDispute
+	}
+
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	d, ok := s.DisputesByID[disputeID]

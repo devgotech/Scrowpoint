@@ -298,6 +298,8 @@ func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, admi
 		result, err = h.paymentService.RetryPayout(adminID, id)
 	}
 	switch {
+	case errors.Is(err, services.ErrSelfReview):
+		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrNothingToRetry):
 		JSONError(w, http.StatusConflict, err.Error())
 	case err != nil:

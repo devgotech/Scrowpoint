@@ -41,7 +41,7 @@ export default function AdminDashboardPage({
   onNavigateHome,
 }: AdminDashboardPageProps) {
   const router = useRouter();
-  const { isAdmin, isMediator, isSeniorMediator } = useAuth();
+  const { isAdmin, isMediator, isSeniorMediator, user: me } = useAuth();
   const [kycActionNotice, setKycActionNotice] = useState<string | null>(null);
   const [disputeCases, setDisputeCases] = useState<DisputeQueueRecord[]>([]);
   const [pendingKyc, setPendingKyc] = useState<PendingKYCRecord[] | null>(null);
@@ -126,9 +126,10 @@ export default function AdminDashboardPage({
         selfieUrl: review.selfieUrl,
         previousAttempts: review.previousAttempts,
         previousRejections: review.previousRejections,
+        isOwn: Boolean(me?.id) && review.userId === me?.id,
       }))
     );
-  }, []);
+  }, [me?.id]);
 
   useEffect(() => {
     const t = window.setTimeout(() => {

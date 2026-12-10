@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -328,6 +329,9 @@ func TestRefusedTransferWaitsForAnAdminOrANewAccount(t *testing.T) {
 		t.Fatalf("retried on its own to the same account: %d transfers", n)
 	}
 
+	if _, err := f.payments.RetryPayout(p.SellerID, p.ID); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("retrying your own payout = %v, want the self-review refusal", err)
+	}
 	f.paystack.transfer = "success"
 	if _, err := f.payments.RetryPayout(uuid.New(), p.ID); err != nil {
 		t.Fatal(err)
