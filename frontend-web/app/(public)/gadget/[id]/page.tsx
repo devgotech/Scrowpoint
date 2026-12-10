@@ -83,7 +83,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
   const buyerQuote = quote?.listingId === gadgetId ? quote.data : null;
 
   const saved = useSavedListings();
-  const { user } = useAuth();
+  const { user, isStaff } = useAuth();
   const [shareOpen, setShareOpen] = useState(false);
   const [shareUrl, setShareUrl] = useState("");
   const [reporting, setReporting] = useState<"listing" | "user" | null>(null);
@@ -199,7 +199,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
           </div>
 
           <aside className="space-y-6 lg:sticky lg:top-24 lg:col-span-5 lg:row-span-2 lg:row-start-1 lg:col-start-8">
-            <BuyBox gadget={gadget} quote={buyerQuote} status={status} ownListing={ownListing} onBuy={buy} />
+            <BuyBox gadget={gadget} quote={buyerQuote} status={status} ownListing={ownListing} staff={isStaff} onBuy={buy} />
 
             <section aria-labelledby="seller-title" className="space-y-4 rounded-card border border-ink/15 bg-surface p-5">
               <h2 id="seller-title" className="sr-only">
@@ -253,7 +253,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
       </main>
 
       {/* Phones: the price and the buy button stay in reach. */}
-      {!ownListing && (
+      {!ownListing && !isStaff && (
         <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-4 border-t border-ink/15 bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:hidden">
           <div className="min-w-0">
             <p className="font-primary text-xl font-semibold tabular-nums">{nairaFromKobo(gadget.price)}</p>

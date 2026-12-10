@@ -375,6 +375,9 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	if err != nil {
 		return nil, errors.New("buyer account not found")
 	}
+	if s.authService.userIsStaff(buyerID) {
+		return nil, ErrStaffCannotTrade
+	}
 	if buyer.IsSuspended {
 		return nil, errors.New("buyer account is suspended")
 	}

@@ -117,6 +117,9 @@ func (h *ListingHandler) getSellerListings(w http.ResponseWriter, r *http.Reques
 
 func (h *ListingHandler) publishListing(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
 	liveListing, err := h.listingService.PublishListing(r.Context(), sellerID)
+	if refuseStaff(w, err) {
+		return
+	}
 	if err != nil {
 		if errors.Is(err, services.ErrSellerNotVerified) {
 			JSONError(w, http.StatusForbidden, err.Error())
@@ -131,6 +134,9 @@ func (h *ListingHandler) publishListing(w http.ResponseWriter, r *http.Request, 
 func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
 	if r.Method == http.MethodGet {
 		draft, err := h.listingService.GetOrCreateDraft(r.Context(), sellerID)
+		if refuseStaff(w, err) {
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -147,6 +153,9 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 		}
 
 		updatedDraft, err := h.listingService.UpdateDraft(r.Context(), sellerID, in)
+		if refuseStaff(w, err) {
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
@@ -156,7 +165,11 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 	}
 
 	if r.Method == http.MethodDelete {
-		if err := h.listingService.DiscardDraft(r.Context(), sellerID); err != nil {
+		err := h.listingService.DiscardDraft(r.Context(), sellerID)
+		if refuseStaff(w, err) {
+			return
+		}
+		if err != nil {
 			JSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -175,6 +188,9 @@ func (h *ListingHandler) UploadDraftMedia(w http.ResponseWriter, r *http.Request
 	}
 
 	media, err := h.listingService.AddDraftMedia(r.Context(), sellerID, in)
+	if refuseStaff(w, err) {
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -196,7 +212,11 @@ func (h *ListingHandler) DeleteDraftMedia(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := h.listingService.DeleteDraftMedia(r.Context(), sellerID, mediaID); err != nil {
+	err = h.listingService.DeleteDraftMedia(r.Context(), sellerID, mediaID)
+	if refuseStaff(w, err) {
+		return
+	}
+	if err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -211,7 +231,11 @@ func (h *ListingHandler) ReorderDraftMedia(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := h.listingService.ReorderDraftMedia(r.Context(), sellerID, in); err != nil {
+	err := h.listingService.ReorderDraftMedia(r.Context(), sellerID, in)
+	if refuseStaff(w, err) {
+		return
+	}
+	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}

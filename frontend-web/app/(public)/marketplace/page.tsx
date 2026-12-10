@@ -18,6 +18,7 @@ import { toGadgetListing } from "@/lib/listingView";
 import { CATEGORIES as SELL_CATEGORIES } from "@/lib/listingCategories";
 import { LISTING_ORIGINS } from "@/lib/listingSpecs";
 import { ORIGIN_CHOICES } from "@/lib/listingDetailsForm";
+import { useAuth } from "@/components/providers/AuthContext";
 import { cn } from "@/lib/utils";
 
 /**
@@ -144,6 +145,7 @@ export interface MarketplacePageProps {
 }
 
 export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps) {
+  const { isStaff } = useAuth();
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
@@ -462,8 +464,8 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                 figure={<StateFigure kind="empty-shelf" />}
                 title="Nothing for sale yet"
                 description="Be the first to list a gadget. Buyers pay into escrow, and you're paid once they've checked it."
-                actionLabel="Sell a gadget"
-                actionHref="/seller/post-gadget"
+                actionLabel={isStaff ? undefined : "Sell a gadget"}
+                actionHref={isStaff ? undefined : "/seller/post-gadget"}
               />
             ) : total === 0 ? (
               <EmptyState

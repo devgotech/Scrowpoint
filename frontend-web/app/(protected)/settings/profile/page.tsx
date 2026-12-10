@@ -40,7 +40,9 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for app/pages, which passes these
 export default function SettingsProfilePage(_props: SettingsProfilePageProps) {
-  const { user } = useAuth();
+  const { user, isStaff } = useAuth();
+  // Staff identity is checked at hiring and staff get no invites or founding perk.
+  const sections = isStaff ? SECTIONS.filter((s) => s.id !== "verification" && s.id !== "invite") : SECTIONS;
   const [current, setCurrent] = useState<SectionId>("profile");
 
   // Highlight the section being read: the last one whose top has passed the
@@ -82,7 +84,7 @@ export default function SettingsProfilePage(_props: SettingsProfilePageProps) {
 
       <main className="w-full flex-1 py-8 pb-24 sm:py-12 md:pb-12">
         <div className="mx-auto max-w-5xl space-y-6 px-4 sm:px-8">
-          <PageHeading title="Settings" description="Your profile, identity check, sign-in and invites." />
+          <PageHeading title="Settings" description={isStaff ? "Your profile and sign-in." : "Your profile, identity check, sign-in and invites."} />
 
           <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
             {/* Section menu: pills on phones, a list down the side on desktop. */}
@@ -91,7 +93,7 @@ export default function SettingsProfilePage(_props: SettingsProfilePageProps) {
               className="sticky top-16 z-10 -mx-4 mb-6 border-b border-ink/10 bg-paper/95 px-4 py-2 backdrop-blur sm:-mx-8 sm:px-8 lg:top-24 lg:mx-0 lg:mb-0 lg:self-start lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
             >
               <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none] lg:flex-col lg:gap-1 lg:overflow-visible">
-                {SECTIONS.map((s) => (
+                {sections.map((s) => (
                   <li key={s.id} className="shrink-0">
                     <a
                       href={`#${s.id}`}
@@ -136,20 +138,24 @@ export default function SettingsProfilePage(_props: SettingsProfilePageProps) {
                 <ProfileDetailsForm />
               </section>
 
-              <section id="verification" aria-labelledby="verification-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
-                <SectionTitle id="verification-title">Verification</SectionTitle>
-                <KYCStatusCard />
-              </section>
+              {!isStaff && (
+                <section id="verification" aria-labelledby="verification-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
+                  <SectionTitle id="verification-title">Verification</SectionTitle>
+                  <KYCStatusCard />
+                </section>
+              )}
 
               <section id="security" aria-labelledby="security-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
                 <SectionTitle id="security-title">Sign-in &amp; security</SectionTitle>
                 <SecuritySettings />
               </section>
 
-              <section id="invite" aria-labelledby="invite-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
-                <SectionTitle id="invite-title">Invite friends</SectionTitle>
-                <ReferralCard />
-              </section>
+              {!isStaff && (
+                <section id="invite" aria-labelledby="invite-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
+                  <SectionTitle id="invite-title">Invite friends</SectionTitle>
+                  <ReferralCard />
+                </section>
+              )}
 
               <section id="delete" aria-labelledby="delete-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
                 <SectionTitle id="delete-title">Delete account</SectionTitle>

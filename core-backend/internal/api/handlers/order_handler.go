@@ -68,6 +68,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request, buyer
 	}
 
 	order, err := h.orderService.CreateOrder(r.Context(), buyerID, req)
+	if services.IsStaffRefusal(err) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return

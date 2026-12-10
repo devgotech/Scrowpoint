@@ -90,6 +90,9 @@ type AuthService struct {
 	// Signing in to an existing account never goes through it. It's called
 	// with Mu held, so it must not call back into AuthService.
 	SignupGate func(email, inviteCode string) error
+	// OnBecameStaff, when set, runs (without Mu held) after an account's role
+	// changes to a staff role, so its fee credit can be cleared.
+	OnBecameStaff func(userID uuid.UUID)
 }
 
 func NewAuthService() *AuthService {
