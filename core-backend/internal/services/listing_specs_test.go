@@ -182,20 +182,32 @@ func TestMissingListingDetails(t *testing.T) {
 	}
 }
 
-func TestPublishChecksAccountLockButNotRequiredDetails(t *testing.T) {
-	if enforceListingDetails {
-		t.Skip("required details are enforced; see the enforced test")
+// withDetails adds a complete set of answers for an Apple phone, so a test
+// that is about something else can still publish.
+func withDetails(in DraftListingInput) DraftListingInput {
+	in.Origin = "nigerian_used"
+	in.Faults = []string{"none"}
+	in.Repairs = []string{"none"}
+	in.Specs = map[string]string{
+		"screen": "no_marks", "biometrics": "works", "accountLock": "signed_out",
+		"network": "unlocked", "partsMessage": "none", "batteryHealth": ListingNotSure,
 	}
-	if err := checkListingDetailsForPublish(db.Listing{Category: "smartphone"}); err != nil {
-		t.Errorf("old listing with no details was refused: %v", err)
+	return in
+}
+
+func TestPublishChecksAccountLockAndRequiredDetails(t *testing.T) {
+	err := checkListingDetailsForPublish(db.Listing{Category: "smartphone", Brand: "Apple"})
+	if err == nil || !strings.Contains(err.Error(), "answer these before publishing") ||
+		!strings.Contains(err.Error(), "where the gadget is from") || !strings.Contains(err.Error(), "faults") {
+		t.Errorf("a listing with no details was not refused in plain words: %v", err)
 	}
-	err := checkListingDetailsForPublish(db.Listing{Category: "smartphone", Specs: map[string]string{"accountLock": "locked"}})
+	err = checkListingDetailsForPublish(db.Listing{Category: "smartphone", Specs: map[string]string{"accountLock": "locked"}})
 	if err == nil || !strings.Contains(err.Error(), "before publishing") {
 		t.Errorf("a locked account was not refused: %v", err)
 	}
 }
 
-func TestOldListingWithoutDetailsStillUpdatesAndPublishes(t *testing.T) {
+func TestPublishNeedsDetailsButEditingDoesNot(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	seller, err := auth.SignUp(ctx, SignUpInput{Email: "details-seller@example.com", Password: "password-123", Name: "Seller"})
@@ -252,12 +264,24 @@ func TestOldListingWithoutDetailsStillUpdatesAndPublishes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := service.PublishListing(ctx, seller.ID); err == nil || !strings.Contains(err.Error(), "answer these before publishing") {
+		t.Fatalf("publish with no details = %v, want the list of what is missing", err)
+	}
+	if _, err := service.UpdateDraft(ctx, seller.ID, withDetails(DraftListingInput{Price: 300000, Category: "smartphone"})); err != nil {
+		t.Fatal(err)
+	}
 	live, err := service.PublishListing(ctx, seller.ID)
 	if err != nil {
-		t.Fatalf("publish with no details: %v", err)
+		t.Fatalf("publish with details: %v", err)
 	}
 
-	// Edit the published listing: details validated, old fields untouched.
+	// Editing never demands the details: a listing that lacks them (published
+	// before E6) can still be changed. Details sent are validated.
+	if _, err := service.UpdateListing(ctx, seller.ID, live.ID, DraftListingInput{
+		Specs: map[string]string{}, Faults: []string{}, Repairs: []string{},
+	}); err != nil {
+		t.Fatalf("clearing details on edit: %v", err)
+	}
 	if _, err := service.UpdateListing(ctx, seller.ID, live.ID, DraftListingInput{Price: 310000}); err != nil {
 		t.Fatalf("plain edit of an old listing: %v", err)
 	}

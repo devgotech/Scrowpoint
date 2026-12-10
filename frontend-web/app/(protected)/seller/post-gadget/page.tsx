@@ -40,6 +40,21 @@ import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/selle
 import ListingVideoField from "@/components/listing/ListingVideoField";
 import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 import { Field, ChoiceGroup } from "@/components/ui/field";
+import {
+  ListingConditionFields,
+  ListingHardwareFields,
+  ListingOriginField,
+} from "@/components/seller/ListingDetailsFields";
+import {
+  EMPTY_DETAILS,
+  conditionErrors,
+  detailFieldId,
+  detailsForCategory,
+  detailsFromListing,
+  detailsPayload,
+  hardwareErrors,
+  type ListingDetailsState,
+} from "@/lib/listingDetailsForm";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -89,26 +104,26 @@ const CATEGORY_ICONS: Record<ListingCategory, React.ComponentType<{ className?: 
 const CONDITIONS = LISTING_CONDITIONS;
 
 const STEPS = [
-  { num: 1, title: "Details", desc: "Model, storage, serial" },
-  { num: 2, title: "Condition", desc: "Wear, battery, account" },
+  { num: 1, title: "Details", desc: "Model, storage, serial, specs" },
+  { num: 2, title: "Condition", desc: "Origin, wear, faults, account" },
   { num: 3, title: "Photos", desc: "1 to 10, video optional" },
   { num: 4, title: "Price and delivery", desc: "What you get" },
 ];
 
-type FieldKey = "brand" | "model" | "storage" | "number" | "condition" | "battery" | "lock" | "notes";
-type Errors = Partial<Record<FieldKey, string>>;
+/** Errors by field: this page's own fields, and the details questions ("origin", "spec.ram" and so on). */
+type Errors = Record<string, string>;
 
 /** The element to focus for each field when it has an error. */
-const FIELD_IDS: Record<FieldKey, string> = {
+const FIELD_IDS: Record<string, string> = {
   brand: "sell-brand",
   model: "sell-model",
   storage: "sell-storage",
   number: "sell-number",
   condition: "sell-condition-mint",
-  battery: "sell-battery",
-  lock: "sell-lock-yes",
   notes: "sell-notes",
 };
+
+const fieldId = (key: string) => FIELD_IDS[key] ?? detailFieldId("sell", key);
 
 export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostGadgetPageProps) {
   const { user } = useAuth();
@@ -144,7 +159,10 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
   // Step 2: its condition. Nothing is chosen until the seller chooses it.
   const [condition, setCondition] = useState<DeviceCondition | "">("");
   const [battery, setBattery] = useState("");
-  const [accountLock, setAccountLock] = useState<"" | "signed_out" | "locked">("");
+  // Where it's from, faults, repairs, the box, the warranty, and the answers
+  // per type of gadget (the account lock is one of them).
+  const [details, setDetails] = useState<ListingDetailsState>(EMPTY_DETAILS);
+  const changeDetails = (patch: Partial<ListingDetailsState>) => setDetails((current) => ({ ...current, ...patch }));
   const [description, setDescription] = useState("");
 
   // Step 3: Listing photos. Each photo is resized and cleaned in the browser,
@@ -183,7 +201,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
   const otherStateFeeKobo = feesAtCheckout ? Math.round(feeOtherStateNaira * 100) : 0;
   const sellerNetPayoutKobo = askingPriceKobo; // 0% seller fee
 
-  const batteryNumber = cat.hasBattery && battery.trim() ? Number(battery) : null;
+  const batteryNumber = cat.hasBattery && battery.trim() && !Number.isNaN(Number(battery)) ? Number(battery) : null;
   // Storage sizes for this category, plus a saved size that isn't listed.
   const storageOptions = storage && !cat.storages.includes(storage) ? [storage, ...cat.storages] : cat.storages;
 
@@ -221,6 +239,9 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       // once the seller has saved details of their own.
       if (draft.model && draft.condition) setCondition(draft.condition);
       if (draft.batteryHealth) setBattery(String(draft.batteryHealth));
+      // Like the condition, the saved answers are only trusted once the seller
+      // has saved details of their own.
+      if (draft.model) setDetails(detailsFromListing(draft));
       if (draft.imei) setImei(draft.imei);
       if (draft.description) setDescription(draft.description);
       if (draft.price > 0) setAskingPriceKobo(Math.round(draft.price * 100));
@@ -345,10 +366,11 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
     if (brandChoice !== OTHER_BRAND && !nextCat.brands.includes(brandChoice)) setBrandChoice("");
     if (!nextCat.storages.includes(storage)) setStorage("");
     if (!nextCat.hasBattery) setBattery("");
-    setAccountLock("");
+    // Keep the answers that still make sense; the account question is asked again.
+    setDetails((current) => detailsForCategory(current, next));
     setImeiVerificationResult(null);
-    // The condition step asks new questions: don't show errors before Continue.
-    setCheckedSteps((current) => current.filter((step) => step !== 2));
+    // The steps ask new questions: don't show errors before Continue.
+    setCheckedSteps((current) => current.filter((step) => step !== 1 && step !== 2));
   };
 
   /** What's missing or wrong on a step, by field. */
@@ -361,14 +383,13 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       if (!storage) e.storage = "Choose the storage size.";
       const numberProblem = deviceNumberProblem(cat, imei);
       if (numberProblem) e.number = numberProblem;
+      Object.assign(e, hardwareErrors(category, brand, details, true));
     }
     if (step === 2) {
+      const { origin, ...rest } = conditionErrors(category, brand, details, battery, true);
+      if (origin) e.origin = origin;
       if (!condition) e.condition = "Choose the condition.";
-      if (batteryNumber !== null && (!Number.isInteger(batteryNumber) || batteryNumber < 1 || batteryNumber > 100)) {
-        e.battery = "Enter a whole number from 1 to 100, or leave it empty.";
-      }
-      if (!accountLock) e.lock = "Answer this so buyers know they can use it.";
-      else if (accountLock === "locked") e.lock = cat.lockHelp;
+      Object.assign(e, rest);
       if (condition === "salvage" && !description.trim()) e.notes = "Say what doesn't work.";
     }
     return e;
@@ -394,11 +415,11 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
     }
     for (let step = 1; step < target; step++) {
       const errors = stepErrors(step);
-      const first = (Object.keys(errors) as FieldKey[])[0];
+      const first = Object.keys(errors)[0];
       if (first) {
         setCheckedSteps((current) => (current.includes(step) ? current : [...current, step]));
         if (step !== currentStep) setCurrentStep(step);
-        requestAnimationFrame(() => document.getElementById(FIELD_IDS[first])?.focus());
+        requestAnimationFrame(() => document.getElementById(fieldId(first))?.focus());
         return;
       }
     }
@@ -551,6 +572,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       description: description.trim(),
       // 0 clears a figure saved earlier; buyers see no battery line.
       batteryHealth: batteryNumber ?? 0,
+      ...detailsPayload(category, brand, details, battery),
       imei: cleanDeviceNumber(imei),
       locationCity: pickupCity.trim(),
       locationState: stateRegion,
@@ -831,12 +853,23 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                         )}
                       </div>
                     </div>
+
+                    <ListingHardwareFields
+                      category={category}
+                      brand={brand}
+                      details={details}
+                      onChange={changeDetails}
+                      errors={shownErrors}
+                      idPrefix="sell"
+                    />
                   </>
                 )}
 
                 {/* STEP 2: CONDITION */}
                 {currentStep === 2 && (
                   <>
+                    <ListingOriginField details={details} onChange={changeDetails} errors={shownErrors} idPrefix="sell" />
+
                     <ChoiceGroup legend="Condition" error={shownErrors.condition}>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                         {CONDITIONS.map((item, idx) => (
@@ -853,55 +886,20 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                       </div>
                     </ChoiceGroup>
 
-                    {cat.hasBattery && (
-                      <Field label="Battery health" hint={cat.batteryHint} error={shownErrors.battery} optional id="sell-battery">
-                        <div className="relative max-w-40">
-                          <Input
-                            id="sell-battery"
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            max={100}
-                            value={battery}
-                            onChange={(e) => setBattery(e.target.value)}
-                            className="pr-10"
-                          />
-                          <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
-                            %
-                          </span>
-                        </div>
-                      </Field>
-                    )}
-
-                    <ChoiceGroup legend={cat.lockQuestion} error={shownErrors.lock}>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                        <ConditionChoice
-                          id="sell-lock-yes"
-                          value="signed_out"
-                          checked={accountLock === "signed_out"}
-                          onChange={() => setAccountLock("signed_out")}
-                          title={cat.lockYes}
-                          name="sell-lock"
-                        />
-                        <ConditionChoice
-                          value="locked"
-                          checked={accountLock === "locked"}
-                          onChange={() => setAccountLock("locked")}
-                          title={cat.lockNo}
-                          name="sell-lock"
-                        />
-                      </div>
-                      {accountLock === "locked" && !shownErrors.lock && (
-                        <p role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
-                          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                          <span>{cat.lockHelp}</span>
-                        </p>
-                      )}
-                    </ChoiceGroup>
+                    <ListingConditionFields
+                      category={category}
+                      brand={brand}
+                      details={details}
+                      onChange={changeDetails}
+                      errors={shownErrors}
+                      idPrefix="sell"
+                      battery={battery}
+                      onBatteryChange={setBattery}
+                    />
 
                     <Field
                       label="Notes for the buyer"
-                      hint="What's in the box (charger, cables, receipt), any repairs, and anything a buyer should know."
+                      hint="Anything else a buyer should know."
                       error={shownErrors.notes}
                       optional={condition !== "salvage"}
                       id="sell-notes"

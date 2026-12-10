@@ -154,6 +154,7 @@ export function ChoiceGroup({
  * native behaviour (arrow keys move between radios).
  */
 export function Choice({
+  id,
   type = "radio",
   name,
   value,
@@ -163,6 +164,8 @@ export function Choice({
   description,
   disabled,
 }: {
+  /** On the input, so an error can move focus to it. */
+  id?: string;
   type?: "radio" | "checkbox";
   name: string;
   value: string;
@@ -181,6 +184,7 @@ export function Choice({
       )}
     >
       <input
+        id={id}
         type={type}
         name={name}
         value={value}

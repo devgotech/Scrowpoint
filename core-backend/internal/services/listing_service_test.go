@@ -25,7 +25,7 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	service.MediaBaseURL = testMediaBaseURL
 	battery := 91
 
-	draft, err := service.UpdateDraft(ctx, seller.ID, DraftListingInput{
+	draft, err := service.UpdateDraft(ctx, seller.ID, withDetails(DraftListingInput{
 		Category:        " Smartphone ",
 		Brand:           " Apple ",
 		Model:           " iPhone 15 Pro ",
@@ -39,7 +39,7 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 		LocationCity:    "Ikeja",
 		DeliveryFeeMode: db.DeliveryFeeOnCollection,
 		LocationState:   "Lagos",
-	})
+	}))
 	if err != nil {
 		t.Fatalf("UpdateDraft returned error: %v", err)
 	}
@@ -288,12 +288,12 @@ func TestPublishRequiresConditionStorageAndState(t *testing.T) {
 		t.Fatalf("AddDraftMedia returned error: %v", err)
 	}
 
-	complete := DraftListingInput{
+	complete := withDetails(DraftListingInput{
 		Category: "smartphone", Brand: "Apple", Model: "iPhone 15 Pro",
 		Condition: db.ConditionGood, Storage: "256GB", Price: 500000, Currency: "NGN",
 		IMEI: "490154203237518", LocationCity: "Ikeja", LocationState: "Lagos",
 		DeliveryFeeMode: db.DeliveryFeeOnCollection,
-	}
+	})
 	cases := []struct {
 		name   string
 		mutate func(*db.Listing)

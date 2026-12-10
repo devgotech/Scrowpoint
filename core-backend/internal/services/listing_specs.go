@@ -25,10 +25,9 @@ import (
 // It counts as an answer when checking required details.
 const ListingNotSure = "not_sure"
 
-// enforceListingDetails turns on the required-details check at publish. It is
-// off in piece 1 of E6 because the sell form does not collect these answers
-// yet; piece 2 (the per-category forms) switches it on.
-const enforceListingDetails = false
+// enforceListingDetails turns on the required-details check at publish (E6,
+// piece 2: the sell form now collects the details).
+const enforceListingDetails = true
 
 // Limits that keep a listing from growing without bound.
 const (
@@ -415,7 +414,6 @@ func checkListingDetailsForPublish(l db.Listing) error {
 	if l.Specs["accountLock"] == "locked" {
 		return fmt.Errorf("sign the gadget out of its account (iCloud, Google, Apple ID or console account) before publishing; a locked gadget can't be sold on Scrowpoint")
 	}
-	// PIECE 2 OF E6 turns this on, once the sell form collects the details.
 	if enforceListingDetails {
 		if missing := missingListingDetails(l); len(missing) > 0 {
 			return fmt.Errorf("answer these before publishing: %s", strings.Join(missing, ", "))
