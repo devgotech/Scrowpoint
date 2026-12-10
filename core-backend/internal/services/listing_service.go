@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,14 @@ type ListingFilter struct {
 	Category  string
 	Brand     string
 	Condition db.DeviceCondition
-	MinPrice  float64
+	// Origin is one of ListingOrigins. Storage is matched whole, ignoring
+	// case ("256GB"). MinRAM is in GB and keeps listings whose RAM answer is
+	// a number at least that big. Listings without the answer (older ones,
+	// or "not sure") are left out only while that filter is set.
+	Origin   string
+	Storage  string
+	MinRAM   int
+	MinPrice float64
 	MaxPrice  float64
 	// Search matches listings containing every word, in any of brand, model,
 	// storage, colour, SKU or category ("apple 256" finds an Apple 256GB).
@@ -635,6 +643,21 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 
 		if filter.Condition != "" && l.Condition != filter.Condition {
 			continue
+		}
+
+		if filter.Origin != "" && l.Origin != filter.Origin {
+			continue
+		}
+
+		if filter.Storage != "" && !strings.EqualFold(strings.TrimSpace(l.Storage), strings.TrimSpace(filter.Storage)) {
+			continue
+		}
+
+		if filter.MinRAM > 0 {
+			ram, err := strconv.ParseFloat(strings.TrimSpace(l.Specs["ram"]), 64)
+			if err != nil || ram < float64(filter.MinRAM) {
+				continue
+			}
 		}
 
 		if filter.MinPrice > 0 && l.Price < filter.MinPrice {
