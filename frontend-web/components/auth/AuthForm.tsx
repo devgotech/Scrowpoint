@@ -14,6 +14,7 @@ import { lastSignInMethod, rememberSignInMethod, type SignInMethod } from "@/lib
 import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
 import { pendingInviteCode } from "@/components/referrals/ReferralCapture";
 import { markAuthSession } from "@/lib/api";
+import { friendlyApiError } from "@/lib/apiErrors";
 import { isWaitlistMode } from "@/lib/launch-mode";
 
 /**
@@ -39,11 +40,16 @@ const inputClass =
   "w-full h-11 px-3 border border-ink/15 bg-surface text-sm font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui placeholder:text-ink/35";
 
 /** Marks the way this browser signed in last time. */
-function LastUsedBadge() {
+function LastUsedBadge({ id }: { id: string }) {
   return (
-    <span className="pointer-events-none absolute -top-2 right-3 z-10 rounded-full border border-trust-strong/30 bg-trust px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-white shadow-xs">
-      Last used
-    </span>
+    <div className="mb-1.5 flex justify-end">
+      <span
+        id={id}
+        className="rounded-full border border-trust-strong/40 bg-surface px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-trust-strong"
+      >
+        Last used
+      </span>
+    </div>
   );
 }
 
@@ -247,7 +253,9 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       showError(
         message.includes("terms of service")
           ? `There's no Scrowpoint account for this ${providerName} account yet. Create an account first.`
-          : message || `${providerName} sign-in didn't work. Please try again.`
+          : message
+          ? friendlyApiError(message)
+          : `${providerName} sign-in didn't work. Please try again.`
       );
     } finally {
       setIsOauthSubmitting(false);
@@ -295,7 +303,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
         body: JSON.stringify(requestBody),
       });
     } catch {
-      showError("We couldn't reach Scrowpoint. Check your connection and try again.");
+      showError(friendlyApiError(undefined, 0));
       setIsLoading(false);
       return;
     }
@@ -314,12 +322,12 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
     try {
       payload = await response.json();
     } catch {
-      showError("Something went wrong on our side. Please try again.");
+      showError(friendlyApiError(undefined, response.status >= 500 ? response.status : undefined));
       setIsLoading(false);
       return;
     }
     if (!response.ok) {
-      showError(payload.error || payload.message || "That didn't work. Please try again.");
+      showError(friendlyApiError(payload.error || payload.message, response.status));
       setIsLoading(false);
       return;
     }
@@ -393,7 +401,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       }
       setRegStage("onboarding_ready");
     } catch (error) {
-      showError(error instanceof Error ? error.message : "That code didn't work.");
+      showError(error instanceof Error ? friendlyApiError(error.message) : "That code didn't work.");
     } finally {
       setIsLoading(false);
     }
@@ -407,7 +415,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       setResendCooldown(60);
       showCodeSentBanner(previewCode, email.trim());
     } catch (error) {
-      showError(error instanceof Error ? error.message : "We couldn't send a new code.");
+      showError(error instanceof Error ? friendlyApiError(error.message) : "We couldn't send a new code.");
     }
   };
 
@@ -700,15 +708,21 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
               )}
             </div>
 
-            <div className="relative">
-              <Button type="submit" size="lg" disabled={busy} className="w-full h-12 rounded-full text-sm font-semibold gap-2">
+            <div>
+              {lastUsed === "email" && <LastUsedBadge id="last-used-email" />}
+              <Button
+                type="submit"
+                size="lg"
+                disabled={busy}
+                aria-describedby={lastUsed === "email" ? "last-used-email" : undefined}
+                className="w-full h-12 rounded-full text-sm font-semibold gap-2"
+              >
                 {isLoading ? (isRegister ? "Creating account…" : "Signing in…") : (
                   <>
                     {isRegister ? "Create account" : "Sign in"} <ArrowRight className="h-4 w-4" />
                   </>
                 )}
               </Button>
-              {lastUsed === "email" && <LastUsedBadge />}
             </div>
           </form>
 
@@ -720,7 +734,8 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
               <div className="h-px flex-1 bg-ink-faint" />
             </div>
             <div className="space-y-2.5">
-              <div className="relative">
+              <div>
+                {lastUsed === "google" && socialAvailable.google && <LastUsedBadge id="last-used-google" />}
                 <GoogleSignInButton
                   mode={mode}
                   disabled={busy}
@@ -728,9 +743,9 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
                   onError={showError}
                   onAvailabilityChange={(google) => setSocialAvailable((s) => (s.google === google ? s : { ...s, google }))}
                 />
-                {lastUsed === "google" && socialAvailable.google && <LastUsedBadge />}
               </div>
-              <div className="relative">
+              <div>
+                {lastUsed === "facebook" && socialAvailable.facebook && <LastUsedBadge id="last-used-facebook" />}
                 <FacebookSignInButton
                   disabled={busy}
                   onAccessToken={(accessToken) => void handleVerifiedSocialSignIn("Facebook", facebookLogin, accessToken)}
@@ -741,7 +756,6 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
                   <FacebookLogoSvg />
                   <span>Continue with Facebook</span>
                 </FacebookSignInButton>
-                {lastUsed === "facebook" && socialAvailable.facebook && <LastUsedBadge />}
               </div>
             </div>
           </div>
