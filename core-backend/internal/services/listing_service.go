@@ -57,6 +57,15 @@ type DraftListingInput struct {
 	DeliveryFeeMode       db.DeliveryFeeMode     `json:"deliveryFeeMode,omitempty"`
 	DeliveryFeeSameState  *float64               `json:"deliveryFeeSameState,omitempty"`
 	DeliveryFeeOtherState *float64               `json:"deliveryFeeOtherState,omitempty"`
+	// Listing details (see listing_specs.go). Empty or nil leaves a value
+	// unchanged. A non-nil Faults, Repairs, InTheBox or Specs replaces the
+	// whole answer (send [] or {} to clear); WarrantyUntil "" clears it.
+	Origin        string            `json:"origin,omitempty"`
+	Faults        []string          `json:"faults,omitempty"`
+	Repairs       []string          `json:"repairs,omitempty"`
+	InTheBox      []string          `json:"inTheBox,omitempty"`
+	WarrantyUntil *string           `json:"warrantyUntil,omitempty"`
+	Specs         map[string]string `json:"specs,omitempty"`
 }
 
 // applyDelivery copies the delivery settings in `in` onto listing, checking
@@ -260,12 +269,12 @@ func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUI
 
 	now := time.Now()
 	newDraft := &db.Listing{
-		ID:                uuid.New(),
-		SellerID:          sellerID,
-		Category:          "smartphone",
-		Brand:             "",
-		Model:             "",
-		SKU:               "",
+		ID:       uuid.New(),
+		SellerID: sellerID,
+		Category: "smartphone",
+		Brand:    "",
+		Model:    "",
+		SKU:      "",
 		// No condition until the seller chooses one: buyers rely on it, so it
 		// is never assumed. Publishing requires a valid choice.
 		Condition:         "",
@@ -295,9 +304,21 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	// Check the details first, against the category the draft will have, so a
+	// bad answer changes nothing. The category only picks the table.
+	category := draft.Category
 	if in.Category != "" {
-		draft.Category = strings.ToLower(strings.TrimSpace(in.Category))
+		category = strings.ToLower(strings.TrimSpace(in.Category))
 	}
+	details, err := resolveListingDetails(category, in)
+	if err != nil {
+		return nil, err
+	}
+
+	if in.Category != "" {
+		draft.Category = category
+	}
+	details.apply(draft, category)
 	if in.Brand != "" {
 		draft.Brand = strings.TrimSpace(in.Brand)
 	}
@@ -559,6 +580,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, ErrSellerNotVerified
 	}
 	if err := checkDeliveryReady(draft); err != nil {
+		return nil, err
+	}
+	if err := checkListingDetailsForPublish(*draft); err != nil {
 		return nil, err
 	}
 
@@ -882,6 +906,12 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	}
 
 	updated := *listing
+	// The category can't change here; it only picks the table of details.
+	details, err := resolveListingDetails(updated.Category, in)
+	if err != nil {
+		return nil, err
+	}
+	details.apply(&updated, updated.Category)
 	if in.Price < 0 {
 		return nil, errors.New("price must be greater than zero")
 	}

@@ -5,6 +5,7 @@
  */
 
 import { friendlyApiError } from "@/lib/apiErrors";
+import type { ListingOrigin } from "@/lib/listingSpecs";
 
 export interface ApiEnvelope<T> {
   status?: string;
@@ -496,6 +497,15 @@ export interface BackendListingDTO {
   storage?: string;
   color?: string;
   batteryHealth?: number;
+  /** Where it's from; unset on listings published before E6. See `lib/listingSpecs.ts`. */
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  /** Warranty end as "YYYY-MM". */
+  warrantyUntil?: string;
+  /** Answers per type of gadget; values are strings (numbers as digits, or "not_sure"). */
+  specs?: Record<string, string>;
   imei?: string;
   imeiLast4?: string;
   imeiVerified?: boolean;
@@ -574,6 +584,16 @@ export interface ListingDraftInput {
   /** Naira, used when deliveryFeeMode is "checkout". */
   deliveryFeeSameState?: number;
   deliveryFeeOtherState?: number;
+  /**
+   * Listing details (E6). A list or `specs` sent here replaces the whole
+   * answer (send [] or {} to clear); `warrantyUntil: ""` clears the warranty.
+   */
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  warrantyUntil?: string;
+  specs?: Record<string, string>;
 }
 
 interface PaginatedDTO<T> {
