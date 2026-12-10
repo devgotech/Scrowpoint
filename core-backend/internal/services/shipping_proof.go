@@ -101,6 +101,7 @@ type DeviceCheckDispute struct {
 	ID                     uuid.UUID            `json:"id"`
 	Status                 db.DisputeStatus     `json:"status"`
 	IssueType              string               `json:"issueType"`
+	EvidenceDeadline       *time.Time           `json:"evidenceDeadline,omitempty"` // the end of the buyer's 24 hours for evidence
 	SellerResponseDeadline *time.Time           `json:"sellerResponseDeadline,omitempty"`
 	SellerResponseNotes    string               `json:"sellerResponseNotes,omitempty"`
 	SellerResponseMissedAt *time.Time           `json:"sellerResponseMissedAt,omitempty"`
@@ -192,7 +193,7 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 	var dispute *DeviceCheckDispute
 	if main != nil {
 		dispute = &DeviceCheckDispute{
-			ID: main.ID, Status: main.Status, IssueType: main.IssueType,
+			ID: main.ID, Status: main.Status, IssueType: main.IssueType, EvidenceDeadline: main.EvidenceDeadline,
 			SellerResponseDeadline: main.SellerResponseDeadline, SellerResponseNotes: main.SellerResponseNotes,
 			ReturnStage: main.ReturnStage, ReturnDeadline: main.ReturnDeadline,
 			ReturnCarrier: main.ReturnCarrier, ReturnTrackingNumber: main.ReturnTrackingNumber,

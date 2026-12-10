@@ -219,6 +219,10 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 
 	if r.Method == http.MethodPut && len(parts) == 6 && parts[5] == "default" {
 		if err := h.paymentService.SetDefaultPaymentMethod(r.Context(), userID, methodID); err != nil {
+			if errors.Is(err, services.ErrPayoutRecoveryHold) {
+				JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -228,6 +232,10 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 
 	if r.Method == http.MethodDelete {
 		if err := h.paymentService.DeletePaymentMethod(r.Context(), userID, methodID); err != nil {
+			if errors.Is(err, services.ErrPayoutRecoveryHold) {
+				JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -408,7 +416,7 @@ func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	method, err := h.paymentService.AddPayoutAccount(r.Context(), userID, in)
-	if errors.Is(err, services.ErrPayoutKYCRequired) || services.IsStaffRefusal(err) {
+	if errors.Is(err, services.ErrPayoutKYCRequired) || errors.Is(err, services.ErrPayoutRecoveryHold) || services.IsStaffRefusal(err) {
 		JSONError(w, http.StatusForbidden, err.Error())
 		return
 	}

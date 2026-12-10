@@ -21,7 +21,8 @@ export type UploadPurpose =
   | "identity_document"
   | "shipping_proof"
   | "profile_photo"
-  | "listing_video";
+  | "listing_video"
+  | "chat_photo";
 
 export interface PresignRequestPayload {
   fileType: string;

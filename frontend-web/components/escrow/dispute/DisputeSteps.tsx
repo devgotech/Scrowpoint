@@ -34,6 +34,7 @@ import {
   CheckReturnForm,
   ReturnShipForm,
 } from "@/components/escrow/dispute/ReturnForms";
+import { BuyerEvidenceForm } from "@/components/escrow/dispute/BuyerEvidenceForm";
 
 /**
  * The dispute's current step for this viewer: the form they need to fill
@@ -66,13 +67,24 @@ export function DisputeSteps({
               onDone={afterStep}
             />
           ) : dispute.status === "open" || dispute.status === "evidence_collection" ? (
-            <Note>
-              <p className="text-sm text-ink/80 leading-relaxed">
-                {role === "buyer"
-                  ? "Finish adding your evidence so the seller can respond."
-                  : "The buyer is adding evidence. You'll be asked to respond next."}
-              </p>
-            </Note>
+            role === "buyer" ? (
+              <BuyerEvidenceForm
+                orderId={orderId}
+                disputeId={dispute.id}
+                issueType={dispute.issueType}
+                deadline={dispute.evidenceDeadline}
+                evidence={(check.evidence ?? []).filter((item) => item.party === "buyer")}
+                onDone={afterStep}
+              />
+            ) : (
+              <Note>
+                <p className="text-sm text-ink/80 leading-relaxed">
+                  The buyer is adding evidence
+                  {dispute.evidenceDeadline ? ` until ${when(dispute.evidenceDeadline)}` : ""}. You&apos;ll be asked to
+                  respond next.
+                </p>
+              </Note>
+            )
           ) : dispute.offer?.status === "pending" && !dispute.mediationOutcome ? (
             (role === "buyer" && !dispute.offer.buyerAcceptedAt) ||
             (role === "seller" && dispute.offer.from === "mediator" && !dispute.offer.sellerAcceptedAt) ? (

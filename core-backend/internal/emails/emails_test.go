@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"core-backend/internal/services"
 )
@@ -136,5 +137,25 @@ func TestCustomerEmailsLinkEverySocialProfile(t *testing.T) {
 				t.Errorf("%s: footer lacks %s (html %v, text %v)", email.Name(), s.Name, inHTML, inText)
 			}
 		}
+	}
+}
+
+// The buyer's dispute email states the 24-hour evidence rule and what
+// happens if nothing is added, and when the time ends.
+func TestBuyerDisputeEmailStatesTheEvidenceRule(t *testing.T) {
+	due := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	_, c := DisputeOpened{UserName: "Ada", Role: Buyer, Reason: "Not as described", Due: due}.Build(Links{Base: "https://example.test"})
+	body := strings.Join(c.Paragraphs, " ")
+	for _, want := range []string{"within 24 hours, then press Submit", "If you add nothing, the dispute closes and the seller is paid", "you don't need photos"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("buyer dispute email misses %q: %s", want, body)
+		}
+	}
+	var dueShown bool
+	for _, d := range c.Details {
+		dueShown = dueShown || (d.Label == "Due" && d.Value == When(due))
+	}
+	if !dueShown {
+		t.Errorf("buyer dispute email doesn't show when the 24 hours end: %+v", c.Details)
 	}
 }

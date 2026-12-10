@@ -926,6 +926,8 @@ export interface DeviceCheckDTO {
     id: string;
     status: string;
     issueType: string;
+    /** When the buyer's 24 hours to add evidence end. */
+    evidenceDeadline?: string;
     sellerResponseDeadline?: string;
     sellerResponseNotes?: string;
     returnStage?: ReturnStage;
@@ -1521,12 +1523,20 @@ export const disputesApi = {
 
   /**
    * Seller only: accept a return ("accept_fault") or contest the claim.
-   * Contesting needs a reason (10+ characters). photoKeys are the seller's
-   * own photos, uploaded with purpose "shipping_proof".
+   * Contesting needs a reason (10+ characters). photoKeys and
+   * trackingPhotoKeys (proof of delivery) are the seller's own photos,
+   * uploaded with purpose "shipping_proof"; videoKeys (at most 2) their own
+   * videos, uploaded with purpose "dispute_evidence".
    */
   respond: (
     id: string,
-    payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
+    payload: {
+      decision: "accept_fault" | "contest";
+      notes: string;
+      photoKeys?: string[];
+      videoKeys?: string[];
+      trackingPhotoKeys?: string[];
+    }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
       method: "POST",

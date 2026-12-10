@@ -1373,3 +1373,79 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	adminHandler.GetSummary(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/summary", nil))
 	assertHandlerStatus(t, recorder, http.StatusOK)
 }
+
+// During the 72-hour payout pause after an account recovery, adding, making
+// default and removing a payout account are refused with 403 and the hold's
+// message (the API docs promise 403 for the hold).
+func TestPayoutRecoveryHoldReturnsForbiddenOnAccountChanges(t *testing.T) {
+	t.Setenv("ENV", "development")
+	ctx := context.Background()
+	auth := services.NewAuthService()
+	listings := services.NewListingService(auth)
+	orders := services.NewOrderService(listings, auth)
+	escrow := services.NewEscrowService(orders, auth)
+	payments := services.NewPaymentService("test-secret", escrow, orders, auth)
+	handler := NewPaymentHandler(payments)
+
+	seller, err := auth.SignUp(ctx, services.SignUpInput{
+		Email: "recovery-hold-handler@example.com", Password: "password-123", Name: "Ada Obi",
+	})
+	if err != nil {
+		t.Fatalf("SignUp seller: %v", err)
+	}
+	seller.KYCStatus = db.KYCApproved
+	seller.LegalName = "ADA OBI"
+	userID := seller.ID
+
+	// One account saved before the hold, so make-default and remove have a target.
+	recorder := httptest.NewRecorder()
+	handler.AddPayoutAccount(recorder, httptest.NewRequest(http.MethodPost, "/api/users/me/payout-accounts",
+		strings.NewReader(`{"accountNumber":"0123456789","bankCode":"058"}`)), userID)
+	assertHandlerStatus(t, recorder, http.StatusCreated)
+	var added struct {
+		Data db.SavedPaymentMethod `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &added); err != nil {
+		t.Fatalf("decode payout account response: %v", err)
+	}
+	methodID := added.Data.ID
+
+	until := time.Now().Add(72 * time.Hour)
+	auth.Mu.Lock()
+	auth.UsersByID[userID].PayoutHoldUntil = &until
+	auth.Mu.Unlock()
+
+	tests := []struct {
+		name string
+		call func(rec *httptest.ResponseRecorder)
+	}{
+		{"add payout account", func(rec *httptest.ResponseRecorder) {
+			handler.AddPayoutAccount(rec, httptest.NewRequest(http.MethodPost, "/api/users/me/payout-accounts",
+				strings.NewReader(`{"accountNumber":"1111111111","bankCode":"058"}`)), userID)
+		}},
+		{"make default", func(rec *httptest.ResponseRecorder) {
+			handler.HandleSinglePaymentMethod(rec, httptest.NewRequest(http.MethodPut,
+				"/api/users/me/payment-methods/"+methodID.String()+"/default", nil), userID)
+		}},
+		{"remove payment method", func(rec *httptest.ResponseRecorder) {
+			handler.HandleSinglePaymentMethod(rec, httptest.NewRequest(http.MethodDelete,
+				"/api/users/me/payment-methods/"+methodID.String(), nil), userID)
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.call(rec)
+			assertHandlerStatus(t, rec, http.StatusForbidden)
+			var body struct {
+				Error *string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error == nil {
+				t.Fatalf("decode error body: %v; body: %s", err, rec.Body.String())
+			}
+			if *body.Error != services.ErrPayoutRecoveryHold.Error() {
+				t.Fatalf("error = %q, want %q", *body.Error, services.ErrPayoutRecoveryHold.Error())
+			}
+		})
+	}
+}

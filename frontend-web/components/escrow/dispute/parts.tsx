@@ -115,7 +115,8 @@ export function EvidenceLinks({ items, label }: { items: DisputeEvidenceItemDTO[
   return (
     <ul className="flex flex-wrap gap-2" aria-label={label}>
       {items.map((item, index) => {
-        const kind = item.evidenceType === "video" ? "Video" : "Photo";
+        const kind =
+          item.evidenceType === "video" ? "Video" : item.evidenceType === "tracking" ? "Proof of delivery" : "Photo";
         const name = `${kind} ${index + 1}`;
         return (
           <li key={`${item.createdAt}-${index}`}>
