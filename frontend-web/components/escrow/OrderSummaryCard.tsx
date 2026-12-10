@@ -103,19 +103,25 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
       {/* Top Strip: Order ID & Status Badge */}
       <div className="flex items-center justify-between pb-3 border-b border-ink-faint">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-xs font-bold text-ink">
-            {order.orderId}
-          </span>
-          <button
-            type="button"
-            onClick={handleCopyOrderId}
-            className="text-ink/60 hover:text-ink p-1 transition-colors"
-            title="Copy Order ID"
-          >
-            <Copy className="h-3 w-3" />
-          </button>
-          {copied && (
-            <span className="font-mono text-caption text-trust-strong">Copied!</span>
+          {order.orderId ? (
+            <>
+              <span className="font-mono text-xs font-bold text-ink">
+                {order.orderId}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyOrderId}
+                className="text-ink/60 hover:text-ink p-1 transition-colors"
+                title="Copy Order ID"
+              >
+                <Copy className="h-3 w-3" />
+              </button>
+              {copied && (
+                <span className="font-mono text-caption text-trust-strong">Copied!</span>
+              )}
+            </>
+          ) : (
+            <span className="font-mono text-xs font-bold text-ink">Your order</span>
           )}
         </div>
 
@@ -233,7 +239,7 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
         <div className="border border-ink-faint bg-paper p-3 text-xs flex items-center justify-between rounded-card">
           <div className="flex items-center gap-2 text-ink">
             <Truck className="h-4 w-4 text-ink" />
-            <span className="font-medium">{order.courierPartner || "GIG Logistics"}</span>
+            <span className="font-medium">{order.courierPartner || "Courier not set yet"}</span>
           </div>
           <span className="font-mono font-bold text-ink">
             {order.courierWaybill}

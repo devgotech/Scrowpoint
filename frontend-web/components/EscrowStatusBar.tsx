@@ -37,14 +37,16 @@ export type EscrowDisplayState =
   | "IN_TRANSIT"
   | "INSPECTION_PERIOD"
   | "DISPUTED"
-  | "CANCELLED";
+  | "CANCELLED"
+  | "COMPLETED"
+  | "REFUNDED";
 
 export interface EscrowStatusBarProps {
   className?: string;
   orderId?: string;
   orderShortId?: string;
   state?: EscrowDisplayState;
-  /** Seconds remaining in the inspection or action window. Default mock: 10800 (3h 0m) */
+  /** Seconds remaining in the inspection or action window. Without this or a deadline, no timer shows. */
   initialSecondsRemaining?: number;
   /**
    * When the current window ends (ISO time). Overrides initialSecondsRemaining
@@ -56,18 +58,19 @@ export interface EscrowStatusBarProps {
 
 export function EscrowStatusBar({
   className,
-  orderId = "sp-ord-94218a",
-  orderShortId = "SP-ORD-9421",
-  state = "INSPECTION_PERIOD",
-  initialSecondsRemaining = 6840, // ~1h 54m to demonstrate <2h warning pulse by default
-  itemTitle = "MacBook Pro 14' M2",
+  orderId,
+  orderShortId,
+  state = "PENDING_PAYMENT",
+  initialSecondsRemaining,
+  itemTitle,
   deadline,
 }: EscrowStatusBarProps) {
   const deadlineMs = deadline ? Date.parse(deadline) : NaN;
   const hasDeadline = Number.isFinite(deadlineMs);
-  const showTimer = deadline !== null && (deadline === undefined || hasDeadline);
+  const showTimer =
+    deadline !== null && (deadline === undefined ? initialSecondsRemaining !== undefined : hasDeadline);
   const [now, setNow] = useState(() => Date.now());
-  const [countdown, setCountdown] = useState<number>(initialSecondsRemaining);
+  const [countdown, setCountdown] = useState<number>(initialSecondsRemaining ?? 0);
 
   // Live countdown: read from the clock when there's a deadline, otherwise
   // count down from initialSecondsRemaining.
@@ -133,6 +136,22 @@ export function EscrowStatusBar({
           timerLabel: "Evidence Deadline",
           barAccent: "border-amber-400/80",
         };
+      case "COMPLETED":
+        return {
+          label: "Completed — seller paid",
+          variant: "trust" as const,
+          icon: ShieldCheck,
+          timerLabel: "",
+          barAccent: "border-emerald-500/30",
+        };
+      case "REFUNDED":
+        return {
+          label: "Refunded",
+          variant: "secondary" as const,
+          icon: XCircle,
+          timerLabel: "",
+          barAccent: "border-white/10",
+        };
       case "CANCELLED":
         return {
           label: "Cancelled Before Payment",
@@ -171,18 +190,26 @@ export function EscrowStatusBar({
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <div className="flex items-center gap-1.5 font-mono font-medium text-white/75">
             <Lock className="h-3.5 w-3.5 text-trust" />
-            <span className="hidden sm:inline text-white/50">Order:</span>
-            <span className="text-white font-semibold">{orderShortId}</span>
+            {orderShortId && (
+              <>
+                <span className="hidden sm:inline text-white/50">Order:</span>
+                <span className="text-white font-semibold">{orderShortId}</span>
+              </>
+            )}
           </div>
 
-          <span className="hidden md:inline text-white/25">|</span>
+          {itemTitle && (
+            <>
+              <span className="hidden md:inline text-white/25">|</span>
 
-          {/* Item Title context */}
-          <span className="hidden lg:inline text-white/80 font-medium truncate max-w-xs font-primary">
-            {itemTitle}
-          </span>
+              {/* Item Title context */}
+              <span className="hidden lg:inline text-white/80 font-medium truncate max-w-xs font-primary">
+                {itemTitle}
+              </span>
 
-          <span className="hidden lg:inline text-white/25">|</span>
+              <span className="hidden lg:inline text-white/25">|</span>
+            </>
+          )}
 
           {/* Status Badge */}
           <Badge
@@ -220,13 +247,15 @@ export function EscrowStatusBar({
           )}
 
           {/* Escrow Status Link */}
-          <Link
-            href={`/escrow/${orderId}`}
-            className="group flex items-center gap-1 rounded-full bg-accent-orange hover:bg-accent-orange/90 px-3 py-1 text-meta font-primary uppercase tracking-[0.06em] font-semibold text-white transition-colors duration-200 ease-out"
-          >
-            <span>View Trade</span>
-            <ArrowRight className="h-3 w-3 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
-          </Link>
+          {orderId && (
+            <Link
+              href={`/escrow/${orderId}`}
+              className="group flex items-center gap-1 rounded-full bg-accent-orange hover:bg-accent-orange/90 px-3 py-1 text-meta font-primary uppercase tracking-[0.06em] font-semibold text-white transition-colors duration-200 ease-out"
+            >
+              <span>View Trade</span>
+              <ArrowRight className="h-3 w-3 transition-transform duration-200 ease-out group-hover:translate-x-0.5" />
+            </Link>
+          )}
         </div>
       </div>
     </div>

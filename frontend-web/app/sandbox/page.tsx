@@ -64,10 +64,10 @@ import { NotificationFeed, SAMPLE_NOTIFICATIONS } from "@/components/notificatio
 import { FAQQuickLinks } from "@/components/support/FAQQuickLinks";
 
 // Admin Mediation Components (Phase 6)
-import { DisputeQueueDataTable } from "@/components/admin/DisputeQueueDataTable";
-import { KYCManualApprovalQueue } from "@/components/admin/KYCManualApprovalQueue";
-import { EvidenceViewer } from "@/components/admin/EvidenceViewer";
-import { ReadonlyChatTranscript } from "@/components/admin/ReadonlyChatTranscript";
+import { DisputeQueueDataTable, SAMPLE_DISPUTE_QUEUE } from "@/components/admin/DisputeQueueDataTable";
+import { KYCManualApprovalQueue, SAMPLE_PENDING_KYC } from "@/components/admin/KYCManualApprovalQueue";
+import { EvidenceViewer, SAMPLE_EVIDENCE } from "@/components/admin/EvidenceViewer";
+import { ReadonlyChatTranscript, SAMPLE_TRANSCRIPT } from "@/components/admin/ReadonlyChatTranscript";
 import { VerdictActionGroup } from "@/components/admin/VerdictActionGroup";
 
 import { AuthProvider } from "@/components/providers/AuthContext";
@@ -551,7 +551,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["Status Bar", "Countdown", "Inspection Window"],
     render: () => (
       <EscrowStatusBar
-        orderShortId="SP-ORD-9421"
+        orderShortId="SP-ORD-9421" // sandbox sample only
         state="INSPECTION_PERIOD"
         initialSecondsRemaining={6840}
       />
@@ -749,7 +749,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Arbitration queue automatically sorted by SLA urgency and locked vault amount.",
     tags: ["Dispute Queue", "SLA Sorting", "Admin Triage"],
-    render: () => <DisputeQueueDataTable onSelectCase={() => {}} />,
+    render: () => <DisputeQueueDataTable cases={SAMPLE_DISPUTE_QUEUE} onSelectCase={() => {}} />,
   },
   {
     id: "admin-kyc-approval-queue",
@@ -758,7 +758,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Manual biometric KYC document verification queue with approve/reject actions.",
     tags: ["KYC Triage", "Manual Review", "Biometric Audit"],
-    render: () => <KYCManualApprovalQueue />,
+    render: () => <KYCManualApprovalQueue items={SAMPLE_PENDING_KYC} />,
   },
   {
     id: "admin-evidence-viewer",
@@ -767,7 +767,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Split-pane diagnostic evidence viewer: unboxing video, 3uTools diagnostic logs, and serial receipt photos.",
     tags: ["Evidence", "Diagnostic Viewer", "Arbitration"],
-    render: () => <EvidenceViewer />,
+    render: () => <EvidenceViewer evidence={SAMPLE_EVIDENCE} />,
   },
   {
     id: "admin-readonly-chat",
@@ -778,7 +778,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["Chat Transcript", "Immutable Ledger", "Audit Trail"],
     render: () => (
       <div className="w-full max-w-md mx-auto">
-        <ReadonlyChatTranscript />
+        <ReadonlyChatTranscript messages={SAMPLE_TRANSCRIPT} />
       </div>
     ),
   },

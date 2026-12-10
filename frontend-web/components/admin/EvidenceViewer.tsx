@@ -26,6 +26,7 @@ export interface EvidenceAsset {
   originalUrl?: string;
 }
 
+/** Component sandbox only. */
 export const SAMPLE_EVIDENCE: EvidenceAsset[] = [
   {
     id: "ev-1",
@@ -66,7 +67,7 @@ export function EvidenceViewer({
   error,
   className,
 }: EvidenceViewerProps) {
-  const assets = evidence ?? SAMPLE_EVIDENCE;
+  const assets = evidence ?? [];
   const [activeAssetId, setActiveAssetId] = useState<string>(assets[0]?.id || "");
   const activeAsset = assets.find((e) => e.id === activeAssetId) || assets[0];
 

@@ -15,7 +15,6 @@ import {
   Lock,
   Mail,
   RefreshCw,
-  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MinimalistAuthFooter } from "@/components/footers";
@@ -299,7 +298,7 @@ function ForgotPasswordForm({
                     />
                   </div>
                   <p className="font-secondary text-xs text-ink/60 mt-1.5">
-                    Note: For security, active escrow payouts are paused for 24h
+                    Note: For security, active escrow payouts are paused for 72 hours
                     following a password reset.
                   </p>
                 </div>
@@ -524,7 +523,7 @@ function ForgotPasswordForm({
                   className="w-full h-12 rounded-full text-xs font-semibold gap-2"
                 >
                   {isSubmitting ? (
-                    <span>Updating Cryptographic Hash...</span>
+                    <span>Updating password...</span>
                   ) : (
                     <>
                       <span>Verify Code &amp; Update Password</span>
@@ -546,37 +545,13 @@ function ForgotPasswordForm({
               </div>
 
               <div className="space-y-2">
-                <span className="font-mono text-meta uppercase tracking-[0.15em] text-trust-strong font-bold">
-                  PASSWORD_HASH_ROTATED // 200 OK
-                </span>
                 <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
                   Password updated
                 </h1>
                 <p className="font-secondary text-sm text-ink/70">
-                  Your password for{" "}
-                  <span className="font-mono font-semibold text-ink">
-                    {email}
-                  </span>{" "}
-                  has been reset and all older device sessions have been
-                  revoked.
+                  Your password has been changed. You can sign in now. We
+                  signed you out on all your devices.
                 </p>
-              </div>
-
-              <div className="p-4 bg-paper border border-ink-faint text-left space-y-1.5 font-mono text-xs rounded-card">
-                <div className="flex items-center justify-between">
-                  <span className="text-ink/60">Account ID:</span>
-                  <span className="text-ink font-semibold">{email}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-ink/60">Previous Sessions:</span>
-                  <span className="text-trust-strong font-semibold">
-                    Revoked &amp; Cleared
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-ink/60">Encryption:</span>
-                  <span className="text-ink">bcrypt cost=10 + JWT</span>
-                </div>
               </div>
 
               <div className="space-y-2.5">
@@ -616,11 +591,6 @@ function ForgotPasswordForm({
             </div>
           )}
 
-          {/* Footer Security Note */}
-          <div className="mt-6 pt-4 border-t border-ink-faint flex items-center justify-center gap-1.5 text-meta font-mono text-trust-strong">
-            <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-            <span>Zero-Knowledge Password Recovery Protocol</span>
-          </div>
         </div>
       </div>
 

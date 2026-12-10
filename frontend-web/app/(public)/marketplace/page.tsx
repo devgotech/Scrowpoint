@@ -44,9 +44,9 @@ const DEFAULT_FILTERS: FilterState = {
   category: "all",
   brand: "all",
   condition: "all",
-  minPrice: 50000,
+  minPrice: 0,
   maxPrice: ANY_PRICE,
-  kycOnly: true,
+  kycOnly: false,
 };
 
 /** One query's results: `key` says which search and filters they answer. */
@@ -124,7 +124,9 @@ export default function MarketplacePage({
     filters.category !== "all" ||
     filters.brand !== "all" ||
     filters.condition !== "all" ||
-    filters.maxPrice < ANY_PRICE;
+    filters.minPrice > 0 ||
+    filters.maxPrice < ANY_PRICE ||
+    filters.kycOnly;
 
   const loadMore = () => {
     if (!results || isStale || loadingMore) return;

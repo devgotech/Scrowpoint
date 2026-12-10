@@ -50,8 +50,10 @@ export default function CheckoutPage({
   const searchParams = useSearchParams();
   const router = useRouter();
   const { user } = useAuth();
-  const orderId = providedOrderId ?? routeParams.order_id ?? "SP-ORD-9421";
-  const requestedGadgetId = searchParams.get("gadget") ?? "g-001";
+  // No order exists until the buyer pays, so the route segment is only the
+  // listing id (or, on an old Paystack return link, the real order id).
+  const routeSegment = providedOrderId ?? routeParams.order_id ?? "";
+  const requestedGadgetId = searchParams.get("gadget") ?? routeSegment;
   const [liveGadget, setLiveGadget] = useState<GadgetListingData | null>(null);
   const [failedListingId, setFailedListingId] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -124,8 +126,8 @@ export default function CheckoutPage({
   const returnedFromPaystack = searchParams.get("payment") === "complete";
   useEffect(() => {
     if (!returnedFromPaystack) return;
-    router.replace(`/escrow/${encodeURIComponent(orderId)}?payment=complete`);
-  }, [orderId, returnedFromPaystack, router]);
+    router.replace(`/escrow/${encodeURIComponent(routeSegment)}?payment=complete`);
+  }, [routeSegment, returnedFromPaystack, router]);
 
   if (returnedFromPaystack) {
     return (
@@ -165,7 +167,7 @@ export default function CheckoutPage({
   const priced = !stateMissing && quote?.key === quoteKey ? quote.data : null;
   const isQuoteLoading = !stateMissing && quote?.key !== quoteKey;
   const orderData: EscrowOrderData = {
-    orderId,
+    orderId: "", // assigned when the buyer pays
     gadgetId: gadget.id,
     gadgetTitle: gadget.title,
     gadgetImage: gadget.images[0],
@@ -240,7 +242,7 @@ export default function CheckoutPage({
                 /
               </span>
               <span className="font-bold text-ink">
-                Escrow Checkout ({orderId})
+                Escrow Checkout
               </span>
             </div>
 

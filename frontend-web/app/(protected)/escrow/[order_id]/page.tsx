@@ -431,6 +431,10 @@ export default function EscrowRoomPage({
             ? "PENDING_PAYMENT"
             : currentState === "cancelled"
             ? "CANCELLED"
+            : currentState === "completed" || currentState === "released_manual"
+            ? "COMPLETED"
+            : currentState === "refunded"
+            ? "REFUNDED"
             : "INSPECTION_PERIOD"
         }
         deadline={
