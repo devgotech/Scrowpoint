@@ -266,7 +266,9 @@ func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUI
 		Brand:             "",
 		Model:             "",
 		SKU:               "",
-		Condition:         db.ConditionGood,
+		// No condition until the seller chooses one: buyers rely on it, so it
+		// is never assumed. Publishing requires a valid choice.
+		Condition:         "",
 		Price:             0.00,
 		Currency:          "NGN",
 		EscrowTerms:       "Standard 48-hour inspection period upon delivery confirmation. 100% refund on verified defects.",
@@ -524,6 +526,13 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, errors.New("brand and model are required to publish")
 	}
 
+	if !validCondition(draft.Condition) {
+		return nil, errors.New("choose the gadget's condition")
+	}
+	if strings.TrimSpace(draft.Storage) == "" {
+		return nil, errors.New("choose the gadget's storage size")
+	}
+
 	if draft.Price <= 0 {
 		return nil, errors.New("price must be greater than zero")
 	}
@@ -532,6 +541,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	}
 	if draft.LocationCity == "" {
 		return nil, errors.New("add the city the device ships from")
+	}
+	if strings.TrimSpace(draft.LocationState) == "" {
+		return nil, errors.New("choose the state the gadget ships from")
 	}
 
 	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
