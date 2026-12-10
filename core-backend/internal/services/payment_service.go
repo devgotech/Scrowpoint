@@ -751,40 +751,97 @@ func (s *PaymentService) ListPaymentMethods(ctx context.Context, userID uuid.UUI
 	return out, nil
 }
 
+// ErrDefaultNeedsConfirmedName: only a bank account whose name check passed
+// (or an admin approved) can receive payouts, so only it can be the default.
+var ErrDefaultNeedsConfirmedName = errors.New("only an account whose name has been confirmed can be your default")
+
+// SetDefaultPaymentMethod makes one of the user's saved methods the default.
+// A bank account must have a confirmed name, and bank accounts can't be
+// changed during the payout hold after an account recovery.
 func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
+	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
+	hold := s.authService.PayoutRecoveryHold(userID)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	methods := s.paymentMethods[userID]
-	found := false
+	var target *db.SavedPaymentMethod
 	for _, m := range methods {
-		if m.ID == methodID {
-			m.IsDefault = true
-			found = true
-		} else {
-			m.IsDefault = false
+		if m.ID == methodID && m.DeletedAt == nil {
+			target = m
 		}
 	}
-
-	if !found {
+	if target == nil {
 		return errors.New("payment method not found")
+	}
+	if target.Type == db.PaymentMethodTypeBank {
+		if hold != nil {
+			return ErrPayoutRecoveryHold
+		}
+		if !payoutAccountUsable(target) {
+			return ErrDefaultNeedsConfirmedName
+		}
+	}
+	now := time.Now()
+	for _, m := range methods {
+		if m.DeletedAt != nil {
+			continue
+		}
+		isTarget := m == target
+		if m.IsDefault != isTarget {
+			m.IsDefault = isTarget
+			m.UpdatedAt = now
+		}
 	}
 	return nil
 }
 
+// DeletePaymentMethod removes one of the user's saved methods. When it was
+// the default bank account, the most recently added bank account with a
+// confirmed name becomes the default instead (if there is one).
 func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
+	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
+	hold := s.authService.PayoutRecoveryHold(userID)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	methods := s.paymentMethods[userID]
-	now := time.Now()
+	var target *db.SavedPaymentMethod
 	for _, m := range methods {
-		if m.ID == methodID {
-			m.DeletedAt = &now
-			return nil
+		if m.ID == methodID && m.DeletedAt == nil {
+			target = m
 		}
 	}
-	return errors.New("payment method not found")
+	if target == nil {
+		return errors.New("payment method not found")
+	}
+	if target.Type == db.PaymentMethodTypeBank && hold != nil {
+		return ErrPayoutRecoveryHold
+	}
+	now := time.Now()
+	wasDefault := target.IsDefault
+	target.DeletedAt = &now
+	target.IsDefault = false
+	target.UpdatedAt = now
+	if !wasDefault || target.Type != db.PaymentMethodTypeBank {
+		return nil
+	}
+	var next *db.SavedPaymentMethod
+	for _, m := range methods {
+		if m.DeletedAt != nil || !payoutAccountUsable(m) {
+			continue
+		}
+		if next == nil || !m.CreatedAt.Before(next.CreatedAt) {
+			next = m
+		}
+	}
+	if next != nil {
+		next.IsDefault = true
+		next.UpdatedAt = now
+	}
+	return nil
 }
 
 // calculateEarningsSummaryLocked: PendingBalance is money still in escrow,

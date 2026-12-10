@@ -2370,6 +2370,16 @@ export const payoutAccountsApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  /** Make an account the default for payouts. Only accounts whose name is matched or approved. */
+  setDefault: (id: string) =>
+    apiFetch<{ message: string }>(`/api/users/me/payment-methods/${encodeURIComponent(id)}/default`, {
+      method: "PUT",
+    }),
+  /** Remove an account. If it was the default, the newest confirmed account becomes the default. */
+  remove: (id: string) =>
+    apiFetch<{ message: string }>(`/api/users/me/payment-methods/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   /** Preview the bank's account name and whether it matches the seller (or their business). */
   resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>
     apiFetch<{ accountName: string; kycNameMatch: boolean; businessNameMatch: boolean }>(

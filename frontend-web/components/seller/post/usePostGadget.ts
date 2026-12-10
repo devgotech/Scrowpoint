@@ -310,9 +310,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       // once the seller has saved details of their own.
       if (draft.model && draft.condition) setCondition(draft.condition);
       if (draft.batteryHealth) setBattery(String(draft.batteryHealth));
-      // Like the condition, the saved answers are only trusted once the seller
-      // has saved details of their own.
-      if (draft.model) setDetails(detailsFromListing(draft));
+      // A new draft has no answers, so restoring them is always safe.
+      setDetails(detailsFromListing(draft));
       if (draft.imei) setImei(draft.imei);
       if (draft.description) setDescription(draft.description);
       if (draft.price > 0) setAskingPriceKobo(Math.round(draft.price * 100));
@@ -384,6 +383,9 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     description: description.trim(),
     ...(batteryNumber !== null && batteryNumber >= 0 && batteryNumber <= 100 ? { batteryHealth: batteryNumber } : {}),
     ...(cleanImei && !deviceNumberProblem(cat, imei) ? { imei: cleanImei } : {}),
+    // The detail answers, half-answered or not: the server only checks they're
+    // complete at publish. Answers that wouldn't be accepted are left out.
+    ...detailsPayload(category, brand, details, battery),
     locationCity: pickupCity.trim(),
     locationState: stateRegion,
     // An empty list means "clear them", which the API refuses; leave it out until one is picked.
