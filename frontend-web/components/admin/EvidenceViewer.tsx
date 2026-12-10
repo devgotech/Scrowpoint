@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Camera, Film } from "lucide-react";
+import { Camera, FileWarning, Film } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,6 +24,8 @@ export interface EvidenceAsset {
   poster?: string;
   /** The file as uploaded, when url is a smaller copy. */
   originalUrl?: string;
+  /** Set when the file can't be opened; says why. The rest still shows. */
+  unavailableReason?: string;
 }
 
 /** Component sandbox only. */
@@ -99,6 +101,12 @@ export function EvidenceViewer({
           <p role="alert" className="max-w-sm text-center text-sm text-white/80">{error}</p>
         ) : !activeAsset ? (
           <p className="text-sm text-white/75">No evidence has been submitted for this dispute.</p>
+        ) : activeAsset.unavailableReason ? (
+          <div role="status" className="flex max-w-sm flex-col items-center gap-2 text-center text-white/80">
+            <FileWarning className="h-6 w-6" aria-hidden="true" />
+            <p className="text-sm font-semibold text-white">File unavailable</p>
+            <p className="text-sm">{activeAsset.unavailableReason}</p>
+          </div>
         ) : activeAsset.type === "video" ? (
           <video
             key={activeAsset.id}
@@ -159,7 +167,11 @@ export function EvidenceViewer({
                   : "border-ink/15 opacity-75 hover:opacity-100"
               )}
             >
-              {item.type === "video" ? (
+              {item.unavailableReason ? (
+                <div className="h-full w-full flex items-center justify-center bg-paper text-ink-medium">
+                  <FileWarning className="h-5 w-5" aria-label="File unavailable" />
+                </div>
+              ) : item.type === "video" ? (
                 <div className="h-full w-full flex items-center justify-center bg-ink text-white relative">
                   {item.poster && (
                     <img src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />

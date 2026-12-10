@@ -170,6 +170,8 @@ func supportErrorStatus(err error) int {
 	switch {
 	case errors.Is(err, services.ErrSupportTicketNotFound):
 		return http.StatusNotFound
+	case errors.Is(err, services.ErrSelfReview):
+		return http.StatusForbidden
 	case errors.Is(err, services.ErrSupportConversationClosed),
 		errors.Is(err, services.ErrSupportConversationNotYours),
 		errors.Is(err, services.ErrSupportAssignedElsewhere),
@@ -437,7 +439,7 @@ func (h *SupportHandler) SetTicketStatus(w http.ResponseWriter, r *http.Request,
 	}
 	ticket, err := h.supportService.SetTicketClosed(r.Context(), ticketNumber, req.Status == services.SupportStatusClosed, staffID, staffName)
 	if err != nil {
-		JSONError(w, http.StatusNotFound, err.Error())
+		JSONError(w, supportErrorStatus(err), err.Error())
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"ticket": ticket})

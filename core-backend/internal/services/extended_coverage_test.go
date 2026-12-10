@@ -306,7 +306,7 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		t.Fatalf("OpenDispute: %v", err)
 	}
 	if _, err := disputes.SubmitEvidence(ctx, dispute.ID, fixture.buyer.ID, SubmitEvidenceInput{
-		EvidenceType: db.EvidenceTypePhoto, MediaURL: "private/evidence.jpg",
+		EvidenceType: db.EvidenceTypePhoto, MediaURL: testProofKey(fixture.buyer.ID),
 	}); err != nil {
 		t.Fatalf("SubmitEvidence: %v", err)
 	}

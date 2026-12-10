@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -132,11 +133,6 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 
 	evidence := make([]map[string]interface{}, 0, len(dispute.Evidence))
 	for _, item := range dispute.Evidence {
-		downloadURL, err := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.MediaURL)
-		if err != nil {
-			JSONError(w, http.StatusServiceUnavailable, "Private dispute evidence could not be accessed")
-			return
-		}
 		entry := map[string]interface{}{
 			"id":           item.ID,
 			"disputeId":    item.DisputeID,
@@ -144,10 +140,19 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			"party":        h.disputeService.EvidenceParty(dispute.OrderID, item.SubmittedBy),
 			"evidenceType": item.EvidenceType,
 			"mediaUrl":     item.MediaURL,
-			"downloadUrl":  downloadURL,
 			"description":  item.Description,
 			"createdAt":    item.CreatedAt,
 		}
+		// One file that can't be opened (a bad key, storage down) is marked
+		// unavailable; the rest of the case still loads.
+		downloadURL, err := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.MediaURL)
+		if err != nil {
+			entry["unavailable"] = true
+			entry["unavailableReason"] = evidenceUnavailableReason(err)
+			evidence = append(evidence, entry)
+			continue
+		}
+		entry["downloadUrl"] = downloadURL
 		// A video's poster and smaller copy, once the media service has
 		// made them. The original stays available as downloadUrl.
 		if item.PosterKey != "" && item.PlaybackKey != "" {
@@ -176,6 +181,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 	// The case: the gadget, the money held, the two sides, deadlines, the
 	// dispute timeline and the trade chat.
 	if c, err := h.disputeService.Case(r.Context(), disputeID, actorID, role); err == nil {
+		c.Chat = withChatPhotoLinks(h.mediaHandler, r, c.Chat)
 		response["case"] = c
 	}
 	// The device check: IMEI/serial at listing, at packing and on the
@@ -320,4 +326,13 @@ func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, admi
 		return
 	}
 	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// evidenceUnavailableReason says, in plain words, why a piece of evidence
+// can't be opened.
+func evidenceUnavailableReason(err error) string {
+	if errors.Is(err, errInvalidEvidenceKey) {
+		return "This file isn't in Scrowpoint's storage, so it can't be opened."
+	}
+	return "This file couldn't be opened right now. Try again shortly."
 }

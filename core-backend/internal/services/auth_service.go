@@ -749,7 +749,16 @@ func (s *AuthService) GoogleLogin(identity *GoogleIdentity, userAgent, ip string
 	if s.GoogleAccounts == nil {
 		s.GoogleAccounts = make(map[string]uuid.UUID)
 	}
-	return s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+	user, session, err := s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+	if err == nil {
+		// Links made before the same-email rule have no stored Google email.
+		// The verified identity of this real sign-in fills it in; a stored
+		// email is never overwritten.
+		if s.GoogleEmails[identity.Subject] == "" && s.GoogleAccounts[identity.Subject] == user.ID {
+			s.setGoogleEmailLocked(identity.Subject, identity.Email)
+		}
+	}
+	return user, session, err
 }
 
 // FacebookLogin signs in with a verified Facebook identity. See socialLoginLocked.

@@ -1616,7 +1616,11 @@ export interface AdminDisputeEvidenceDTO {
   party?: "buyer" | "seller" | "";
   evidenceType: "photo" | "video" | "tracking";
   mediaUrl: string;
-  downloadUrl: string;
+  /** A 5-minute link to the file; missing when it can't be opened. */
+  downloadUrl?: string;
+  /** The file couldn't be opened (not in our storage, or storage is down); the rest of the case still loads. */
+  unavailable?: boolean;
+  unavailableReason?: string;
   /** A video's poster and smaller 720p copy (5-minute links), once processed. */
   posterUrl?: string;
   playbackUrl?: string;
@@ -1649,7 +1653,10 @@ export interface OrderChatMessageDTO {
   sender: string;
   senderName: string;
   text: string;
+  /** A 5-minute link to the chat photo, made from attachmentKey. */
   attachmentUrl?: string;
+  /** The photo in private storage (uploaded with purpose "chat_photo"). */
+  attachmentKey?: string;
   attachmentCaption?: string;
   /** Contact details were hidden from this message. */
   sanitized: boolean;

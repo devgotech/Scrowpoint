@@ -15,6 +15,36 @@ import (
 
 type OrderHandler struct {
 	orderService *services.OrderService
+	// media turns chat photo keys into short-lived links.
+	media *MediaHandler
+}
+
+// SetMedia gives the order handler the storage client it needs to show
+// trade-chat photos.
+func (h *OrderHandler) SetMedia(media *MediaHandler) { h.media = media }
+
+// withChatPhotoLinks swaps each chat photo's key for a 5-minute link. A
+// message saved with a stored URL keeps it only when it points at
+// Scrowpoint's own storage; any other link is dropped, so the chat never
+// loads an image from another site. A photo that can't be linked right now
+// is left without a URL.
+func withChatPhotoLinks(media *MediaHandler, r *http.Request, msgs []db.OrderChatMessage) []db.OrderChatMessage {
+	for i := range msgs {
+		m := &msgs[i]
+		switch {
+		case m.AttachmentKey != "":
+			m.AttachmentURL = ""
+			if media != nil {
+				if url, err := media.ChatPhotoURL(r, m.AttachmentKey); err == nil {
+					m.AttachmentURL = url
+				}
+			}
+		case m.AttachmentURL != "" && !media.ownPublicURL(m.AttachmentURL):
+			m.AttachmentURL = ""
+			m.AttachmentCaption = ""
+		}
+	}
+	return msgs
 }
 
 func NewOrderHandler(orderService *services.OrderService) *OrderHandler {
@@ -218,7 +248,7 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, msgs)
+		JSONSuccess(w, http.StatusOK, withChatPhotoLinks(h.media, r, msgs))
 		return
 	}
 
@@ -238,7 +268,7 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusCreated, msg)
+		JSONSuccess(w, http.StatusCreated, withChatPhotoLinks(h.media, r, []db.OrderChatMessage{*msg})[0])
 		return
 	}
 

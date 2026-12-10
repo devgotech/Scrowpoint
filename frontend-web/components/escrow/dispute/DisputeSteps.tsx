@@ -112,7 +112,9 @@ export function DisputeSteps({
                 <p className="text-sm text-ink/80 leading-relaxed">
                   Waiting for the seller to respond
                   {dispute.sellerResponseDeadline ? ` by ${when(dispute.sellerResponseDeadline)}` : ""}.
-                  They can accept a return or ask a mediator to decide.
+                  {dispute.issueType === "not_received"
+                    ? " They can refund you or show proof of delivery for a mediator to decide."
+                    : " They can accept a return or ask a mediator to decide."}
                 </p>
               </Note>
             )

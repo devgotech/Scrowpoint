@@ -61,7 +61,12 @@ const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]
 const TIMELINE_LABELS: Record<string, string> = {
   DISPUTE_OPENED: "The buyer opened the dispute. The payment is on hold.",
   EVIDENCE_FINALIZED: "The buyer finished adding evidence.",
+  EVIDENCE_WINDOW_ENDED: "The 24 hours for evidence ended; the buyer's evidence went to the seller.",
+  EVIDENCE_MISSED: "The buyer added no evidence in 24 hours; the dispute was closed for the seller.",
   ACCEPTED_FAULT: "The seller accepted the claim; the buyer sends the gadget back.",
+  ACCEPTED_NOT_RECEIVED: "The seller agreed it never arrived; the buyer is refunded in full.",
+  RETURN_MISSED: "The buyer didn't send the gadget back in 72 hours; the dispute was closed for the seller.",
+  RELEASE_FAILED: "Paying the seller failed; the dispute stays open and it's tried again.",
   DENIED_FAULT: "The seller disputed the claim; it goes to a mediator.",
   SELLER_NO_RESPONSE: "The seller didn't respond within 24 hours; it goes to a mediator.",
   RETURN_SHIPPED: "The buyer sent the gadget back.",
@@ -202,10 +207,13 @@ export default function ArbitrationRoomPage({
       type: item.evidenceType === "video" ? "video" : "photo",
       // Videos play from the smaller 720p copy once it's made; the original
       // stays one click away.
-      url: item.playbackUrl || item.downloadUrl,
+      url: item.unavailable ? "" : item.playbackUrl || item.downloadUrl || "",
       poster: item.posterUrl,
       originalUrl: item.playbackUrl ? item.downloadUrl : undefined,
       notes: item.description || "No description.",
+      unavailableReason: item.unavailable || !item.downloadUrl
+        ? item.unavailableReason || "This file couldn't be opened."
+        : undefined,
     };
   });
 

@@ -248,6 +248,8 @@ export function SupportInbox() {
   );
   const heldByOther = Boolean(ticket?.assignedTo && ticket.assignedTo !== myId);
   const heldByMe = Boolean(ticket?.assignedTo && ticket.assignedTo === myId);
+  // A staff member who opened this chat as a customer can read it but not handle it (the server refuses too).
+  const ownTicket = Boolean(myId && ticket?.signedIn && ticket.userId === myId);
 
   const setStatus = async (status: "open" | "closed") => {
     if (!ticket) return;
@@ -380,7 +382,7 @@ export function SupportInbox() {
                   <span className="font-mono font-bold text-sm">
                     {ticket.ticketNumber} · {ticket.status}
                   </span>
-                  <div className="flex flex-wrap gap-2">
+                  <div className={cn("flex flex-wrap gap-2", ownTicket && "hidden")}>
                     {ticket.status !== "closed" && !ticket.assignedTo && (
                       <button type="button" disabled={busy} onClick={() => void assign("claim")} className={cn(pill, "bg-ink text-white")}>
                         Assign to me
@@ -479,7 +481,11 @@ export function SupportInbox() {
                 })}
               </div>
 
-              {ticket.status === "closed" ? (
+              {ownTicket ? (
+                <p className="p-4 border-t border-ink-faint text-xs text-ink/70">
+                  This is your own support ticket. Another team member has to handle it.
+                </p>
+              ) : ticket.status === "closed" ? (
                 <p className="p-4 border-t border-ink-faint text-xs text-ink/60">
                   This chat has ended. Reopen it to reply; the customer can also start a new chat.
                 </p>

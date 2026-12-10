@@ -293,6 +293,7 @@ CREATE TABLE order_messages (
     sender_role VARCHAR(30) NOT NULL DEFAULT 'buyer',
     sender_name VARCHAR(255) NOT NULL,
     message_text TEXT NOT NULL,
+    attachment_key TEXT,
     attachment_url TEXT,
     attachment_caption TEXT,
     sanitized BOOLEAN NOT NULL DEFAULT FALSE,

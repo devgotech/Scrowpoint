@@ -3375,7 +3375,7 @@
         ],
         "summary": "Submit evidence",
         "operationId": "submitEvidence",
-        "description": "Buyer or seller on the order, while evidence is being collected.",
+        "description": "Buyer or seller on the order, while evidence is being collected. `mediaUrl` must be a key the submitter uploaded: a `video` from a dispute_evidence upload (`dispute_evidence/{userId}/{id}.mp4|.mov|.webm`), or a `photo` or `tracking` photo from a shipping_proof upload (`shipping_proof/{userId}/{id}.jpg`). Links and other people's files are refused (400).",
         "security": [
           {
             "BearerAuth": []
@@ -3408,7 +3408,7 @@
         ],
         "summary": "Finalize evidence package",
         "operationId": "finalizeEvidence",
-        "description": "Buyer only. Moves the dispute to `seller_review` and gives the seller 24 hours to respond.",
+        "description": "Buyer only. Moves the dispute to `seller_review` and gives the seller 24 hours to respond. If the buyer never submits, this happens on its own when the 24-hour evidence window ends, as long as there is evidence (or the issue is `not_received`); with no evidence the dispute is closed and the money released to the seller.",
         "security": [
           {
             "BearerAuth": []
@@ -3562,7 +3562,7 @@
         ],
         "summary": "Seller accepts a return or contests the claim",
         "operationId": "disputeRespond",
-        "description": "Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence; after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage` `awaiting_return`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are added to the dispute's evidence as the seller's.",
+        "description": "Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence; after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage` `awaiting_return`), except on a `not_received` dispute, where there is nothing to return: it refunds the buyer in full, with the escrow fee, at once (`status` `resolved`, outcome `refund_buyer`, no appeal); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are added to the dispute's evidence as the seller's.",
         "security": [
           {
             "BearerAuth": []
@@ -5555,7 +5555,8 @@
                       "shipping_proof",
                       "identity_document",
                       "profile_photo",
-                      "listing_video"
+                      "listing_video",
+                      "chat_photo"
                     ],
                     "description": "Omitted means dispute_evidence"
                   }
@@ -5573,7 +5574,7 @@
             "description": "OK"
           }
         },
-        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/. Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/. Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to the public bucket, under listing_videos/{userId}/."
+        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/. Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/. Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to the public bucket, under listing_videos/{userId}/. Trade-chat photos (purpose chat_photo) are the same kind of JPEG as listing photos and go to the private bucket, under chat_photo/{userId}/."
       }
     },
     "/api/media/complete": {
@@ -5613,7 +5614,8 @@
                       "shipping_proof",
                       "identity_document",
                       "profile_photo",
-                      "listing_video"
+                      "listing_video",
+                      "chat_photo"
                     ]
                   }
                 },
@@ -5747,13 +5749,19 @@
                   },
                   "text": {
                     "type": "string",
-                    "description": "text or attachmentUrl is required"
+                    "description": "text or attachmentKey is required"
+                  },
+                  "attachmentKey": {
+                    "type": "string",
+                    "description": "A photo from POST /api/media/complete (purpose chat_photo) uploaded by the sender: chat_photo/{userId}/{id}.jpg. Reading the chat returns it with a 5-minute attachmentUrl."
                   },
                   "attachmentUrl": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Refused: outside links are never stored. Use attachmentKey."
                   },
                   "attachmentCaption": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Up to 140 characters; contact details are masked like message text"
                   }
                 }
               }
@@ -6102,7 +6110,7 @@
         ],
         "summary": "Dispute evidence with private download links (admin or assigned mediator)",
         "operationId": "disputeEvidence",
-        "description": "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines, the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`.",
+        "description": "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff; an item that can't be opened has no `downloadUrl` and is marked `unavailable: true` with an `unavailableReason`, and the rest still loads), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines, the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`.",
         "security": [
           {
             "BearerAuth": []
