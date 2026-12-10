@@ -1,9 +1,8 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
 import { type LucideIcon, PackageX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -53,26 +52,19 @@ export function EmptyState({
   const renderActionButton = () => {
     if (!actionLabel) return null;
 
-    const buttonElement = (
-      <Button
-        onClick={onAction}
-        variant="default"
-        size="default"
-        className="mt-2 font-medium shadow-xs min-w-36"
-      >
-        {actionLabel}
-      </Button>
-    );
-
     if (actionHref) {
       return (
-        <Link href={actionHref} className="inline-block">
-          {buttonElement}
-        </Link>
+        <ButtonLink href={actionHref} onClick={onAction} className="mt-2 min-w-36">
+          {actionLabel}
+        </ButtonLink>
       );
     }
 
-    return buttonElement;
+    return (
+      <Button onClick={onAction} className="mt-2 min-w-36">
+        {actionLabel}
+      </Button>
+    );
   };
 
   return (
