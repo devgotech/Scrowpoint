@@ -67,6 +67,7 @@ export function DeliverySettingsFields({
             return (
               <button
                 key={item.id}
+                id={`delivery-method-${item.id}`}
                 type="button"
                 role="checkbox"
                 aria-checked={isSelected}
@@ -130,6 +131,7 @@ export function DeliverySettingsFields({
               return (
                 <button
                   key={item.id}
+                  id={`delivery-fee-${item.id}`}
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
