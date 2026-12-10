@@ -11,7 +11,7 @@ const MIN_STAFF_LENGTH = 12;
 const MAX_LENGTH = 72;
 
 const inputClass =
-  "w-full h-10 border border-ink-faint bg-surface px-3 pr-10 text-sm text-ink focus:outline-none focus:border-ink rounded-ui";
+  "w-full h-11 border border-ink-faint bg-surface px-3 pr-10 text-base text-ink focus:outline-none focus:border-ink rounded-ui";
 
 function PasswordField({
   id,
@@ -30,7 +30,7 @@ function PasswordField({
 }) {
   return (
     <div className="space-y-1">
-      <label htmlFor={id} className="font-primary text-xs font-bold text-ink">
+      <label htmlFor={id} className="font-medium text-ink">
         {label}
       </label>
       <input
@@ -182,10 +182,10 @@ export function ChangePasswordForm({
             <KeyRound className="h-4 w-4" />
           </div>
           <div>
-            <div className="font-primary text-xs font-bold text-ink">
-              Password{passwordUnset && <span className="ml-2 font-normal text-ink/60">Not set</span>}
+            <div className="font-medium text-ink">
+              Password{passwordUnset && <span className="ml-2 font-normal text-ink-medium">Not set</span>}
             </div>
-            <div className="font-secondary text-meta text-ink/65 leading-relaxed">
+            <div className="text-sm text-ink-medium">
               {passwordUnset
                 ? `You sign in with ${signInWith || "Google or Facebook"}. Set a password to sign in with your email too.`
                 : "Changing it signs you out on every other device."}
@@ -200,7 +200,7 @@ export function ChangePasswordForm({
               setMethod(passwordUnset ? "code" : "current");
               setOpen(true);
             }}
-            className="h-9 px-4 rounded-full border border-ink/20 hover:border-ink text-xs font-mono uppercase tracking-wider font-bold shrink-0"
+            className="h-11 px-5 rounded-full border border-ink/20 hover:border-ink text-sm font-semibold shrink-0"
           >
             {passwordUnset ? "Set a password" : "Change"}
           </button>
@@ -228,7 +228,7 @@ export function ChangePasswordForm({
             />
           ) : !codeSent ? (
             <div className="space-y-3">
-              <p className="font-secondary text-meta text-ink/70 leading-relaxed">
+              <p className="text-sm text-ink-medium">
                 We&apos;ll email a 6-digit code to {user?.email ?? "your email address"} to make sure it&apos;s you.
               </p>
               {error && (
@@ -241,7 +241,7 @@ export function ChangePasswordForm({
                   type="button"
                   disabled={busy}
                   onClick={() => void sendCode()}
-                  className="h-10 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold inline-flex items-center gap-2"
+                  className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
                 >
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Email me a code
@@ -252,7 +252,7 @@ export function ChangePasswordForm({
                     reset();
                     setOpen(false);
                   }}
-                  className="h-10 px-3 text-xs underline text-ink/70"
+                  className="h-11 px-3 text-sm underline text-ink/70"
                 >
                   Cancel
                 </button>
@@ -260,8 +260,8 @@ export function ChangePasswordForm({
             </div>
           ) : (
             <div className="space-y-1">
-              {notice && <p className="font-secondary text-meta text-trust-strong">{notice}</p>}
-              <label htmlFor="set-password-code" className="font-primary text-xs font-bold text-ink">
+              {notice && <p className="text-sm text-trust-strong">{notice}</p>}
+              <label htmlFor="set-password-code" className="font-medium text-ink">
                 Code from the email
               </label>
               <input
@@ -273,7 +273,7 @@ export function ChangePasswordForm({
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
                 className={`${inputClass} w-36 font-mono tracking-[0.25em]`}
               />
-              <button type="button" disabled={busy} onClick={() => void sendCode()} className="block text-xs underline text-ink/70">
+              <button type="button" disabled={busy} onClick={() => void sendCode()} className="block min-h-11 text-sm underline text-ink/70">
                 Send a new code
               </button>
             </div>
@@ -288,7 +288,7 @@ export function ChangePasswordForm({
             autoComplete="new-password"
             visible={visible}
           />
-          <p className="font-secondary text-meta text-ink/60">
+          <p className="text-sm text-ink-medium">
             At least {minLength} characters. A longer phrase you don&apos;t use anywhere else is strongest.
           </p>
           <PasswordField
@@ -302,7 +302,7 @@ export function ChangePasswordForm({
           <button
             type="button"
             onClick={() => setVisible((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs text-ink/70 hover:text-ink"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm text-ink/70 hover:text-ink"
           >
             {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             {visible ? "Hide passwords" : "Show passwords"}
@@ -318,7 +318,7 @@ export function ChangePasswordForm({
             <button
               type="submit"
               disabled={busy}
-              className="h-10 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold inline-flex items-center gap-2"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {method === "code" ? "Save password" : "Change password"}
@@ -329,13 +329,13 @@ export function ChangePasswordForm({
                 reset();
                 setOpen(false);
               }}
-              className="h-10 px-3 text-xs underline text-ink/70"
+              className="h-11 px-3 text-sm underline text-ink/70"
             >
               Cancel
             </button>
           </div>
           {method === "current" && (
-            <p className="font-secondary text-meta text-ink/60 leading-relaxed">
+            <p className="text-sm text-ink-medium">
               Signed up with Google or Facebook, or forgot your password?{" "}
               <button
                 type="button"

@@ -12,7 +12,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { FacebookSignInButton } from "@/components/auth/FacebookSignInButton";
 import { lastSignInMethod, rememberSignInMethod, type SignInMethod } from "@/lib/lastSignIn";
 import { MfaCodeStep } from "@/components/auth/MfaCodeStep";
-import { pendingInviteCode } from "@/components/referrals/ReferralCapture";
+import { pendingFriendCode, pendingInviteCode, saveFriendCode } from "@/components/referrals/ReferralCapture";
 import { markAuthSession } from "@/lib/api";
 import { friendlyApiError } from "@/lib/apiErrors";
 import { isWaitlistMode } from "@/lib/launch-mode";
@@ -100,6 +100,8 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
   // Set when sign-in needs the authenticator code (two-factor accounts).
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [inviteCode, setInviteCode] = useState<string | undefined>(undefined);
+  const [friendCode, setFriendCode] = useState("");
+  const [friendCodeOpen, setFriendCodeOpen] = useState(false);
   const [socialAvailable, setSocialAvailable] = useState({ google: false, facebook: false });
   // How this browser last signed in, for the "Last used" badge (sign-in only).
   const [lastUsed, setLastUsed] = useState<SignInMethod | null>(null);
@@ -128,6 +130,8 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
       const fromLink = new URLSearchParams(window.location.search).get("email");
       if (fromLink) setEmail((current) => current || fromLink.slice(0, 254));
       setInviteCode(pendingInviteCode());
+      const ref = new URLSearchParams(window.location.search).get("ref")?.trim() || pendingFriendCode();
+      if (ref) setFriendCode(ref.toUpperCase());
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -238,6 +242,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
     pendingMethod.current = method;
     try {
       // Signing up with a provider accepts the terms shown under the buttons.
+      if (isRegister) saveFriendCode(friendCode);
       const authenticatedUser = await signIn(token, isRegister, isRegister ? inviteCode : undefined);
       rememberSignInMethod(method);
       setEmail(authenticatedUser.email);
@@ -264,6 +269,7 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRegister) saveFriendCode(friendCode);
     clearError();
 
     const cleanEmail = email.trim().toLowerCase();
@@ -645,6 +651,44 @@ export function AuthForm({ mode, onSubmitSuccess, onForgotPasswordClick, classNa
                     className={inputClass}
                   />
                 </div>
+
+                {friendCode && !friendCodeOpen ? (
+                  <p className="flex flex-wrap items-center gap-x-2 text-sm text-ink-medium">
+                    Friend&apos;s invite code
+                    <span className="font-mono font-medium text-ink" translate="no">{friendCode}</span>
+                    <button type="button" onClick={() => setFriendCodeOpen(true)} className="min-h-11 font-medium text-ink underline underline-offset-4">
+                      Change
+                    </button>
+                  </p>
+                ) : friendCodeOpen ? (
+                  <div>
+                    <label htmlFor="auth-friend-code" className="label block mb-1.5">
+                      Friend&apos;s invite code <span className="normal-case tracking-normal text-ink/45">(optional)</span>
+                    </label>
+                    <input
+                      id="auth-friend-code"
+                      type="text"
+                      autoComplete="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      value={friendCode}
+                      onChange={(e) => setFriendCode(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+                      onBlur={() => saveFriendCode(friendCode)}
+                      placeholder="SP-XXXX-XXXXXX"
+                      maxLength={40}
+                      className={cn(inputClass, "font-mono")}
+                    />
+                    <p className="mt-1.5 text-sm text-ink-medium">You&apos;ll get 50% off the escrow fee on your first purchase.</p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setFriendCodeOpen(true)}
+                    className="min-h-11 text-sm font-medium text-ink underline underline-offset-4"
+                  >
+                    Have a friend&apos;s invite code?
+                  </button>
+                )}
               </>
             )}
 

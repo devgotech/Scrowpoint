@@ -1,5 +1,6 @@
 "use client";
 
+import { CopyIconButton } from "@/components/ui/copy-button";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -365,6 +366,13 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                     <div className="border-b border-ink-faint px-3 pb-3 pt-2">
                       <p className="truncate font-medium">{user!.name || "Your account"}</p>
                       <p className="truncate text-sm text-ink-medium">{user!.email}</p>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-ink-medium">
+                        <span className="shrink-0">ID</span>
+                        <span className="min-w-0 truncate font-mono" translate="no" title={user!.id}>
+                          {user!.id}
+                        </span>
+                        <CopyIconButton text={user!.id} label="Copy account ID" />
+                      </div>
                       {!isStaff && (
                         <p className={cn("mt-2 flex items-center gap-1.5 text-sm font-medium", idStatus.tone)}>
                           <idStatus.icon className="size-4" aria-hidden="true" />
