@@ -161,11 +161,11 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 
   // Step 4: Pricing (integer kobo) and delivery.
   const [askingPriceKobo, setAskingPriceKobo] = useState<number>(0);
-  const [stateRegion, setStateRegion] = useState<string>("Lagos");
+  const [stateRegion, setStateRegion] = useState<string>("");
   const [pickupCity, setPickupCity] = useState("");
   // Delivery (context_docs/16_delivery_methods.md): the methods the seller
   // accepts, and how the buyer pays for delivery.
-  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethod[]>(["shipping"]);
+  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethod[]>([]);
   const [deliveryFeeMode, setDeliveryFeeMode] = useState<DeliveryFeeMode | "">("");
   const [feeSameStateNaira, setFeeSameStateNaira] = useState<number>(0);
   const [feeOtherStateNaira, setFeeOtherStateNaira] = useState<number>(0);
@@ -226,7 +226,13 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
         const saved = NIGERIAN_STATES.find((st) => sameState(st, draft.locationState));
         if (saved) setStateRegion(saved);
       }
-      setDeliveryMethods(listingDeliveryMethods(draft));
+      // The server defaults a new draft to shipping; only trust that once the
+      // seller has saved details of their own.
+      if (draft.deliveryMethods && draft.deliveryMethods.length > 0) {
+        setDeliveryMethods(draft.deliveryMethods);
+      } else if (draft.model) {
+        setDeliveryMethods(listingDeliveryMethods(draft));
+      }
       if (draft.deliveryFeeMode) setDeliveryFeeMode(draft.deliveryFeeMode);
       if (draft.deliveryFeeSameState) setFeeSameStateNaira(draft.deliveryFeeSameState);
       if (draft.deliveryFeeOtherState) setFeeOtherStateNaira(draft.deliveryFeeOtherState);
@@ -417,6 +423,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
     if (photos.length === 0) missing.push({ text: "Add at least one photo.", step: 3, id: "sell-photos" });
     if (askingPriceKobo <= 0) missing.push({ text: "Add your price.", step: 4, id: "sell-price" });
     if (!pickupCity.trim()) missing.push({ text: "Add the city or area it ships from.", step: 4, id: "ship-city" });
+    if (!stateRegion) missing.push({ text: "Choose the state it ships from.", step: 4, id: "ship-state" });
     if (deliveryMethods.length === 0) {
       missing.push({ text: "Choose how you'll deliver the gadget.", step: 4, id: "delivery-method-shipping" });
     } else if (needsDeliveryPayment && !deliveryFeeMode) {
@@ -978,7 +985,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 
                     <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                       <Field label="State it ships from" id="ship-state" required>
-                        <Select value={stateRegion} onChange={(e) => setStateRegion(e.target.value)}>
+                        <Select value={stateRegion} onChange={(e) => setStateRegion(e.target.value)} placeholder="Choose a state">
                           {NIGERIAN_STATES.map((st) => (
                             <option key={st} value={st}>
                               {st}
@@ -1015,14 +1022,14 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                       </div>
                       {feesAtCheckout && (
                         <div className="flex items-center justify-between gap-4 px-5 py-3.5">
-                          <span className="text-ink-medium">Delivery (within {stateRegion} / other states)</span>
+                          <span className="text-ink-medium">Delivery (within {stateRegion || "your state"} / other states)</span>
                           <span className="text-right tabular-nums text-ink-medium">
                             +{formatKoboToNgn(sameStateFeeKobo)} / +{formatKoboToNgn(otherStateFeeKobo)}
                           </span>
                         </div>
                       )}
                       <div className="flex items-center justify-between gap-4 px-5 py-4 font-semibold">
-                        <span>Buyer pays{feesAtCheckout ? ` (within ${stateRegion})` : ""}</span>
+                        <span>Buyer pays{feesAtCheckout ? ` (within ${stateRegion || "your state"})` : ""}</span>
                         <span className="tabular-nums">{formatKoboToNgn(askingPriceKobo + escrowFeeKobo + sameStateFeeKobo)}</span>
                       </div>
                       <p className="px-5 py-3 text-xs text-ink-medium">
@@ -1107,7 +1114,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                     price: askingPriceKobo,
                     condition: (condition || "") as DeviceCondition,
                     images: photos[0] ? [photos[0].url] : [],
-                    location: pickupCity.trim() ? `${pickupCity.trim()}, ${stateRegion}` : stateRegion,
+                    location: [pickupCity.trim(), stateRegion].filter(Boolean).join(", "),
                     batteryHealth: batteryNumber,
                     storage: storage || undefined,
                     sellerName: user?.name?.trim().split(/\s+/)[0],
