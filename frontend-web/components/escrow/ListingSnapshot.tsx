@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Button } from "@/components/ui/button";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { mediaImageUrl } from "@/lib/mediaUrl";
-import type { BackendOrderDTO } from "@/lib/api";
+import type { BackendOrderDTO, ListingSnapshotDTO } from "@/lib/api";
+import { hasListingDetails, ListingDetails } from "@/components/listing/ListingDetails";
 
 type OrderListing = NonNullable<BackendOrderDTO["listing"]>;
 
@@ -14,21 +15,37 @@ type OrderListing = NonNullable<BackendOrderDTO["listing"]>;
  * The listing as the buyer agreed to it: every photo (tap to enlarge),
  * the condition and the seller's notes, so the buyer can check the gadget
  * that arrives against what was shown. A listing can't be edited while its
- * order is open, so this is what the buyer saw at checkout.
+ * order is open, so this is what the buyer saw at checkout. Once an order has a
+ * snapshot (E7) that is shown instead of the live listing, which can change
+ * after a cancelled order unlocks it.
  */
-export function ListingSnapshot({ listing, itemName, isSeller }: { listing: OrderListing; itemName: string; isSeller: boolean }) {
-  const photos = [...(listing.media ?? [])]
+export function ListingSnapshot({
+  listing,
+  snapshot,
+  itemName,
+  isSeller,
+}: {
+  listing: OrderListing;
+  /** The listing as it was when ordered (E7); older orders have none and show the live listing. */
+  snapshot?: ListingSnapshotDTO;
+  itemName: string;
+  isSeller: boolean;
+}) {
+  const source = snapshot ?? listing;
+  const photos = snapshot
+    ? (snapshot.photos ?? [])
+    : [...(listing.media ?? [])]
     .filter((m) => (m.mediaType ?? "photo") === "photo")
     .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
     .map((m) => m.mediaUrl);
   const [open, setOpen] = useState<number | null>(null);
-  const condition = LISTING_CONDITIONS.find((c) => c.id === listing.condition);
+  const condition = LISTING_CONDITIONS.find((c) => c.id === source.condition);
   const facts = [
     condition && { label: "Condition", value: condition.title, note: condition.description },
-    listing.storage && { label: "Storage", value: listing.storage },
-    listing.color && { label: "Colour", value: listing.color },
-    listing.batteryHealth ? { label: "Battery health", value: `${listing.batteryHealth}%` } : null,
-    listing.imeiLast4 && { label: "IMEI or serial ends", value: listing.imeiLast4, mono: true },
+    source.storage && { label: "Storage", value: source.storage },
+    source.color && { label: "Colour", value: source.color },
+    source.batteryHealth ? { label: "Battery health", value: `${source.batteryHealth}%` } : null,
+    source.imeiLast4 && { label: "IMEI or serial ends", value: source.imeiLast4, mono: true },
   ].filter(Boolean) as { label: string; value: string; note?: string; mono?: boolean }[];
 
   const step = (by: number) => setOpen((i) => (i === null ? i : (i + by + photos.length) % photos.length));
@@ -81,11 +98,15 @@ export function ListingSnapshot({ listing, itemName, isSeller }: { listing: Orde
         </dl>
       )}
 
-      {listing.description && (
+      {source.description && (
         <div>
           <h3 className="text-sm text-ink-medium">Seller&apos;s notes</h3>
-          <p className="mt-1 whitespace-pre-line text-base">{listing.description}</p>
+          <p className="mt-1 whitespace-pre-line text-base">{source.description}</p>
         </div>
+      )}
+
+      {snapshot && hasListingDetails(snapshot) && (
+        <ListingDetails listing={snapshot} variant="plain" title="Details" idPrefix="order" />
       )}
 
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>

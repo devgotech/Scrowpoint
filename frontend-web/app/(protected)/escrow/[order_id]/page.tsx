@@ -310,10 +310,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                   <div className="divide-y divide-ink/10 rounded-card border border-ink/15 bg-surface">
                     {listing && (
                       <Fold
-                        title={isSeller ? "Your listing" : "What you bought"}
+                        title={isSeller ? "Your listing" : order?.listingSnapshot ? "What you ordered" : "What you bought"}
                         defaultOpen={!isSeller && ["in_transit", "inspection_period", "disputed"].includes(room.state)}
                       >
-                        <ListingSnapshot listing={listing} itemName={itemName} isSeller={isSeller} />
+                        <ListingSnapshot listing={listing} snapshot={order?.listingSnapshot} itemName={itemName} isSeller={isSeller} />
                       </Fold>
                     )}
                     <Fold title="Order and payment">

@@ -749,6 +749,32 @@ export const listingsApi = {
 // ============================================================================
 // 4. ORDERS & ESCROW VAULT STATE MACHINE API
 // ============================================================================
+/** The listing as it was when an order was made; never holds the full IMEI. */
+export interface ListingSnapshotDTO {
+  category?: string;
+  brand: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  condition: "mint" | "good" | "fair" | "salvage";
+  batteryHealth?: number;
+  price: number;
+  currency?: string;
+  description?: string;
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  warrantyUntil?: string;
+  specs?: Record<string, string>;
+  imeiLast4?: string;
+  imeiVerified?: boolean;
+  /** Photo URLs in display order. */
+  photos?: string[];
+  /** When the snapshot was taken (the order was made). */
+  takenAt: string;
+}
+
 export interface BackendOrderDTO {
   id: string;
   listing_id: string;
@@ -768,6 +794,8 @@ export interface BackendOrderDTO {
   created_at?: string;
   // Fields as the Go API sends them (camelCase).
   listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
   buyerId?: string;
   /** The buyer's first name: all the seller is shown of them. */
   buyerName?: string;
@@ -1665,6 +1693,8 @@ export interface AdminDisputeCaseDTO {
   viewerRulingLimit?: number;
   /** The listing behind the order, to show what the seller declared. */
   listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;

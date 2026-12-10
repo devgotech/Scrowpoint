@@ -465,7 +465,7 @@ export default function ArbitrationRoomPage({
                 </div>
 
                 <div className="lg:col-span-6 space-y-6">
-                  <SellerDeclaration listingId={c?.listingId} />
+                  <SellerDeclaration listingId={c?.listingId} snapshot={c?.listingSnapshot} />
                   <EvidenceViewer evidence={evidenceAssets} />
                   {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
                 </div>
