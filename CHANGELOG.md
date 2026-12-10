@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Settings (R14).** One page in five sections (Profile, Verification, Sign-in & security, Invite friends, Delete account) with a menu down the side on desktop and pills on phones. Your account ID shows at the top of Profile and in the account menu, each with a copy button. Plain wording (no "merchant" or "NUBAN"), 44px buttons, 16px inputs, and the devices list shows three until you ask for all.
 - **Staff screens on phones.** In the support inbox, tapping a ticket opens the chat as its own screen (sliding in, at the newest message) with an "All tickets" button; the phone's back button returns to the list where you left it. Users and Reports scroll to the chosen item's details. Desktop is unchanged.
 - **Checkout (R11).** Delivery, then your total, then one "Pay ₦X on Paystack" button with two trust lines. Delivery choices are radio buttons with their cost; failed loads have a Try again button; a buyer who already started paying is sent to finish in their escrow room; no order number before the order exists.
 - **/health shows which commit is running (E8).** The API's `/health` (also `/api/health` and `/`) now includes `commit` (first 7 characters) and `branch` from the `RENDER_GIT_COMMIT` and `RENDER_GIT_BRANCH` values Render sets on each deploy, and logs them at start-up, so a deploy that didn't take is visible. Both are left out when unset (such as locally) or not plain hex/branch characters. `version` is unchanged.

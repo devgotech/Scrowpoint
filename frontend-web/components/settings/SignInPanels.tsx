@@ -1,5 +1,6 @@
 "use client";
 
+import { InfoTip } from "@/components/ui/info-tip";
 import React, { useCallback, useEffect, useState } from "react";
 import { Loader2, Monitor, Smartphone } from "lucide-react";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
@@ -26,7 +27,10 @@ const signedIn = (iso: string) =>
 const isPhone = (device: string) => /android|iphone|ipad|phone/i.test(device);
 
 const smallButton =
-  "shrink-0 h-8 px-3 rounded-full border border-ink/20 bg-surface hover:border-ink disabled:opacity-50 font-mono text-caption uppercase tracking-wider font-bold text-ink transition-colors";
+  "shrink-0 h-11 px-4 rounded-full border border-ink/20 bg-surface hover:border-ink disabled:opacity-50 text-sm font-semibold text-ink transition-colors";
+
+/** Devices listed before "Show all"; the current one sorts first. */
+const DEVICES_SHOWN = 3;
 
 export function SignedInDevices() {
   const [sessions, setSessions] = useState<SignedInSessionDTO[] | null>(null);
@@ -34,6 +38,7 @@ export function SignedInDevices() {
   const [confirmAll, setConfirmAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   const load = useCallback(async () => {
     const res = await securityApi.sessions();
@@ -99,7 +104,7 @@ export function SignedInDevices() {
         </div>
       ) : (
         <ul className="divide-y divide-ink-faint border border-ink-faint bg-surface rounded-ui">
-          {(sessions ?? []).map((s) => {
+          {(sessions ?? []).slice(0, showAll ? undefined : DEVICES_SHOWN).map((s) => {
             const Icon = isPhone(s.device) ? Smartphone : Monitor;
             return (
               <li key={s.id} className="flex items-center gap-3 p-3">
@@ -133,6 +138,16 @@ export function SignedInDevices() {
             );
           })}
         </ul>
+      )}
+      {(sessions?.length ?? 0) > DEVICES_SHOWN && (
+        <button
+          type="button"
+          onClick={() => setShowAll((v) => !v)}
+          aria-expanded={showAll}
+          className="min-h-11 text-sm font-medium text-ink underline underline-offset-4"
+        >
+          {showAll ? "Show fewer devices" : `Show all ${sessions?.length} devices`}
+        </button>
       )}
 
       {others > 0 &&
@@ -209,7 +224,14 @@ export function GoogleLink({
               ? hasPassword
                 ? "A Google account is linked, so you can sign in with Google as well as your password."
                 : "A Google account is linked. It's how you sign in until you set a password."
-              : "Link your Google account to sign in with Google as well as your password. It can be a different email from this account's."}
+              : (
+                <>
+                  Link your Google account to sign in with Google as well as your password.
+                  <InfoTip label="Which Google account?" className="ml-0.5 align-middle">
+                    It can be a Google account with a different email from this one.
+                  </InfoTip>
+                </>
+              )}
           </div>
         </div>
         {linked && !changing && (

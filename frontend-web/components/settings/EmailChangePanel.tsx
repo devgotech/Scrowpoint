@@ -26,7 +26,7 @@ export function EmailChangePanel({
   const [error, setError] = useState<string | null>(null);
 
   const input =
-    "w-full h-10 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink focus:border-ink outline-none rounded-ui";
+    "w-full h-11 px-3 border border-ink/15 bg-surface text-base font-secondary text-ink focus:border-ink outline-none rounded-ui";
   const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 
   const sendCodes = async (e: React.FormEvent) => {
@@ -86,11 +86,11 @@ export function EmailChangePanel({
             <button
               type="submit"
               disabled={busy || !newEmail.includes("@")}
-              className="h-9 px-4 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
             >
               {busy ? "Sending..." : "Send codes"}
             </button>
-            <button type="button" onClick={onCancel} className="h-9 px-3 text-xs underline text-ink/70">
+            <button type="button" onClick={onCancel} className="h-11 px-3 text-sm underline text-ink/70">
               Cancel
             </button>
           </div>
@@ -124,11 +124,11 @@ export function EmailChangePanel({
             <button
               type="submit"
               disabled={busy || currentCode.length !== 6 || newCode.length !== 6 || (sent.twoFactorRequired && twoFactorCode.length < 6)}
-              className="h-9 px-4 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
             >
               {busy ? "Changing..." : "Change email"}
             </button>
-            <button type="button" onClick={onCancel} className="h-9 px-3 text-xs underline text-ink/70">
+            <button type="button" onClick={onCancel} className="h-11 px-3 text-sm underline text-ink/70">
               Cancel
             </button>
           </div>

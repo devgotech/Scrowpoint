@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, KeyRound, Lock, Smartphone } from "lucide-react";
+import { Copy, Lock, Smartphone } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { authApi, securityApi } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -30,7 +30,7 @@ type TwoFactorStep =
   | { kind: "disable" };
 
 const codeInputClass =
-  "w-36 h-10 px-3 border border-ink/15 bg-surface rounded-ui text-center font-mono tracking-[0.25em] text-sm text-ink focus:outline-none focus:border-ink";
+  "w-40 h-11 px-3 border border-ink/15 bg-surface rounded-ui text-center font-mono tracking-[0.25em] text-base text-ink focus:outline-none focus:border-ink";
 
 function Toggle({ on, disabled, onClick, label }: { on: boolean; disabled?: boolean; onClick: () => void; label: string }) {
   return (
@@ -149,15 +149,7 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
 
   return (
     <div className={cn("border border-ink-faint bg-surface p-6 space-y-6 rounded-card", className)}>
-      <div className="pb-4 border-b border-ink-faint">
-        <div className="flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-ink" />
-          <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Security & Sign-in</h3>
-        </div>
-        <p className="font-secondary text-xs text-ink/65 mt-1">
-          Protect your account and escrow balance.
-        </p>
-      </div>
+      <p className="text-sm text-ink-medium">How you sign in, and the checks that keep your account and your money safe.</p>
 
       {loaded ? (
         <ChangePasswordForm
@@ -223,11 +215,11 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
                 type="button"
                 disabled={code.length !== 6 || busy}
                 onClick={() => void confirmSetup()}
-                className="h-10 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+                className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
               >
                 Turn on
               </button>
-              <button type="button" onClick={reset} className="h-10 px-3 text-xs underline text-ink/70">
+              <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
                 Cancel
               </button>
             </div>
@@ -252,14 +244,14 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
                   void navigator.clipboard?.writeText(step.codes.join("\n"));
                   setNotice("Recovery codes copied.");
                 }}
-                className="h-9 px-4 rounded-full border border-ink/20 hover:border-ink text-xs font-mono uppercase tracking-wider font-bold inline-flex items-center gap-1.5"
+                className="h-11 px-5 rounded-full border border-ink/20 hover:border-ink text-sm font-semibold inline-flex items-center gap-1.5"
               >
                 <Copy className="h-3.5 w-3.5" /> Copy
               </button>
               <button
                 type="button"
                 onClick={reset}
-                className="h-9 px-4 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold"
+                className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold"
               >
                 I&apos;ve saved them
               </button>
@@ -285,11 +277,11 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
                 type="button"
                 disabled={code.length < 6 || busy}
                 onClick={() => void confirmDisable()}
-                className="h-10 px-5 rounded-full bg-state-error-strong disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+                className="h-11 px-5 rounded-full bg-state-error-strong disabled:opacity-50 text-white text-sm font-semibold"
               >
                 Turn off
               </button>
-              <button type="button" onClick={reset} className="h-10 px-3 text-xs underline text-ink/70">
+              <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
                 Cancel
               </button>
             </div>

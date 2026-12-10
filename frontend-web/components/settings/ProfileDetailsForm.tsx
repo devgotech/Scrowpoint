@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Check, Lock, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { authApi, type AuthUserDTO } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -22,11 +24,6 @@ import { EmailChangePanel } from "@/components/settings/EmailChangePanel";
 export interface ProfileDetailsFormProps {
   className?: string;
 }
-
-const inputClass =
-  "w-full h-11 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink focus:border-ink focus:ring-1 focus:ring-ink outline-none rounded-ui";
-const lockedClass =
-  "w-full h-11 px-3 border border-ink-faint bg-paper text-xs font-secondary text-ink/70 cursor-not-allowed outline-none rounded-ui";
 
 type NameLock = "editable" | "in_review" | "verified";
 
@@ -110,19 +107,22 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
         ? "Locked while your verification is being reviewed."
         : "Use your name exactly as on your NIN or BVN. It's checked when you verify your identity.";
 
+  const locked = "bg-surface-muted text-ink-medium cursor-not-allowed";
+
   return (
     <form
       onSubmit={handleSubmit}
-      className={cn("border border-ink-faint bg-surface p-6 space-y-6 rounded-card", className)}
+      aria-labelledby="profile-details-title"
+      className={cn("space-y-5 rounded-card border border-ink-faint bg-surface p-5 sm:p-6", className)}
     >
-      <div className="pb-4 border-b border-ink-faint">
-        <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">
-          Profile & Store Identity
+      <div>
+        <h3 id="profile-details-title" className="font-primary text-lg font-semibold tracking-[-0.02em]">
+          Your details
         </h3>
-        <p className="font-secondary text-xs text-ink/65 mt-1">
+        <p className="mt-1 text-sm text-ink-medium">
           {lock === "verified"
             ? "Your legal name comes from your verified ID and can't be edited."
-            : "Your legal name is confirmed against your ID when you verify your identity."}
+            : "Your legal name is checked against your ID when you verify your identity."}
         </p>
       </div>
 
@@ -132,76 +132,62 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
         </p>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {/* Legal name */}
-        <div>
-          <label htmlFor="profile-legal-name" className="label block mb-1.5">
-            Legal Name {lock !== "editable" && <Lock className="inline h-3 w-3 ml-0.5 -mt-0.5" aria-hidden="true" />}
-          </label>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <Field
+          id="profile-legal-name"
+          label={
+            <>
+              Legal name {lock !== "editable" && <Lock className="ml-0.5 inline size-3.5 -translate-y-px" aria-label="Locked" />}
+            </>
+          }
+          hint={`${nameHelp}${lock === "verified" ? " Name changed? Message support with the chat button and we'll set up re-verification." : ""}`}
+        >
           {lock === "editable" ? (
-            <input
-              id="profile-legal-name"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="name"
-              disabled={!profile}
-              className={inputClass}
-            />
+            <Input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" disabled={!profile} />
           ) : (
-            <input id="profile-legal-name" type="text" value={verifiedName || name} readOnly className={lockedClass} />
+            <Input value={verifiedName || name} readOnly className={locked} />
           )}
-          <p className="font-secondary text-meta text-ink/60 mt-1">
-            {nameHelp}
-            {lock === "verified" &&
-              " Name changed? Message support with the chat button and we'll set up re-verification."}
-          </p>
-        </div>
+        </Field>
 
-        {/* Store name */}
-        <div>
-          <label htmlFor="profile-store-name" className="label block mb-1.5">
-            Marketplace Merchant Name
-          </label>
-          <input
-            id="profile-store-name"
-            type="text"
+        <Field id="profile-store-name" label="Store name" optional hint="Shown on your listings instead of your name.">
+          <Input
             value={storeName}
             onChange={(e) => setStoreName(e.target.value)}
             maxLength={60}
             placeholder="e.g. Seun's Gadgets"
+            autoComplete="organization"
             disabled={!profile}
-            className={inputClass}
           />
-          <p className="font-secondary text-meta text-ink/60 mt-1">
-            Shown publicly on your gadget listings. Optional.
-          </p>
-        </div>
+        </Field>
 
-        {/* Email (sign-in identity) */}
-        <div>
-          <label htmlFor="profile-email" className="label block mb-1.5">
-            Sign-in Email <Lock className="inline h-3 w-3 ml-0.5 -mt-0.5" aria-hidden="true" />
-          </label>
-          <div className="flex gap-2">
-            <input id="profile-email" type="email" value={profile?.email ?? ""} readOnly className={lockedClass} />
-            {!changingEmail && (
-              <button
-                type="button"
-                disabled={!profile}
-                onClick={() => {
-                  setEmailNotice(null);
-                  setChangingEmail(true);
-                }}
-                className="shrink-0 h-11 px-4 rounded-ui border border-ink/15 hover:border-ink text-xs font-semibold text-ink"
-              >
-                Change
-              </button>
-            )}
-          </div>
-          <p className="font-secondary text-meta text-ink/60 mt-1">
-            {emailNotice ?? "Used to sign in and for notifications."}
-          </p>
+        <div className="space-y-3">
+          <Field
+            id="profile-email"
+            label={
+              <>
+                Sign-in email <Lock className="ml-0.5 inline size-3.5 -translate-y-px" aria-label="Locked" />
+              </>
+            }
+            hint={emailNotice ?? "Used to sign in and for notifications."}
+          >
+            <div className="flex gap-2">
+              <Input type="email" value={profile?.email ?? ""} readOnly className={locked} />
+              {!changingEmail && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-12 shrink-0"
+                  disabled={!profile}
+                  onClick={() => {
+                    setEmailNotice(null);
+                    setChangingEmail(true);
+                  }}
+                >
+                  Change
+                </Button>
+              )}
+            </div>
+          </Field>
           {changingEmail && profile && (
             <EmailChangePanel
               currentEmail={profile.email}
@@ -216,38 +202,27 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
           )}
         </div>
 
-        {/* Phone */}
-        <div>
-          <label htmlFor="profile-phone" className="label block mb-1.5">
-            Phone Number
-          </label>
-          <input
-            id="profile-phone"
+        <Field id="profile-phone" label="Phone number">
+          <Input
             type="tel"
+            inputMode="tel"
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             autoComplete="tel"
             placeholder="+234 803 000 0000"
             disabled={!profile}
-            className={inputClass}
           />
-        </div>
+        </Field>
 
-        {/* Location */}
-        <div className="sm:col-span-2">
-          <label htmlFor="profile-location" className="label block mb-1.5">
-            Pickup & Dispatch City
-          </label>
-          <input
-            id="profile-location"
-            type="text"
+        <Field id="profile-location" label="Your city" hint="Where you send gadgets from or collect them." className="sm:col-span-2">
+          <Input
             value={location}
             onChange={(e) => setLocation(e.target.value)}
-            placeholder="e.g. Lagos — Ikeja"
+            placeholder="e.g. Ikeja, Lagos"
+            autoComplete="address-level2"
             disabled={!profile}
-            className={inputClass}
           />
-        </div>
+        </Field>
       </div>
 
       {saveError && (
@@ -256,25 +231,15 @@ export function ProfileDetailsForm({ className }: ProfileDetailsFormProps) {
         </p>
       )}
 
-      <div className="pt-2 flex justify-end">
-        <Button
-          type="submit"
-          variant="default"
-          size="sm"
-          disabled={!profile || isSaving}
-          className="h-10 px-5 rounded-full text-xs font-semibold gap-1.5"
-        >
-          {saved ? (
-            <>
-              <Check className="h-4 w-4 text-trust" />
-              <span>Saved</span>
-            </>
-          ) : (
-            <>
-              <Save className="h-4 w-4" />
-              <span>{isSaving ? "Saving..." : "Update Profile"}</span>
-            </>
-          )}
+      <div className="flex items-center justify-end gap-3">
+        {saved && (
+          <p role="status" className="flex items-center gap-1.5 text-sm text-trust-strong">
+            <Check className="size-4" aria-hidden="true" />
+            Saved
+          </p>
+        )}
+        <Button type="submit" disabled={!profile} loading={isSaving} leadingIcon={<Save aria-hidden="true" />}>
+          {isSaving ? "Saving…" : "Save changes"}
         </Button>
       </div>
     </form>

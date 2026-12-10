@@ -28,7 +28,7 @@ export interface KYCStatusBadgeProps {
 const verifyLink = (label: string) => (
   <Link
     href="/verify-identity"
-    className="shrink-0 inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-ink hover:bg-accent-orange text-white font-mono text-xs uppercase tracking-wider font-bold transition-colors"
+    className="shrink-0 inline-flex items-center gap-1.5 h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold transition-colors"
   >
     {label}
     <ArrowRight className="h-3.5 w-3.5" />
@@ -112,7 +112,7 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className 
           <p className="font-secondary text-meta text-ink/65 mt-0.5">
             {rejected
               ? reason || "Smile ID couldn't verify your identity. You can try again."
-              : "Verify your ID to post gadget listings and withdraw escrow balances."}
+              : "Verify your ID to list gadgets for sale and get paid."}
           </p>
         </div>
       </div>

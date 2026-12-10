@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { clearAuthSession, referralApi, securityApi, type AccountDeletionCheckDTO } from "@/lib/api";
 import { forgetSavedListings } from "@/components/providers/useSavedListings";
@@ -40,7 +39,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
   }, [step]);
 
   const input =
-    "w-full h-10 px-3 border border-ink/15 bg-surface text-xs font-secondary text-ink focus:border-ink outline-none rounded-ui";
+    "w-full h-11 px-3 border border-ink/15 bg-surface text-base font-secondary text-ink focus:border-ink outline-none rounded-ui";
 
   const reset = () => {
     setStep("closed");
@@ -100,7 +99,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
         <button
           type="button"
           onClick={() => window.location.replace("/")}
-          className="h-9 px-4 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold"
+          className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold"
         >
           Go to the homepage
         </button>
@@ -112,11 +111,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
     <div className={cn("border border-ink-faint bg-surface p-6 space-y-4 rounded-card", className)}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <Trash2 className="h-4 w-4 text-state-error-strong" />
-            <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Delete my account</h3>
-          </div>
-          <p className="font-secondary text-xs text-ink/65 mt-1">
+          <p className="text-sm text-ink-medium">
             Remove your profile and sign-in for good. This can&apos;t be undone.
           </p>
         </div>
@@ -124,7 +119,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
           <button
             type="button"
             onClick={() => setStep("review")}
-            className="h-9 px-4 shrink-0 rounded-full border border-state-error-strong text-state-error-strong hover:bg-state-error-strong hover:text-white text-xs font-mono uppercase tracking-wider font-bold"
+            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-full border border-state-error-strong px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error-strong hover:text-white"
           >
             Delete account
           </button>
@@ -176,12 +171,12 @@ export function DeleteAccountCard({ className }: { className?: string }) {
                 type="button"
                 onClick={sendCode}
                 disabled={busy}
-                className="h-9 px-4 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+                className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-sm font-semibold"
               >
                 {busy ? "Sending..." : "Email me a code"}
               </button>
             )}
-            <button type="button" onClick={reset} className="h-9 px-3 text-xs underline text-ink/70">
+            <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
               Cancel
             </button>
           </div>
@@ -216,11 +211,11 @@ export function DeleteAccountCard({ className }: { className?: string }) {
             <button
               type="submit"
               disabled={busy || code.length !== 6 || (sent.twoFactorRequired && twoFactorCode.length < 6)}
-              className="h-9 px-4 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
+              className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-sm font-semibold"
             >
               {busy ? "Deleting..." : "Delete my account"}
             </button>
-            <button type="button" onClick={reset} className="h-9 px-3 text-xs underline text-ink/70">
+            <button type="button" onClick={reset} className="h-11 px-3 text-sm underline text-ink/70">
               Cancel
             </button>
           </div>

@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Award, Check, Copy, UserPlus } from "lucide-react";
+import { Award } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CopyButton } from "@/components/ui/copy-button";
 import { referralApi, type CreditBalanceDTO, type ReferralStatusDTO } from "@/lib/api";
 import { REFERRAL_CLAIMED_EVENT } from "@/components/referrals/ReferralCapture";
 
@@ -17,7 +18,6 @@ function formatDate(value?: string): string {
 export function ReferralCard({ className }: { className?: string }) {
   const [status, setStatus] = useState<ReferralStatusDTO | null>(null);
   const [failed, setFailed] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
   const [perkActive, setPerkActive] = useState(false);
   const [credit, setCredit] = useState<CreditBalanceDTO | null>(null);
@@ -55,23 +55,12 @@ export function ReferralCard({ className }: { className?: string }) {
   const link = `${origin}/register?ref=${encodeURIComponent(status.referralCode)}`;
   const perkUntil = formatDate(status.foundingPerkExpiresAt);
 
-  const copy = () => {
-    if (!navigator?.clipboard) return;
-    void navigator.clipboard.writeText(link).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
 
   return (
     <div className={cn("border border-ink-faint bg-surface p-5 sm:p-6 space-y-5 rounded-card", className)}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-ink-faint">
         <div>
-          <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em] flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-ink" />
-            <span>Invite friends</span>
-          </h3>
-          <p className="font-secondary text-xs text-ink/65 mt-0.5">
+          <p className="text-sm text-ink-medium">
             Friends who sign up with your link get 50% off the escrow fee on their first purchase (up to ₦3,000).
             When that purchase completes, you get ₦2,000 off your next escrow fee (for up to 10 friends; credit lasts 6 months).
           </p>
@@ -125,14 +114,7 @@ export function ReferralCard({ className }: { className?: string }) {
           onFocus={(e) => e.currentTarget.select()}
           className="flex-1 min-w-0 h-11 px-3 border border-ink/15 bg-paper rounded-ui font-mono text-sm text-ink/80"
         />
-        <button
-          type="button"
-          onClick={copy}
-          className="h-11 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold inline-flex items-center justify-center gap-2 hover:bg-accent-orange"
-        >
-          {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-          {copied ? "Copied" : "Copy link"}
-        </button>
+        <CopyButton text={link} label="Copy link" variant="primary" size="md" srLabel="Copy invite link" />
       </div>
       <p className="text-xs text-ink/55">Your code: <span className="font-mono">{status.referralCode}</span></p>
     </div>

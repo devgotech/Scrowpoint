@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Camera, Check, ChevronDown, RefreshCw, Trash2, Upload, User } from "lucide-react";
+import { Camera, Check, ChevronDown, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/components/providers/AuthContext";
@@ -131,12 +131,9 @@ export function AvatarChangeCard({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-ink-faint">
         <div>
-          <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em] flex items-center gap-2">
-            <User className="h-4 w-4 text-ink" />
-            <span>Profile Photo & Avatar</span>
-          </h3>
-          <p className="font-secondary text-xs text-ink/65 mt-0.5">
-            Your avatar represents your verified store on gadget listings, escrow rooms, and buyer chats.
+          <h3 className="font-primary text-lg font-semibold tracking-[-0.02em]">Profile photo</h3>
+          <p className="mt-1 text-sm text-ink-medium">
+            Shown on your listings, in escrow rooms and in trade chats.
           </p>
         </div>
 
@@ -215,11 +212,11 @@ export function AvatarChangeCard({
               size="sm"
               onClick={() => fileInputRef.current?.click()}
               disabled={isUploading}
-              className="gap-2 text-xs font-semibold h-9 px-4 rounded-full"
+              className="gap-2 text-sm font-semibold h-11 px-5 rounded-full"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>
-                {progress !== null ? `Uploading… ${progress}%` : isUploading ? "Saving…" : "Upload New Photo"}
+                {progress !== null ? `Uploading… ${progress}%` : isUploading ? "Saving…" : "Upload new photo"}
               </span>
             </Button>
 
@@ -230,10 +227,10 @@ export function AvatarChangeCard({
                 size="sm"
                 onClick={() => void handleRemovePhoto()}
                 disabled={isUploading}
-                className="gap-1.5 text-xs text-state-error-strong hover:text-state-error-dark hover:bg-state-error/10 border-ink/15 h-9 px-3.5 rounded-full"
+                className="gap-1.5 text-sm text-state-error-strong hover:text-state-error-dark hover:bg-state-error/10 border-ink/15 h-11 px-4 rounded-full"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Remove Photo</span>
+                <span>Remove photo</span>
               </Button>
             )}
           </div>
