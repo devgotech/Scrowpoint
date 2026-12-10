@@ -5,6 +5,7 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **A replaced server now shuts itself down.** When a new server takes over saving during a deploy, the old one used to keep answering "the server is being updated" while its health check still said OK, so Render kept sending people to it and everyone was locked out until someone restarted it by hand. Now the old server's health check says it has been replaced (503), and after a short wait (20 seconds, set with `REPLACED_EXIT_AFTER_SECONDS`) it exits without saving, so Render moves traffic to the new server or restarts this one, which then loads the saved data and takes over saving again. Failing saves still don't fail the health check, so a server holding unsaved changes isn't restarted.
 - **A sell form for every kind of gadget.** The form asked laptops, watches and consoles phone questions, and pre-filled claims the seller never made.
   - Each category has its own brands (Tecno, Infinix, itel and Xiaomi for phones; Nintendo and Microsoft for consoles; Garmin for watches; "Another brand" to type one), storage sizes, examples, and where to find the IMEI or serial number.
   - The account-lock question fits the category (iCloud or Google, Apple ID or Microsoft account, watch Activation Lock, console account). Consoles aren't asked for battery health.

@@ -116,3 +116,45 @@ func TestRouterHealthIncludesPersistence(t *testing.T) {
 		t.Fatalf("health = %d %s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func TestRouterHealthIsUnavailableOnceReplaced(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		healthy    func() bool
+		wantCode   int
+		wantStatus string
+	}{
+		{"no hook", nil, http.StatusOK, "healthy"},
+		{"healthy", func() bool { return true }, http.StatusOK, "healthy"},
+		{"replaced", func() bool { return false }, http.StatusServiceUnavailable, "replaced"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			router := testRouter()
+			router.SetHealthDetails(func() map[string]interface{} {
+				return map[string]interface{}{"persistence": map[string]bool{"replaced": test.wantStatus == "replaced"}}
+			})
+			if test.healthy != nil {
+				router.SetHealthy(test.healthy)
+			}
+			for _, path := range []string{"/health", "/api/health", "/"} {
+				recorder := httptest.NewRecorder()
+				router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+				var response struct {
+					Data struct {
+						Status      string `json:"status"`
+						Persistence struct {
+							Replaced bool `json:"replaced"`
+						} `json:"persistence"`
+					} `json:"data"`
+				}
+				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if recorder.Code != test.wantCode || response.Data.Status != test.wantStatus ||
+					response.Data.Persistence.Replaced != (test.wantStatus == "replaced") {
+					t.Fatalf("%s = %d %s", path, recorder.Code, recorder.Body.String())
+				}
+			}
+		})
+	}
+}
