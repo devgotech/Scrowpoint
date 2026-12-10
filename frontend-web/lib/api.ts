@@ -623,6 +623,12 @@ export const listingsApi = {
     category?: string;
     brand?: string;
     condition?: string;
+    /** Where it's from: new_sealed, open_box, foreign_used or nigerian_used. */
+    origin?: string;
+    /** Whole storage size, e.g. "256GB". */
+    storage?: string;
+    /** RAM in GB: listings with at least this much (1 to 128). */
+    minRam?: number;
     search?: string;
     maxPrice?: number;
     verifiedOnly?: boolean;
@@ -633,6 +639,9 @@ export const listingsApi = {
     if (params?.category && params.category !== "all") qs.set("category", params.category);
     if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
+    if (params?.origin && params.origin !== "all") qs.set("origin", params.origin);
+    if (params?.storage && params.storage !== "all") qs.set("storage", params.storage);
+    if (params?.minRam && params.minRam > 0) qs.set("minRam", String(params.minRam));
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
     if (params?.verifiedOnly) qs.set("verified", "true");
@@ -1654,6 +1663,8 @@ export interface AdminDisputeCaseDTO {
   appealNeedsSenior?: boolean;
   /** The viewer's ruling limit (item price); 0 means none. A ruling above it waits for a senior. */
   viewerRulingLimit?: number;
+  /** The listing behind the order, to show what the seller declared. */
+  listingId?: string;
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;

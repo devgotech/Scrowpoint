@@ -49,6 +49,9 @@ type DisputeCase struct {
 	// mediators and admins). A ruling above it waits for a senior.
 	ViewerRulingLimit float64 `json:"viewerRulingLimit"`
 
+	// ListingID is the listing behind the order, so the mediator view can show
+	// what the seller declared (as the listing is now; orders keep no snapshot yet, E7).
+	ListingID   string         `json:"listingId,omitempty"`
 	Gadget      string         `json:"gadget"`
 	EscrowState db.EscrowState `json:"escrowState"`
 	Currency    string         `json:"currency"`
@@ -112,6 +115,9 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 	c.EscrowState, c.Currency = o.escrowState, o.currency
 	c.ItemPrice, c.DeliveryFee, c.Fees, c.TotalAmount = o.itemPrice, o.deliveryFee, o.fees, o.total
 	c.BuyerName, c.SellerName, c.Gadget = o.buyerName, o.sellerName, o.gadget
+	if o.listingID != uuid.Nil {
+		c.ListingID = o.listingID.String()
+	}
 
 	if chat, err := s.orderService.GetOrderMessages(ctx, dispute.OrderID.String(), actorID); err == nil && chat != nil {
 		c.Chat = chat

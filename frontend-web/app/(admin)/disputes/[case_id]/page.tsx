@@ -11,6 +11,7 @@ import {
   type TranscriptMessage,
 } from "@/components/admin/ReadonlyChatTranscript";
 import { EvidenceViewer, type EvidenceAsset } from "@/components/admin/EvidenceViewer";
+import { SellerDeclaration } from "@/components/admin/SellerDeclaration";
 import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
@@ -464,6 +465,7 @@ export default function ArbitrationRoomPage({
                 </div>
 
                 <div className="lg:col-span-6 space-y-6">
+                  <SellerDeclaration listingId={c?.listingId} />
                   <EvidenceViewer evidence={evidenceAssets} />
                   {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
                 </div>
