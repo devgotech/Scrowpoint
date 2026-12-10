@@ -209,3 +209,37 @@ func TestLinkGoogleAccount(t *testing.T) {
 		t.Fatalf("linked Google account did not sign in as its user: %v", err)
 	}
 }
+
+func TestLinkGoogleConfirmedWithTwoStepAndNoPassword(t *testing.T) {
+	service := NewAuthService()
+	ctx := context.Background()
+	user, _ := service.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "password-123", Name: "A"})
+	service.TwoFactor[user.ID] = &TwoFactorState{Enabled: true, RecoveryHashes: []string{hashInvitationToken(normaliseRecoveryCode("abcd-ef12"))}}
+	id := &GoogleIdentity{Subject: "s1", Email: "A@example.com"}
+
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", ""); err != ErrTwoFactorRequired {
+		t.Fatalf("no code: %v", err)
+	}
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", "000000"); err == nil {
+		t.Fatal("wrong code accepted")
+	}
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", "abcd-ef12"); err != nil {
+		t.Fatalf("right password and code: %v", err)
+	}
+	if st := service.GoogleLinkStatus(user.ID); !st.Linked || st.Email != "a...@example.com" || !st.NeedsTwoFactor {
+		t.Fatalf("status = %+v", st)
+	}
+
+	// An account made with Google has no password and no two-step code: the
+	// Google sign-in for its own email is the confirmation.
+	g, _, err := service.GoogleLogin(&GoogleIdentity{Subject: "s9", Email: "g@gmail.com"}, "ua", "ip", true, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.LinkGoogleConfirmed(g.ID, &GoogleIdentity{Subject: "s10", Email: "x@gmail.com"}, "", ""); err != ErrGoogleEmailMismatch {
+		t.Fatalf("mismatch: %v", err)
+	}
+	if _, err := service.UnlinkGoogle(g.ID, "", ""); err != ErrGoogleNeedsPassword {
+		t.Fatalf("unlink without password: %v", err)
+	}
+}

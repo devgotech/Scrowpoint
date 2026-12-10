@@ -22,6 +22,7 @@ func Samples() []Email {
 		AccountRecoveryDeclined{Reason: "The selfie didn't match the ID on the account."},
 		NewSignInAlert{Device: "Chrome on Windows", Location: "Lagos, Nigeria", At: at},
 		GoogleLinked{GoogleEmail: "ada.obi@gmail.com", At: at},
+		GoogleUnlinked{GoogleEmail: "ada.obi@gmail.com", At: at},
 		TwoFactorChanged{Enabled: true, At: at},
 		TwoFactorChanged{Enabled: false, At: at},
 		PasswordChanged{At: at},

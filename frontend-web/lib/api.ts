@@ -2239,14 +2239,31 @@ export const securityApi = {
   /** Signs every other device out. */
   endOtherSessions: () =>
     apiFetch<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
+  /** Whether Google is linked (as a masked email) and which proofs linking asks for. */
+  googleLinkStatus: () =>
+    apiFetch<{
+      linked: boolean;
+      /** Masked, like a...@gmail.com. May be empty for older links. */
+      email?: string;
+      needsPassword: boolean;
+      needsTwoFactor: boolean;
+      canUnlink: boolean;
+    }>("/api/auth/link/google"),
   /**
-   * Lets the Google account behind this ID token sign in to the account,
-   * replacing any Google account linked before. The account is emailed.
+   * Lets the Google account behind this ID token sign in to the account. Needs
+   * the password (and the two-step code if it's on); the Google account must
+   * have the same email as this one. The account is emailed.
    */
-  linkGoogle: (credential: string) =>
+  linkGoogle: (credential: string, proof: { password?: string; twoFactorCode?: string } = {}) =>
     apiFetch<{ message: string }>("/api/auth/link/google", {
       method: "POST",
-      body: JSON.stringify({ credential }),
+      body: JSON.stringify({ credential, ...proof }),
+    }),
+  /** Removes the linked Google account. Same confirmation as linking. */
+  unlinkGoogle: (proof: { password?: string; twoFactorCode?: string }) =>
+    apiFetch<{ message: string }>("/api/auth/unlink/google", {
+      method: "POST",
+      body: JSON.stringify(proof),
     }),
   setSessionIdleLock: (sessionIdleLock: boolean) =>
     apiFetch<AuthUserDTO>("/api/auth/security", {

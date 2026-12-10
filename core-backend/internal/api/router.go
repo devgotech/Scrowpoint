@@ -543,7 +543,9 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/users/me/business":
 			rt.paymentHandler.Business(w, r, userID)
 		case path == "/api/auth/link/google":
-			rt.authHandler.LinkGoogle(w, r, userID)
+			rt.authHandler.GoogleLink(w, r, userID)
+		case path == "/api/auth/unlink/google":
+			rt.authHandler.UnlinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID, claims.SessionID)
 		case path == "/api/auth/sessions/revoke-others":
