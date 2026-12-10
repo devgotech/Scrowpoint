@@ -33,6 +33,9 @@ type Router struct {
 	healthDetails  func() map[string]interface{}
 	// healthy says whether the server is fit to take traffic; nil means yes.
 	healthy        func() bool
+	// buildCommit and buildBranch say which code is running (see SetBuildInfo).
+	buildCommit string
+	buildBranch string
 	staffHandler   *handlers.StaffHandler
 	rewardsHandler *handlers.RewardsHandler
 	jwtMw          *middleware.AuthMiddleware
@@ -105,6 +108,48 @@ func (rt *Router) SetHealthDetails(details func() map[string]interface{}) {
 // so the host stops sending traffic here. Failing saves must not do this.
 func (rt *Router) SetHealthy(healthy func() bool) {
 	rt.healthy = healthy
+}
+
+// SetBuildInfo records the deployed commit and branch for /health. Values that
+// fail sanitising are dropped, so nothing unexpected is ever published.
+func (rt *Router) SetBuildInfo(commit, branch string) {
+	rt.buildCommit = SanitizeCommit(commit)
+	rt.buildBranch = SanitizeBranch(branch)
+}
+
+// SanitizeCommit returns commit if it is 1 to 40 hex characters, else "".
+func SanitizeCommit(commit string) string {
+	commit = strings.TrimSpace(commit)
+	if commit == "" || len(commit) > 40 {
+		return ""
+	}
+	for _, c := range commit {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return ""
+		}
+	}
+	return commit
+}
+
+// SanitizeBranch returns branch if it is 1 to 100 letters, digits or / . _ -,
+// else "".
+func SanitizeBranch(branch string) string {
+	branch = strings.TrimSpace(branch)
+	if branch == "" || len(branch) > 100 {
+		return ""
+	}
+	for _, c := range branch {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '.' || c == '_' || c == '-') {
+			return ""
+		}
+	}
+	return branch
+}
+
+// BuildInfoFromEnv reads the commit and branch Render sets on every deploy
+// (RENDER_GIT_COMMIT, RENDER_GIT_BRANCH); either is "" when unset or invalid.
+func BuildInfoFromEnv() (commit, branch string) {
+	return SanitizeCommit(os.Getenv("RENDER_GIT_COMMIT")), SanitizeBranch(os.Getenv("RENDER_GIT_BRANCH"))
 }
 
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
@@ -227,6 +272,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"configured": paystackSecret != "" && paystackMode != "mock",
 				"mode":       paystackMode,
 			},
+		}
+		if rt.buildCommit != "" {
+			short := rt.buildCommit
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			health["commit"] = short
+		}
+		if rt.buildBranch != "" {
+			health["branch"] = rt.buildBranch
 		}
 		if rt.healthDetails != nil {
 			for key, value := range rt.healthDetails() {
