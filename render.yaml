@@ -17,6 +17,10 @@
 # database overwrite each other's data. The Oregon services and the Blueprint
 # that used to deploy them are retired.
 #
+# Render also sets RENDER_GIT_COMMIT and RENDER_GIT_BRANCH on every deploy
+# (no action needed). The API shows them as "commit" (first 7 characters) and
+# "branch" on /health, so you can see which commit is live.
+#
 # Secrets and per-environment values use `sync: false`. The same settings apply
 # to staging and production; only the values differ (ENV=staging vs
 # production, test vs live keys, separate Neon databases and R2 buckets).

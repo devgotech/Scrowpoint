@@ -158,3 +158,62 @@ func TestRouterHealthIsUnavailableOnceReplaced(t *testing.T) {
 		})
 	}
 }
+
+func healthData(t *testing.T, router *Router) map[string]interface{} {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/health", nil))
+	var response struct {
+		Data map[string]interface{} `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	return response.Data
+}
+
+func TestRouterHealthShowsShortCommitAndBranch(t *testing.T) {
+	router := testRouter()
+	router.SetBuildInfo("0123456789abcdef0123456789abcdef01234567", "staging")
+	data := healthData(t, router)
+	if data["commit"] != "0123456" || data["branch"] != "staging" || data["version"] != "1.0.0" {
+		t.Fatalf("health = %v", data)
+	}
+
+	router.SetHealthy(func() bool { return false })
+	if data := healthData(t, router); data["commit"] != "0123456" || data["status"] != "replaced" {
+		t.Fatalf("replaced health = %v", data)
+	}
+}
+
+func TestRouterHealthOmitsUnsetOrInvalidBuildInfo(t *testing.T) {
+	for _, test := range []struct{ name, commit, branch string }{
+		{"unset", "", ""},
+		{"non-hex commit", "not-a-sha<script>", "bad branch;rm"},
+		{"too long", "0123456789abcdef0123456789abcdef012345678", string(make([]byte, 101))},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			router := testRouter()
+			router.SetBuildInfo(test.commit, test.branch)
+			data := healthData(t, router)
+			if _, ok := data["commit"]; ok {
+				t.Fatalf("commit shown: %v", data)
+			}
+			if _, ok := data["branch"]; ok {
+				t.Fatalf("branch shown: %v", data)
+			}
+		})
+	}
+}
+
+func TestBuildInfoFromEnv(t *testing.T) {
+	t.Setenv("RENDER_GIT_COMMIT", "ABCDEF1234")
+	t.Setenv("RENDER_GIT_BRANCH", "fix/e8-health_1.0")
+	if c, b := BuildInfoFromEnv(); c != "ABCDEF1234" || b != "fix/e8-health_1.0" {
+		t.Fatalf("got %q %q", c, b)
+	}
+	t.Setenv("RENDER_GIT_COMMIT", "xyz")
+	if c, _ := BuildInfoFromEnv(); c != "" {
+		t.Fatalf("non-hex accepted: %q", c)
+	}
+}

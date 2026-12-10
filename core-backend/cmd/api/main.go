@@ -319,6 +319,13 @@ func main() {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}
 	})
 	router.SetHealthy(func() bool { return !saveMonitor.Replaced() })
+	buildCommit, buildBranch := api.BuildInfoFromEnv()
+	router.SetBuildInfo(buildCommit, buildBranch)
+	if buildCommit == "" {
+		log.Printf("[INFO] Build: commit unknown (RENDER_GIT_COMMIT not set)")
+	} else {
+		log.Printf("[INFO] Build: commit %s branch %q", buildCommit, buildBranch)
+	}
 	persistingRouter := saveMonitor.Guard(services.PersistingHandler(router, persistState))
 
 	cronInterval := 30 * time.Second

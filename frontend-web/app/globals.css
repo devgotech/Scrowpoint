@@ -347,3 +347,15 @@
     animation: none;
   }
 }
+
+/* A detail screen (a support chat on a phone) sliding in over its list. */
+@keyframes pane-in-right {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.animate-pane-in {
+  animation: pane-in-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-pane-in { animation: none; }
+}
