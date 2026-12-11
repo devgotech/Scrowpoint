@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  ArrowUpRight,
   Bell,
   ChevronDown,
   Heart,
@@ -38,6 +39,10 @@ import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
  *
  * Menus close on Escape and on a click outside, and return focus to their
  * button. Below 768px the bottom bar (MobileBottomNav) carries the links.
+ *
+ * variant="staff" is the slim top bar of the staff area (app/admin/layout.tsx):
+ * the wordmark with a "Staff" tag, "View the site", notifications and the
+ * account menu. No customer links; the staff nav sits under it.
  */
 
 export interface NavbarProps {
@@ -46,6 +51,8 @@ export interface NavbarProps {
   unreadNotificationsCount?: number;
   onNavigate?: (href: string) => void;
   activePath?: string;
+  /** "staff": the top bar of the staff area. */
+  variant?: "site" | "staff";
 }
 
 /** "5m ago" style label for notification times. */
@@ -68,7 +75,7 @@ type Panel = "menu" | "notifications" | "account" | null;
 
 const linkFocus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper";
 
-export function Navbar({ className, unreadNotificationsCount: unreadOverride, onNavigate, activePath }: NavbarProps) {
+export function Navbar({ className, unreadNotificationsCount: unreadOverride, onNavigate, activePath, variant = "site" }: NavbarProps) {
   const routerPathname = usePathname();
   const currentPath = activePath || routerPathname || "/";
   const router = useRouter();
@@ -84,11 +91,12 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
   const signedIn = Boolean(isAuthenticated && user);
   const prelaunchGuest = !signedIn && isWaitlistMode();
   const isStaff = isAdmin || isMediator || isSupport;
+  const staffBar = variant === "staff";
   const staffDesk = isSupport
     ? { href: "/admin/support", label: "Support desk" }
     : isMediator
-      ? { href: "/admin/dashboard", label: "Mediation desk" }
-      : { href: "/admin/dashboard", label: "Admin" };
+      ? { href: "/admin/disputes", label: "Disputes" }
+      : { href: "/admin", label: "Admin" };
 
   const unread = unreadOverride ?? activity.unreadCount;
   const recentNotifications = activity.notifications.slice(0, 3);
@@ -96,7 +104,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
 
   const isActive = (href: string) => currentPath === href || currentPath.startsWith(`${href}/`);
 
-  const navLinks = prelaunchGuest
+  const navLinks = prelaunchGuest || staffBar
     ? []
     : [
         { href: "/marketplace", label: "Marketplace" },
@@ -151,6 +159,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
   const accountLinks = isStaff
     ? [
         { href: staffDesk.href, label: staffDesk.label, icon: LayoutDashboard },
+        ...(staffBar ? [{ href: "/marketplace", label: "View the site", icon: ArrowUpRight }] : []),
         { href: "/settings/profile", label: "Settings", icon: Settings },
       ]
     : [
@@ -167,14 +176,20 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
       ref={headerRef}
       className={cn("sticky top-0 z-40 w-full border-b border-ink-faint bg-paper/95 backdrop-blur-md", className)}
     >
-      <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-4 px-4 sm:px-8">
+      <div className={cn("mx-auto flex h-16 items-center gap-4 px-4 sm:px-8", staffBar ? "max-w-none" : "max-w-[1600px]")}>
         <Link
-          href={signedIn ? "/" : homeHref()}
+          href={staffBar ? staffDesk.href : signedIn ? "/" : homeHref()}
           onClick={() => onNavigate?.("/")}
           className={cn("-ml-1 rounded-ui px-1 py-2 font-primary text-xl font-extrabold tracking-[-0.05em] text-ink select-none sm:text-2xl", linkFocus)}
         >
           SCROWPOINT<span className="text-accent-orange" aria-hidden="true">.</span>
+          {staffBar && <span className="sr-only"> staff area</span>}
         </Link>
+        {staffBar && (
+          <span aria-hidden="true" className="-ml-2 rounded-full bg-ink px-2.5 py-0.5 font-secondary text-xs font-semibold text-surface">
+            Staff
+          </span>
+        )}
 
         {navLinks.length > 0 && (
           <>
@@ -247,7 +262,11 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
             )
           ) : (
             <>
-              {isStaff ? (
+              {staffBar ? (
+                <ButtonLink href="/marketplace" variant="ghost" className="hidden sm:inline-flex" trailingIcon={<ArrowUpRight />}>
+                  View the site
+                </ButtonLink>
+              ) : isStaff ? (
                 <ButtonLink href={staffDesk.href} variant="secondary" className="hidden sm:inline-flex" leadingIcon={<LayoutDashboard />}>
                   {staffDesk.label}
                 </ButtonLink>

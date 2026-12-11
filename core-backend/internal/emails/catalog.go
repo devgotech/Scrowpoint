@@ -60,6 +60,8 @@ func Samples() []Email {
 		PayoutAccountHeld{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountApproved{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountRejected{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180", Reason: "The account is in a company's name, not yours."},
+		PayoutStatement{UserName: "Tunde Bakare", Period: "1 Dec 2026 to 31 Dec 2026", PaidOut: "₦1,240,000", OnTheWay: "₦248,500", Deductions: "₦6,500", Count: 8},
+		PayoutStatementSentElsewhere{UserName: "Tunde Bakare", Period: "1 Dec 2026 to 31 Dec 2026", SentTo: "accounts@example.com"},
 		PayoutFreeze{UserName: "Tunde Bakare", Until: at.Add(72 * time.Hour), Because: "you changed your sign-in email"},
 
 		IdentityCheckStarted{UserName: "Tunde Bakare"},

@@ -121,6 +121,17 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		(d.Staff != nil && d.Staff.ProposedRuling != nil) ||
 		(d.Status == db.DisputeStatusAppealed && s.AppealNeedsSenior(ctx, d.ID))
 
+	out.Stage, out.WaitingOn, out.DueAt = s.stageOf(d)
+	return out
+}
+
+// stageOf says where a case is, who it waits on, and the deadline of that
+// step, if it has one.
+func (s *DisputeService) stageOf(d *db.Dispute) (stage, waitingOn string, dueAt *time.Time) {
+	var out struct {
+		Stage, WaitingOn string
+		DueAt            *time.Time
+	}
 	switch d.Status {
 	case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection:
 		out.Stage, out.WaitingOn, out.DueAt = "Buyer adding evidence", WaitingOnBuyer, d.EvidenceDeadline
@@ -171,5 +182,5 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 	if d.Staff != nil && d.Staff.ProposedRuling != nil && d.MediationOutcome == nil {
 		out.Stage, out.WaitingOn, out.DueAt = "Ruling waiting for a senior's approval", WaitingOnStaff, nil
 	}
-	return out
+	return out.Stage, out.WaitingOn, out.DueAt
 }

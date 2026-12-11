@@ -4,7 +4,8 @@ import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PayoutAccountDTO, SellerEarningsSummaryDTO } from "@/lib/api";
-import { accountLabel, naira, payoutAccount, type Loadable } from "./walletUtils";
+import { Amount } from "./Amount";
+import { accountLabel, payoutAccount, type Loadable } from "./walletUtils";
 
 /**
  * The top of the wallet: the page title and one sentence saying where the
@@ -69,11 +70,16 @@ function NextPayoutLine({
             {waiting ? "Your bank account is waiting for a name check." : "Add a bank account so we can pay you."}
           </p>
           <p className="mt-0.5 text-sm text-ink-medium">
-            {amount > 0
-              ? `${naira(amount)} is waiting to be paid. ${waiting ? "We'll send it once the account is confirmed." : "We'll send it as soon as you add one."}`
-              : waiting
-                ? "We'll pay you there once it's confirmed, usually within one working day."
-                : "Money from each order is sent there when the buyer accepts the item."}
+            {amount > 0 ? (
+              <>
+                <Amount value={amount} /> is waiting to be paid.{" "}
+                {waiting ? "We'll send it once the account is confirmed." : "We'll send it as soon as you add one."}
+              </>
+            ) : waiting ? (
+              "We'll pay you there once it's confirmed, usually within one working day."
+            ) : (
+              "Money from each order is sent there when the buyer accepts the item."
+            )}
           </p>
         </div>
         {!waiting && (
@@ -97,7 +103,7 @@ function NextPayoutLine({
   return (
     <div>
       <p className="text-lg font-semibold text-ink">
-        Next payout: <span className="tabular-nums">{naira(amount)}</span> to {where}
+        Next payout: <Amount value={amount} /> to {where}
       </p>
       <p className="mt-0.5 text-sm text-ink-medium">Sent when the buyer accepts. You don&apos;t need to withdraw.</p>
     </div>

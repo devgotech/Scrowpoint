@@ -73,8 +73,9 @@ func resendTags(msg EmailMessage) []resendTag {
 	return tags
 }
 
-// resendAttachment is an inline image: Resend embeds an attachment that has a
-// content_id, and the HTML shows it with src="cid:<content_id>".
+// resendAttachment is a file sent with the email. Resend embeds one that has
+// a content_id (an inline image the HTML shows with src="cid:<content_id>");
+// one without is a normal attachment.
 type resendAttachment struct {
 	Filename    string `json:"filename"`
 	Content     string `json:"content"` // base64
@@ -101,6 +102,14 @@ func sendViaResendAPI(ctx context.Context, apiKey string, from *mail.Address, to
 				ContentID:   file.ContentID,
 			})
 		}
+	}
+	// Files to download: no content_id, so Resend attaches them normally.
+	for _, file := range msg.Attachments {
+		request.Attachments = append(request.Attachments, resendAttachment{
+			Filename:    file.Filename,
+			Content:     base64.StdEncoding.EncodeToString(file.Data),
+			ContentType: file.ContentType,
+		})
 	}
 	payload, err := json.Marshal(request)
 	if err != nil {

@@ -113,6 +113,7 @@ func main() {
 		log.Println("[INFO] Sign-ups are invite-only (set SIGNUP_MODE=open to allow anyone)")
 	}
 	supportService := services.NewSupportService()
+	moderationService.SetMetricsSources(escrowService, paymentService, supportService)
 	foundingService := services.NewFoundingService(authService, waitlistService)
 
 	// Fee rewards: founding and friend discounts and credit in every fee
@@ -281,7 +282,7 @@ func main() {
 	listingHandler := handlers.NewListingHandler(listingService)
 	orderHandler := handlers.NewOrderHandler(orderService)
 	escrowHandler := handlers.NewEscrowHandler(escrowService)
-	paymentHandler := handlers.NewPaymentHandler(paymentService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService).WithMailer(authHandler)
 	disputeHandler := handlers.NewDisputeHandler(disputeService)
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)

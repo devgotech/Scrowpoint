@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MailWarning, Unlock } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { adminApi, type EmailResult, type EmailStatsDTO } from "@/lib/api";
 
 const RANGES = [7, 30, 90];
@@ -31,6 +33,8 @@ export function EmailStatsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The address waiting for "Email … again?".
+  const [unblocking, setUnblocking] = useState<string | null>(null);
 
   const load = useCallback(async (range: number) => {
     const result = await adminApi.getEmailStats(range);
@@ -70,7 +74,6 @@ export function EmailStatsScreen() {
   }, [stats]);
 
   const unblock = async (email: string) => {
-    if (!window.confirm(`Email ${email} again? Only do this once they've confirmed the address works.`)) return;
     setBusy(email);
     const result = await adminApi.unblockEmail(email);
     setBusy(null);
@@ -89,14 +92,10 @@ export function EmailStatsScreen() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="font-primary text-2xl font-bold tracking-[-0.04em]">Emails</h1>
-          <p className="text-xs text-ink/65 mt-1">
-            What we sent, and what Resend says happened to it. An address that bounces stops getting any email; one
-            whose owner marks us as spam only gets security emails (sign-in codes, password resets).
-          </p>
-        </div>
+      <AdminPageHeading
+        title="Emails"
+        description="What we sent, and what Resend says happened to it. An address that bounces stops getting any email; one whose owner marks us as spam only gets security emails (sign-in codes, password resets)."
+        actions={
         <div className="flex gap-1" role="group" aria-label="Period">
           {RANGES.map((range) => (
             <button
@@ -112,7 +111,8 @@ export function EmailStatsScreen() {
             </button>
           ))}
         </div>
-      </div>
+        }
+      />
 
       {error && (
         <p role="alert" className="text-xs text-state-error-strong">
@@ -174,7 +174,7 @@ export function EmailStatsScreen() {
                       variant="outline"
                       size="sm"
                       disabled={busy === s.email}
-                      onClick={() => void unblock(s.email)}
+                      onClick={() => setUnblocking(s.email)}
                       className="gap-1.5 rounded-full shrink-0"
                     >
                       <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
@@ -242,6 +242,17 @@ export function EmailStatsScreen() {
           </section>
         </>
       )}
+
+      <ConfirmDialog
+        open={unblocking !== null}
+        onOpenChange={(open) => {
+          if (!open) setUnblocking(null);
+        }}
+        title={`Email ${unblocking ?? "this address"} again?`}
+        description="Only do this once they've confirmed the address works."
+        confirmLabel="Email again"
+        onConfirm={() => (unblocking ? unblock(unblocking) : undefined)}
+      />
     </div>
   );
 }

@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,6 +18,13 @@ type PaymentHandler struct {
 	paymentService *services.PaymentService
 	// media links return-cost receipt photos for staff and the buyer.
 	media *MediaHandler
+	// mailer sends payout statements; nil means they can only be downloaded.
+	mailer EmailDeliverer
+	// limiter counts statement emails per seller (see EmailStatement).
+	limiter     *supportLimiter
+	limiterOnce sync.Once
+	// now is the clock for statement dates; nil is time.Now (tests set it).
+	now func() time.Time
 }
 
 // SetMedia lets the handler link receipt photos.
@@ -317,7 +326,14 @@ func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, admi
 	}
 }
 
+// GetPayouts handles GET /api/payouts. With no query parameters it answers
+// the plain list, newest first; with any (limit, cursor, status, q) it
+// answers one page (see GetPayoutsPage).
 func (h *PaymentHandler) GetPayouts(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
+	if payoutPageRequested(r) {
+		h.GetPayoutsPage(w, r, sellerID)
+		return
+	}
 	payouts, err := h.paymentService.GetPayoutHistory(r.Context(), sellerID)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, err.Error())

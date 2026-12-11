@@ -5,6 +5,8 @@ import { AlertTriangle, BellRing, Banknote, RotateCcw, Undo2 } from "lucide-reac
 import { adminApi, type MoneyQueueDTO, type MoneyQueueItemDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useQueueWatch } from "@/components/admin/useQueueWatch";
+import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
+import { LiveBadge } from "@/components/admin/LiveBadge";
 
 /**
  * The admin payout queue: payouts to sellers and refunds to buyers.
@@ -131,27 +133,11 @@ export function PayoutQueue() {
 
   return (
     <section className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="font-primary text-2xl sm:text-3xl font-bold tracking-[-0.04em] text-ink">
-            Payouts &amp; refunds<span className="text-accent-orange">.</span>
-          </h1>
-          <p className="text-sm text-ink/70 mt-1 max-w-2xl">
-            Money leaving Scrowpoint: payouts to sellers when an order is released and refunds to buyers. They go out
-            on their own. Failed or held ones need you once the cause is fixed.
-          </p>
-        </div>
-        <span
-          className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-full border border-ink/15 px-3 py-1.5 font-mono text-caption uppercase tracking-wider text-ink/70"
-          title={paused ? "Live updates stopped. Reload the page to start them again." : "Checked every few seconds while this tab is open."}
-        >
-          <span
-            aria-hidden="true"
-            className={paused ? "h-2 w-2 rounded-full bg-ink/30" : "h-2 w-2 rounded-full bg-trust animate-pulse"}
-          />
-          {paused ? "Updates paused" : "Live"}
-        </span>
-      </div>
+      <AdminPageHeading
+        title="Payouts and refunds"
+        description="Money leaving Scrowpoint: payouts to sellers when an order is released and refunds to buyers. They go out on their own. Failed or held ones need you once the cause is fixed."
+        actions={<LiveBadge paused={paused} />}
+      />
 
       {moneyChanged && (
         <div

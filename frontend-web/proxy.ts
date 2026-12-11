@@ -52,7 +52,6 @@ export const config = {
     "/trust-and-safety/:path*",
     "/pages/:path*",
     "/sandbox/:path*",
-    "/dashboard/:path*",
     "/seller/:path*",
     "/settings/:path*",
     "/notifications/:path*",
@@ -60,7 +59,6 @@ export const config = {
     "/escrow/:path*",
     "/saved/:path*",
     "/admin/:path*",
-    "/disputes/:path*",
     "/verify-identity/:path*",
   ],
 };

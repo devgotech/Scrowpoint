@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
+import { ConfirmDialog } from "@/components/ui/dialog";
 
 /**
  * Staff support inbox: tickets from the support chat, newest activity first.
@@ -83,6 +84,7 @@ export function SupportInbox() {
   const [reply, setReply] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmTakeOver, setConfirmTakeOver] = useState(false);
   const rootRef = useRef<HTMLElement>(null);
   const messagesRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
@@ -392,11 +394,7 @@ export function SupportInbox() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => {
-                          if (window.confirm(`Take this ticket over from ${ticket.assignedName || "the other agent"}? They won't be able to reply until it's handed back.`)) {
-                            void assign("claim");
-                          }
-                        }}
+                        onClick={() => setConfirmTakeOver(true)}
                         className={cn(pill, "border border-ink/15")}
                       >
                         Take over
@@ -579,6 +577,17 @@ export function SupportInbox() {
             </ul>
           )}
         </div>
+      )}
+
+      {ticket && (
+        <ConfirmDialog
+          open={confirmTakeOver}
+          onOpenChange={setConfirmTakeOver}
+          title={`Take this ticket over from ${ticket.assignedName || "the other agent"}?`}
+          description="They won't be able to reply until it's handed back."
+          confirmLabel="Take over"
+          onConfirm={() => assign("claim")}
+        />
       )}
     </section>
   );

@@ -697,6 +697,212 @@
             "type": "string"
           }
         }
+      },
+      "AdminMetricsTotals": {
+        "type": "object",
+        "description": "One period summed up. Amounts are in naira.",
+        "properties": {
+          "salesValue": {
+            "type": "number",
+            "description": "Order totals (what buyers paid, fees included) for orders paid in the period"
+          },
+          "orders": {
+            "type": "integer",
+            "description": "Orders paid in the period"
+          },
+          "feesEarned": {
+            "type": "number",
+            "description": "The escrow fee on orders completed in the period"
+          },
+          "newUsers": {
+            "type": "integer",
+            "description": "Buyer and seller accounts created in the period"
+          },
+          "newBuyers": {
+            "type": "integer"
+          },
+          "newSellers": {
+            "type": "integer"
+          },
+          "disputesOpened": {
+            "type": "integer"
+          },
+          "disputeRate": {
+            "type": "number",
+            "description": "Disputes opened divided by orders paid, as a fraction. Left out when no order was paid."
+          },
+          "identityPassRate": {
+            "type": "number",
+            "description": "Share of first ID checks started in the period and finished that Smile ID approved with no staff review, as a fraction. Left out when none finished."
+          },
+          "identityChecksFinished": {
+            "type": "integer",
+            "description": "How many first ID checks the pass rate is out of"
+          }
+        }
+      },
+      "AdminMetricsQueue": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "oldestWaitingSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Left out when the queue is empty"
+          },
+          "pastDeadline": {
+            "type": "integer",
+            "description": "Disputes only. Cases whose current step is past its deadline."
+          },
+          "amountHeld": {
+            "type": "number",
+            "description": "Payouts only. The total of the failed and held payouts and refunds."
+          },
+          "unassigned": {
+            "type": "integer",
+            "description": "Support only. Open tickets nobody has taken."
+          }
+        }
+      },
+      "AdminMetrics": {
+        "type": "object",
+        "properties": {
+          "range": {
+            "type": "string",
+            "enum": [
+              "today",
+              "30d",
+              "90d"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Africa/Lagos"
+          },
+          "currency": {
+            "type": "string",
+            "example": "NGN"
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previousTo": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "series": {
+            "type": "array",
+            "description": "One entry per Lagos day, oldest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "example": "2026-12-10"
+                },
+                "salesValue": {
+                  "type": "number"
+                },
+                "orders": {
+                  "type": "integer"
+                },
+                "newUsers": {
+                  "type": "integer"
+                },
+                "newBuyers": {
+                  "type": "integer"
+                },
+                "newSellers": {
+                  "type": "integer"
+                },
+                "disputesOpened": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/AdminMetricsTotals"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/AdminMetricsTotals"
+          },
+          "stages": {
+            "type": "object",
+            "description": "Where orders stand now, plus those completed in the period",
+            "properties": {
+              "awaitingShipment": {
+                "type": "integer"
+              },
+              "shipped": {
+                "type": "integer"
+              },
+              "buyerChecking": {
+                "type": "integer"
+              },
+              "inDispute": {
+                "type": "integer"
+              },
+              "completedInRange": {
+                "type": "integer"
+              }
+            }
+          },
+          "queues": {
+            "type": "object",
+            "properties": {
+              "disputes": {
+                "$ref": "#/components/schemas/AdminMetricsQueue"
+              },
+              "identity": {
+                "$ref": "#/components/schemas/AdminMetricsQueue"
+              },
+              "payouts": {
+                "$ref": "#/components/schemas/AdminMetricsQueue"
+              },
+              "support": {
+                "$ref": "#/components/schemas/AdminMetricsQueue"
+              },
+              "reports": {
+                "$ref": "#/components/schemas/AdminMetricsQueue"
+              }
+            }
+          },
+          "topCategories": {
+            "type": "array",
+            "description": "Up to six listing categories by sales value in the period, highest first",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string",
+                  "example": "phones"
+                },
+                "salesValue": {
+                  "type": "number"
+                },
+                "orders": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     }
   },
@@ -3130,7 +3336,7 @@
         ],
         "summary": "List payouts",
         "operationId": "listPayouts",
-        "description": "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes).",
+        "description": "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes). With no query parameters the answer is the full list (an array). With any of limit, cursor, status or q it is one page: {payouts, nextCursor?, needsAction, months}. Pages are newest first by createdAt, then id; nextCursor continues strictly after the last item, so new payouts never shift or repeat later pages. needsAction (first page only) is every held or failed payout, whatever the filter. months totals each month on the page (Africa/Lagos time) over every payout matching the filter: {month: \"2026-12\", paidAmount (completed only), count}.",
         "security": [
           {
             "BearerAuth": []
@@ -3139,9 +3345,55 @@
             "CookieAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 50 (default 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 20
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "nextCursor from the previous page.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "all, paid (completed), waiting (held or failed) or sending (pending or processing).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "paid",
+                "waiting",
+                "sending"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Order number as shown (#B58F953A, any part) or payment reference, ignoring case.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Payouts"
+            "description": "Payouts (an array), or one page when any query parameter is given"
+          },
+          "400": {
+            "description": "Bad limit, status or cursor"
           }
         }
       },
@@ -3163,6 +3415,140 @@
         "responses": {
           "410": {
             "description": "Payouts are automatic"
+          }
+        }
+      }
+    },
+    "/api/payouts/statement": {
+      "get": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Download a payout statement",
+        "operationId": "downloadPayoutStatement",
+        "description": "The seller's payouts dated in the period (paid date, or created date if not paid yet), as a file: a CSV (UTF-8 with a byte order mark, amounts as plain numbers) or an A4 PDF. Bank accounts show only their last 4 digits. Dates are whole days in Africa/Lagos time, inclusive; the period may be at most 366 days and may not end after today.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "First day, YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "Last day, YYYY-MM-DD.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "pdf"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with Content-Disposition attachment; filename=scrowpoint-statement-YYYY-MM-DD_to_YYYY-MM-DD.csv or .pdf",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad period or format, with a plain-English message"
+          }
+        }
+      }
+    },
+    "/api/payouts/statement/email": {
+      "post": {
+        "tags": [
+          "Payments"
+        ],
+        "summary": "Email a payout statement",
+        "operationId": "emailPayoutStatement",
+        "description": "Emails the statement for the period as a PDF and a CSV attached. At most 5 a day per seller. When email isn't the account's own address, the account's address also gets a short notice saying where it went.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "from",
+                  "to",
+                  "email"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{message, sentTo}"
+          },
+          "400": {
+            "description": "Bad period or email address"
+          },
+          "429": {
+            "description": "More than 5 statement emails in 24 hours"
+          },
+          "502": {
+            "description": "The email couldn't be sent"
           }
         }
       }
@@ -4176,6 +4562,67 @@
         "responses": {
           "200": {
             "description": "Dashboard summary"
+          },
+          "403": {
+            "description": "Admin role required"
+          }
+        }
+      }
+    },
+    "/api/admin/metrics": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Numbers for the staff overview",
+        "description": "Sales, orders, new people, disputes and the staff queues for a period, counted in Africa/Lagos days. An order counts on the day it was paid (its first escrow deposit), not the day it was created; `salesValue` is the order total the buyer paid. `feesEarned` is the escrow fee on orders completed in the period. New people are buyer and seller accounts (staff are left out). `disputeRate` is disputes opened divided by orders paid, as a fraction, and is left out when no order was paid. `identityPassRate` is the share of first ID checks started in the period and finished that Smile ID approved with no staff review, and is left out when none finished. `previous` is the same stretch one period earlier (for `today`, yesterday up to the same time). `series` has one entry per day: 30 or 90 days, or the last 14 days for `today`. `queues` match the queue pages: every case not resolved, the identity review list, payouts and refunds that failed or are held, open support tickets and open reports. Amounts are in naira.",
+        "operationId": "adminMetrics",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "today",
+                "30d",
+                "90d"
+              ],
+              "default": "30d"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The metrics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminMetrics"
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "range must be today, 30d or 90d"
           },
           "403": {
             "description": "Admin role required"
@@ -7132,6 +7579,7 @@
             "name": "email",
             "in": "query",
             "required": true,
+            "description": "The account's email, or its ID",
             "schema": {
               "type": "string"
             }
@@ -7140,6 +7588,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "404": {
+            "description": "No account uses that email or has that ID"
           }
         }
       }

@@ -28,6 +28,10 @@ type ModerationService struct {
 	orderService   *OrderService
 	kycService     *KYCService
 	listingService *ListingService
+	// Read by the admin metrics only (see admin_metrics.go); any may be nil.
+	escrowService  *EscrowService
+	paymentService *PaymentService
+	supportService *SupportService
 	events         *Events
 	// accountActions: each customer account's suspensions and
 	// reinstatements, oldest first (see admin_users.go).

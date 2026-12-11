@@ -9,6 +9,18 @@ const nextConfig: NextConfig = {
   experimental: {
     agentUpgrade: "security",
   },
+  // Old staff addresses (before R18 moved every staff page under /admin).
+  // Redirects run before proxy.ts, so a signed-out visit lands on /admin/...
+  // and the proxy then sends it to /login?redirect=/admin/... . Query strings
+  // are passed through.
+  async redirects() {
+    return [
+      { source: "/dashboard", destination: "/admin", permanent: true },
+      { source: "/admin/dashboard", destination: "/admin", permanent: true },
+      { source: "/disputes", destination: "/admin/disputes", permanent: true },
+      { source: "/disputes/:case_id", destination: "/admin/disputes/:case_id", permanent: true },
+    ];
+  },
   async rewrites() {
     const backendUrl = (
       process.env.CORE_BACKEND_URL || "http://localhost:8080"

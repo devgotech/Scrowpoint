@@ -98,7 +98,7 @@ func (s *SMTPEmailSender) SendMessage(ctx context.Context, msg EmailMessage) err
 		return err
 	}
 	var message string
-	if msg.HTML != "" {
+	if msg.HTML != "" || len(msg.Attachments) > 0 {
 		message, err = buildRichEmailMessage(from, toAddress, replyTo, msg)
 	} else {
 		message, err = buildEmailMessage(from, toAddress, replyTo, msg.Subject, msg.Body)
