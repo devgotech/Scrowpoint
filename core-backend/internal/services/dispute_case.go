@@ -24,6 +24,9 @@ type DisputeCase struct {
 	SellerResponseDeadline *time.Time `json:"sellerResponseDeadline,omitempty"`
 	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty"`
 	ReturnStage            string     `json:"returnStage,omitempty"`
+	// RulingDueAt is when a case waiting on a mediator's decision becomes
+	// overdue (CaseDecisionWindow after it opened); nil at other stages.
+	RulingDueAt *time.Time `json:"rulingDueAt,omitempty"`
 	// Offer is the latest partial refund offer or suggestion (D5).
 	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
 	// The ruling: a partial refund's amount, whether our fee goes back, and
@@ -87,6 +90,7 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		SellerResponseDeadline: dispute.SellerResponseDeadline,
 		ReturnDeadline:         dispute.ReturnDeadline,
 		ReturnStage:            string(dispute.ReturnStage),
+		RulingDueAt:            RulingDueAt(dispute),
 		Offer:                  copyOffer(dispute.Offer),
 		RulingRefundAmount:     dispute.RulingRefundAmount,
 		RulingRefundFee:        dispute.RulingRefundFee,

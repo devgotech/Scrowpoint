@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { DisputeQueueDataTable, type DisputeQueueRecord } from "@/components/admin/DisputeQueueDataTable";
 import { LiveBadge } from "@/components/admin/LiveBadge";
@@ -18,7 +17,6 @@ const WATCHED = ["disputes"];
  * every case; mediators see the cases assigned to them (the API decides).
  */
 export default function AdminDisputesPage() {
-  const router = useRouter();
   const { isAdmin, isMediator, isSeniorMediator } = useAuth();
   // null until the first load, so loading never looks like an empty queue.
   const [cases, setCases] = useState<DisputeQueueRecord[] | null>(null);
@@ -90,7 +88,7 @@ export default function AdminDisputesPage() {
       ) : (
         <DisputeQueueDataTable
           cases={cases}
-          onSelectCase={(caseId) => router.push(`/admin/disputes/${encodeURIComponent(caseId)}`)}
+          caseHref={(caseId) => `/admin/disputes/${encodeURIComponent(caseId)}`}
         />
       )}
     </div>

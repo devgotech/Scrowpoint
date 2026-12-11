@@ -273,7 +273,7 @@ func TestAdminMetricsPeopleDisputesAndRates(t *testing.T) {
 	notYet := wat(2026, 12, 11, 12, 0)
 	dispute(db.DisputeStatusSellerReview, wat(2026, 12, 8, 14, 0)).SellerResponseDeadline = &overdue
 	dispute(db.DisputeStatusEvidenceCollection, wat(2026, 12, 9, 14, 0)).EvidenceDeadline = &notYet
-	dispute(db.DisputeStatusAdminMediation, wat(2026, 9, 2, 14, 0)) // no deadline; oldest open, before both periods
+	dispute(db.DisputeStatusAdminMediation, wat(2026, 9, 2, 14, 0)) // oldest open, before both periods; past its 7-day ruling deadline
 	dispute(db.DisputeStatusResolved, wat(2026, 12, 3, 14, 0))      // opened in the period, no longer in the queue
 	dispute(db.DisputeStatusResolved, wat(2026, 10, 22, 14, 0))     // previous period
 
@@ -306,7 +306,7 @@ func TestAdminMetricsPeopleDisputesAndRates(t *testing.T) {
 	}
 
 	q := m.Queues.Disputes
-	if q.Count != 3 || q.PastDeadline == nil || *q.PastDeadline != 1 ||
+	if q.Count != 3 || q.PastDeadline == nil || *q.PastDeadline != 2 ||
 		q.OldestWaitingSince == nil || !q.OldestWaitingSince.Equal(wat(2026, 9, 2, 14, 0)) {
 		t.Errorf("disputes queue = %+v (past deadline %v)", q, q.PastDeadline)
 	}

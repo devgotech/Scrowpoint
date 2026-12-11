@@ -1,16 +1,14 @@
 "use client";
 
 import React from "react";
-import { MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { PhotoThumbs } from "@/components/admin/dispute-case/EvidenceLightbox";
 
 /**
- * ReadonlyChatTranscript Component (Phase 6 §1 - Arbitration Room)
- *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Displays immutable forensic chat ledger between buyer & seller for arbitration.
- * - Shows masked contact violations, milestone bubbles, and messages.
- * - Token Compliance: 8px container radius, 4px badges, Geist Mono timestamps.
+ * The buyer and seller's trade chat, read only, for the mediator. Each
+ * message names who sent it and when; system updates sit in the middle;
+ * chat photos show as thumbnails that open larger. A message that had contact
+ * details hidden says so.
  */
 
 export interface TranscriptMessage {
@@ -20,6 +18,8 @@ export interface TranscriptMessage {
   text: string;
   timestamp: string;
   hasMaskedContent?: boolean;
+  /** A photo sent with the message (a short-lived private link). */
+  attachment?: { url: string; caption?: string };
 }
 
 const NO_MESSAGES: TranscriptMessage[] = [];
@@ -75,74 +75,83 @@ export interface ReadonlyChatTranscriptProps {
   messages?: TranscriptMessage[];
   /** Shown when there are no messages. */
   emptyText?: string;
+  /** Heading; "Chat between them" by default. */
+  title?: string;
   className?: string;
 }
 
 export function ReadonlyChatTranscript({
   messages = NO_MESSAGES,
   emptyText = "The buyer and seller didn't send any messages.",
+  title = "Chat between them",
   className,
 }: ReadonlyChatTranscriptProps) {
+  const titleId = React.useId();
   return (
-    <div
-      className={cn(
-        "border border-ink-faint bg-surface flex flex-col h-[520px] overflow-hidden rounded-ui",
-        className
-      )}
+    <section
+      aria-labelledby={titleId}
+      className={cn("flex min-w-0 flex-col rounded-xl border border-ink-faint bg-surface", className)}
     >
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-ink-faint bg-paper">
-        <div className="flex items-center gap-2">
-          <MessageSquare className="h-4 w-4 text-ink" />
-          <h4 className="font-primary text-xs font-bold text-ink tracking-[-0.02em]">
-            Trade chat
-          </h4>
-        </div>
-        <span className="font-mono text-caption uppercase tracking-wider bg-ink text-white px-2 py-0.5 font-bold">
-          Read only
-        </span>
+      <div className="flex items-center justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+        <h2 id={titleId} className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">
+          {title}
+        </h2>
+        <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-xs font-medium text-ink">Read only</span>
       </div>
 
-      {/* Stream */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-paper/60">
-        {messages.length === 0 && (
-          <p className="font-secondary text-xs text-ink/60 text-center py-10">
-            {emptyText}
-          </p>
-        )}
-        {messages.map((m) => {
-          const isSystem = m.sender === "system";
-          const isBuyer = m.sender === "buyer";
-
-          return (
-            <div
-              key={m.id}
-              className={cn(
-                "p-3 text-xs font-secondary space-y-1",
-                isSystem
-                  ? "bg-state-warning/20 border border-state-warning/40 text-state-warning-strong"
-                  : isBuyer
-                  ? "bg-ink text-white ml-6"
-                  : "bg-surface text-ink border border-ink-faint mr-6 rounded-card"
-              )}
-            >
-              <div className="flex items-center justify-between text-caption">
-                <span className="font-mono font-bold">{m.senderName}</span>
-                <span className="opacity-75 font-mono">{m.timestamp}</span>
-              </div>
-
-              <div className="leading-relaxed whitespace-pre-wrap break-words">{m.text}</div>
-
-              {m.hasMaskedContent && (
-                <div className="mt-1 font-mono text-micro text-state-error font-bold">
-                  Contact details were hidden from this message
+      {messages.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-ink-medium sm:px-5">{emptyText}</p>
+      ) : (
+        // Focusable so the keyboard can scroll it.
+        <ol
+          tabIndex={0}
+          aria-label={`${title}, ${messages.length} ${messages.length === 1 ? "message" : "messages"}`}
+          className="mt-3 max-h-[32rem] space-y-3 overflow-y-auto overscroll-contain px-4 pb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink sm:px-5 sm:pb-5"
+        >
+          {messages.map((m) => {
+            if (m.sender === "system") {
+              return (
+                <li key={m.id} className="rounded-ui bg-paper px-3 py-2 text-center text-sm leading-relaxed text-ink-medium">
+                  <span className="whitespace-pre-wrap break-words">{m.text}</span>
+                  <span className="block text-xs tabular-nums">
+                    {m.senderName} · {m.timestamp}
+                  </span>
+                </li>
+              );
+            }
+            const isBuyer = m.sender === "buyer";
+            return (
+              <li key={m.id} className={cn("flex flex-col", isBuyer ? "items-start pr-6" : "items-end pl-6")}>
+                <span className="mb-1 text-xs text-ink-medium tabular-nums">
+                  <span className="font-semibold text-ink">{m.senderName}</span> · {m.timestamp}
+                </span>
+                <div
+                  className={cn(
+                    "max-w-full space-y-2 rounded-2xl border px-3.5 py-2.5 text-sm leading-relaxed text-ink",
+                    isBuyer ? "rounded-tl-sm border-ink-faint bg-surface-muted" : "rounded-tr-sm border-ink/25 bg-surface"
+                  )}
+                >
+                  {m.text && <p className="whitespace-pre-wrap break-words">{m.text}</p>}
+                  {m.attachment && (
+                    <div>
+                      <PhotoThumbs
+                        photos={[{ key: `${m.id}-photo`, url: m.attachment.url }]}
+                        label={`Chat photo from ${m.senderName}`}
+                        when={m.timestamp}
+                      />
+                      {m.attachment.caption && <p className="mt-1 break-words text-xs text-ink-medium">{m.attachment.caption}</p>}
+                    </div>
+                  )}
+                  {m.hasMaskedContent && (
+                    <p className="text-xs font-medium text-state-error-strong">Contact details were hidden from this message.</p>
+                  )}
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
