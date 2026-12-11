@@ -86,6 +86,12 @@ func (s *DisputeService) emitDisputeEventLocked(kind EventKind, dispute *db.Disp
 		}
 	case kind == EventDisputeReturnShipped:
 		ev.Text, ev.Item = dispute.ReturnTrackingNumber, dispute.ReturnCarrier
+	case kind == EventDisputeStarted || kind == EventDisputeEvidenceDue:
+		if dispute.EvidenceDeadline != nil {
+			due := *dispute.EvidenceDeadline
+			ev.ExpiresAt = &due
+		}
+		ev.Text = dispute.IssueType
 	case dispute.SellerResponseDeadline != nil:
 		due := *dispute.SellerResponseDeadline
 		ev.ExpiresAt = &due

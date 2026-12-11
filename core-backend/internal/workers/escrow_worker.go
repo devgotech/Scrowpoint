@@ -166,6 +166,9 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 // work under its own lock; the worker never reads its maps directly.
 func (w *EscrowWorker) ProcessDisputeDeadlines(ctx context.Context) int {
 	now := time.Now()
+	if n := w.disputeService.RemindEvidenceDue(now); n > 0 {
+		log.Printf("[CRON-DISPUTE] Reminded %d buyers that their evidence window is closing", n)
+	}
 	evidence := w.disputeService.ExpireEvidenceWindows(ctx, now)
 	returns := w.disputeService.ExpireReturnWindows(ctx, now)
 	if evidence.Finalized > 0 {

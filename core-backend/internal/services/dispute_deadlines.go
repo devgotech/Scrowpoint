@@ -34,6 +34,37 @@ func (s *DisputeService) EvidenceCount(disputeID uuid.UUID) int {
 	return len(s.EvidenceByDsp[disputeID])
 }
 
+// EvidenceReminderLead is how long before the evidence deadline a buyer with
+// no evidence yet is reminded.
+const EvidenceReminderLead = 4 * time.Hour
+
+// RemindEvidenceDue reminds the buyer of each dispute that is still
+// collecting evidence, has none, isn't "not received" (which needs none) and
+// whose deadline is less than EvidenceReminderLead away. Each dispute is
+// reminded at most once: the marker is set under the lock before the event
+// goes out, and it is saved with the dispute. It returns how many were sent.
+func (s *DisputeService) RemindEvidenceDue(now time.Time) int {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	sent := 0
+	for _, d := range s.DisputesByID {
+		if d.DeletedAt != nil || !collectingEvidence(d) || d.EvidenceDeadline == nil || d.EvidenceReminderSentAt != nil {
+			continue
+		}
+		if !now.Before(*d.EvidenceDeadline) || d.EvidenceDeadline.Sub(now) > EvidenceReminderLead {
+			continue
+		}
+		if s.canFinalizeLocked(d) {
+			continue
+		}
+		reminded := now
+		d.EvidenceReminderSentAt = &reminded
+		s.emitDisputeEventLocked(EventDisputeEvidenceDue, d, partyBuyer)
+		sent++
+	}
+	return sent
+}
+
 // EvidenceDeadlineResult says what ExpireEvidenceWindows did.
 type EvidenceDeadlineResult struct {
 	// Finalized disputes had evidence (or need none) and went to the seller.
