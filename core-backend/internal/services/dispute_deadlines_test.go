@@ -212,8 +212,10 @@ func TestDeadlinesAndEvidenceDontRace(t *testing.T) {
 	}
 	wg.Wait()
 
-	if n := f.disputes.EvidenceCount(dispute.ID); n != 80 {
-		t.Fatalf("evidence = %d, want 80", n)
+	// 80 videos were offered at once; the per-side cap holds exactly, however
+	// the goroutines interleave.
+	if n := f.disputes.EvidenceCount(dispute.ID); n != MaxEvidenceVideos {
+		t.Fatalf("evidence = %d, want the cap of %d", n, MaxEvidenceVideos)
 	}
 	stored, _ := f.disputes.GetDisputeByID(f.ctx, other.ID)
 	if stored.Status != db.DisputeStatusSellerReview {

@@ -49,6 +49,12 @@ func IssueLabel(issueType string) string {
 // caller holds s.Mu; the order service's lock is taken after it, the same
 // order OpenDispute uses.
 func (s *DisputeService) emitDisputeEventLocked(kind EventKind, dispute *db.Dispute, party string) {
+	s.emitDisputeEventExtraLocked(kind, dispute, party, nil)
+}
+
+// emitDisputeEventExtraLocked is emitDisputeEventLocked with a last chance to
+// change the event before it goes out.
+func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db.Dispute, party string, extra func(*Event)) {
 	if s.orderService == nil || s.orderService.events == nil {
 		return
 	}
@@ -96,6 +102,9 @@ func (s *DisputeService) emitDisputeEventLocked(kind EventKind, dispute *db.Disp
 		due := *dispute.SellerResponseDeadline
 		ev.ExpiresAt = &due
 	}
+	if extra != nil {
+		extra(&ev)
+	}
 	s.orderService.events.emit(ev)
 }
 
@@ -117,6 +126,9 @@ func (s *DisputeService) sweepDeadlines(now time.Time) bool {
 	defer s.Mu.Unlock()
 
 	changed := s.expireOffersLocked(now)
+	if s.closeLapsedRequestsLocked(now) {
+		changed = true
+	}
 	for _, dispute := range s.DisputesByID {
 		if dispute.DeletedAt != nil || dispute.Status != db.DisputeStatusSellerReview {
 			continue

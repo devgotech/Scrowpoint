@@ -57,11 +57,18 @@ type DisputeCase struct {
 	ListingID string `json:"listingId,omitempty"`
 	// ListingSnapshot is the listing as it was when the buyer ordered (E7); nil on older orders, where the live listing is all there is.
 	ListingSnapshot *db.ListingSnapshot `json:"listingSnapshot,omitempty"`
-	Gadget          string              `json:"gadget"`
-	EscrowState     db.EscrowState      `json:"escrowState"`
-	Currency        string              `json:"currency"`
-	ItemPrice       float64             `json:"itemPrice"`
-	DeliveryFee     float64             `json:"deliveryFee"`
+	// ListingVideos are the listing's inspection video(s) the buyer was
+	// promised: the snapshot's, or the live listing's when the order's
+	// snapshot has none (older orders).
+	ListingVideos []db.ListingVideo `json:"listingVideos"`
+	// EvidenceRequests are what mediators asked each side for, oldest first,
+	// with where each stands.
+	EvidenceRequests []EvidenceRequestView `json:"evidenceRequests"`
+	Gadget           string                `json:"gadget"`
+	EscrowState      db.EscrowState        `json:"escrowState"`
+	Currency         string                `json:"currency"`
+	ItemPrice        float64               `json:"itemPrice"`
+	DeliveryFee      float64               `json:"deliveryFee"`
 	// Fees is the escrow and payment processing fees the buyer paid:
 	// TotalAmount less the item price and delivery fee.
 	Fees        float64 `json:"fees"`
@@ -106,6 +113,8 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		ViewerRulingLimit:      s.rulingLimitFor(ctx, actorID, role),
 		Timeline:               []DisputeTimelineItem{},
 		Chat:                   []db.OrderChatMessage{},
+		ListingVideos:          []db.ListingVideo{},
+		EvidenceRequests:       evidenceRequestViews(dispute.EvidenceRequests, time.Now()),
 	}
 	if timeline, err := s.GetTimeline(ctx, disputeID); err == nil {
 		c.Timeline = timeline
@@ -128,11 +137,44 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		snap := *o.snapshot
 		c.ListingSnapshot = &snap
 	}
+	if videos := caseListingVideos(o.snapshot, o.liveVideos); len(videos) > 0 {
+		c.ListingVideos = videos
+	}
 
 	if chat, err := s.orderService.GetOrderMessages(ctx, dispute.OrderID.String(), actorID); err == nil && chat != nil {
 		c.Chat = chat
 	}
 	return c, nil
+}
+
+// caseListingVideos picks the listing videos to show: the snapshot's (what
+// the buyer ordered against), or the live listing's when the snapshot has
+// none. A snapshot video whose poster or smaller copy wasn't ready when the
+// order was made takes them from the live listing if it is the same video.
+func caseListingVideos(snap *db.ListingSnapshot, live []db.ListingVideo) []db.ListingVideo {
+	if snap == nil || len(snap.Videos) == 0 {
+		return append([]db.ListingVideo(nil), live...)
+	}
+	out := append([]db.ListingVideo(nil), snap.Videos...)
+	for i := range out {
+		if out[i].PlaybackURL != "" && out[i].PosterURL != "" {
+			continue
+		}
+		for _, l := range live {
+			if l.URL == out[i].URL {
+				if out[i].PosterURL == "" {
+					out[i].PosterURL = l.PosterURL
+				}
+				if out[i].PlaybackURL == "" {
+					out[i].PlaybackURL = l.PlaybackURL
+				}
+				if out[i].DurationSec == 0 {
+					out[i].DurationSec = l.DurationSec
+				}
+			}
+		}
+	}
+	return out
 }
 
 // EvidenceParty is "buyer" or "seller" for the side that submitted a piece

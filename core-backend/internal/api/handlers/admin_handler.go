@@ -350,6 +350,33 @@ func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, admi
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
+// AskForMore handles POST /api/admin/disputes/{id}/ask-for-more: a mediator
+// asks the buyer or seller for a named item ({"party": "buyer"|"seller",
+// "request": "..."}), due in 24 hours.
+func (h *AdminHandler) AskForMore(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.EvidenceRequestInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	created, err := h.disputeService.RequestEvidence(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusCreated, created)
+}
+
 // evidenceUnavailableReason says, in plain words, why a piece of evidence
 // can't be opened.
 func evidenceUnavailableReason(err error) string {

@@ -178,6 +178,14 @@ function disputeAction(ctx: NextActionContext): NextAction {
       deadline: !settled && !appealPending ? { label: "Money moves on", at: d.rulingSettlesAt } : undefined,
     };
   }
+  if (d.evidenceRequest) {
+    return {
+      tone: "action",
+      title: "The mediator asked for more",
+      reason: `They asked for: "${d.evidenceRequest.request}". Add it below. If nothing comes in time, they decide with what they have.`,
+      deadline: { label: "Add it by", at: d.evidenceRequest.dueAt },
+    };
+  }
   if (d.status === "open" || d.status === "evidence_collection") {
     const due = d.evidenceDeadline;
     if (!buyer) {

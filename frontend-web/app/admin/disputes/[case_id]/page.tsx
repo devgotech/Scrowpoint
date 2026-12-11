@@ -326,6 +326,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
               <ListingVsFound
                 listingId={c?.listingId}
                 snapshot={c?.listingSnapshot}
+                videos={c?.listingVideos}
                 check={dispute.deviceCheck}
                 issueLabel={issueLabel}
                 buyerEvidenceCount={(dispute.evidence ?? []).filter((item) => item.party === "buyer").length}

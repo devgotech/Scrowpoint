@@ -219,6 +219,18 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeEvidenceDue{UserName: name, Order: buyerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeEvidenceRequested:
+			// Only the side asked, and only with a deadline.
+			to, view := buyer, buyerView
+			if ev.UserID == seller {
+				to, view = seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) || ev.ExpiresAt == nil {
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeEvidenceRequested{UserName: name, Order: view, Request: ev.Text, Due: *ev.ExpiresAt}
+			})
 		case services.EventDisputeContested, services.EventDisputeResponseMissed:
 			to, role, view := buyer, emails.Buyer, buyerView
 			if ev.UserID == seller {

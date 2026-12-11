@@ -756,6 +756,15 @@ export const listingsApi = {
 // ============================================================================
 // 4. ORDERS & ESCROW VAULT STATE MACHINE API
 // ============================================================================
+/** A listing's inspection video, as a mediator plays it. Public links, never storage keys. */
+export interface ListingVideoDTO {
+  url: string;
+  /** The poster image and the smaller 720p copy, once the media service has made them. */
+  posterUrl?: string;
+  playbackUrl?: string;
+  durationSec?: number;
+}
+
 /** The listing as it was when an order was made; never holds the full IMEI. */
 export interface ListingSnapshotDTO {
   category?: string;
@@ -778,6 +787,8 @@ export interface ListingSnapshotDTO {
   imeiVerified?: boolean;
   /** Photo URLs in display order. */
   photos?: string[];
+  /** The inspection video(s); absent on orders made before videos were kept. */
+  videos?: ListingVideoDTO[];
   /** When the snapshot was taken (the order was made). */
   takenAt: string;
 }
@@ -961,6 +972,13 @@ export interface DeviceCheckDTO {
     appeal?: DisputeAppealDTO;
     /** The viewer may appeal the ruling now. */
     canAppeal?: boolean;
+    /**
+     * A mediator's request to the viewer (buyer or seller) that is still open for
+     * answers. While it is, the viewer can add evidence though the 24 hours have ended.
+     */
+    evidenceRequest?: EvidenceRequestDTO;
+    /** How many more photos and videos the viewer can add to this dispute. */
+    evidenceLeft?: { photos: number; videos: number };
   };
   /** What the buyer and seller added to the dispute, oldest first. */
   evidence?: DisputeEvidenceItemDTO[];
@@ -997,6 +1015,32 @@ export interface AdminAppealDTO {
   newOutcome?: MediationOutcome;
   newRefundAmount?: number;
   createdAt: string;
+}
+
+/**
+ * The most evidence one side can have on a dispute, in total across everything they add.
+ * Match core-backend services.MaxEvidencePhotos and MaxEvidenceVideos.
+ */
+export const EVIDENCE_MAX_PHOTOS = 12;
+export const EVIDENCE_MAX_VIDEOS = 4;
+/** What one side can add to answer one mediator request, apart from the totals above (services.MaxRequestPhotos, MaxRequestVideos). */
+export const EVIDENCE_REQUEST_MAX_PHOTOS = 6;
+export const EVIDENCE_REQUEST_MAX_VIDEOS = 2;
+/** The mediator's wording for "ask for more"; match services.MinEvidenceRequestLength and MaxEvidenceRequestLength. */
+export const EVIDENCE_REQUEST_MIN_LENGTH = 5;
+export const EVIDENCE_REQUEST_MAX_LENGTH = 300;
+
+/** A mediator asking one side for a named item, due in 24 hours. */
+export interface EvidenceRequestDTO {
+  id: string;
+  party: "buyer" | "seller";
+  request: string;
+  createdAt: string;
+  dueAt: string;
+  fulfilledAt?: string;
+  closedAt?: string;
+  /** open: waiting; fulfilled: the asked side added something; lapsed: the deadline passed with nothing. */
+  state: "open" | "fulfilled" | "lapsed";
 }
 
 /** A piece of dispute evidence, with a 5-minute link to it. */
@@ -1864,6 +1908,10 @@ export interface AdminDisputeCaseDTO {
   listingId?: string;
   /** The listing as it was when the buyer ordered; absent on older orders. */
   listingSnapshot?: ListingSnapshotDTO;
+  /** The listing's inspection video(s): the snapshot's, or the live listing's on older orders. */
+  listingVideos?: ListingVideoDTO[];
+  /** What mediators asked each side for, oldest first. */
+  evidenceRequests?: EvidenceRequestDTO[];
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -2227,6 +2275,13 @@ export const adminApi = {
 
   suggestOffer: (disputeId: string, payload: { amount: number; notes?: string }) =>
     apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/suggest-offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Ask the buyer or seller for one named item, due in 24 hours. */
+  askForMore: (disputeId: string, payload: { party: "buyer" | "seller"; request: string }) =>
+    apiFetch<EvidenceRequestDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/ask-for-more`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),

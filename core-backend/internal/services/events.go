@@ -39,13 +39,14 @@ const (
 
 	// Disputes. Each goes to one side of the order (UserID); Reason is the
 	// reported issue and ExpiresAt the seller's response deadline.
-	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
-	EventDisputeStarted        EventKind = "dispute_started"         // the buyer opened a dispute; they have 24 hours to add evidence (buyer only; ExpiresAt: that deadline, Text: the issue type)
-	EventDisputeEvidenceDue    EventKind = "dispute_evidence_due"    // a few hours left and no evidence yet (buyer only; ExpiresAt: the deadline, Text: the issue type)
-	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
-	EventDisputeContested      EventKind = "dispute_contested"       // the seller disagreed; a mediator decides (both sides)
-	EventDisputeReturnAccepted EventKind = "dispute_return_accepted" // the seller accepted a return (buyer; ExpiresAt: send it back by)
-	EventDisputeReturnShipped  EventKind = "dispute_return_shipped"  // the buyer sent it back (seller; Text: tracking, Item: courier)
+	EventDisputeOpened            EventKind = "dispute_opened"             // the buyer's evidence is in; the seller has 24 hours to respond
+	EventDisputeStarted           EventKind = "dispute_started"            // the buyer opened a dispute; they have 24 hours to add evidence (buyer only; ExpiresAt: that deadline, Text: the issue type)
+	EventDisputeEvidenceDue       EventKind = "dispute_evidence_due"       // a few hours left and no evidence yet (buyer only; ExpiresAt: the deadline, Text: the issue type)
+	EventDisputeEvidenceRequested EventKind = "dispute_evidence_requested" // a mediator asked this side for more (ExpiresAt: answer by, Text: what they asked for)
+	EventDisputeResponseMissed    EventKind = "dispute_response_missed"    // the seller didn't respond in time; a mediator decides
+	EventDisputeContested         EventKind = "dispute_contested"          // the seller disagreed; a mediator decides (both sides)
+	EventDisputeReturnAccepted    EventKind = "dispute_return_accepted"    // the seller accepted a return (buyer; ExpiresAt: send it back by)
+	EventDisputeReturnShipped     EventKind = "dispute_return_shipped"     // the buyer sent it back (seller; Text: tracking, Item: courier)
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).

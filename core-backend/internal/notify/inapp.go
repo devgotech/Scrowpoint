@@ -184,6 +184,15 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			break
 		}
 		add(buyer, "4 hours left to add your evidence", "Add your photos or video for "+item+", or the dispute closes and the seller is paid.", room)
+	case services.EventDisputeEvidenceRequested:
+		if (ev.UserID != buyer && ev.UserID != seller) || ev.UserID == uuid.Nil {
+			break
+		}
+		message := "The mediator asked for: " + ev.Text + ". Add it in the escrow room"
+		if ev.ExpiresAt != nil {
+			message += " by " + emails.When(*ev.ExpiresAt)
+		}
+		add(ev.UserID, "The mediator needs more evidence", message+", or they decide with what they have.", room)
 	case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
 		if ev.UserID != buyer && ev.UserID != seller {
 			break

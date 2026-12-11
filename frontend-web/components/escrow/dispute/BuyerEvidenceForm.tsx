@@ -3,8 +3,8 @@
 import React, { useRef, useState } from "react";
 import { Clock, Loader2 } from "lucide-react";
 import { disputesApi, type DisputeEvidenceItemDTO } from "@/lib/api";
-import { type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
-import { EvidenceInputs, evidenceHint } from "@/components/escrow/dispute/EvidenceInputs";
+import { MAX_PROOF_PHOTOS, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
+import { EvidenceInputs, EvidenceLeftNote, MAX_EVIDENCE_VIDEOS, evidenceHint } from "@/components/escrow/dispute/EvidenceInputs";
 import { ErrorText, EvidenceLinks, Note, primaryButton, when } from "@/components/escrow/dispute/parts";
 
 /**
@@ -22,6 +22,7 @@ export function BuyerEvidenceForm({
   issueType,
   deadline,
   evidence,
+  left,
   onDone,
 }: {
   orderId: string;
@@ -30,6 +31,8 @@ export function BuyerEvidenceForm({
   deadline?: string;
   /** The buyer's evidence already on the dispute. */
   evidence: DisputeEvidenceItemDTO[];
+  /** How many more photos and videos the buyer may add. */
+  left?: { photos: number; videos: number };
   onDone: () => void;
 }) {
   const notReceived = issueType === "not_received";
@@ -108,6 +111,7 @@ export function BuyerEvidenceForm({
       {!notReceived && (
         <>
           <p className="rounded-ui bg-paper px-3 py-2.5 text-sm text-ink">{evidenceHint(issueType)}</p>
+          <EvidenceLeftNote left={left} />
           <EvidenceInputs
             key={videoBox}
             referenceId={orderId}
@@ -124,6 +128,8 @@ export function BuyerEvidenceForm({
             }}
             onBusyChange={setUploading}
             onError={setError}
+            maxPhotos={left ? Math.min(MAX_PROOF_PHOTOS, left.photos) : MAX_PROOF_PHOTOS}
+            maxVideos={left ? Math.min(MAX_EVIDENCE_VIDEOS, left.videos) : MAX_EVIDENCE_VIDEOS}
             photoLabel="Add photos or screenshots"
             photoHint="Each one is added to your dispute as soon as it's uploaded. Only the seller and a mediator see them."
             videoLabel="Add a video"
