@@ -29,7 +29,7 @@ it is read at build time. This same-origin path is what lets the httpOnly
 
 ## What happens automatically
 
-1. A push to `dev` runs the **Quality Gates** workflow: Go tests, vet and build;
+1. A push to `dev` runs the **Quality Gates** workflow: Go race tests, vet and build;
    frontend lint and build; Python media-service tests; and a dependency
    vulnerability audit (govulncheck, `npm audit`, `pip-audit`). **CodeQL**
    security analysis also runs on every push and on PRs into `staging`/`main`.
