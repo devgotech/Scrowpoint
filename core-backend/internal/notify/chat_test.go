@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"encoding/json"
 	"context"
 	"strings"
 	"sync"
@@ -81,5 +82,90 @@ func TestChatEmailsAreSentAtMostEvery30Minutes(t *testing.T) {
 	n.Wait()
 	if got := mailer.byRecipient(); len(got["ada@example.com"]) != 1 || len(got["tunde@example.com"]) != 2 {
 		t.Fatalf("emails = %v", got)
+	}
+}
+
+// listingInApp is a chatInApp that also keeps what it was sent, like the
+// real notification service, so the chat limit can see unread notices.
+type listingInApp struct {
+	chatInApp
+	stored []db.Notification
+}
+
+func (l *listingInApp) SendNotification(ctx context.Context, userID uuid.UUID, ch db.NotificationChannel, trigger, title, message string, data map[string]interface{}) (*db.Notification, error) {
+	l.chatInApp.SendNotification(ctx, userID, ch, trigger, title, message, data)
+	raw, _ := json.Marshal(data)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.stored = append(l.stored, db.Notification{ID: uuid.New(), UserID: userID, TriggerEvent: trigger, Title: title, Data: raw})
+	return &l.stored[len(l.stored)-1], nil
+}
+
+func (l *listingInApp) ListNotifications(_ context.Context, userID uuid.UUID, _ bool) ([]db.Notification, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []db.Notification
+	for _, n := range l.stored {
+		if n.UserID == userID {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}
+
+func (l *listingInApp) markAllRead() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for i := range l.stored {
+		l.stored[i].IsRead = true
+	}
+}
+
+func TestChatBellEntryIsOneUnreadPerPersonPerOrder(t *testing.T) {
+	inApp := &listingInApp{}
+	n := New(&fakeMailer{}, nil, lookup, "https://www.scrowpoint.test").WithInApp(inApp)
+
+	send := func(to uuid.UUID, order *db.Order) {
+		ev := chatEvent(to, "hi")
+		ev.Order = order
+		n.Handle(ev)
+		n.Wait()
+	}
+	order := testOrder(db.EscrowStateInTransit)
+	send(sellerID, order)
+	send(sellerID, order)
+	send(sellerID, order)
+	if len(inApp.notices) != 1 || inApp.notices[0].userID != sellerID {
+		t.Fatalf("after 3 messages notices = %+v, want 1 for the seller", inApp.notices)
+	}
+	// The buyer has their own, and nobody is told about their own message.
+	send(buyerID, order)
+	if len(inApp.notices) != 2 || inApp.notices[1].userID != buyerID {
+		t.Fatalf("notices = %+v, want one each for seller and buyer", inApp.notices)
+	}
+	// Another order is another conversation.
+	other := *order
+	other.ID = uuid.New()
+	send(sellerID, &other)
+	if len(inApp.notices) != 3 {
+		t.Fatalf("notices = %d, want a new one for another order", len(inApp.notices))
+	}
+	// Once the seller has read it, the next message adds a new one.
+	inApp.markAllRead()
+	send(sellerID, order)
+	if len(inApp.notices) != 4 {
+		t.Fatalf("notices = %d, want a new one after reading", len(inApp.notices))
+	}
+}
+
+func TestChatBellEntryRateLimitHoldsForQuickMessages(t *testing.T) {
+	inApp := &listingInApp{}
+	n := New(&fakeMailer{}, nil, lookup, "https://www.scrowpoint.test").WithInApp(inApp)
+	for i := 0; i < 10; i++ {
+		n.Handle(chatEvent(sellerID, "hi"))
+	}
+	n.Wait()
+	if len(inApp.notices) != 1 {
+		t.Fatalf("notices = %d, want 1", len(inApp.notices))
 	}
 }

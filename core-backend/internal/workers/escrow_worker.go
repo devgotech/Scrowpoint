@@ -138,10 +138,11 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 	for _, order := range expiredOrders {
 		log.Printf("[CRON-AUTO-RELEASE] Processing Order %s (Expired at: %s)", order.id, order.expiresAt.Format(time.RFC3339))
 
-		updatedOrder, err := w.escrowService.ReleaseFundsToSeller(
+		// The seller and buyer are told by the order_released event (the
+		// notifier sends the bell entries and emails), not here.
+		_, err := w.escrowService.AutoReleaseFundsToSeller(
 			ctx,
 			order.id,
-			false,
 			fmt.Sprintf("Auto-released by background cron: 48-hour inspection window elapsed at %s with zero disputes filed.", now.Format(time.RFC3339)),
 		)
 		if err != nil {
@@ -150,50 +151,6 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 		}
 
 		releasedCount++
-
-		var sellerID uuid.UUID
-		if updatedOrder.Listing != nil {
-			sellerID = updatedOrder.Listing.SellerID
-		}
-
-		if sellerID != uuid.Nil {
-			_, _ = w.notificationService.SendNotification(
-				ctx,
-				sellerID,
-				db.NotificationChannelInApp,
-				"ESCROW_AUTO_RELEASED_SELLER",
-				"Funds Released: 48-Hour Inspection Window Elapsed",
-				fmt.Sprintf("The 48-hour buyer inspection period has completed with zero defects reported. 100%% of your listed price, with any delivery fee (%.2f %s), has been released to your payout balance.", updatedOrder.SellerAmount(), updatedOrder.Currency),
-				map[string]interface{}{
-					"orderId":   updatedOrder.ID,
-					"amount":    updatedOrder.SellerAmount(),
-					"currency":  updatedOrder.Currency,
-					"timestamp": now,
-				},
-			)
-			_, _ = w.notificationService.SendNotification(
-				ctx,
-				sellerID,
-				db.NotificationChannelEmail,
-				"EMAIL_PAYOUT_AVAILABLE",
-				"Escrow Payout Available",
-				fmt.Sprintf("Your sale of %s is now complete and funds are available for withdrawal.", updatedOrder.ID.String()[:8]),
-				nil,
-			)
-		}
-
-		_, _ = w.notificationService.SendNotification(
-			ctx,
-			updatedOrder.BuyerID,
-			db.NotificationChannelInApp,
-			"ESCROW_AUTO_RELEASED_BUYER",
-			"Transaction Completed",
-			"The 48-hour device inspection period has concluded. Escrow protection is finalized. Thank you for trading safely on Scrowpoint.",
-			map[string]interface{}{
-				"orderId":   updatedOrder.ID,
-				"timestamp": now,
-			},
-		)
 	}
 
 	if releasedCount > 0 {

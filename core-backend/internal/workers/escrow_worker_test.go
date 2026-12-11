@@ -49,6 +49,11 @@ func TestProcessInspectionAutoReleasesOnlyExpiredInspectionOrders(t *testing.T) 
 		t.Fatalf("AppendLedgerEntry returned error: %v", err)
 	}
 
+	var released []services.Event
+	events := services.NewEvents()
+	events.Listen(func(ev services.Event) { released = append(released, ev) })
+	escrowService.SetEvents(events)
+
 	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
 	if got := worker.ProcessInspectionAutoReleases(ctx); got != 1 {
 		t.Fatalf("released count = %d, want 1", got)
@@ -67,7 +72,12 @@ func TestProcessInspectionAutoReleasesOnlyExpiredInspectionOrders(t *testing.T) 
 	if err != nil {
 		t.Fatalf("ListNotifications(buyer) returned error: %v", err)
 	}
-	if len(sellerNotifications) != 2 || len(buyerNotifications) != 1 {
+	// The worker adds no bell entries itself: the order_released event, which
+	// the notifier turns into one entry per side, is the only notice.
+	if len(released) != 1 || released[0].Kind != services.EventOrderReleased || !released[0].Automatic {
+		t.Errorf("events = %+v, want one automatic order_released", released)
+	}
+	if len(sellerNotifications) != 0 || len(buyerNotifications) != 0 {
 		t.Errorf("unexpected auto-release notifications: seller=%d buyer=%d", len(sellerNotifications), len(buyerNotifications))
 	}
 }

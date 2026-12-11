@@ -7,6 +7,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"math"
@@ -37,6 +38,13 @@ type InApp interface {
 	SendNotification(ctx context.Context, userID uuid.UUID, channel db.NotificationChannel, triggerEvent, title, message string, data map[string]interface{}) (*db.Notification, error)
 }
 
+// UnreadLister lists a person's unread notices (services.NotificationService).
+// If the in-app notifier also has it, a chat message adds a bell entry only
+// when that person has no unread one for the same order (see postInApp).
+type UnreadLister interface {
+	ListNotifications(ctx context.Context, userID uuid.UUID, recentOnly bool) ([]db.Notification, error)
+}
+
 // Notifier sends the emails for services events.
 type Notifier struct {
 	mailer      Mailer
@@ -47,6 +55,10 @@ type Notifier struct {
 	wg          sync.WaitGroup
 	inApp       InApp
 	reviewInbox string
+
+	// chatNoticeMu makes "is there an unread chat notice?" and "add one"
+	// one step, so two quick messages add one bell entry, not two.
+	chatNoticeMu sync.Mutex
 
 	// chatEmailed: when each person was last emailed about each order's
 	// chat, so they get at most one such email every chatEmailEvery.
@@ -436,11 +448,50 @@ func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
 		return
 	}
 	for _, notice := range inAppNotices(ev) {
-		if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
-			map[string]interface{}{"link": notice.link}); err != nil {
-			log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
+		if ev.Kind == services.EventOrderMessage {
+			// One unread "New message" per person per order, so a busy chat
+			// doesn't flood the bell. The email has its own limit.
+			n.chatNoticeMu.Lock()
+			if !n.hasUnreadNotice(ctx, notice.to, string(ev.Kind), notice.link) {
+				n.sendInApp(ctx, ev, notice)
+			}
+			n.chatNoticeMu.Unlock()
+			continue
+		}
+		n.sendInApp(ctx, ev, notice)
+	}
+}
+
+func (n *Notifier) sendInApp(ctx context.Context, ev services.Event, notice inAppNotice) {
+	if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
+		map[string]interface{}{"link": notice.link}); err != nil {
+		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
+	}
+}
+
+// hasUnreadNotice reports whether userID has an unread in-app notice of this
+// kind that links to link. If the notifier can't list notices it says no.
+func (n *Notifier) hasUnreadNotice(ctx context.Context, userID uuid.UUID, kind, link string) bool {
+	lister, ok := n.inApp.(UnreadLister)
+	if !ok {
+		return false
+	}
+	unread, err := lister.ListNotifications(ctx, userID, true)
+	if err != nil {
+		return false
+	}
+	for _, existing := range unread {
+		if existing.IsRead || existing.TriggerEvent != kind {
+			continue
+		}
+		var data struct {
+			Link string `json:"link"`
+		}
+		if json.Unmarshal(existing.Data, &data) == nil && data.Link == link {
+			return true
 		}
 	}
+	return false
 }
 
 func (n *Notifier) user(ctx context.Context, id uuid.UUID) *db.User {

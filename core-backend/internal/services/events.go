@@ -114,6 +114,8 @@ type Event struct {
 	// EventListingTakenDown and return costs: the gadget's brand and model.
 	Item       string
 	ReturnCost *db.ReturnCost
+	// EventOrderReleased: the inspection time ran out and the worker released it.
+	Automatic bool
 }
 
 // IsIdentity reports whether ev is about an identity check.
