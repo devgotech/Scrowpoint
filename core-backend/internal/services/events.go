@@ -28,14 +28,31 @@ const (
 	// active strikes now, ListingsPaused whether that paused their listings,
 	// ListingBackOnSale whether the listing is on sale again, SellerName the
 	// seller's public name.
-	EventOrderSellerCancelled  EventKind = "order_seller_cancelled"
-	EventOrderMessage          EventKind = "order_message"           // a trade chat message for UserID, from SenderName
-	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
-	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
-	EventPayoutFailed          EventKind = "payout_failed"           // the bank didn't accept an order's payout
-	EventPayoutAccountHeld     EventKind = "payout_account_held"     // a new account waits for review
-	EventPayoutAccountApproved EventKind = "payout_account_approved" // an admin approved a held account
-	EventPayoutAccountRejected EventKind = "payout_account_rejected" // an admin rejected a held account
+	EventOrderSellerCancelled EventKind = "order_seller_cancelled"
+	// The ship-by deadline (ship_deadline.go). ShipByDue reminds the seller
+	// (Amount: hours left, 24 or 6). ShipExtensionRequested tells the buyer
+	// the seller asked for 2 more days; ShipExtensionAnswered tells both
+	// sides the answer (Reason: accepted, declined or auto_granted).
+	// ShipCancelStarted: the order is cancel_pending, money held 24 hours
+	// (Automatic: it started on its own on day 5). ShipCancelObjected: the
+	// seller proved it was sent before the cancel and it's on its way again.
+	// ShipCancelKept: the buyer got it and kept the order (inspection
+	// started). ShipCancelRefunded: 24 hours passed, the buyer is refunded
+	// everything and the seller got a strike (Strikes, ListingsPaused).
+	EventOrderShipByDue             EventKind = "order_ship_by_due"
+	EventOrderShipExtensionAsked    EventKind = "order_ship_extension_requested"
+	EventOrderShipExtensionAnswered EventKind = "order_ship_extension_answered"
+	EventOrderShipCancelStarted     EventKind = "order_ship_cancel_started"
+	EventOrderShipCancelObjected    EventKind = "order_ship_cancel_objected"
+	EventOrderShipCancelKept        EventKind = "order_ship_cancel_kept"
+	EventOrderShipCancelRefunded    EventKind = "order_ship_cancel_refunded"
+	EventOrderMessage               EventKind = "order_message"           // a trade chat message for UserID, from SenderName
+	EventPayoutSent                 EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
+	EventPayoutHeld                 EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
+	EventPayoutFailed               EventKind = "payout_failed"           // the bank didn't accept an order's payout
+	EventPayoutAccountHeld          EventKind = "payout_account_held"     // a new account waits for review
+	EventPayoutAccountApproved      EventKind = "payout_account_approved" // an admin approved a held account
+	EventPayoutAccountRejected      EventKind = "payout_account_rejected" // an admin rejected a held account
 
 	// Identity checks. Each is sent once, when the user's status changes.
 	EventIdentitySubmitted EventKind = "identity_submitted" // selfie and ID sent (Smile ID or manual upload)

@@ -17,14 +17,20 @@ import { NextStepCard } from "@/components/escrow/NextStepCard";
 import { BuyerNextStep } from "@/components/escrow/BuyerNextStep";
 import { SellerNextStep } from "@/components/escrow/SellerNextStep";
 import { nextAction } from "@/components/escrow/nextAction";
-import { statusBarStateOf, useDeviceCheck, useEscrowOrder } from "@/components/escrow/useEscrowOrder";
+import { statusBarStateOf, useDeviceCheck, useEscrowOrder, useNow } from "@/components/escrow/useEscrowOrder";
 import { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
 import { OrderReviewPanel } from "@/components/reviews/Reviews";
 import { LoadError } from "@/components/ui/states";
 import { announceActivityChanged } from "@/components/providers/AccountActivityProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ordersApi, type BackendOrderDTO, type DeliveryMethod, type ParkDeliveryDTO, type SellerCancelResultDTO } from "@/lib/api";
+import {
+  ordersApi,
+  type BackendOrderDTO,
+  type DeliveryMethod,
+  type ParkDeliveryDTO,
+  type SellerCancelResultDTO,
+} from "@/lib/api";
 
 /**
  * The escrow room for one order. One Next step card says what happens now
@@ -61,6 +67,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const [cancelResult, setCancelResult] = useState<SellerCancelResultDTO | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isDesktop = useIsDesktop();
+  const now = useNow();
   const [chatOpen, setChatOpen] = useState(false);
 
   const listing = order?.listing;
@@ -105,6 +112,12 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     lateRefund: order?.buyerRefundAmount ?? 0,
     payoutNote: room.payoutNote,
     dispute: check?.dispute,
+    shipBy: order?.shipBy,
+    shipExtension: order?.shipExtension,
+    shipCancel: order?.shipCancel,
+    shipCancelRefund:
+      order?.cancelReason === "ship_deadline_missed" ? order.buyerRefundAmount ?? order.totalAmount : undefined,
+    now,
   });
 
   const stepTimes = useMemo(
@@ -138,7 +151,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
         ? "REFUNDED"
         : state === "in_transit"
         ? "SHIPPED"
-        : state === "funds_held"
+        : state === "funds_held" || state === "cancel_pending"
         ? "FUNDED"
         : state === "pending_payment"
         ? "PENDING_PAYMENT"
@@ -184,6 +197,13 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     focusNextStep();
   };
 
+  /** A ship-by step (more time, cancel, proof, keep) returned the order. */
+  const shipStepDone = (next: BackendOrderDTO) => {
+    room.mergeOrder(next);
+    announceActivityChanged();
+    focusNextStep();
+  };
+
   const sellerCancelled = (result: SellerCancelResultDTO) => {
     setCancelResult(result);
     room.mergeOrder(result.order);
@@ -210,7 +230,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       stage={
         state === "pending_payment"
           ? "unpaid"
-          : state === "funds_held"
+          : state === "funds_held" || state === "cancel_pending"
           ? "paid"
           : state === "in_transit"
           ? "on_the_way"
@@ -246,7 +266,15 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
         orderId={orderId}
         orderShortId={shortId}
         state={statusBarStateOf(state)}
-        deadline={state === "inspection_period" ? inspectionEnds : state === "pending_payment" ? paymentDeadline : null}
+        deadline={
+          state === "inspection_period"
+            ? inspectionEnds
+            : state === "pending_payment"
+            ? paymentDeadline
+            : state === "cancel_pending"
+            ? order.shipCancel?.objectBy ?? null
+            : null
+        }
         itemTitle={itemName}
       />
       )}
@@ -301,6 +329,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         buyerName={buyerName}
                         onMutualCancelled={mutualCancelled}
                         onMoved={room.reload}
+                        shipBy={order.shipBy}
+                        shipExtension={order.shipExtension}
+                        shipCancel={order.shipCancel}
+                        onOrder={shipStepDone}
                       />
                     ) : (
                       <BuyerNextStep
@@ -326,6 +358,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         onDisputeChanged={disputeChanged}
                         onMutualCancelled={mutualCancelled}
                         onMoved={room.reload}
+                        shipBy={order.shipBy}
+                        shipExtension={order.shipExtension}
+                        shipCancel={order.shipCancel}
+                        onOrder={shipStepDone}
                       />
                     )}
                   </NextStepCard>
@@ -356,7 +392,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                     <Fold title="Order and payment">
                       <OrderSummaryCard order={orderData} />
                     </Fold>
-                    {check && (check.listingImeiLast4 || check.dispute || check.packingPhotos.length > 0) && (
+                    {check && (check.listingImeiLast4 || check.dispute || check.packingPhotos.length > 0 || (check.waybillPhotos?.length ?? 0) > 0) && (
                       <Fold title={check.dispute ? "The device and the evidence" : "The device"}>
                         <DeviceCheckDetails check={check} />
                       </Fold>

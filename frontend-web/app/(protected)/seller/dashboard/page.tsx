@@ -347,6 +347,7 @@ const STATUS: Record<string, { label: string; tone: Tone; needsYou?: boolean; ac
   created: { label: "Waiting for payment", tone: "amber", icon: Clock },
   pending_payment: { label: "Waiting for payment", tone: "amber", icon: Clock },
   funds_held: { label: "Paid · ship it", tone: "blue", needsYou: true, action: "Paid. Pack and ship it", icon: Truck },
+  cancel_pending: { label: "Cancelled · not sent in time", tone: "amber", needsYou: true, action: "Cancelled for not sending it. Sent it already? Show the waybill within 24 hours", icon: Clock },
   in_transit: { label: "On its way", tone: "violet", icon: Truck },
   inspection_period: { label: "Buyer is checking", tone: "cyan", icon: Search },
   disputed: { label: "Problem reported", tone: "red", needsYou: true, action: "The buyer reported a problem. Reply within 24 hours", icon: AlertTriangle },

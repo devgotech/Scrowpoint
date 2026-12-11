@@ -415,6 +415,17 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 			}
 		}
 	}
+	// Paid, unsent orders saved before the ship-by deadline existed get one
+	// now (3 days, counted from now: their sellers were never told).
+	paidAt := map[uuid.UUID]time.Time{}
+	for _, p := range s.Payments.payments {
+		if p != nil && p.PaidAt != nil {
+			paidAt[p.OrderID] = *p.PaidAt
+		}
+	}
+	if n := s.Orders.BackfillShipBy(time.Now(), paidAt); n > 0 {
+		log.Printf("[ORDER] Gave %d paid, unsent orders a ship-by deadline", n)
+	}
 
 	var disputes disputeState
 	if err := restore("disputes", &disputes); err != nil {

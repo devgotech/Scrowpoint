@@ -648,6 +648,18 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.escrowHandler.CancelRequest(w, r, userID, parts[2], action)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "seller-cancel":
 			rt.escrowHandler.SellerCancel(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship-extension":
+			rt.escrowHandler.RequestShipExtension(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-extension" && parts[4] == "answer":
+			rt.escrowHandler.AnswerShipExtension(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship-cancel":
+			rt.escrowHandler.ShipCancel(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "object":
+			rt.escrowHandler.ObjectToShipCancel(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "keep":
+			rt.escrowHandler.KeepShipCancelledOrder(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "dispute":
+			rt.disputeHandler.DisputeShipProof(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":

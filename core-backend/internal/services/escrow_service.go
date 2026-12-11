@@ -209,7 +209,11 @@ func (s *EscrowService) FundEscrow(
 		return nil, fmt.Errorf("order cannot be funded from current state: %s", storedOrder.EscrowState)
 	}
 	storedOrder.EscrowState = db.EscrowStateFundsHeld
-	storedOrder.UpdatedAt = time.Now()
+	paidAt := time.Now()
+	shipBy := paidAt.Add(ShipByWindow)
+	storedOrder.PaidAt = &paidAt
+	storedOrder.ShipBy = &shipBy
+	storedOrder.UpdatedAt = paidAt
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
 	s.events.emit(orderEvent(EventOrderFunded, &orderCopy))
@@ -234,6 +238,9 @@ func (s *EscrowService) TransitionToInTransit(
 	// has no seller to check against, so it can't be shipped either.
 	if order.Listing == nil || order.Listing.SellerID != sellerID {
 		return nil, errors.New("forbidden: only seller can initiate shipment")
+	}
+	if order.EscrowState == db.EscrowStateCancelPending {
+		return nil, ErrShipDuringCancel
 	}
 
 	// Proof of what went in the box: a photo of the packed device, and the
@@ -279,6 +286,12 @@ func (s *EscrowService) TransitionToInTransit(
 	if !exists || storedOrder.DeletedAt != nil {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
+	}
+	// A ship-deadline cancel is under way: nothing is sent now. A seller
+	// who sent it before the cancel objects with dated proof instead.
+	if storedOrder.EscrowState == db.EscrowStateCancelPending {
+		s.orderService.Mu.Unlock()
+		return nil, ErrShipDuringCancel
 	}
 	if err := db.ValidateStateTransition(storedOrder.EscrowState, db.EscrowStateInTransit); err != nil {
 		s.orderService.Mu.Unlock()

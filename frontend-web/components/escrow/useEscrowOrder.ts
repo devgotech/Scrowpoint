@@ -12,6 +12,8 @@ export function escrowStateOf(raw: string): EscrowState {
     case "funds_held":
     case "funded":
       return "funds_held";
+    case "cancel_pending":
+      return "cancel_pending";
     case "in_transit":
     case "shipped":
       return "in_transit";
@@ -39,6 +41,7 @@ export function statusBarStateOf(state: EscrowState): EscrowDisplayState {
     case "disputed":
       return "DISPUTED";
     case "funds_held":
+    case "cancel_pending":
       return "FUNDS_HELD";
     case "in_transit":
       return "IN_TRANSIT";

@@ -716,9 +716,21 @@ type Order struct {
 	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
 	// SellerCancelReason is the seller's reason (SellerCancelSoldElsewhere...)
 	// and SellerCancelNote their words for "other", contact details hidden.
-	SellerCancelReason string   `json:"sellerCancelReason,omitempty" db:"-"`
-	SellerCancelNote   string   `json:"sellerCancelNote,omitempty" db:"-"`
-	Listing            *Listing `json:"listing,omitempty" db:"-"`
+	SellerCancelReason string `json:"sellerCancelReason,omitempty" db:"-"`
+	SellerCancelNote   string `json:"sellerCancelNote,omitempty" db:"-"`
+	// PaidAt is when the payment reached escrow, and ShipBy the seller's
+	// deadline to send it (paid + 3 days, moved by an extension). The two
+	// reminder times are when the seller was told 24 and 6 hours were left,
+	// so each goes once (ship_deadline.go in services).
+	PaidAt              *time.Time `json:"paidAt,omitempty" db:"-"`
+	ShipBy              *time.Time `json:"shipBy,omitempty" db:"-"`
+	ShipByReminded24hAt *time.Time `json:"shipByReminded24hAt,omitempty" db:"-"`
+	ShipByReminded6hAt  *time.Time `json:"shipByReminded6hAt,omitempty" db:"-"`
+	// ShipExtension is the seller's one request for 2 more days; ShipCancel
+	// the cancel for a missed deadline (cancel_pending and how it ended).
+	ShipExtension *ShipExtension `json:"shipExtension,omitempty" db:"-"`
+	ShipCancel    *ShipCancel    `json:"shipCancel,omitempty" db:"-"`
+	Listing       *Listing       `json:"listing,omitempty" db:"-"`
 	// ListingSnapshot is what the seller promised when the order was created (E7); unlike Listing it never changes. Nil on older orders.
 	ListingSnapshot *ListingSnapshot `json:"listingSnapshot,omitempty" db:"-"`
 	Buyer           *User            `json:"buyer,omitempty" db:"-"`
@@ -1415,6 +1427,14 @@ var validTransitions = map[EscrowState][]EscrowState{
 		EscrowStateInTransit,
 		EscrowStateDisputed,
 		EscrowStateRefunded,
+		EscrowStateCancelPending,
+	},
+	// A ship-deadline cancel: refunded after 24 hours, or back on its way
+	// when the seller proves it was sent before the cancel (or the buyer got
+	// it and keeps the order).
+	EscrowStateCancelPending: {
+		EscrowStateRefunded,
+		EscrowStateInTransit,
 	},
 	EscrowStateInTransit: {
 		EscrowStateInspectionPeriod,

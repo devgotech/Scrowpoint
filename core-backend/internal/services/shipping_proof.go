@@ -87,12 +87,15 @@ func imeiLast4(imei string) string {
 // device on an order: the IMEI or serial recorded at listing (last 4 only),
 // what the seller recorded when packing it, and the return, if there is one.
 type DeviceCheck struct {
-	OrderID          uuid.UUID           `json:"orderId"`
-	ViewerRole       string              `json:"viewerRole"`
-	ListingIMEILast4 string              `json:"listingImeiLast4,omitempty"`
-	ShippedIMEILast4 string              `json:"shippedImeiLast4,omitempty"`
-	ShippedAt        *time.Time          `json:"shippedAt,omitempty"`
-	PackingPhotoKeys []string            `json:"packingPhotoKeys,omitempty"`
+	OrderID          uuid.UUID  `json:"orderId"`
+	ViewerRole       string     `json:"viewerRole"`
+	ListingIMEILast4 string     `json:"listingImeiLast4,omitempty"`
+	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty"`
+	ShippedAt        *time.Time `json:"shippedAt,omitempty"`
+	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty"`
+	// WaybillPhotoKeys: the waybill or courier receipt the seller showed to
+	// stop a cancel for late shipping.
+	WaybillPhotoKeys []string            `json:"waybillPhotoKeys,omitempty"`
 	Dispute          *DeviceCheckDispute `json:"dispute,omitempty"`
 }
 
@@ -279,6 +282,9 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			ShippedAt:        order.ShippedAt,
 			PackingPhotoKeys: append([]string(nil), order.PackingPhotoKeys...),
 			Dispute:          dispute,
+		}
+		if c := order.ShipCancel; c != nil && c.Objection != nil {
+			check.WaybillPhotoKeys = append([]string(nil), c.Objection.PhotoKeys...)
 		}
 	}
 	s.orderService.Mu.RUnlock()

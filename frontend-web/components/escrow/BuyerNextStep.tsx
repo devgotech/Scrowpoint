@@ -6,8 +6,14 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
-import type { BackendOrderDTO, DeliveryMethod, DeviceCheckDTO } from "@/lib/api";
-import type { Shipment } from "@/components/escrow/useEscrowOrder";
+import type { BackendOrderDTO, DeliveryMethod, DeviceCheckDTO, ShipCancelDTO, ShipExtensionDTO } from "@/lib/api";
+import { useNow, type Shipment } from "@/components/escrow/useEscrowOrder";
+import {
+  BuyerKeepShipCancelledOrder,
+  BuyerShipCancel,
+  BuyerShipExtensionAnswer,
+  BuyerShipProofDispute,
+} from "@/components/escrow/ShipDeadline";
 import type { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
 import { ShipmentDetails } from "@/components/escrow/ShipmentDetails";
 import { CancelRequestPanel } from "@/components/escrow/CancelRequestPanel";
@@ -43,12 +49,19 @@ export interface BuyerNextStepProps {
   onMutualCancelled: (order: BackendOrderDTO) => void;
   /** A cancel request ended because the order moved on. */
   onMoved: () => void;
+  /** The seller's deadline to send it, their one request for more time, and a missed-deadline cancel. */
+  shipBy?: string;
+  shipExtension?: ShipExtensionDTO;
+  shipCancel?: ShipCancelDTO;
+  /** A ship-by step changed the order. */
+  onOrder: (order: BackendOrderDTO) => void;
 }
 
 /** The buyer's actions for each stage, under the Next step title. */
 export function BuyerNextStep(props: BuyerNextStepProps) {
   const { state, payment } = props;
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const now = useNow();
 
   const error = props.error ? (
     <p role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
@@ -126,9 +139,13 @@ export function BuyerNextStep(props: BuyerNextStepProps) {
           <Button size="lg" onClick={props.onMarkReceived} loading={props.busy} disabled={props.busy} leadingIcon={props.busy ? undefined : <CheckCircle2 aria-hidden="true" />}>
             {props.busy ? "Saving" : label}
           </Button>
-          <Button variant="ghost" onClick={() => props.onReport("not_received")}>
-            It hasn&apos;t arrived
-          </Button>
+          {props.shipCancel?.outcome === "seller_shipped" && !props.shipCancel.disputed ? (
+            <BuyerShipProofDispute orderId={props.orderId} onDone={props.onDisputeChanged} />
+          ) : (
+            <Button variant="ghost" onClick={() => props.onReport("not_received")}>
+              It hasn&apos;t arrived
+            </Button>
+          )}
         </div>
         {error}
       </>
@@ -152,9 +169,17 @@ export function BuyerNextStep(props: BuyerNextStepProps) {
   }
 
   if (state === "funds_held") {
+    const late = Boolean(props.shipBy && Date.parse(props.shipBy) <= now);
     return (
       <div className="space-y-6">
         <ShipmentDetails shipment={props.shipment} method={props.method} viewer="buyer" />
+        {props.shipExtension?.status === "pending" ? (
+          <BuyerShipExtensionAnswer orderId={props.orderId} onOrder={props.onOrder} />
+        ) : late ? (
+          <BuyerShipCancel orderId={props.orderId} total={props.total} onOrder={props.onOrder} />
+        ) : null}
+        {/* Past the deadline the buyer can cancel on their own, so asking the
+            seller to agree is left out; a request already open still shows. */}
         <CancelRequestPanel
           orderId={props.orderId}
           role="buyer"
@@ -162,9 +187,14 @@ export function BuyerNextStep(props: BuyerNextStepProps) {
           otherName={props.sellerName}
           onCancelled={props.onMutualCancelled}
           onMoved={props.onMoved}
+          allowAsk={!late}
         />
       </div>
     );
+  }
+
+  if (state === "cancel_pending") {
+    return <BuyerKeepShipCancelledOrder orderId={props.orderId} onOrder={props.onOrder} />;
   }
 
   if (state === "cancelled" && props.listingId) {

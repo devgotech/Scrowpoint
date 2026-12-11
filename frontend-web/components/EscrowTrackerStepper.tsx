@@ -19,6 +19,7 @@ export type EscrowState =
   | "created"
   | "pending_payment"
   | "funds_held"
+  | "cancel_pending"
   | "in_transit"
   | "inspection_period"
   | "completed"
@@ -70,6 +71,7 @@ const NOW: Record<EscrowState, { headline: string; waiting: string; tone: ChipTo
   created: { headline: "Waiting for payment", waiting: "Waiting on the buyer", tone: "amber", icon: Clock },
   pending_payment: { headline: "Waiting for payment", waiting: "Waiting on the buyer", tone: "amber", icon: Clock },
   funds_held: { headline: "Paid. The seller ships it next", waiting: "Waiting on the seller", tone: "blue", icon: Lock },
+  cancel_pending: { headline: "Cancelled: it wasn't sent in time", waiting: "Money held for 24 hours", tone: "amber", icon: Clock },
   in_transit: { headline: "On its way to the buyer", waiting: "Waiting on delivery", tone: "violet", icon: Truck },
   inspection_period: { headline: "The buyer is checking it", waiting: "48-hour check running", tone: "cyan", icon: Search },
   disputed: { headline: "A problem was reported", waiting: "With a mediator", tone: "red", icon: AlertTriangle },
@@ -99,6 +101,7 @@ export function EscrowTrackerStepper({
       created: 0,
       pending_payment: 0,
       funds_held: 1,
+      cancel_pending: 1,
       in_transit: 2,
       inspection_period: 3,
       disputed: 3,

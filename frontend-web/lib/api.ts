@@ -851,7 +851,14 @@ export interface BackendOrderDTO {
    * before sending it ("seller_cancelled": the order is refunded in full).
    */
   cancelledAt?: string;
-  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled" | "mutual";
+  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled" | "mutual" | "ship_deadline_missed";
+  /** When the payment reached escrow, and the seller's deadline to send it (paid + 3 days, or later after an extension). */
+  paidAt?: string;
+  shipBy?: string;
+  /** The seller's one request for 2 more days to send it. */
+  shipExtension?: ShipExtensionDTO;
+  /** A cancel for a missed ship-by deadline: cancel_pending, and how it ended. */
+  shipCancel?: ShipCancelDTO;
   /** Why the seller cancelled, and their own words for "other". */
   sellerCancelReason?: SellerCancelReason;
   sellerCancelNote?: string;
@@ -946,6 +953,8 @@ export interface DeviceCheckDTO {
   returnCheckPhotos: ProofPhotoDTO[];
   /** Photos sent with an appeal. */
   appealPhotos?: ProofPhotoDTO[];
+  /** The waybill or courier receipt the seller showed to stop a late-shipping cancel. */
+  waybillPhotos?: ProofPhotoDTO[];
   dispute?: {
     id: string;
     status: string;
@@ -1114,6 +1123,38 @@ export interface EscrowQuoteDTO {
 /** Why a seller cancels a paid order before sending it. */
 export type SellerCancelReason = "sold_elsewhere" | "damaged_or_faulty" | "cant_ship" | "other";
 
+/** Why a seller asks for 2 more days to send a paid order. */
+export type ShipExtensionReason = "holiday" | "courier_closed" | "waiting_on_stock" | "other";
+
+/** The seller's one request for 2 more days. With no answer by answerBy it's granted. */
+export interface ShipExtensionDTO {
+  reason: ShipExtensionReason;
+  note?: string;
+  status: "pending" | "accepted" | "declined" | "auto_granted";
+  requestedAt: string;
+  answerBy: string;
+  answeredAt?: string;
+  oldShipBy: string;
+  newShipBy: string;
+}
+
+/**
+ * A cancel for a missed ship-by deadline. While the order is cancel_pending
+ * the money stays held until objectBy, for the seller to show proof it was
+ * sent before startedAt.
+ */
+export interface ShipCancelDTO {
+  startedAt: string;
+  /** It started on its own 2 days after the deadline. */
+  automatic?: boolean;
+  objectBy: string;
+  outcome?: "refunded" | "seller_shipped" | "buyer_kept";
+  endedAt?: string;
+  objection?: { photoKeys: string[]; courierDate: string; carrier?: string; trackingNumber?: string; submittedAt: string };
+  /** The buyer said the seller's proof isn't right and opened a dispute. */
+  disputed?: boolean;
+}
+
 /** What POST /api/orders/{id}/seller-cancel answers. */
 export interface SellerCancelResultDTO {
   order: BackendOrderDTO;
@@ -1128,7 +1169,8 @@ export interface SellerStrikeDTO {
   id: string;
   sellerId: string;
   orderId: string;
-  reason: SellerCancelReason;
+  /** Why they cancelled, or "ship_deadline_missed" when the order wasn't sent in time. */
+  reason: SellerCancelReason | "ship_deadline_missed";
   createdAt: string;
   removedAt?: string;
   /** Staff screens only. */
@@ -1248,6 +1290,45 @@ export const ordersApi = {
    * (3 in 90 days pauses their listings). note is required for "other"
    * (5 to 300 characters). 409 once it's sent, disputed or already ended.
    */
+  /** Seller only, once, before shipBy: ask the buyer for 2 more days. note is required for "other". */
+  requestShipExtension: (id: string, payload: { reason: ShipExtensionReason; note?: string }) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-extension`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only: accept or decline the seller's request for 2 more days. */
+  answerShipExtension: (id: string, accept: boolean) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-extension/answer`, {
+      method: "POST",
+      body: JSON.stringify({ accept }),
+    }),
+
+  /** Buyer only, once shipBy has passed with nothing sent: cancel. The money stays held 24 hours (cancel_pending). */
+  shipCancel: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel`, { method: "POST" }),
+
+  /** Seller only, within 24 hours of a late-shipping cancel: the waybill, dated before the cancel. */
+  objectToShipCancel: (
+    id: string,
+    payload: { photoKeys: string[]; courierDate: string; carrier?: string; trackingNumber?: string }
+  ) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/object`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only, during cancel_pending: it arrived, keep the order (the 48-hour check starts). */
+  keepShipCancelledOrder: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/keep`, { method: "POST" }),
+
+  /** Buyer only, after the seller's proof was accepted: "This isn't right" opens a dispute. */
+  disputeShipProof: (id: string, note?: string) =>
+    apiFetch<{ id: string }>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/dispute`, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    }),
+
   sellerCancel: (id: string, payload: { reason: SellerCancelReason; note?: string }) =>
     apiFetch<SellerCancelResultDTO>(`/api/orders/${encodeURIComponent(id)}/seller-cancel`, {
       method: "POST",
@@ -2887,6 +2968,9 @@ export interface EscrowTradeDTO {
   sellerCancelReason?: string;
   sellerCancelNote?: string;
   buyerRefundAmount?: number;
+  shipBy?: string;
+  shipExtension?: ShipExtensionDTO;
+  shipCancel?: ShipCancelDTO;
   listing?: {
     id: string;
     brand?: string;
@@ -2930,6 +3014,7 @@ export const OPEN_ESCROW_STATES = [
   "in_transit",
   "inspection_period",
   "disputed",
+  "cancel_pending",
 ];
 
 export const activityApi = {

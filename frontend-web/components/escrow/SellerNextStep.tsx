@@ -3,8 +3,17 @@
 import React from "react";
 import { ButtonLink } from "@/components/ui/button";
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
-import type { BackendOrderDTO, DeliveryMethod, DeviceCheckDTO, ParkDeliveryDTO, SellerCancelResultDTO } from "@/lib/api";
-import type { Shipment } from "@/components/escrow/useEscrowOrder";
+import type {
+  BackendOrderDTO,
+  DeliveryMethod,
+  DeviceCheckDTO,
+  ParkDeliveryDTO,
+  SellerCancelResultDTO,
+  ShipCancelDTO,
+  ShipExtensionDTO,
+} from "@/lib/api";
+import { useNow, type Shipment } from "@/components/escrow/useEscrowOrder";
+import { SellerShipExtension, SellerShipObjection } from "@/components/escrow/ShipDeadline";
 import { ShipmentDetails } from "@/components/escrow/ShipmentDetails";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { SellerCancelOrder } from "@/components/escrow/SellerCancelOrder";
@@ -29,15 +38,31 @@ export interface SellerNextStepProps {
   onMutualCancelled: (order: BackendOrderDTO) => void;
   /** A cancel request ended because the order moved on. */
   onMoved: () => void;
+  /** The deadline to send it, the one request for more time, and a missed-deadline cancel. */
+  shipBy?: string;
+  shipExtension?: ShipExtensionDTO;
+  shipCancel?: ShipCancelDTO;
+  /** A ship-by step changed the order. */
+  onOrder: (order: BackendOrderDTO) => void;
 }
 
 /** The seller's actions for each stage, under the Next step title. */
 export function SellerNextStep(props: SellerNextStepProps) {
+  const now = useNow();
   switch (props.state) {
-    case "funds_held":
+    case "funds_held": {
+      const beforeDeadline = Boolean(props.shipBy && Date.parse(props.shipBy) > now);
       return (
         <div className="space-y-6">
           <ShipOrderForm orderId={props.orderId} method={props.method} listingImeiLast4={props.imeiLast4} onShipped={props.onShipped} />
+          {(props.shipExtension || beforeDeadline) && (
+            <SellerShipExtension
+              orderId={props.orderId}
+              shipBy={beforeDeadline ? props.shipBy : undefined}
+              extension={props.shipExtension}
+              onOrder={props.onOrder}
+            />
+          )}
           <CancelRequestPanel
             orderId={props.orderId}
             role="seller"
@@ -48,6 +73,18 @@ export function SellerNextStep(props: SellerNextStepProps) {
           />
           <SellerCancelOrder orderId={props.orderId} total={props.total} onCancelled={props.onCancelled} />
         </div>
+      );
+    }
+    case "cancel_pending":
+      return props.shipCancel && Date.parse(props.shipCancel.objectBy) > now ? (
+        <SellerShipObjection
+          orderId={props.orderId}
+          startedAt={props.shipCancel.startedAt}
+          objectBy={props.shipCancel.objectBy}
+          onOrder={props.onOrder}
+        />
+      ) : (
+        <p className="text-sm text-ink-medium">The 24 hours to show proof have ended. The buyer is being refunded.</p>
       );
     case "in_transit":
     case "inspection_period":

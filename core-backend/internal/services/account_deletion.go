@@ -82,6 +82,7 @@ var unsettledOrderStates = map[db.EscrowState]bool{
 	db.EscrowStateInTransit:        true,
 	db.EscrowStateInspectionPeriod: true,
 	db.EscrowStateDisputed:         true,
+	db.EscrowStateCancelPending:    true,
 }
 
 // Check reports what stops the account being deleted.
