@@ -320,7 +320,8 @@ func (s *EscrowService) RemoveSellerStrike(ctx context.Context, staffID, sellerI
 
 	if active < StrikesToPause && s.authService.listingsPaused(sellerID) {
 		s.authService.setListingsPaused(sellerID, nil)
-		log.Printf("[STRIKES] Staff %s removed strike %s: seller %s's listings are unpaused", staffID, strikeID, sellerID)
+		// IDs come from the request; the staff audit log records who and which.
+		log.Printf("[STRIKES] A strike was removed and the seller's listings are unpaused")
 	}
 	return s.SellerStrikes(ctx, sellerID, now)
 }
