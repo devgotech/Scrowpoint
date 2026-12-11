@@ -3,9 +3,9 @@
 import React, { useState } from "react";
 import { ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { Button } from "@/components/ui/button";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
-import { mediaImageUrl } from "@/lib/mediaUrl";
 import type { BackendOrderDTO, ListingSnapshotDTO } from "@/lib/api";
 import { hasListingDetails, ListingDetails } from "@/components/listing/ListingDetails";
 
@@ -68,9 +68,10 @@ export function ListingSnapshot({
                 aria-label={`Open photo ${i + 1} of ${photos.length}`}
                 className="group/photo relative block aspect-square w-full overflow-hidden rounded-ui border border-ink/10 bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={mediaImageUrl(src, 320)}
+                <MediaPhoto
+                  src={src}
+                  widths={[160, 320, 480]}
+                  sizes="(min-width: 640px) 25vw, 33vw"
                   alt=""
                   loading="lazy"
                   className="size-full object-cover transition-transform duration-300 group-hover/photo:scale-[1.03] motion-reduce:transition-none"
@@ -125,9 +126,10 @@ export function ListingSnapshot({
             </DialogDescription>
           </div>
           {open !== null && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={mediaImageUrl(photos[open], 1200)}
+            <MediaPhoto
+              src={photos[open]}
+              widths={[640, 960, 1200, 1600]}
+              sizes="(min-width: 640px) 712px, 100vw"
               alt={`${itemName}, photo ${open + 1}`}
               className="max-h-[65dvh] w-full rounded-ui bg-paper object-contain"
             />

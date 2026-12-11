@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StatusChip } from "@/components/ui/status-chip";
 import { ListSkeleton, LoadError } from "@/components/ui/states";
@@ -147,8 +148,7 @@ function TradeRow({ row: { trade, action, now } }: { row: Row }) {
     >
       <div className="size-14 shrink-0 self-start overflow-hidden rounded-ui border border-ink/10 bg-paper sm:size-16">
         {photo && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={mediaImageUrl(photo, 160)} alt="" className="size-full object-cover" />
+          <MediaPhoto src={mediaImageUrl(photo, 160)} widths={[128, 256]} sizes="64px" alt="" className="size-full object-cover" />
         )}
       </div>
       <div className="min-w-0 flex-1 space-y-1">

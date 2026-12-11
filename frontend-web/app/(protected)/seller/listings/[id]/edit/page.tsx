@@ -6,6 +6,7 @@ import { Lock } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { DeliverySettingsFields, toggleDeliveryMethod } from "@/components/seller/DeliverySettingsFields";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { PageHeading } from "@/components/ui/page-heading";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
@@ -217,8 +218,7 @@ export default function EditListingPage() {
                 <div className="mt-4 flex items-center gap-3">
                   <div className="flex gap-2 overflow-x-auto">
                     {photos.slice(0, 5).map((src, i) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img key={src} src={src} alt={`Photo ${i + 1}`} className="size-16 shrink-0 rounded-ui border border-ink/10 object-cover" />
+                      <MediaPhoto key={src} src={src} widths={[128, 256]} sizes="64px" alt={`Photo ${i + 1}`} className="size-16 shrink-0 rounded-ui border border-ink/10 object-cover" />
                     ))}
                   </div>
                   {listing.imeiLast4 && (

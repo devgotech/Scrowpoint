@@ -2,6 +2,7 @@
 
 import React, { useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Play } from "lucide-react";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { formatVideoTime } from "@/lib/listingVideo";
 import { cn } from "@/lib/utils";
 
@@ -95,9 +96,10 @@ export function ListingGallery({
           }}
         >
           {total > 0 ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <MediaPhoto
               src={images[index]}
+              widths={[640, 960, 1200, 1600]}
+              sizes="(min-width: 1200px) 640px, (min-width: 1024px) 52vw, 100vw"
               alt={`${title}, photo ${index + 1} of ${total}`}
               className="aspect-4/3 w-full object-contain"
             />
@@ -149,8 +151,7 @@ export function ListingGallery({
                     current ? "border-ink" : "border-transparent opacity-75 hover:opacity-100"
                   )}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={src} alt="" className="size-full object-cover" />
+                  <MediaPhoto src={src} widths={[160, 320]} sizes="80px" alt="" className="size-full object-cover" />
                 </button>
               </li>
             );

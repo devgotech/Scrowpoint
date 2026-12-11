@@ -6,6 +6,7 @@ import { Heart, MapPin, Play, Smartphone, Star } from "lucide-react";
 import { formatCurrency } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { useSavedListings } from "@/components/providers/useSavedListings";
 import type { DeliveryFeeMode, DeliveryMethod } from "@/lib/api";
 
@@ -143,9 +144,11 @@ export function GadgetListingCard({
       >
         <div className="relative aspect-square w-full overflow-hidden border-b border-ink/10 bg-surface-muted">
           {photo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            // Two cards across on phones, then 3, 4 and 5 as the screen widens.
+            <MediaPhoto
               src={photo}
+              widths={[320, 480, 640]}
+              sizes="(min-width: 1536px) 20vw, (min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
               alt=""
               loading="lazy"
               onError={() => setImageError(true)}

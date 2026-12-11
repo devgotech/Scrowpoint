@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Copy, CreditCard, Lock, RotateCcw, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { cn } from "@/lib/utils";
 
 /**
@@ -152,8 +153,10 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
       {/* Gadget Snippet */}
       <div className="flex items-center gap-3">
         {order.gadgetImage ? (
-          <img
+          <MediaPhoto
             src={order.gadgetImage}
+            widths={[128, 256]}
+            sizes="64px"
             alt={order.gadgetTitle}
             className="h-16 w-16 object-cover border border-ink-faint bg-surface-muted rounded-ui"
           />

@@ -21,6 +21,7 @@ import { nextAction } from "@/components/escrow/nextAction";
 import { statusBarStateOf, useDeviceCheck, useEscrowOrder, useNow } from "@/components/escrow/useEscrowOrder";
 import { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
 import { OrderReviewPanel } from "@/components/reviews/Reviews";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { LoadError } from "@/components/ui/states";
 import { announceActivityChanged } from "@/components/providers/AccountActivityProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -301,8 +302,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
             <>
               <header className="mt-3 flex items-center gap-4">
                 {photo && (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={photo} alt="" className="size-14 shrink-0 rounded-ui border border-ink/10 object-cover sm:size-16" />
+                  <MediaPhoto src={photo} widths={[128, 256]} sizes="64px" alt="" className="size-14 shrink-0 rounded-ui border border-ink/10 object-cover sm:size-16" />
                 )}
                 <div className="min-w-0">
                   <h1 className="font-primary text-2xl font-semibold leading-tight tracking-[-0.03em] sm:text-3xl">{itemName}</h1>

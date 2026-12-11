@@ -7,6 +7,7 @@ import { Bell, CheckCheck, ChevronRight, Clock, Lock, MessageSquare, ShieldAlert
 import { Navbar } from "@/components/Navbar";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { Button } from "@/components/ui/button";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -310,8 +311,7 @@ function OrderGroup({ group, now, onOpen }: { group: TradeGroup; now: number; on
       >
         <div className="size-12 shrink-0 overflow-hidden rounded-ui border border-ink/10 bg-surface-muted">
           {photo && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={mediaImageUrl(photo, 120)} alt="" className="size-full object-cover" />
+            <MediaPhoto src={mediaImageUrl(photo, 120)} widths={[96, 192]} sizes="48px" alt="" className="size-full object-cover" />
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-1">
