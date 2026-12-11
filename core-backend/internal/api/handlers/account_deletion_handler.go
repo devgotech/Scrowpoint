@@ -36,6 +36,10 @@ func (h *AuthHandler) AccountDeletion(w http.ResponseWriter, r *http.Request, us
 		}
 		JSONSuccess(w, http.StatusOK, check)
 	case http.MethodPost:
+		if wait := h.emailCodeLimited(r, "deletion", userID.String(), emailCodesPerAccount); wait > 0 {
+			writeTooManyAttempts(w, wait)
+			return
+		}
 		email, code, err := h.deletion.Request(r.Context(), userID)
 		if err != nil {
 			writeDeletionError(w, err)

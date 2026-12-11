@@ -71,11 +71,24 @@ func (h *AuthHandler) CompleteMFALogin(w http.ResponseWriter, r *http.Request, s
 		JSONError(w, http.StatusBadRequest, "Enter your authenticator or recovery code")
 		return
 	}
-	user, session, err := h.authService.CompleteMFALogin(sessionID, code)
+	// Wrong codes count against the account like wrong passwords, so starting
+	// a new sign-in doesn't give a fresh set of guesses.
+	account := normalizeAccount(h.authService.MFASessionEmail(sessionID))
+	if account != "" && h.signIns != nil {
+		if wait := h.signIns.wait(account); wait > 0 {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+	}
+	user, session, wrong, err := h.authService.CompleteMFALoginCounted(sessionID, code)
 	if err != nil {
+		if wrong && account != "" {
+			h.signInFailed(account)
+		}
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	h.signInSucceeded(account)
 	h.alertNewSignIn(user, session)
 	token, err := h.tokenGen.GenerateToken(user, session.ID, services.SessionTTL)
 	if err != nil {
@@ -171,6 +184,10 @@ func (h *AuthHandler) RequestEmailChange(w http.ResponseWriter, r *http.Request,
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
 		return
 	}
+	if wait := h.emailCodeLimited(r, "email-change", userID.String(), emailCodesPerAccount); wait > 0 {
+		writeTooManyAttempts(w, wait)
+		return
+	}
 	currentEmail, currentCode, newCode, err := h.authService.RequestEmailChange(userID, req.NewEmail)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
@@ -262,6 +279,14 @@ func (h *AuthHandler) StartAccountRecovery(w http.ResponseWriter, r *http.Reques
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	account := normalizeAccount(h.authService.MFASessionEmail(sessionID))
+	if account == "" {
+		account = sessionID.String()
+	}
+	if wait := h.emailCodeLimited(r, "recovery", account, emailCodesPerAccount); wait > 0 {
+		writeTooManyAttempts(w, wait)
 		return
 	}
 	email, code, view, err := h.authService.StartAccountRecovery(sessionID, req.Reason, requestIP(r), r.UserAgent())

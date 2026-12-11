@@ -4,7 +4,7 @@
  * using the httpOnly session cookie and graceful offline/preview fallback.
  */
 
-import { friendlyApiError } from "@/lib/apiErrors";
+import { friendlyApiError, tooManyAttemptsMessage } from "@/lib/apiErrors";
 import type { ListingOrigin } from "@/lib/listingSpecs";
 
 export interface ApiEnvelope<T> {
@@ -103,11 +103,12 @@ export async function apiFetch<T = unknown>(
     const payload = await res.json();
 
     if (!res.ok) {
+      const limited = res.status === 429 ? tooManyAttemptsMessage(res.headers.get("Retry-After")) : null;
       return {
         ok: false,
         status: res.status,
         data: null,
-        error: friendlyApiError(payload?.error || payload?.message || `HTTP ${res.status}`, res.status),
+        error: limited ?? friendlyApiError(payload?.error || payload?.message || `HTTP ${res.status}`, res.status),
       };
     }
 

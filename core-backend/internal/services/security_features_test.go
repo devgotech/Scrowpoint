@@ -144,7 +144,10 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	if _, err := auth.EnableTwoFactor(user.ID, "000000"); err != ErrTwoFactorInvalid {
 		t.Fatalf("enable with wrong code = %v", err)
 	}
-	recovery, err := auth.EnableTwoFactor(user.ID, currentCode(t, secret))
+	// One code for the whole test: reading a fresh one later could cross a
+	// 30-second boundary and give a genuinely new code.
+	usedCode := currentCode(t, secret)
+	recovery, err := auth.EnableTwoFactor(user.ID, usedCode)
 	if err != nil || len(recovery) != recoveryCodeCount || !user.TwoFactorEnabled {
 		t.Fatalf("enable = %v, %v", recovery, err)
 	}
@@ -153,7 +156,7 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	if err := auth.RequireSecondFactor(user.ID, ""); err != ErrTwoFactorRequired {
 		t.Fatalf("no code = %v", err)
 	}
-	if err := auth.RequireSecondFactor(user.ID, currentCode(t, secret)); err != ErrTwoFactorReused {
+	if err := auth.RequireSecondFactor(user.ID, usedCode); err != ErrTwoFactorReused {
 		t.Fatalf("reused code = %v, want ErrTwoFactorReused", err)
 	}
 
@@ -171,7 +174,7 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	}
 	// A right but already-used code says so, and isn't counted as a guess.
 	attemptsBefore := session.MFAAttempts
-	if _, _, err := auth.CompleteMFALogin(session.ID, currentCode(t, secret)); err != ErrTwoFactorReused || session.MFAAttempts != attemptsBefore {
+	if _, _, err := auth.CompleteMFALogin(session.ID, usedCode); err != ErrTwoFactorReused || session.MFAAttempts != attemptsBefore {
 		t.Fatalf("reused second step = %v, attempts %d -> %d", err, attemptsBefore, session.MFAAttempts)
 	}
 	// A recovery code works once.

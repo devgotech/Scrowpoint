@@ -109,6 +109,20 @@
         "description": "Token from `POST /api/auth/kyc-handoff/redeem`; only KYC routes accept it."
       }
     },
+    "responses": {
+      "TooManyAttempts": {
+        "description": "Too many attempts. The error reads \"Too many attempts. Try again in N minutes.\", the same whether or not the email has an account, and Retry-After gives the wait in seconds.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds to wait before trying again.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
     "schemas": {
       "StandardResponse": {
         "type": "object",
@@ -1034,9 +1048,13 @@
             "description": "Session (`data.token`, cookie set), or `{mfaRequired: true, mfaToken}` when two-step sign-in is on"
           },
           "401": {
-            "description": "Invalid credentials"
+            "description": "Wrong email or password (the same answer whether or not the email has an account)"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
-        }
+        },
+        "description": "Limits: after 5 wrong passwords for one email (whether or not it has an account) each further try waits 1, 2, 4, 8, then 15 minutes; a complete sign-in clears the count, and a run is forgotten after 15 quiet minutes. Wrong two-step codes count too. One address can try 30 times in 15 minutes. At 10 failures in one run the account owner is emailed once (signin_attempts_alert). Limited tries get 429 with Retry-After before the password is checked."
       }
     },
     "/api/auth/verify-email": {
@@ -1090,8 +1108,12 @@
         "responses": {
           "200": {
             "description": "Reset initiated"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
-        }
+        },
+        "description": "Always answers the same whether or not the email has an account (also when the email can't be sent). Limited to 3 per email per hour and 20 per address per hour (429 with Retry-After)."
       }
     },
     "/api/auth/reset-password": {
@@ -1179,8 +1201,12 @@
         "responses": {
           "200": {
             "description": "Verification resent"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
-        }
+        },
+        "description": "Limited to 5 per account per hour and 20 per address per hour (429 with Retry-After)."
       }
     },
     "/api/auth/change-password": {
@@ -1260,6 +1286,9 @@
         "responses": {
           "200": {
             "description": "Code sent"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
         }
       }
@@ -1539,6 +1568,9 @@
           },
           "409": {
             "description": "Something still blocks deletion"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
         }
       }
@@ -5891,8 +5923,12 @@
           },
           "401": {
             "description": "Wrong, already-used or expired code"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
-        }
+        },
+        "description": "Wrong codes count against the account like wrong passwords (see sign-in); while the account must wait, 429 with Retry-After."
       }
     },
     "/api/auth/2fa/setup": {
@@ -6051,6 +6087,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
         }
       }
@@ -6168,6 +6207,9 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyAttempts"
           }
         }
       }

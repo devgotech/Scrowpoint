@@ -605,6 +605,10 @@ func hashInvitationToken(token string) string {
 	return hex.EncodeToString(hash[:])
 }
 
+// ErrInvalidCredentials is the one answer to a wrong password, whether or not
+// the email has an account.
+var ErrInvalidCredentials = errors.New("invalid email or password")
+
 func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip string) (*db.User, *Session, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -612,18 +616,47 @@ func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip 
 	cleanEmail := strings.ToLower(strings.TrimSpace(email))
 	user, exists := s.UsersByEmail[cleanEmail]
 	if !exists {
-		return nil, nil, errors.New("invalid email or password")
+		return nil, nil, ErrInvalidCredentials
+	}
+
+	// The password is checked first, so a suspension is only revealed to
+	// someone who knows it.
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return nil, nil, ErrInvalidCredentials
 	}
 
 	if user.IsSuspended {
 		return nil, nil, errors.New("account is suspended")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
 	return user, s.createSessionLocked(user.ID, userAgent, ip, SessionTTL), nil
+}
+
+// AccountEmail returns the stored email of the account signing in with email
+// (any case and spacing), and whether there is one.
+func (s *AuthService) AccountEmail(email string) (string, bool) {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	user, ok := s.UsersByEmail[strings.ToLower(strings.TrimSpace(email))]
+	if !ok || user == nil {
+		return "", false
+	}
+	return user.Email, true
+}
+
+// PasswordResetEmail returns the email of the account a reset token belongs
+// to ("" if the token is unknown).
+func (s *AuthService) PasswordResetEmail(token string) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	record, ok := s.TokensByValue[token]
+	if !ok || record.TokenType != "password_reset" {
+		return ""
+	}
+	if user := s.UsersByID[record.UserID]; user != nil {
+		return user.Email
+	}
+	return ""
 }
 
 // RepairAdminPassword sets the password on an existing admin account that has
