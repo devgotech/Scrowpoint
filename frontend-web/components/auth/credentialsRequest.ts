@@ -1,6 +1,6 @@
 import { normalizeRole, type UserProfile, type UserRole } from "@/components/providers/AuthContext";
 import { markAuthSession } from "@/lib/api";
-import { friendlyApiError } from "@/lib/apiErrors";
+import { friendlyApiError, tooManyAttemptsMessage } from "@/lib/apiErrors";
 
 /**
  * Sign in (`POST /api/auth/login`) or sign up (`POST /api/auth/register`)
@@ -106,6 +106,10 @@ export async function submitCredentials(input: CredentialsInput): Promise<Creden
     payload = await response.json();
   } catch {
     return { kind: "error", message: friendlyApiError(undefined, response.status >= 500 ? response.status : undefined) };
+  }
+  if (response.status === 429) {
+    const limited = tooManyAttemptsMessage(response.headers.get("Retry-After"));
+    if (limited) return { kind: "error", message: limited };
   }
   if (!response.ok) return serverError(payload.error || payload.message, response.status);
 

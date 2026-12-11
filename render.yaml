@@ -49,6 +49,22 @@ services:
       # cookies and turns off development shortcuts.
       - key: ENV
         sync: false
+      # Optional (unset = 1). Which address rate limits count a request
+      # against (sign-in, password reset and email codes, waitlist, support,
+      # staff-invite lookups): the number of right-most X-Forwarded-For
+      # entries added by our own proxies; the last of those is the client.
+      # 1 fits Render: its proxy appends the address it got the connection
+      # from and keeps whatever the caller sent to the left, which can be
+      # faked. Website traffic comes through Vercel's /api/* rewrite, so for
+      # it that entry is a Vercel server many visitors share; the API then
+      # also uses the entry Vercel wrote (Vercel overwrites the header with
+      # the visitor's address) and caps one trusted address at 20 times the
+      # per-visitor limit. Add 1 for each extra proxy of ours that appends to
+      # the header; 0 ignores the header. Audit logs still record the first
+      # entry, as before. Limits are kept in memory per instance and reset
+      # on restart.
+      - key: TRUSTED_PROXY_HOPS
+        value: 1
 
       # --- Database (Neon) ---
       # Pooled connection string (host contains "-pooler"), ?sslmode=require.

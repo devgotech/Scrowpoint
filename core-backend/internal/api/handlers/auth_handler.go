@@ -37,8 +37,11 @@ type AuthHandler struct {
 	verifyGoogle func(ctx context.Context, credential string) (*services.GoogleIdentity, error)
 	// background tracks security alerts still being sent after a response.
 	background sync.WaitGroup
-	// limits slows down unauthenticated lookups; nil allows everything.
+	// limits slows down unauthenticated lookups, sign-in attempts per
+	// address and email-code requests; nil allows everything.
 	limits *supportLimiter
+	// signIns counts failed sign-ins per account; nil counts nothing.
+	signIns *signInGuard
 }
 
 func NewAuthHandler(
@@ -50,6 +53,7 @@ func NewAuthHandler(
 		authService: authService,
 		tokenGen:    tokenGen,
 		limits:      newSupportLimiter(),
+		signIns:     newSignInGuard(),
 	}
 	if len(emailSenders) > 0 {
 		handler.emailSender = emailSenders[0]
@@ -262,9 +266,11 @@ func (h *AuthHandler) LookupStaffInvitation(w http.ResponseWriter, r *http.Reque
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
-	if h.limits != nil && !h.limits.allow("staff-invite-ip:"+requestIP(r), staffInviteLookupsPerIPPerMinute, time.Minute) {
-		JSONError(w, http.StatusTooManyRequests, "Too many attempts. Please wait a minute and try again.")
-		return
+	if h.limits != nil {
+		if ok, _ := h.limits.take(addressRules("staff-invite", r, staffInviteLookupsPerIPPerMinute, time.Minute)...); !ok {
+			JSONError(w, http.StatusTooManyRequests, "Too many attempts. Please wait a minute and try again.")
+			return
+		}
 	}
 	info, err := h.authService.LookupStaffInvitation(r.Context(), token)
 	if err != nil {
@@ -326,14 +332,27 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Limits come before the password check and answer the same whether or
+	// not the email has an account.
+	account := normalizeAccount(req.Email)
+	if wait := h.signInLimited(r, account); wait > 0 {
+		writeTooManyAttempts(w, wait)
+		return
+	}
+
 	user, sess, err := h.authService.Login(r.Context(), req.Email, req.Password, r.UserAgent(), r.RemoteAddr)
 	if err != nil {
+		if errors.Is(err, services.ErrInvalidCredentials) {
+			h.signInFailed(account)
+		}
 		JSONError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 	if h.holdForSecondFactor(w, user, sess) {
+		// Not signed in yet: failures are cleared once the code is right.
 		return
 	}
+	h.signInSucceeded(account)
 	h.alertNewSignIn(user, sess)
 
 	ttl := 7 * 24 * time.Hour
@@ -779,6 +798,10 @@ func (h *AuthHandler) VerifyEmail(w http.ResponseWriter, r *http.Request, userID
 }
 
 func (h *AuthHandler) ResendVerification(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
+	if wait := h.emailCodeLimited(r, "verify", userID.String(), emailCodesPerAccount); wait > 0 {
+		writeTooManyAttempts(w, wait)
+		return
+	}
 	token, err := h.authService.RequestEmailVerification(r.Context(), userID)
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
@@ -817,6 +840,12 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 		JSONError(w, http.StatusBadRequest, "Email is required")
 		return
 	}
+	// Limited per address and per email, known or not, so the form can't
+	// flood an inbox or tell which emails have accounts.
+	if wait := h.emailCodeLimited(r, "reset", normalizeAccount(req.Email), passwordResetsPerAccount); wait > 0 {
+		writeTooManyAttempts(w, wait)
+		return
+	}
 
 	token, err := h.authService.RequestPasswordReset(r.Context(), req.Email)
 	if err != nil {
@@ -834,10 +863,12 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 		resetURL := frontendURL + "/forgot-password?token=" + url.QueryEscape(token)
 		preview, err := h.deliverTemplate(r, req.Email, emails.PasswordReset{ResetURL: resetURL})
 		if err != nil {
-			JSONError(w, http.StatusBadGateway, err.Error())
-			return
+			// Answer as for an unknown email, so a delivery problem (e.g. a
+			// suppressed address) doesn't show that the account exists. The
+			// email log has the details; no address goes in this line.
+			log.Printf("[AUTH] password reset email not sent")
 		}
-		if preview {
+		if err == nil && preview {
 			response["resetTokenPreview"] = token
 		}
 	}
@@ -909,9 +940,14 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	account := normalizeAccount(h.authService.PasswordResetEmail(req.Token))
 	if err := h.authService.ResetPassword(r.Context(), req.Token, req.NewPassword); err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// The owner proved the inbox: let them sign in straight away.
+	if account != "" {
+		h.signInSucceeded(account)
 	}
 
 	JSONSuccess(w, http.StatusOK, map[string]string{"message": "Password has been successfully updated"})
@@ -947,6 +983,10 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, use
 func (h *AuthHandler) SetPasswordCode(w http.ResponseWriter, r *http.Request, userID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	if wait := h.emailCodeLimited(r, "password-set", userID.String(), emailCodesPerAccount); wait > 0 {
+		writeTooManyAttempts(w, wait)
 		return
 	}
 	email, code, err := h.authService.StartPasswordSet(userID)

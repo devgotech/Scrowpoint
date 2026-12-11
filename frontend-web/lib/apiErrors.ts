@@ -11,6 +11,26 @@ const UNREACHABLE = "We couldn't reach Scrowpoint. Check your connection and try
 const UPDATING = "We're updating Scrowpoint. Please try again in a few seconds.";
 const RATE_LIMITED = "Too many attempts. Please wait a minute and try again.";
 
+/**
+ * "Too many attempts. Try again in N minutes." from a 429's Retry-After header
+ * (seconds, or an HTTP date). Returns null when the header is missing or
+ * unreadable, so the caller can fall back to the server's message.
+ */
+export function tooManyAttemptsMessage(retryAfter: string | null | undefined, now: number = Date.now()): string | null {
+  const raw = (retryAfter ?? "").trim();
+  if (!raw) return null;
+  let seconds: number;
+  if (/^\d+$/.test(raw)) {
+    seconds = Number(raw);
+  } else {
+    const at = Date.parse(raw);
+    if (Number.isNaN(at)) return null;
+    seconds = (at - now) / 1000;
+  }
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
 export function friendlyApiError(message: string | undefined | null, status?: number): string {
   const text = (message ?? "").trim();
 

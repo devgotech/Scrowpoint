@@ -21,6 +21,7 @@ func Samples() []Email {
 		AccountRecoveryApproved{PayoutsPausedUntil: at.Add(72 * time.Hour), IdentityRecheck: true},
 		AccountRecoveryDeclined{Reason: "The selfie didn't match the ID on the account."},
 		NewSignInAlert{Device: "Chrome on Windows", Location: "Lagos, Nigeria", At: at},
+		SignInAttemptsAlert{Failures: 10, At: at},
 		GoogleLinked{GoogleEmail: "ada.obi@gmail.com", At: at},
 		GoogleUnlinked{GoogleEmail: "ada.obi@gmail.com", At: at},
 		TwoFactorChanged{Enabled: true, At: at},

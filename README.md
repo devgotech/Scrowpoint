@@ -69,7 +69,7 @@ scrowpoint_workspace/
 - **Provider dashboards**: the Smile ID callback and the Paystack webhook point at the API domain for each environment (`/api/kyc/smile/webhook`, `/api/payments/paystack/webhook`). Add both website origins to the Google OAuth client's authorized JavaScript origins.
 - Use Paystack **test** keys and Smile ID **sandbox** on staging; live keys and Smile ID production only on `main`.
 
-Required keys at a glance (full list in `render.yaml`): `ENV` (`staging`/`production`), `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET` (shared with that environment's media service), `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGIN` (no trailing `/`), `PAYSTACK_SECRET_KEY`, `SMILE_ID_*`, `SMTP_*` (sign-up fails without email outside development), `S3_*` / `AWS_*` for R2.
+Required keys at a glance (full list in `render.yaml`): `ENV` (`staging`/`production`), `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET` (shared with that environment's media service), `FRONTEND_BASE_URL`, `CORS_ALLOWED_ORIGIN` (no trailing `/`), `PAYSTACK_SECRET_KEY`, `SMILE_ID_*`, `SMTP_*` (sign-up fails without email outside development), `S3_*` / `AWS_*` for R2. Optional: `TRUSTED_PROXY_HOPS` (default `1`, right for Render) says which `X-Forwarded-For` entry rate limits trust; see the comment in `render.yaml` before changing it.
 
 ---
 

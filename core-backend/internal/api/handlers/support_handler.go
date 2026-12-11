@@ -9,7 +9,6 @@ import (
 	"net/mail"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -143,7 +142,7 @@ func (h *SupportHandler) CreateSupportTicket(w http.ResponseWriter, r *http.Requ
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !h.limits.allow("ticket-ip:"+requestIP(r), 10, time.Hour) {
+	if ok, _ := h.limits.take(addressRules("ticket", r, supportTicketsPerAddressPerHour, time.Hour)...); !ok {
 		JSONError(w, http.StatusTooManyRequests, "Too many support requests from this network. Please email "+h.inbox+".")
 		return
 	}
@@ -480,41 +479,4 @@ func (h *SupportHandler) Ratings(w http.ResponseWriter, r *http.Request, staffID
 		only = staffID.String()
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"agents": h.supportService.RatingsSummary(r.Context(), only), "all": seeAll})
-}
-
-// supportLimiter is a small in-memory sliding-window limiter. It resets on
-// restart, which is fine for slowing down abuse.
-type supportLimiter struct {
-	mu   sync.Mutex
-	hits map[string][]time.Time
-}
-
-func newSupportLimiter() *supportLimiter {
-	return &supportLimiter{hits: make(map[string][]time.Time)}
-}
-
-// allow records a hit for key and reports whether it is within max per window.
-func (l *supportLimiter) allow(key string, max int, window time.Duration) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	kept := l.hits[key][:0]
-	for _, t := range l.hits[key] {
-		if now.Sub(t) < window {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= max {
-		l.hits[key] = kept
-		return false
-	}
-	l.hits[key] = append(kept, now)
-	if len(l.hits) > 10000 {
-		for k, times := range l.hits {
-			if len(times) == 0 || now.Sub(times[len(times)-1]) > 24*time.Hour {
-				delete(l.hits, k)
-			}
-		}
-	}
-	return true
 }

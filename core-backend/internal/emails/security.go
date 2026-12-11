@@ -234,6 +234,34 @@ func (e NewSignInAlert) Build(links Links) (string, Content) {
 	}
 }
 
+// SignInAttemptsAlert tells the owner that someone keeps getting the password
+// (or two-step code) wrong. Sent once per run of failed sign-ins.
+type SignInAttemptsAlert struct {
+	security
+	Failures int
+	At       time.Time
+}
+
+func (SignInAttemptsAlert) Name() string { return "signin_attempts_alert" }
+
+func (e SignInAttemptsAlert) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.Failures > 0 {
+		rows = append(rows, Detail{Label: "Failed tries", Value: itoa(e.Failures)})
+	}
+	return "Someone tried to sign in to your Scrowpoint account", Content{
+		Preheader: "Several sign-in attempts with the wrong password. Your account is safe.",
+		Heading:   "Someone tried to sign in to your account",
+		Paragraphs: []string{
+			"Someone tried to sign in to your Scrowpoint account several times with the wrong password. They didn't get in, and we're slowing down further tries.",
+		},
+		Details: rows,
+		After:   []string{"If this was you, there's nothing to do. You can sign in again in a few minutes, or reset your password now."},
+		Action:  &Action{Label: "Reset your password", URL: links.URL("/forgot-password")},
+		Note:    "If this wasn't you, reset your password and turn on two-step sign-in in Settings, under Security.",
+	}
+}
+
 // GoogleLinked tells the user a Google account can now sign in to theirs.
 type GoogleLinked struct {
 	security

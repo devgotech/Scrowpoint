@@ -63,6 +63,15 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Token from `POST /api/auth/kyc-handoff/redeem`; only KYC routes accept it.
+  responses:
+    TooManyAttempts:
+      description: 'Too many attempts. The error reads "Too many attempts. Try again in N minutes.", the same whether or not the email has an account, and Retry-After gives the wait in seconds.'
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema:
+            type: integer
+            minimum: 1
   schemas:
     StandardResponse:
       type: object
@@ -724,6 +733,7 @@ paths:
       - Auth
       summary: Login and obtain JWT
       operationId: login
+      description: 'Limits: after 5 wrong passwords for one email (whether or not it has an account) each further try waits 1, 2, 4, 8, then 15 minutes; a complete sign-in clears the count, and a run is forgotten after 15 quiet minutes. Wrong two-step codes count too. One address can try 30 times in 15 minutes. At 10 failures in one run the account owner is emailed once (signin_attempts_alert). Limited tries get 429 with Retry-After before the password is checked.'
       requestBody:
         required: true
         content:
@@ -734,7 +744,9 @@ paths:
         '200':
           description: 'Session (`data.token`, cookie set), or `{mfaRequired: true, mfaToken}` when two-step sign-in is on'
         '401':
-          description: Invalid credentials
+          description: Wrong email or password (the same answer whether or not the email has an account)
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/verify-email:
     post:
       tags:
@@ -765,9 +777,12 @@ paths:
       - Auth
       summary: Request password reset email
       operationId: requestPasswordReset
+      description: 'Always answers the same whether or not the email has an account (also when the email can''t be sent). Limited to 3 per email per hour and 20 per address per hour (429 with Retry-After).'
       responses:
         '200':
           description: Reset initiated
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/reset-password:
     post:
       tags:
@@ -812,12 +827,15 @@ paths:
       - Auth
       summary: Resend email verification
       operationId: resendVerification
+      description: 'Limited to 5 per account per hour and 20 per address per hour (429 with Retry-After).'
       security:
       - BearerAuth: []
       - CookieAuth: []
       responses:
         '200':
           description: Verification resent
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/change-password:
     post:
       tags:
@@ -870,6 +888,8 @@ paths:
       responses:
         '200':
           description: Code sent
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/set-password:
     post:
       tags:
@@ -1033,6 +1053,8 @@ paths:
           description: Code sent; says whether a 2FA code is needed too
         '409':
           description: Something still blocks deletion
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/users/me/deletion/confirm:
     post:
       tags:
@@ -3761,6 +3783,7 @@ paths:
       - Security
       summary: Finish sign-in with an authenticator or recovery code
       operationId: completeLogin2FA
+      description: 'Wrong codes count against the account like wrong passwords (see sign-in); while the account must wait, 429 with Retry-After.'
       security:
       - MfaChallenge: []
       requestBody:
@@ -3780,6 +3803,8 @@ paths:
           description: Session (cookie set)
         '401':
           description: Wrong, already-used or expired code
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/2fa/setup:
     post:
       tags:
@@ -3873,6 +3898,8 @@ paths:
       responses:
         '200':
           description: OK
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/recovery/verify:
     post:
       tags:
@@ -3941,6 +3968,8 @@ paths:
       responses:
         '200':
           description: OK
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/email/change/confirm:
     post:
       tags:
