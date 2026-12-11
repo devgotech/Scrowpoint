@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
-import { Gavel, Loader2 } from "lucide-react";
+import { Gavel } from "lucide-react";
 import { adminApi, type AdminAppealDTO, type ProofPhotoDTO } from "@/lib/api";
-import { ProofPhotos } from "@/components/escrow/dispute/parts";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
+import { PhotoThumbs } from "@/components/admin/dispute-case/EvidenceLightbox";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
 
 const when = (iso?: string) =>
@@ -30,7 +34,6 @@ export interface AppealPanelProps {
  */
 export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, blockedReason, photos = [], onDone }: AppealPanelProps) {
   const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = appeal.status === "pending";
@@ -44,11 +47,8 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
     );
 
   const uphold = async () => {
-    setBusy(true);
     setError(null);
     const res = await adminApi.decideAppeal(appeal.id, { uphold: true, notes: notes.trim() });
-    setBusy(false);
-    setConfirming(false);
     if (!res.ok) return fail(res.status, res.error);
     onDone();
   };
@@ -74,95 +74,69 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
 
   return (
     <div className="space-y-4">
-      <div className="border border-state-warning/50 bg-state-warning/10 p-5 rounded-card space-y-2">
-        <div className="flex items-center gap-2">
-          <Gavel className="h-4 w-4 text-ink" />
-          <h2 className="font-primary text-sm font-bold text-ink">
-            {pending ? `${who} appealed the ruling` : appeal.status === "upheld" ? "Appeal turned down" : "Ruling changed on appeal"}
-          </h2>
-        </div>
-        <p className="font-secondary text-xs text-ink/80 leading-relaxed">&ldquo;{appeal.reason}&rdquo;</p>
-        <ProofPhotos photos={photos} label="Appeal photo" />
-        <p className="font-mono text-meta text-ink/60">
+      <div className="space-y-2 rounded-ui border border-state-warning-strong/30 bg-state-warning/15 px-4 py-3">
+        <h3 className="flex items-center gap-2 font-primary text-base font-semibold tracking-[-0.02em] text-ink">
+          <Gavel className="size-4 shrink-0" aria-hidden="true" />
+          {pending ? `${who} appealed the ruling` : appeal.status === "upheld" ? "Appeal turned down" : "Ruling changed on appeal"}
+        </h3>
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">&ldquo;{appeal.reason}&rdquo;</p>
+        <PhotoThumbs photos={photos} label="Appeal photo" when={when(appeal.createdAt)} />
+        <p className="text-sm text-ink-medium tabular-nums">
           Filed {when(appeal.createdAt)}
           {pending && appeal.decideBy ? ` · decide by ${when(appeal.decideBy)}` : ""}
           {!pending && appeal.decidedAt ? ` · decided ${when(appeal.decidedAt)}` : ""}
         </p>
         {!pending && appeal.arbitratorVerdictNotes && (
-          <p className="font-secondary text-xs text-ink/80">Reason: {appeal.arbitratorVerdictNotes}</p>
+          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">Reason: {appeal.arbitratorVerdictNotes}</p>
         )}
         {pending && (
-          <p className="font-secondary text-xs text-ink/70">
-            The money stays held until this is decided; your
-            decision is final and moves it at once.
+          <p className="text-sm leading-relaxed text-ink">
+            The money stays held until this is decided; your decision is final and moves it at once.
           </p>
         )}
       </div>
 
       {pending && blockedReason && (
-        <p className="font-secondary text-xs text-ink/75 p-3 border border-ink-faint bg-paper rounded-card">
-          {blockedReason}
+        <p className="rounded-ui border border-ink-faint bg-paper px-4 py-3 text-sm leading-relaxed text-ink">{blockedReason}</p>
+      )}
+
+      {error && (
+        <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+          {error}
         </p>
       )}
 
       {pending && !blockedReason && (
         <>
-          <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-3">
-            <h3 className="font-primary text-sm font-bold text-ink">Keep the ruling</h3>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              maxLength={2000}
-              placeholder="Why the ruling stands. Both sides see this."
-              className="w-full border border-ink-faint bg-paper p-3 font-secondary text-xs text-ink rounded-card focus:outline-none focus:border-ink"
+          <section className="space-y-3">
+            <h3 className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">Keep the ruling</h3>
+            <Field label="Why the ruling stands" hint="Both sides see this. At least a sentence.">
+              <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} maxLength={2000} />
+            </Field>
+            <Button variant="secondary" block disabled={notes.trim().length < 10} onClick={() => setConfirming(true)}>
+              Turn the appeal down…
+            </Button>
+            <ConfirmDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              title="Turn the appeal down?"
+              description="The ruling stands and the money moves at once. This is final and can't be undone."
+              confirmLabel="Keep the ruling and move the money"
+              onConfirm={uphold}
             />
-            {confirming ? (
-              <div className="flex flex-col sm:flex-row gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void uphold()}
-                  className="h-10 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Yes, keep it and move the money
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirming(false)}
-                  className="h-10 px-5 rounded-full border border-ink-faint text-ink text-xs font-mono uppercase tracking-wider font-bold"
-                >
-                  Go back
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={notes.trim().length < 10}
-                onClick={() => setConfirming(true)}
-                className="h-10 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-60"
-              >
-                Turn the appeal down
-              </button>
-            )}
+          </section>
+          <div className="border-t border-ink-faint pt-4">
+            <VerdictActionGroup
+              title="Or change the ruling"
+              intro="Replaces the ruling. Final: the money moves as soon as you confirm."
+              itemPrice={itemPrice}
+              deliveryFee={deliveryFee}
+              fees={fees}
+              caseId={caseId}
+              onExecuteVerdict={overturn}
+            />
           </div>
-          <VerdictActionGroup
-            title="Or change the ruling"
-            intro="Replaces the ruling. Final: the money moves as soon as you confirm."
-            itemPrice={itemPrice}
-            deliveryFee={deliveryFee}
-            fees={fees}
-            caseId={caseId}
-            onExecuteVerdict={overturn}
-          />
         </>
-      )}
-      {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
-          {error}
-        </p>
       )}
     </div>
   );

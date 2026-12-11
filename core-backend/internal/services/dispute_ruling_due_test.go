@@ -1,0 +1,53 @@
+package services
+
+import (
+	"testing"
+	"time"
+
+	"core-backend/internal/db"
+)
+
+// RulingDueAt must agree with overdueLocked: a case is overdue exactly when
+// now is past its ruling deadline, and has no deadline when it can't be.
+func TestRulingDueAtMatchesOverdue(t *testing.T) {
+	opened := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name    string
+		dispute db.Dispute
+		wantDue bool
+	}{
+		{"waiting on a decision", db.Dispute{Status: db.DisputeStatusAdminMediation, CreatedAt: opened}, true},
+		{"offer pending", db.Dispute{Status: db.DisputeStatusAdminMediation, CreatedAt: opened,
+			Offer: &db.PartialRefundOffer{Status: db.OfferPending, ExpiresAt: opened.Add(48 * time.Hour)}}, false},
+		{"awaiting return", db.Dispute{Status: db.DisputeStatusAdminMediation, CreatedAt: opened, ReturnStage: db.ReturnStageAwaitingReturn}, false},
+		{"return shipped", db.Dispute{Status: db.DisputeStatusAdminMediation, CreatedAt: opened, ReturnStage: db.ReturnStageShipped}, false},
+		{"seller review", db.Dispute{Status: db.DisputeStatusSellerReview, CreatedAt: opened}, false},
+		{"resolved", db.Dispute{Status: db.DisputeStatusResolved, CreatedAt: opened}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			due := RulingDueAt(&tc.dispute)
+			if (due != nil) != tc.wantDue {
+				t.Fatalf("RulingDueAt = %v, want a deadline: %v", due, tc.wantDue)
+			}
+			if due == nil {
+				if overdueLocked(&tc.dispute, nil, opened.Add(30*24*time.Hour)) {
+					t.Fatal("overdue with no ruling deadline")
+				}
+				return
+			}
+			if want := opened.Add(CaseDecisionWindow); !due.Equal(want) {
+				t.Fatalf("RulingDueAt = %v, want %v", due, want)
+			}
+			if overdueLocked(&tc.dispute, nil, due.Add(-time.Minute)) {
+				t.Fatal("overdue before the deadline")
+			}
+			if !overdueLocked(&tc.dispute, nil, due.Add(time.Minute)) {
+				t.Fatal("not overdue after the deadline")
+			}
+		})
+	}
+	if RulingDueAt(nil) != nil {
+		t.Fatal("nil dispute should have no deadline")
+	}
+}

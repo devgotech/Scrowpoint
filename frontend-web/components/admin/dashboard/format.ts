@@ -16,7 +16,9 @@ export const count = (n: number) => whole.format(n);
 
 /** Trims "4.80" to "4.8" and "5.00" to "5". */
 function trim(value: number, digits: number) {
-  return value.toFixed(digits).replace(/\.?0+$/, "");
+  const fixed = value.toFixed(digits);
+  // Only trailing zeros after a decimal point: "200" must stay "200".
+  return fixed.includes(".") ? fixed.replace(/\.?0+$/, "") : fixed;
 }
 
 /** 1,284 / 12.9k / 4.82m / 1.2bn, for big figures and axis ticks. */

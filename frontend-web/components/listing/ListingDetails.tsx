@@ -99,13 +99,13 @@ export function detailRows(listing: ListingDetailsSource): Row[] {
   return rows;
 }
 
-function faultLines(faults: string[] | undefined): string[] {
+export function faultLines(faults: string[] | undefined): string[] {
   if (!faults?.length) return [];
   if (faults.length === 1 && faults[0] === "none") return ["No faults reported"];
   return faults.map((f) => (f === "other" ? "Other (see the seller's notes)" : (FAULT_LABELS[f] ?? f)));
 }
 
-function repairLines(repairs: string[] | undefined): string[] {
+export function repairLines(repairs: string[] | undefined): string[] {
   if (!repairs?.length) return [];
   if (repairs.length === 1 && repairs[0] === "none") return ["Never repaired"];
   return repairs.map((r) => (r === "other" ? "Other (see the seller's notes)" : (REPAIR_LABELS[r] ?? r)));

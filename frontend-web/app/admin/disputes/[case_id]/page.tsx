@@ -2,114 +2,53 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Clock, Loader2, ShieldAlert } from "lucide-react";
-import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
+import { ReadonlyChatTranscript, type TranscriptMessage } from "@/components/admin/ReadonlyChatTranscript";
+import type { VerdictType } from "@/components/admin/VerdictActionGroup";
+import { CaseHeader } from "@/components/admin/dispute-case/CaseHeader";
+import { CaseHistory } from "@/components/admin/dispute-case/CaseHistory";
+import { CaseSkeleton } from "@/components/admin/dispute-case/CaseSkeleton";
 import {
-  ReadonlyChatTranscript,
-  type TranscriptMessage,
-} from "@/components/admin/ReadonlyChatTranscript";
-import { EvidenceViewer, type EvidenceAsset } from "@/components/admin/EvidenceViewer";
-import { SellerDeclaration } from "@/components/admin/SellerDeclaration";
-import { DeviceCheckSummary } from "@/components/admin/DeviceCheckSummary";
-import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
-import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
-import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
-import { AppealPanel } from "@/components/admin/AppealPanel";
-import { EscalatePanel, ProposedRulingPanel, SeniorFlagsBanner, SentBackNote } from "@/components/admin/SeniorPanels";
+  ACTION_LABEL,
+  DecisionPanel,
+  decisionState,
+  decisionSummary,
+  type DecisionPanelProps,
+} from "@/components/admin/dispute-case/DecisionPanel";
+import { EvidenceGallery } from "@/components/admin/dispute-case/EvidenceGallery";
+import { ListingVsFound } from "@/components/admin/dispute-case/ListingVsFound";
+import { MobileDecisionBar } from "@/components/admin/dispute-case/MobileDecisionBar";
+import { SidesSay } from "@/components/admin/dispute-case/SidesSay";
+import { StageStrip } from "@/components/admin/dispute-case/StageStrip";
+import {
+  ago,
+  caseCard,
+  formatNaira,
+  formatWhen,
+  OUTCOME_LABELS,
+  STATUS_LABELS,
+  useMediaQuery,
+  useNow,
+} from "@/components/admin/dispute-case/caseFormat";
+import { caseCountdown, caseStages } from "@/components/admin/dispute-case/caseStages";
+import { ISSUE_LABELS } from "@/components/escrow/dispute/parts";
+import { LoadError } from "@/components/ui/states";
 import {
   adminApi,
   type AdminDisputeCaseDTO,
   type AdminDisputeEvidenceResponseDTO,
+  type StaffMemberDTO,
 } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
+import { cn } from "@/lib/utils";
 
 /**
- * The mediator's view of one dispute: the trade (gadget, money held, buyer
- * and seller), the buyer's complaint, the trade chat, the evidence, the
- * device check and the ruling. Everything comes from
+ * The mediator's view of one dispute. The story is on the left: what each
+ * side says, the evidence, the listing against what was found, the chat and
+ * the case history. The decision is on the right and stays in view: what
+ * blocks it, the money held, the ruling and the quieter actions. On phones
+ * the decision opens from a bar at the bottom. Everything comes from
  * GET /api/admin/disputes/{id}/evidence.
  */
-
-const ISSUE_LABELS: Record<string, string> = {
-  not_as_described: "Not as described",
-  dead_on_arrival: "Dead on arrival",
-  hardware_defect: "Hardware defect",
-  transit_damage: "Damaged in delivery",
-  counterfeit: "Counterfeit or locked",
-  not_received: "Not received",
-};
-
-const STATUS_LABELS: Record<AdminDisputeCaseDTO["status"], string> = {
-  open: "Open",
-  evidence_collection: "Collecting evidence",
-  seller_review: "Waiting for the seller",
-  admin_mediation: "Ready for a ruling",
-  resolved: "Ruled",
-  appealed: "Appealed",
-};
-
-const OUTCOME_LABELS: Record<NonNullable<AdminDisputeCaseDTO["mediationOutcome"]>, string> = {
-  refund_buyer: "refund the buyer",
-  release_to_seller: "release to the seller",
-  split: "partial refund (the buyer kept the gadget)",
-  partial_refund: "both sides agreed a partial refund and the buyer kept the gadget",
-};
-
-/** Plain wording for the case history; anything else shows the server's text. */
-const TIMELINE_LABELS: Record<string, string> = {
-  DISPUTE_OPENED: "The buyer opened the dispute. The payment is on hold.",
-  EVIDENCE_FINALIZED: "The buyer finished adding evidence.",
-  EVIDENCE_WINDOW_ENDED: "The 24 hours for evidence ended; the buyer's evidence went to the seller.",
-  EVIDENCE_MISSED: "The buyer added no evidence in 24 hours; the dispute was closed for the seller.",
-  ACCEPTED_FAULT: "The seller accepted the claim; the buyer sends the gadget back.",
-  ACCEPTED_NOT_RECEIVED: "The seller agreed it never arrived; the buyer is refunded in full.",
-  RETURN_MISSED: "The buyer didn't send the gadget back in 72 hours; the dispute was closed for the seller.",
-  RELEASE_FAILED: "Paying the seller failed; the dispute stays open and it's tried again.",
-  DENIED_FAULT: "The seller disputed the claim; it goes to a mediator.",
-  SELLER_NO_RESPONSE: "The seller didn't respond within 24 hours; it goes to a mediator.",
-  RETURN_SHIPPED: "The buyer sent the gadget back.",
-  RETURN_ACCEPTED: "The seller confirmed the returned gadget; the buyer is refunded.",
-  RETURN_REJECTED: "The seller rejected the returned gadget; it goes to a mediator.",
-  CASE_ASSIGNED: "Case assigned to a mediator.",
-  CASE_UNASSIGNED: "Case unassigned.",
-  CASE_ESCALATED: "Escalated to a senior mediator.",
-  RULING_PROPOSED: "A ruling was proposed, waiting for a senior mediator's approval.",
-  RULING_SENT_BACK: "A senior mediator sent the proposed ruling back.",
-  RULING_APPROVED: "A senior mediator approved the ruling.",
-  VERDICT_ISSUED: "Ruling recorded. The money moves in 24 hours unless either side appeals.",
-  RULING_SETTLED: "The ruling was carried out: the money moved.",
-  SETTLEMENT_FAILED: "Moving the ruling's money failed; it's retried automatically.",
-  VERDICT_ROLLED_BACK: "The ruling's payment failed, so it was undone. The case can be ruled on again.",
-  APPEAL_FILED: "An appeal was filed.",
-  APPEAL_UPHELD: "The appeal was turned down; the ruling stands.",
-  APPEAL_OVERTURNED: "The appeal was accepted; the ruling was overturned.",
-  REFUND_FAILED: "A refund failed and needs attention.",
-  PARTIAL_REFUND_OFFERED: "The seller offered part of the price back if the buyer keeps the gadget.",
-  PARTIAL_REFUND_SUGGESTED: "The mediator suggested part of the price back; both sides were asked to accept.",
-  PARTIAL_REFUND_ACCEPTED_BY_ONE: "One side accepted the suggestion; waiting for the other.",
-  PARTIAL_REFUND_ACCEPTED: "Both sides accepted; the buyer keeps the gadget and the agreed amount is refunded.",
-  PARTIAL_REFUND_DECLINED: "The offer was declined, so a mediator decides.",
-  PARTIAL_REFUND_EXPIRED: "Nobody settled the offer in 48 hours, so a mediator decides.",
-};
-
-const formatNaira = (val: number) =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    maximumFractionDigits: 0,
-  }).format(val);
-
-const formatWhen = (iso?: string) => {
-  if (!iso) return "";
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  return new Date(ms).toLocaleString([], {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
 
 function transcriptFrom(c: AdminDisputeCaseDTO): TranscriptMessage[] {
   return c.chat.map((m) => {
@@ -125,16 +64,14 @@ function transcriptFrom(c: AdminDisputeCaseDTO): TranscriptMessage[] {
     const side = m.sender === "buyer" || m.sender === "seller" ? m.sender : "system";
     const who =
       side === "buyer" ? `${c.buyerName} (buyer)` : side === "seller" ? `${c.sellerName} (seller)` : "Scrowpoint staff";
-    const text = m.attachmentUrl
-      ? `${m.text}${m.text ? "\n" : ""}[Photo${m.attachmentCaption ? `: ${m.attachmentCaption}` : ""}]`
-      : m.text;
     return {
       id: m.id,
       sender: side,
       senderName: who,
-      text,
+      text: m.text,
       timestamp: formatWhen(m.createdAt),
       hasMaskedContent: m.sanitized,
+      attachment: m.attachmentUrl ? { url: m.attachmentUrl, caption: m.attachmentCaption } : undefined,
     };
   });
 }
@@ -173,6 +110,10 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
   const [state, setState] = useState<CaseState>({ caseId: "", data: null, error: null });
+  const [staffList, setStaffList] = useState<StaffMemberDTO[] | undefined>(undefined);
+  const now = useNow();
+  // From 1024px the decision panel sits beside the case; below that it opens from the bottom bar.
+  const wide = useMediaQuery("(min-width: 1024px)");
 
   const load = useCallback(async () => {
     setState(await fetchCase(caseId));
@@ -188,29 +129,22 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
     };
   }, [caseId]);
 
+  // Seniors and admins can reassign, so they get the staff list; it also names who has the case.
+  useEffect(() => {
+    if (!canActAsSenior) return;
+    let active = true;
+    adminApi.listAssignableStaff().then((result) => {
+      if (active && result.ok && result.data) setStaffList(result.data.staff.filter((member) => member.isActive));
+    });
+    return () => {
+      active = false;
+    };
+  }, [canActAsSenior]);
+
   const isLoading = state.caseId !== caseId;
   const loadError = state.caseId === caseId ? state.error : null;
   const dispute = state.caseId === caseId ? state.data : null;
   const c = dispute?.case;
-
-  const evidenceAssets: EvidenceAsset[] = (dispute?.evidence ?? []).map((item, index) => {
-    const source = item.party === "buyer" || item.party === "seller" ? item.party : "staff";
-    return {
-      id: item.id,
-      title: `${source === "staff" ? "Staff" : source === "buyer" ? "Buyer" : "Seller"} ${item.evidenceType} ${index + 1}`,
-      source,
-      type: item.evidenceType === "video" ? "video" : "photo",
-      // Videos play from the smaller 720p copy once it's made; the original
-      // stays one click away.
-      url: item.unavailable ? "" : item.playbackUrl || item.downloadUrl || "",
-      poster: item.posterUrl,
-      originalUrl: item.playbackUrl ? item.downloadUrl : undefined,
-      notes: item.description || "No description.",
-      unavailableReason: item.unavailable || !item.downloadUrl
-        ? item.unavailableReason || "This file couldn't be opened."
-        : undefined,
-    };
-  });
 
   const handleExecuteVerdict = async (
     type: VerdictType,
@@ -302,214 +236,118 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
   // Older disputes kept the buyer's words only in mediatorNotes, which the
   // ruling replaces.
   const complaint = dispute?.buyerNotes || (!ruled ? dispute?.mediatorNotes : "");
+  const issueLabel = dispute ? (ISSUE_LABELS[dispute.issueType] ?? dispute.issueType) : "";
 
-  const deadlines = c
-    ? [
-        { label: "Evidence due", at: c.evidenceDeadline },
-        { label: "Seller to respond by", at: c.sellerResponseDeadline },
-        { label: "Return due", at: c.returnDeadline },
-      ].filter((d) => d.at)
-    : [];
+  const assignee = !c
+    ? undefined
+    : !c.assignedAdminId
+      ? "nobody yet"
+      : c.assignedAdminId === user?.id
+        ? "you"
+        : (staffList?.find((member) => member.id === c.assignedAdminId)?.name ?? "another mediator");
+
+  const countdown = c ? caseCountdown(c, now) : null;
+
+  const panelProps: DecisionPanelProps = {
+    caseId,
+    dispute: c,
+    canActAsSenior,
+    userId: user?.id,
+    ruled,
+    overLimit,
+    limit,
+    disabledReason,
+    appealBlockedReason,
+    appealPhotos: dispute?.deviceCheck?.appealPhotos,
+    staffList,
+    message: verdictMessage,
+    error: verdictError,
+    onExecuteVerdict: handleExecuteVerdict,
+    onProposalReviewed: (message) => {
+      setVerdictMessage(message);
+      void load();
+    },
+    onReload: load,
+  };
+  const action = decisionState(panelProps).action;
+  const panel = dispute ? (
+    <section aria-labelledby="case-decision-title" className={cn(caseCard, "p-4 sm:p-5")}>
+      <h2 id="case-decision-title" className="mb-4 font-primary text-base font-semibold tracking-[-0.02em] text-ink">
+        Decision
+      </h2>
+      <DecisionPanel {...panelProps} />
+    </section>
+  ) : null;
+  // Phones with something to do: the panel lives in the sheet, opened from the bar.
+  const inSheet = !wide && action !== null;
 
   return (
-    <div className="space-y-8">
-      <AdminPageHeading
-        back={{ href: "/admin/disputes", label: "Disputes" }}
-        title={isLoading ? "Loading dispute" : c ? `Dispute: ${c.gadget}` : "Dispute"}
-        description={
-          c && dispute ? (
-            <>
-              Order <span className="font-mono font-semibold text-ink">{dispute.orderId.slice(0, 8)}</span> · Buyer:{" "}
-              {c.buyerName} · Seller: {c.sellerName} · Held:{" "}
-              <span className="font-mono font-semibold text-ink">{formatNaira(c.itemPrice + c.deliveryFee)}</span> ·
-              Opened {formatWhen(c.openedAt)}
-            </>
-          ) : (
-            <>Case {caseId.slice(0, 8)}</>
-          )
-        }
-        actions={
-          c && (
-            <span
-              className={
-                ruled
-                  ? "inline-flex items-center gap-1.5 rounded-full border border-trust/30 bg-trust/15 px-3.5 py-1.5 text-sm font-semibold text-trust-strong"
-                  : "inline-flex items-center gap-1.5 rounded-full border border-state-error/30 bg-state-error/15 px-3.5 py-1.5 text-sm font-semibold text-state-error-strong"
-              }
-            >
-              {ruled ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <ShieldAlert className="size-4" aria-hidden="true" />}
-              <span>{STATUS_LABELS[c.status] ?? c.status}</span>
-            </span>
-          )
-        }
+    <div className="space-y-6">
+      <CaseHeader
+        title={isLoading ? "Loading dispute" : c && dispute ? `${c.gadget} · ${issueLabel}` : dispute ? `Dispute · ${issueLabel}` : "Dispute"}
+        orderRef={dispute ? dispute.orderId.slice(0, 8).toUpperCase() : undefined}
+        buyerName={c?.buyerName}
+        sellerName={c?.sellerName}
+        opened={c ? ago(c.openedAt, now) : undefined}
+        openedExact={c ? formatWhen(c.openedAt) : undefined}
+        assignee={assignee}
+        held={c ? formatNaira(c.itemPrice + c.deliveryFee) : undefined}
+        statusLabel={c ? (STATUS_LABELS[c.status] ?? c.status) : undefined}
+        ruled={ruled}
+        countdown={countdown}
       />
 
-      {isLoading && (
-        <div className="flex items-center gap-2 text-xs font-mono text-ink/60">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading the case…
-        </div>
-      )}
+      {isLoading && <CaseSkeleton />}
 
       {loadError && (
-        <div role="alert" className="p-4 border border-state-error/40 bg-state-error/10 text-state-error-strong font-mono text-xs font-bold flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-state-error-strong" />
-          <span>{loadError}</span>
-        </div>
-      )}
-
-      {verdictMessage && (
-        <div className="p-4 border border-trust-strong/40 bg-trust/10 text-trust-strong font-mono text-xs font-bold flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-trust-strong" />
-          <span>{verdictMessage}</span>
-        </div>
-      )}
-      {verdictError && (
-        <div role="alert" className="p-4 border border-state-error/40 bg-state-error/10 text-state-error-strong font-mono text-xs font-bold flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 text-state-error-strong" />
-          <span>{verdictError}</span>
+        <div className={caseCard}>
+          <LoadError title="We couldn't open this dispute" description={loadError} onRetry={load} />
         </div>
       )}
 
       {dispute && (
         <>
-          {c && <SeniorFlagsBanner flags={flags} staff={c.staff} canActAsSenior={canActAsSenior} />}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 border border-ink-faint bg-surface p-5 rounded-card space-y-2">
-              <h2 className="font-primary text-sm font-bold text-ink">
-                The buyer&apos;s complaint: {ISSUE_LABELS[dispute.issueType] ?? dispute.issueType}
-              </h2>
-              {complaint && (
-                <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
-                  {complaint}
-                </p>
-              )}
-              {dispute.sellerResponseNotes && (
-                <div className="pt-2 border-t border-ink-faint">
-                  <h3 className="font-primary text-xs font-bold text-ink">The seller&apos;s response</h3>
-                  <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
-                    {dispute.sellerResponseNotes}
-                  </p>
-                </div>
-              )}
-              {ruled && dispute.mediatorNotes && (
-                <div className="pt-2 border-t border-ink-faint">
-                  <h3 className="font-primary text-xs font-bold text-ink">Reason for the ruling</h3>
-                  <p className="font-secondary text-xs text-ink/80 leading-relaxed whitespace-pre-wrap">
-                    {dispute.mediatorNotes}
-                  </p>
-                </div>
-              )}
+          {c && <StageStrip stages={caseStages(c, dispute.sellerResponseNotes)} countdown={countdown} />}
+
+          {/* Phones with nothing to do: the panel is read-only, so it sits on the page. */}
+          {!wide && !inSheet && panel}
+
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] xl:grid-cols-[minmax(0,1fr)_22.5rem]">
+            <div className="min-w-0 space-y-6">
+              <SidesSay
+                dispute={c}
+                issueLabel={issueLabel}
+                complaint={complaint || undefined}
+                sellerResponseNotes={dispute.sellerResponseNotes}
+                rulingReason={ruled ? dispute.mediatorNotes : undefined}
+                now={now}
+              />
+              <EvidenceGallery evidence={dispute.evidence ?? []} dispute={c} issueType={dispute.issueType} now={now} />
+              <ListingVsFound
+                listingId={c?.listingId}
+                snapshot={c?.listingSnapshot}
+                check={dispute.deviceCheck}
+                issueLabel={issueLabel}
+                buyerEvidenceCount={(dispute.evidence ?? []).filter((item) => item.party === "buyer").length}
+              />
+              <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+                <ReadonlyChatTranscript messages={c ? transcriptFrom(c) : []} />
+                <CaseHistory timeline={c?.timeline ?? []} />
+              </div>
             </div>
 
-            {c && (
-              <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-2 text-xs">
-                <h2 className="font-primary text-sm font-bold text-ink">Money</h2>
-                <dl className="space-y-1 font-mono">
-                  <div className="flex justify-between"><dt className="text-ink/65">Item price</dt><dd>{formatNaira(c.itemPrice)}</dd></div>
-                  {c.deliveryFee > 0 && (
-                    <div className="flex justify-between"><dt className="text-ink/65">Delivery fee</dt><dd>{formatNaira(c.deliveryFee)}</dd></div>
-                  )}
-                  <div className="flex justify-between"><dt className="text-ink/65">Fees paid</dt><dd>{formatNaira(c.fees)}</dd></div>
-                  <div className="flex justify-between font-bold border-t border-ink-faint pt-1"><dt>Buyer paid</dt><dd>{formatNaira(c.totalAmount)}</dd></div>
-                </dl>
-                {deadlines.length > 0 && !ruled && (
-                  <ul className="pt-2 border-t border-ink-faint space-y-1">
-                    {deadlines.map((d) => (
-                      <li key={d.label} className="flex items-center gap-1.5 text-ink/75">
-                        <Clock className="h-3.5 w-3.5" />
-                        {d.label}: {formatWhen(d.at)}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+            {/* Stays in view under the 64px top bar while the story scrolls. */}
+            {wide && (
+              <aside className="sticky top-20 max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-xl">
+                {panel}
+              </aside>
             )}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-6 space-y-6">
-              <ReadonlyChatTranscript messages={c ? transcriptFrom(c) : []} />
-              {c && c.timeline.length > 0 && (
-                <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-2">
-                  <h2 className="font-primary text-sm font-bold text-ink">Case history</h2>
-                  <ol className="space-y-1.5 text-xs">
-                    {c.timeline.map((t, i) => (
-                      <li key={`${t.timestamp}-${i}`} className="flex gap-3">
-                        <span className="font-mono text-ink/55 shrink-0 w-28">{formatWhen(t.timestamp)}</span>
-                        <span className="text-ink/80">{TIMELINE_LABELS[t.action] ?? t.description}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
-              )}
-              {canActAsSenior && (!ruled || c?.appeal?.status === "pending") && (
-                <CaseAssignmentPanel caseId={caseId} onAssigned={load} />
-              )}
-            </div>
-
-            <div className="lg:col-span-6 space-y-6">
-              <SellerDeclaration listingId={c?.listingId} snapshot={c?.listingSnapshot} />
-              <EvidenceViewer evidence={evidenceAssets} />
-              {dispute.deviceCheck && <DeviceCheckSummary check={dispute.deviceCheck} />}
-            </div>
-          </div>
-
-          {c && !ruled && (
-            <SuggestOfferPanel
-              caseId={caseId}
-              itemPrice={c.itemPrice}
-              offer={c.offer}
-              canSuggest={c.status === "admin_mediation" && !c.returnStage}
-              onDone={load}
-            />
-          )}
-
-          {c?.appeal && (
-            <AppealPanel
-              appeal={c.appeal}
-              itemPrice={c.itemPrice}
-              deliveryFee={c.deliveryFee}
-              fees={c.fees}
-              caseId={caseId}
-              blockedReason={appealBlockedReason}
-              photos={dispute.deviceCheck?.appealPhotos}
-              onDone={load}
-            />
-          )}
-
-          {c?.staff?.proposedRuling && (
-            <ProposedRulingPanel
-              caseId={caseId}
-              staff={c.staff}
-              canReview={canActAsSenior && c.staff.proposedRuling.by !== user?.id}
-              onDone={(message) => {
-                setVerdictMessage(message);
-                void load();
-              }}
-            />
-          )}
-          {!canActAsSenior && <SentBackNote staff={c?.staff} />}
-
-          <VerdictActionGroup
-            intro={
-              overLimit && !canActAsSenior
-                ? `This case is above your ruling limit (₦${limit.toLocaleString("en-NG")}), so your ruling goes to a senior mediator to approve before the buyer and seller are told. After approval the money moves in 24 hours unless either side appeals.`
-                : undefined
-            }
-            itemPrice={c?.itemPrice ?? 0}
-            deliveryFee={c?.deliveryFee ?? 0}
-            fees={c?.fees ?? 0}
-            caseId={caseId}
-            disabledReason={disabledReason}
-            onExecuteVerdict={handleExecuteVerdict}
-          />
-
-          {c &&
-            !canActAsSenior &&
-            !c.staff?.escalatedAt &&
-            flags.length === 0 &&
-            (ruled ? c.appeal?.status === "pending" && !c.appealNeedsSenior : true) && (
-            <EscalatePanel caseId={caseId} onDone={() => void load()} />
+          {inSheet && action && (
+            <MobileDecisionBar summary={decisionSummary(panelProps)} actionLabel={ACTION_LABEL[action]}>
+              <DecisionPanel {...panelProps} />
+            </MobileDecisionBar>
           )}
         </>
       )}

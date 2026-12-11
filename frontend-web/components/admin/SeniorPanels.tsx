@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { ArrowUpCircle, Flag, Loader2, Stamp } from "lucide-react";
+import React, { useId, useState } from "react";
+import { ArrowUpCircle, ChevronDown, Flag, Stamp } from "lucide-react";
 import {
   adminApi,
   ESCALATION_REASON_LABELS,
@@ -10,6 +10,10 @@ import {
   type EscalationReason,
   type SeniorFlag,
 } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import { Textarea } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 const naira = (amount: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
@@ -19,12 +23,8 @@ const when = (iso?: string) =>
     ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : "";
 
-const primary =
-  "h-10 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold flex items-center justify-center gap-2 disabled:opacity-60";
-const secondary =
-  "h-10 px-5 rounded-full border border-ink-faint text-ink text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-60";
-const textarea =
-  "w-full border border-ink-faint bg-paper p-3 font-secondary text-xs text-ink rounded-card focus:outline-none focus:border-ink";
+const heading = "flex items-center gap-2 font-primary text-base font-semibold tracking-[-0.02em] text-ink";
+const errorBox = "rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong";
 
 function ruling(outcome: string, amount?: number, fee?: boolean): string {
   switch (outcome) {
@@ -50,29 +50,26 @@ export function SeniorFlagsBanner({
 }) {
   if (flags.length === 0) return null;
   return (
-    <div className="border border-accent-orange/40 bg-accent-orange/10 p-4 rounded-card space-y-2">
-      <div className="flex items-center gap-2">
-        <Flag className="h-4 w-4 text-ink" aria-hidden="true" />
-        <h2 className="font-primary text-sm font-bold text-ink">This case needs a senior mediator</h2>
-      </div>
+    <div className="space-y-2 rounded-ui border border-state-warning-strong/30 bg-state-warning/15 px-4 py-3">
+      <h3 className={heading}>
+        <Flag className="size-4 shrink-0" aria-hidden="true" />
+        This case needs a senior mediator
+      </h3>
       <ul className="flex flex-wrap gap-1.5">
         {flags.map((flag) => (
-          <li
-            key={flag}
-            className="font-mono text-caption uppercase tracking-wider bg-surface border border-ink-faint px-2 py-0.5 rounded-ui"
-          >
+          <li key={flag} className="rounded-full border border-ink-faint bg-surface px-2.5 py-0.5 text-xs font-medium text-ink">
             {SENIOR_FLAG_LABELS[flag] ?? flag}
           </li>
         ))}
       </ul>
       {staff?.escalatedAt && (
-        <p className="font-secondary text-xs text-ink/80">
+        <p className="break-words text-sm leading-relaxed text-ink">
           Escalated {when(staff.escalatedAt)}
           {staff.escalationReason ? ` (${ESCALATION_REASON_LABELS[staff.escalationReason].toLowerCase()})` : ""}
           {staff.escalationNote ? `: “${staff.escalationNote}”` : "."}
         </p>
       )}
-      <p className="font-secondary text-xs text-ink/70">
+      <p className="text-sm leading-relaxed text-ink">
         {canActAsSenior
           ? "Only a senior mediator or an admin can rule on it or decide its appeal."
           : "A senior mediator or an admin rules on it and decides any appeal. You can still read the case."}
@@ -81,8 +78,9 @@ export function SeniorFlagsBanner({
   );
 }
 
-/** A mediator hands the case (or its appeal) to a senior mediator. */
+/** A mediator hands the case (or its appeal) to a senior mediator. Folded away until asked for. */
 export function EscalatePanel({ caseId, onDone }: { caseId: string; onDone: () => void }) {
+  const uid = useId();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<EscalationReason>("complex");
   const [note, setNote] = useState("");
@@ -101,55 +99,56 @@ export function EscalatePanel({ caseId, onDone }: { caseId: string; onDone: () =
     onDone();
   };
 
-  if (!open) {
-    return (
-      <button type="button" onClick={() => setOpen(true)} className={`${secondary} w-full flex items-center justify-center gap-2`}>
-        <ArrowUpCircle className="h-4 w-4" aria-hidden="true" />
-        Escalate to a senior mediator
-      </button>
-    );
-  }
   return (
-    <div className="border border-ink-faint bg-surface p-5 rounded-card space-y-3">
-      <h3 className="font-primary text-sm font-bold text-ink">Escalate to a senior mediator</h3>
-      <p className="font-secondary text-xs text-ink/70">
-        The case goes back to the queue for a senior mediator, and you stop working on it. Do this when it&apos;s more
-        than you should decide alone.
-      </p>
-      <fieldset className="space-y-1.5">
-        <legend className="font-primary text-xs font-bold text-ink">Why</legend>
-        {(Object.keys(ESCALATION_REASON_LABELS) as EscalationReason[]).map((value) => (
-          <label key={value} className="flex items-center gap-2 text-xs text-ink">
-            <input type="radio" name={`escalate-${caseId}`} checked={reason === value} onChange={() => setReason(value)} />
-            {ESCALATION_REASON_LABELS[value]}
-          </label>
-        ))}
-      </fieldset>
-      <textarea
-        value={note}
-        onChange={(e) => setNote(e.target.value.slice(0, 1000))}
-        rows={3}
-        placeholder={reason === "other" ? "Say why (required)." : "Anything the senior should know (optional)."}
-        className={textarea}
-      />
-      {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
-          {error}
+    <div className="space-y-3">
+      <Button
+        variant="secondary"
+        block
+        aria-expanded={open}
+        aria-controls={`${uid}-form`}
+        onClick={() => setOpen((v) => !v)}
+        leadingIcon={<ArrowUpCircle aria-hidden="true" />}
+        trailingIcon={<ChevronDown aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", open && "rotate-180")} />}
+      >
+        Ask a senior mediator
+      </Button>
+      <div id={`${uid}-form`} hidden={!open} className="space-y-3 rounded-ui border border-ink-faint p-4">
+        <p className="text-sm leading-relaxed text-ink-medium">
+          The case goes back to the queue for a senior mediator, and you stop working on it. Do this when it&apos;s more
+          than you should decide alone.
         </p>
-      )}
-      <div className="flex flex-col sm:flex-row gap-2">
-        <button
-          type="button"
-          disabled={busy || (reason === "other" && !note.trim())}
-          onClick={() => void send()}
-          className={primary}
+        <ChoiceGroup legend="Why">
+          {(Object.keys(ESCALATION_REASON_LABELS) as EscalationReason[]).map((value) => (
+            <Choice
+              key={value}
+              name={`escalate-${caseId}`}
+              value={value}
+              checked={reason === value}
+              onChange={() => setReason(value)}
+              title={ESCALATION_REASON_LABELS[value]}
+            />
+          ))}
+        </ChoiceGroup>
+        <Field
+          label={reason === "other" ? "Say why" : "Anything the senior should know"}
+          optional={reason !== "other"}
+          required={reason === "other"}
         >
-          {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-          Escalate
-        </button>
-        <button type="button" disabled={busy} onClick={() => setOpen(false)} className={secondary}>
-          Cancel
-        </button>
+          <Textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 1000))} rows={3} />
+        </Field>
+        {error && (
+          <p role="alert" className={errorBox}>
+            {error}
+          </p>
+        )}
+        <div className="flex flex-col gap-2">
+          <Button block disabled={reason === "other" && !note.trim()} loading={busy} onClick={() => void send()}>
+            Escalate the case
+          </Button>
+          <Button variant="ghost" block disabled={busy} onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -196,45 +195,41 @@ export function ProposedRulingPanel({
   };
 
   return (
-    <div className="border border-ink bg-surface p-5 rounded-card space-y-3">
-      <div className="flex items-center gap-2">
-        <Stamp className="h-4 w-4 text-ink" aria-hidden="true" />
-        <h2 className="font-primary text-sm font-bold text-ink">Ruling waiting for a senior&apos;s approval</h2>
-      </div>
-      <p className="font-secondary text-sm font-bold text-ink">{ruling(p.outcome, p.refundAmount, p.refundFee)}</p>
-      <p className="font-secondary text-xs text-ink/80">&ldquo;{p.notes}&rdquo;</p>
-      <p className="font-mono text-meta text-ink/60">Proposed {when(p.at)}. The buyer and seller haven&apos;t been told yet.</p>
+    <div className="space-y-3 rounded-ui border border-ink/40 bg-surface px-4 py-3">
+      <h3 className={heading}>
+        <Stamp className="size-4 shrink-0" aria-hidden="true" />
+        Ruling waiting for a senior&apos;s approval
+      </h3>
+      <p className="text-base font-semibold text-ink tabular-nums">{ruling(p.outcome, p.refundAmount, p.refundFee)}</p>
+      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">&ldquo;{p.notes}&rdquo;</p>
+      <p className="text-sm text-ink-medium tabular-nums">Proposed {when(p.at)}. The buyer and seller haven&apos;t been told yet.</p>
       {canReview ? (
         <>
-          <textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, 1000))}
-            rows={3}
-            placeholder="A note for the mediator (required to send it back)."
-            className={textarea}
-          />
+          <Field label="A note for the mediator" hint="Needed to send it back.">
+            <Textarea value={note} onChange={(e) => setNote(e.target.value.slice(0, 1000))} rows={3} />
+          </Field>
           {error && (
-            <p role="alert" className="font-secondary text-xs text-state-error-strong">
+            <p role="alert" className={errorBox}>
               {error}
             </p>
           )}
-          <div className="flex flex-col sm:flex-row gap-2">
-            <button type="button" disabled={busy !== null} onClick={() => void review(true)} className={primary}>
-              {busy === "approve" && <Loader2 className="h-4 w-4 animate-spin" />}
+          <div className="flex flex-col gap-2">
+            <Button block disabled={busy !== null} loading={busy === "approve"} onClick={() => void review(true)}>
               Approve the ruling
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              block
               disabled={busy !== null || !note.trim()}
+              loading={busy === "back"}
               onClick={() => void review(false)}
-              className={secondary}
             >
               Send it back
-            </button>
+            </Button>
           </div>
         </>
       ) : (
-        <p className="font-secondary text-xs text-ink/70">A senior mediator approves it or sends it back with a note.</p>
+        <p className="text-sm leading-relaxed text-ink-medium">A senior mediator approves it or sends it back with a note.</p>
       )}
     </div>
   );
@@ -244,10 +239,12 @@ export function ProposedRulingPanel({
 export function SentBackNote({ staff }: { staff?: DisputeStaffStateDTO }) {
   if (!staff?.sentBackNote || staff.proposedRuling) return null;
   return (
-    <div className="border border-state-warning/50 bg-state-warning/10 p-4 rounded-card space-y-1">
-      <p className="font-primary text-xs font-bold text-ink">A senior mediator sent your ruling back {when(staff.sentBackAt)}</p>
-      <p className="font-secondary text-xs text-ink/80">&ldquo;{staff.sentBackNote}&rdquo;</p>
-      <p className="font-secondary text-xs text-ink/70">Rule again below.</p>
+    <div className="space-y-1 rounded-ui border border-state-warning-strong/30 bg-state-warning/15 px-4 py-3">
+      <h3 className="font-primary text-base font-semibold tracking-[-0.02em] text-ink tabular-nums">
+        A senior mediator sent your ruling back {when(staff.sentBackAt)}
+      </h3>
+      <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">&ldquo;{staff.sentBackNote}&rdquo;</p>
+      <p className="text-sm text-ink-medium">Rule again below.</p>
     </div>
   );
 }

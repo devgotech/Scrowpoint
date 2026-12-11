@@ -1837,6 +1837,8 @@ export interface AdminDisputeCaseDTO {
   sellerResponseDeadline?: string;
   returnDeadline?: string;
   returnStage?: string;
+  /** When a case waiting on a mediator's decision becomes overdue (7 days after it opened). */
+  rulingDueAt?: string;
   /** The latest partial refund offer or suggestion. */
   offer?: PartialRefundOfferDTO;
   /** The ruling: a partial refund's amount, our fee back on a full refund, and when the money moves. */

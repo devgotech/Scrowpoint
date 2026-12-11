@@ -170,6 +170,24 @@ func overdueLocked(d *db.Dispute, appeal *db.Appeal, now time.Time) bool {
 	return false
 }
 
+// RulingDueAt is when a case waiting on a mediator's decision becomes
+// overdue: CaseDecisionWindow after it opened. Nil when the case isn't
+// waiting on that decision (another stage, a pending offer, or a return in
+// progress), matching overdueLocked.
+func RulingDueAt(d *db.Dispute) *time.Time {
+	if d == nil || d.Status != db.DisputeStatusAdminMediation {
+		return nil
+	}
+	if d.Offer != nil && d.Offer.Status == db.OfferPending {
+		return nil
+	}
+	if d.ReturnStage == db.ReturnStageAwaitingReturn || d.ReturnStage == db.ReturnStageShipped {
+		return nil
+	}
+	due := d.CreatedAt.Add(CaseDecisionWindow)
+	return &due
+}
+
 // repeatParty reports whether the order's buyer or seller is in at least
 // RepeatPartyDisputes disputes, counting this one; recent is the orders of
 // the other recent disputes.

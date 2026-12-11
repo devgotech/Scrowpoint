@@ -1,14 +1,20 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, RotateCcw, Scale } from "lucide-react";
+import React, { useId, useState } from "react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
+import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
+import { Input, Textarea } from "@/components/ui/input";
 
 /**
  * VerdictActionGroup: the mediator's ruling on a dispute. Refund the buyer in
  * full, release to the seller, or a partial refund of an amount the mediator
  * sets (the buyer keeps the device). The amounts match what the server moves
  * (EscrowService.RefundBuyerWithFee, ReleaseFundsToSeller and PartialRefund).
+ *
+ * Three choices, each showing what the buyer and the seller get, then the
+ * reason, then "Record ruling…", which asks to confirm before anything is sent.
  */
 
 export type VerdictType = "refund_buyer" | "release_seller" | "split";
@@ -31,9 +37,9 @@ export interface VerdictActionGroupProps {
   ) => Promise<void> | void;
   /** Set when the case can't be ruled on, with the reason shown instead. */
   disabledReason?: string | null;
-  /** Heading; "Ruling" by default. */
+  /** Heading; "Your ruling" by default. */
   title?: string;
-  /** The explanation above the form. */
+  /** The line about when the money moves. */
   intro?: string;
   className?: string;
 }
@@ -48,8 +54,16 @@ const formatNaira = (val: number) =>
 const LABELS: Record<VerdictType, string> = {
   refund_buyer: "Refund the buyer",
   release_seller: "Release to the seller",
-  split: "Partial refund",
+  split: "Split: buyer keeps it",
 };
+
+const QUESTIONS: Record<VerdictType, string> = {
+  refund_buyer: "Refund the buyer?",
+  release_seller: "Release the money to the seller?",
+  split: "Split the money, and the buyer keeps the gadget?",
+};
+
+const ORDER: VerdictType[] = ["refund_buyer", "release_seller", "split"];
 
 export function VerdictActionGroup({
   itemPrice,
@@ -58,15 +72,18 @@ export function VerdictActionGroup({
   caseId,
   onExecuteVerdict,
   disabledReason,
-  title = "Ruling",
-  intro = "The money moves 24 hours after your ruling, unless the buyer or seller appeals first; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
+  title = "Your ruling",
+  intro = "Money moves 24 hours after your ruling, unless someone appeals; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
   className,
 }: VerdictActionGroupProps) {
+  const uid = useId();
   const [refundFee, setRefundFee] = useState(false);
   const [partial, setPartial] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState<VerdictType | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  // The ruling the confirmation is about; kept after it closes so the dialog can animate out.
+  const [asked, setAsked] = useState<VerdictType | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const held = itemPrice + deliveryFee;
   const feeBack = refundFee ? fees : 0;
@@ -78,215 +95,128 @@ export function VerdictActionGroup({
     split: { buyer: partialAmount, seller: Math.max(0, itemPrice - partialAmount) + deliveryFee },
   };
 
-  const disabled = Boolean(disabledReason) || submitting;
   const notesReady = notes.trim().length >= 10;
-  const ready = notesReady && (pending !== "split" || partialValid);
+  const ready = Boolean(pending) && notesReady && (pending !== "split" || partialValid);
+  const missing = !pending
+    ? "Choose a ruling first."
+    : pending === "split" && !partialValid
+      ? "Enter the amount that goes back to the buyer."
+      : !notesReady
+        ? "Add a reason first: at least a sentence."
+        : null;
 
   const confirm = async () => {
-    if (!pending || !ready) return;
-    setSubmitting(true);
+    if (!asked || !ready) return;
     try {
-      await onExecuteVerdict?.(pending, {
-        refundFee: pending === "refund_buyer" && refundFee,
+      await onExecuteVerdict?.(asked, {
+        refundFee: asked === "refund_buyer" && refundFee,
         notes: notes.trim(),
-        ...(pending === "split" ? { refundAmount: partialAmount } : {}),
+        ...(asked === "split" ? { refundAmount: partialAmount } : {}),
       });
     } finally {
-      setSubmitting(false);
       setPending(null);
     }
   };
 
+  const gets = (type: VerdictType) =>
+    type === "split" && !partialValid
+      ? "You set how much goes back to the buyer"
+      : `Buyer gets ${formatNaira(amounts[type].buyer)} · seller ${formatNaira(amounts[type].seller)}`;
+
   return (
-    <div
-      className={cn(
-        "border border-ink-faint bg-surface p-6 space-y-4 rounded-card",
-        className
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-ink-faint">
-        <div className="flex items-center gap-2">
-          <Scale className="h-4 w-4 text-ink" />
-          <h4 className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">
-            {title}
-          </h4>
-        </div>
-        <span className="font-mono text-xs font-bold text-ink">
-          Held: {formatNaira(held)}
-          {deliveryFee > 0 && (
-            <span className="font-normal text-ink/60"> (incl. {formatNaira(deliveryFee)} delivery)</span>
-          )}
-        </span>
-      </div>
+    <section aria-labelledby={`${uid}-title`} className={cn("space-y-4", className)}>
+      <h3 id={`${uid}-title`} className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">
+        {title}
+      </h3>
 
       {disabledReason ? (
-        <p className="font-secondary text-xs text-ink/75 leading-relaxed p-3 border border-ink-faint bg-paper rounded-card">
-          {disabledReason}
-        </p>
+        <p className="rounded-ui border border-ink-faint bg-paper px-4 py-3 text-sm leading-relaxed text-ink">{disabledReason}</p>
       ) : (
         <>
-          <p className="font-secondary text-xs text-ink/65 leading-relaxed">{intro}</p>
+          <ChoiceGroup legend="What happens to the money" className="[&>legend]:sr-only">
+            {ORDER.map((type) => (
+              <Choice
+                key={type}
+                name={`${uid}-ruling`}
+                value={type}
+                checked={pending === type}
+                onChange={() => setPending(type)}
+                title={LABELS[type]}
+                description={<span className="tabular-nums">{gets(type)}</span>}
+              />
+            ))}
+          </ChoiceGroup>
 
-          <label className="block space-y-1.5">
-            <span className="font-primary text-xs font-bold text-ink">Reason for the ruling</span>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              rows={3}
-              maxLength={2000}
-              placeholder="What the evidence showed and why you decided this way."
-              className="w-full border border-ink-faint bg-paper p-3 font-secondary text-xs text-ink rounded-card focus:outline-none focus:border-ink"
-            />
-            {!notesReady && (
-              <span className="font-secondary text-meta text-ink/55">
-                Write at least a sentence; it&apos;s kept with the case.
-              </span>
-            )}
-          </label>
-
-          <label className="flex items-start gap-2.5 p-3 border border-ink-faint bg-paper rounded-card cursor-pointer">
-            <input
+          {pending === "refund_buyer" && (
+            <Choice
               type="checkbox"
+              name={`${uid}-fee`}
+              value="fee"
               checked={refundFee}
-              onChange={(e) => setRefundFee(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-ink"
+              onChange={(_, checked) => setRefundFee(checked)}
+              title={<span className="tabular-nums">Also refund the escrow fee ({formatNaira(fees)})</span>}
+              description="Tick this when the buyer did nothing wrong, for example a fake or misdescribed item. Otherwise the buyer gets the item price back and we keep our fee."
             />
-            <span className="font-secondary text-xs text-ink/80 leading-relaxed">
-              <span className="font-bold text-ink">Refund our fee too ({formatNaira(fees)}).</span> By default
-              the buyer gets the item price back and we keep our fee. Tick this when the buyer did nothing
-              wrong, for example a fake or misdescribed item. Applies to a full refund only; we keep our
-              fee on a partial refund.
-            </span>
-          </label>
+          )}
+
+          {pending === "split" && (
+            <Field
+              label="Amount back to the buyer"
+              hint={`More than ₦0 and less than the item price (${formatNaira(itemPrice)}). The seller keeps the rest${deliveryFee > 0 ? " and the delivery fee" : ""}; we keep our fee.`}
+              error={
+                partial && !partialValid
+                  ? `Enter more than ₦0 and less than the item price (${formatNaira(itemPrice)}). For everything back, use Refund the buyer.`
+                  : undefined
+              }
+            >
+              <Input
+                value={partial}
+                onChange={(e) => setPartial(e.target.value.replace(/[^\d]/g, ""))}
+                inputMode="numeric"
+                autoComplete="off"
+                leading="₦"
+              />
+            </Field>
+          )}
+
+          <Field label="Reason for the ruling" hint="What the evidence showed and why you decided this way. It's kept with the case.">
+            <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} maxLength={2000} />
+          </Field>
+
+          <div className="space-y-2">
+            <Button block disabled={!ready} onClick={() => {
+                setAsked(pending);
+                setConfirming(true);
+              }} aria-describedby={`${uid}-after`}>
+              Record ruling…
+            </Button>
+            {missing && <p className="text-sm text-ink-medium">{missing}</p>}
+            <p id={`${uid}-after`} className="text-sm leading-relaxed text-ink-medium">
+              {intro}
+            </p>
+          </div>
+
+          {asked && (
+            <ConfirmDialog
+              open={confirming}
+              onOpenChange={setConfirming}
+              title={QUESTIONS[asked]}
+              description={
+                <>
+                  On case {caseId.slice(0, 8)}:{" "}
+                  {amounts[asked].buyer > 0 && <>the buyer gets {formatNaira(amounts[asked].buyer)}</>}
+                  {amounts[asked].buyer > 0 && amounts[asked].seller > 0 && ", "}
+                  {amounts[asked].seller > 0 && <>the seller gets {formatNaira(amounts[asked].seller)}</>}. This can&apos;t be
+                  undone.
+                </>
+              }
+              confirmLabel="Confirm ruling"
+              onConfirm={confirm}
+            />
+          )}
         </>
       )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setPending("refund_buyer")}
-          className={cn(
-            "p-4 border border-state-error/40 bg-state-error/10 hover:bg-state-error/20 text-left transition-all duration-200 ease-out space-y-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-            pending === "refund_buyer" && "ring-2 ring-state-error"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-primary text-xs font-bold text-state-error-strong">
-              {LABELS.refund_buyer}
-            </span>
-            <RotateCcw className="h-4 w-4 text-state-error" />
-          </div>
-          <div className="font-mono text-sm font-extrabold text-state-error-strong">
-            {formatNaira(amounts.refund_buyer.buyer)}
-          </div>
-          <p className="font-secondary text-meta text-state-error-deep leading-tight">
-            The buyer gets the item price{deliveryFee > 0 ? " and delivery fee" : ""} back
-            {refundFee ? ", plus our fee" : ""}.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setPending("release_seller")}
-          className={cn(
-            "p-4 border border-trust/40 bg-trust/10 hover:bg-trust/20 text-left transition-all duration-200 ease-out space-y-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-            pending === "release_seller" && "ring-2 ring-trust"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-primary text-xs font-bold text-trust-strong">
-              {LABELS.release_seller}
-            </span>
-            <CheckCircle2 className="h-4 w-4 text-trust" />
-          </div>
-          <div className="font-mono text-sm font-extrabold text-trust-strong">
-            {formatNaira(amounts.release_seller.seller)}
-          </div>
-          <p className="font-secondary text-meta text-trust-strong/80 leading-tight">
-            The claim is turned down and the seller is paid.
-          </p>
-        </button>
-
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setPending("split")}
-          className={cn(
-            "p-4 border border-ink bg-paper hover:bg-surface-muted text-left transition-all duration-200 ease-out space-y-1 cursor-pointer rounded-card disabled:opacity-50 disabled:cursor-not-allowed",
-            pending === "split" && "ring-2 ring-ink"
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-primary text-xs font-bold text-ink">{LABELS.split}</span>
-            <Scale className="h-4 w-4 text-ink" />
-          </div>
-          <div className="font-mono text-xs font-extrabold text-ink space-y-0.5">
-            {partialValid ? (
-              <>
-                <div>Buyer {formatNaira(amounts.split.buyer)}</div>
-                <div>Seller {formatNaira(amounts.split.seller)}</div>
-              </>
-            ) : (
-              <div>You set the amount</div>
-            )}
-          </div>
-          <p className="font-secondary text-meta text-ink/65 leading-tight">
-            The buyer keeps the device and gets part of the item price back; the seller keeps the rest and any
-            delivery fee.
-          </p>
-        </button>
-      </div>
-
-      {pending === "split" && !disabledReason && (
-        <label className="block space-y-1.5">
-          <span className="font-primary text-xs font-bold text-ink">Amount back to the buyer (₦)</span>
-          <input
-            value={partial}
-            onChange={(e) => setPartial(e.target.value.replace(/[^\d]/g, ""))}
-            inputMode="numeric"
-            placeholder={`Less than ${formatNaira(itemPrice)}`}
-            className="w-full h-10 px-3 border border-ink-faint bg-paper font-mono text-xs text-ink rounded-ui focus:outline-none focus:border-ink"
-          />
-          {partial && !partialValid && (
-            <span className="font-secondary text-meta text-state-error-strong">
-              More than ₦0 and less than the item price ({formatNaira(itemPrice)}). For everything back, use Refund the buyer.
-            </span>
-          )}
-        </label>
-      )}
-
-      {pending && !disabledReason && (pending !== "split" || partialValid) && (
-        <div className="p-4 border border-ink bg-paper rounded-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="font-secondary text-xs text-ink">
-            <span className="font-bold">{LABELS[pending]}</span> on case {caseId.slice(0, 8)}:{" "}
-            {amounts[pending].buyer > 0 && <>buyer gets {formatNaira(amounts[pending].buyer)}</>}
-            {amounts[pending].buyer > 0 && amounts[pending].seller > 0 && ", "}
-            {amounts[pending].seller > 0 && <>seller gets {formatNaira(amounts[pending].seller)}</>}. This
-            can&apos;t be undone.
-          </p>
-          <div className="flex gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setPending(null)}
-              disabled={submitting}
-              className="px-3 py-2 border border-ink-faint font-primary text-xs font-bold text-ink rounded-ui cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={confirm}
-              disabled={!ready || submitting}
-              className="px-3 py-2 bg-ink text-white font-primary text-xs font-bold rounded-ui cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {submitting ? "Recording…" : notesReady ? "Confirm ruling" : "Add a reason first"}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    </section>
   );
 }
 
