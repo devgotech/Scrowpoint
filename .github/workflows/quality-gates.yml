@@ -6,9 +6,13 @@ on:
       - dev
       - staging
       - main
+  # Pull requests into main only. A dev -> staging promotion PR is merged the
+  # moment it opens, because the push run on dev already passed for that exact
+  # commit (and strict protection means dev already contains staging, so the
+  # merged result is dev's own tree). A pull_request run would start after the
+  # PR closed, find no merge ref and fail as a "workflow file issue".
   pull_request:
     branches:
-      - staging
       - main
   workflow_dispatch:
 

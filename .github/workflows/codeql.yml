@@ -10,8 +10,10 @@ name: CodeQL
 on:
   push:
     branches: [dev, staging, main]
+  # Pull requests into main only: dev -> staging promotion PRs merge at once on
+  # dev's push analysis (see quality-gates.yml), so a PR run there could only fail.
   pull_request:
-    branches: [staging, main]
+    branches: [main]
   schedule:
     - cron: "23 4 * * 1" # weekly, Monday 04:23 UTC — catches newly published queries
   workflow_dispatch:

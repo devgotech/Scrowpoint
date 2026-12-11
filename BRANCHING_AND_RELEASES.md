@@ -32,11 +32,16 @@ it is read at build time. This same-origin path is what lets the httpOnly
 1. A push to `dev` runs the **Quality Gates** workflow: Go race tests, vet and build;
    frontend lint and build; Python media-service tests; and a dependency
    vulnerability audit (govulncheck, `npm audit`, `pip-audit`). **CodeQL**
-   security analysis also runs on every push and on PRs into `staging`/`main`.
+   security analysis also runs on every push and on PRs into `main`.
 2. After those checks pass, **Promote dev to staging** opens or updates a PR
    from `dev` to `staging` and enables auto-merge **with a merge commit**.
    GitHub merges it only after the required `Quality Gates` and CodeQL checks
-   pass. Render redeploys the staging API and Vercel rebuilds the staging site.
+   pass. Those are the push runs on `dev` for the same commit, so the PR usually
+   merges as soon as it opens. Pull requests into `staging` start no runs of
+   their own (one would begin after the PR had closed and fail at once), so
+   only `dev` (or `main`, for a back-merge) can be merged into `staging`: any
+   other branch has no `Quality Gates` result and stays blocked. Render
+   redeploys the staging API and Vercel rebuilds the staging site.
 3. Test on `staging.scrowpoint.com`, then open a PR from `staging` to `main`.
    **Quality Gates** and CodeQL run on it; review the diff yourself and merge
    once it is green, using **Create a merge commit**.
