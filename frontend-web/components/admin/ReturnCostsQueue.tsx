@@ -128,6 +128,7 @@ export function ReturnCostsQueue({ canWaive }: { canWaive: boolean }) {
 
   return (
     <AdminList
+      tableFrom="xl"
       label="Return delivery costs"
       title="Return delivery costs"
       description="When the seller was at fault, the buyer gets back what they paid to send the device back. Check the receipt and approve it, or decline it. An approved cost comes out of the seller's next payouts and is then sent to the buyer's bank account."

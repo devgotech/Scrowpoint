@@ -247,6 +247,7 @@ export function PayoutQueue() {
       <UpdatesBanner updates={changes.money ? ["Payouts or refunds changed"] : []} onShow={showUpdates} />
 
       <AdminList
+        tableFrom="xl"
         label="Payouts and refunds"
         chips={chips}
         activeChip={active}

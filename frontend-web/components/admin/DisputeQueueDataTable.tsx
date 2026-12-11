@@ -283,6 +283,7 @@ export function DisputeQueueDataTable({
 
   return (
     <AdminList
+      tableFrom="xl"
       className={className}
       label="Dispute queue"
       title="Dispute queue"
