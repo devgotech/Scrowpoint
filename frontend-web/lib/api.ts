@@ -843,9 +843,18 @@ export interface BackendOrderDTO {
   inspectionExpiresAt?: string;
   completedAt?: string;
   createdAt?: string;
-  /** Set when an unpaid order was cancelled: "buyer_cancelled" or "payment_window_expired". */
+  /**
+   * Set when an unpaid order was cancelled ("buyer_cancelled" or
+   * "payment_window_expired"), or when the seller cancelled a paid order
+   * before sending it ("seller_cancelled": the order is refunded in full).
+   */
   cancelledAt?: string;
-  cancelReason?: "buyer_cancelled" | "payment_window_expired";
+  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled";
+  /** Why the seller cancelled, and their own words for "other". */
+  sellerCancelReason?: SellerCancelReason;
+  sellerCancelNote?: string;
+  /** The refund includes our escrow fee and the payment processing fee. */
+  refundIncludesFee?: boolean;
   /** What the buyer is being refunded, e.g. a charge that arrived after cancelling. */
   buyerRefundAmount?: number;
   /** When the seller marked it shipped, with photos of it packed. */
@@ -1090,6 +1099,18 @@ export interface EscrowQuoteDTO {
   creditUsed?: number;
 }
 
+/** Why a seller cancels a paid order before sending it. */
+export type SellerCancelReason = "sold_elsewhere" | "damaged_or_faulty" | "cant_ship" | "other";
+
+/** What POST /api/orders/{id}/seller-cancel answers. */
+export interface SellerCancelResultDTO {
+  order: BackendOrderDTO;
+  activeStrikes: number;
+  strikesToPause: number;
+  listingsPaused: boolean;
+  listingBackOnSale: boolean;
+}
+
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
   quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
@@ -1164,6 +1185,18 @@ export const ordersApi = {
   cancel: (id: string) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
+    }),
+
+  /**
+   * Seller only, while the order is paid and not sent: cancel it. The buyer
+   * gets everything back, our fee included, and the seller gets a strike
+   * (3 in 90 days pauses their listings). note is required for "other"
+   * (5 to 300 characters). 409 once it's sent, disputed or already ended.
+   */
+  sellerCancel: (id: string, payload: { reason: SellerCancelReason; note?: string }) =>
+    apiFetch<SellerCancelResultDTO>(`/api/orders/${encodeURIComponent(id)}/seller-cancel`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
@@ -2727,6 +2760,9 @@ export interface EscrowTradeDTO {
   inspectionExpiresAt?: string;
   buyerName?: string;
   cancelReason?: string;
+  sellerCancelReason?: string;
+  sellerCancelNote?: string;
+  buyerRefundAmount?: number;
   listing?: {
     id: string;
     brand?: string;

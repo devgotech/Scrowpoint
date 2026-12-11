@@ -22,6 +22,13 @@ const (
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
 	EventOrderCancelled        EventKind = "order_cancelled"         // an unpaid order was cancelled; its listing is on sale again
+	// EventOrderSellerCancelled: the seller cancelled a paid order before
+	// sending it and the buyer is refunded everything. Reason is the seller's
+	// reason code and Text their words for "other"; Strikes is the seller's
+	// active strikes now, ListingsPaused whether that paused their listings,
+	// ListingBackOnSale whether the listing is on sale again, SellerName the
+	// seller's public name.
+	EventOrderSellerCancelled  EventKind = "order_seller_cancelled"
 	EventOrderMessage          EventKind = "order_message"           // a trade chat message for UserID, from SenderName
 	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
 	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
@@ -119,6 +126,11 @@ type Event struct {
 	ReturnCost *db.ReturnCost
 	// EventOrderReleased: the inspection time ran out and the worker released it.
 	Automatic bool
+	// EventOrderSellerCancelled (see there).
+	Strikes           int
+	ListingsPaused    bool
+	ListingBackOnSale bool
+	SellerName        string
 }
 
 // IsIdentity reports whether ev is about an identity check.

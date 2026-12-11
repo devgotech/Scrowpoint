@@ -143,6 +143,22 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " \"" + text + "\""
 		}
 		add(seller, title, message+" You can answer it once, publicly, in the escrow room.", room)
+	case services.EventOrderSellerCancelled:
+		who := ev.SellerName
+		if who == "" {
+			who = "The seller"
+		}
+		add(buyer, who+" cancelled your order",
+			who+" cancelled your order for "+item+": "+services.SellerCancelReasonText(ev.Reason, ev.Text)+". You'll get "+
+				Money(order.BuyerRefundAmount, order.Currency)+" back, including our fee, in 5 to 10 working days.", room)
+		strikes := "This is strike " + strconv.Itoa(ev.Strikes) + " of " + strconv.Itoa(services.StrikesToPause) + " in 90 days."
+		if ev.ListingsPaused {
+			add(seller, "Your listings are paused",
+				"You cancelled the order for "+item+" and the buyer is being refunded. "+strikes+" Buyers can't see your listings until our team has reviewed your account.", "/seller/listings")
+		} else {
+			add(seller, "You cancelled an order",
+				"You cancelled the order for "+item+" and the buyer is being refunded. "+strikes, room)
+		}
 	case services.EventOrderRefunded:
 		refund := order.BuyerRefundAmount
 		if refund == 0 {

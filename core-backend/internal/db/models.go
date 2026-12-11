@@ -116,11 +116,46 @@ type ParkDelivery struct {
 
 type EscrowState string
 
-// Why an unpaid order was cancelled (Order.CancelReason).
+// Why an order was cancelled (Order.CancelReason). Buyer and expired are
+// unpaid orders; seller is a paid order the seller cancelled before shipping
+// (it ends refunded, with SellerCancelReason saying why).
 const (
 	CancelReasonBuyer   = "buyer_cancelled"
 	CancelReasonExpired = "payment_window_expired"
+	CancelReasonSeller  = "seller_cancelled"
 )
+
+// Why the seller cancelled a paid order (Order.SellerCancelReason). Other
+// needs the seller's own words (Order.SellerCancelNote).
+const (
+	SellerCancelSoldElsewhere = "sold_elsewhere"
+	SellerCancelDamaged       = "damaged_or_faulty"
+	SellerCancelCantShip      = "cant_ship"
+	SellerCancelOther         = "other"
+)
+
+// ValidSellerCancelReason reports whether r is one of the seller's reasons.
+func ValidSellerCancelReason(r string) bool {
+	switch r {
+	case SellerCancelSoldElsewhere, SellerCancelDamaged, SellerCancelCantShip, SellerCancelOther:
+		return true
+	}
+	return false
+}
+
+// SellerStrike is one paid order the seller cancelled. Strikes in the last
+// 90 days that staff haven't removed count towards pausing their listings.
+type SellerStrike struct {
+	ID        uuid.UUID `json:"id"`
+	SellerID  uuid.UUID `json:"sellerId"`
+	OrderID   uuid.UUID `json:"orderId"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"createdAt"`
+	// RemovedAt, RemovedBy and RemovalNote: staff took the strike away.
+	RemovedAt   *time.Time `json:"removedAt,omitempty"`
+	RemovedBy   *uuid.UUID `json:"removedBy,omitempty"`
+	RemovalNote string     `json:"removalNote,omitempty"`
+}
 
 const (
 	EscrowStateCreated          EscrowState = "created"
@@ -316,6 +351,10 @@ type User struct {
 	RatingAvg      float64   `json:"ratingAvg" db:"rating_avg"`
 	RatingCount    int       `json:"ratingCount" db:"rating_count"`
 	IsSuspended    bool      `json:"isSuspended" db:"is_suspended"`
+	// ListingsPausedAt: the seller cancelled 3 paid orders in 90 days, so
+	// their listings are hidden and they can't publish until staff remove a
+	// strike. Nil when not paused.
+	ListingsPausedAt *time.Time `json:"listingsPausedAt,omitempty" db:"-"`
 	// RulingLimit is the highest item price a mediator can rule on without
 	// a senior mediator's approval (0 means the default). Mediators only.
 	RulingLimit     float64    `json:"rulingLimit,omitempty" db:"-"`
@@ -635,10 +674,15 @@ type Order struct {
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
 	// CancelledAt and CancelReason are set when an unpaid order is cancelled
-	// (CancelReasonBuyer or CancelReasonExpired).
+	// (CancelReasonBuyer or CancelReasonExpired), or when the seller cancels
+	// a paid one before shipping (CancelReasonSeller; the order is refunded).
 	CancelledAt  *time.Time `json:"cancelledAt,omitempty" db:"cancelled_at"`
 	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
-	Listing      *Listing   `json:"listing,omitempty" db:"-"`
+	// SellerCancelReason is the seller's reason (SellerCancelSoldElsewhere...)
+	// and SellerCancelNote their words for "other", contact details hidden.
+	SellerCancelReason string   `json:"sellerCancelReason,omitempty" db:"-"`
+	SellerCancelNote   string   `json:"sellerCancelNote,omitempty" db:"-"`
+	Listing            *Listing `json:"listing,omitempty" db:"-"`
 	// ListingSnapshot is what the seller promised when the order was created (E7); unlike Listing it never changes. Nil on older orders.
 	ListingSnapshot *ListingSnapshot `json:"listingSnapshot,omitempty" db:"-"`
 	Buyer           *User            `json:"buyer,omitempty" db:"-"`

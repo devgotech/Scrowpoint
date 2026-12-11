@@ -67,6 +67,8 @@ type orderState struct {
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	Reviews         map[uuid.UUID]*db.Review `json:",omitempty"`
+	// Strikes are sellers' cancelled paid orders (seller_cancel.go).
+	Strikes map[uuid.UUID][]*db.SellerStrike `json:",omitempty"`
 }
 
 type paymentState struct {
@@ -169,7 +171,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyOrder.Buyer = nil
 		orderCopies[id] = &copyOrder
 	}
-	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews})
+	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews, s.Orders.Strikes})
 	s.Orders.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -362,6 +364,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if orders.Reviews != nil {
 		s.Orders.Reviews = orders.Reviews
+	}
+	if orders.Strikes != nil {
+		s.Orders.Strikes = orders.Strikes
 	}
 	// Ratings come from reviews: accounts saved before reviews existed showed
 	// 5.00 from none.

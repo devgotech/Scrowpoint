@@ -53,6 +53,8 @@ The idea: the buyer gets their money back fast, and the 24h lock keeps that reve
 | Buyer tries to spend the pending refund on another order | Not allowed until it clears, so a reversed refund never has to be clawed back from a second order. |
 | Buyer would rather have it back on their card | After the 24h, they can withdraw to their bank, or ask for a card refund through Paystack (5 to 10 working days). The wallet is the default because it's instant. |
 
+**Built so far (step 1, 11 Dec 2026):** the seller can cancel a paid order before sending it (`POST /api/orders/{id}/seller-cancel`, with a reason). The buyer is refunded everything, fee included, straight back through Paystack (no wallet needed), the listing comes off sale or goes back on depending on the reason, and the seller gets a strike: 3 in 90 days pause their listings until staff remove one (`GET /api/admin/users/{id}/strikes`, `POST .../strikes/remove`). Mutual cancel and the ship-by deadline (steps 2 and 3) are still to do.
+
 **What this needs that we don't have:**
 - A **buyer wallet**. Today only sellers have a balance (`/seller/wallet`), so it would become one wallet per user with *pending* and *available* amounts.
 - A `cancel_pending` escrow state.

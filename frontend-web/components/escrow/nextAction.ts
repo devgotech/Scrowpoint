@@ -33,6 +33,15 @@ export interface NextActionContext {
   paymentDeadline?: string | null;
   inspectionEnds?: string | null;
   cancelledByBuyer?: boolean;
+  /** The seller cancelled the paid order before sending it, and why. */
+  sellerCancel?: {
+    reason?: string;
+    note?: string;
+    /** What the buyer gets back (everything, our fee included). */
+    refund: number;
+    /** Known right after the seller cancels in this visit. */
+    strikes?: { active: number; limit: number; paused: boolean };
+  };
   /** A payment that arrived after the order was cancelled, being refunded. */
   lateRefund?: number;
   payoutNote?: string;
@@ -129,6 +138,7 @@ export function nextAction(ctx: NextActionContext): NextAction {
         : { tone: "done", title: "Done. You've been paid", reason: ctx.payoutNote ?? "The trade is finished." };
 
     case "refunded":
+      if (ctx.sellerCancel) return sellerCancelAction(ctx, ctx.sellerCancel);
       return buyer
         ? { tone: "done", title: "Refunded", reason: "Your money went back to the card or account you paid with. Card refunds can take 5 to 10 working days to show." }
         : { tone: "done", title: "The buyer was refunded", reason: "This trade ended with a refund, so there's no payout for it." };
@@ -151,6 +161,41 @@ export function nextAction(ctx: NextActionContext): NextAction {
     }
   }
   return { tone: "wait", title: "Loading", reason: "" };
+}
+
+/** The seller's reason in plain words for the buyer; mirrors the email. */
+export function sellerCancelReasonText(reason?: string, note?: string): string {
+  switch (reason) {
+    case "sold_elsewhere":
+      return "it was sold elsewhere";
+    case "damaged_or_faulty":
+      return "it's damaged or faulty";
+    case "cant_ship":
+      return "they can't send it";
+  }
+  return note?.trim() || "they can't complete the order";
+}
+
+/** A paid order the seller cancelled before sending it. */
+function sellerCancelAction(ctx: NextActionContext, cancel: NonNullable<NextActionContext["sellerCancel"]>): NextAction {
+  if (ctx.role === "buyer") {
+    return {
+      tone: "done",
+      title: "The seller cancelled this order",
+      reason: `${ctx.sellerName} cancelled it: ${sellerCancelReasonText(cancel.reason, cancel.note)}. You'll get ${naira(cancel.refund)} back, including our fee. It goes back to the card or account you paid with; card refunds can take 5 to 10 working days to show.`,
+    };
+  }
+  const s = cancel.strikes;
+  const strike = s
+    ? s.paused
+      ? ` This is strike ${s.active} of ${s.limit} in 90 days, so your listings are paused until our team reviews your account.`
+      : ` This is strike ${s.active} of ${s.limit} in 90 days.`
+    : " Cancelling counts as a strike. 3 strikes in 90 days pauses your listings.";
+  return {
+    tone: "done",
+    title: "You cancelled this order",
+    reason: `The buyer gets everything they paid back, ${naira(cancel.refund)} including our fee.${strike}`,
+  };
 }
 
 /** The dispute's step, from the viewer's side. Mirrors DisputeSteps. */
