@@ -36,10 +36,13 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
   const ruling = hasRuling(c);
   const appealPending = c.appeal?.status === "pending";
   const appealDecided = Boolean(c.appeal) && !appealPending;
+  // A final refund ruling waiting for the item to come back.
+  const returning = Boolean(c.rulingReturn && c.status === "admin_mediation" && c.mediationOutcome);
   const moved =
-    Boolean(c.rulingSettledAt) ||
-    appealDecided ||
-    (c.status === "resolved" && !c.rulingSettleError && (!ruling || !c.rulingSettlesAt));
+    !returning &&
+    (Boolean(c.rulingSettledAt) ||
+      appealDecided ||
+      (c.status === "resolved" && !c.rulingSettleError && (!ruling || !c.rulingSettlesAt)));
 
   const evidence: CaseStage = collecting
     ? { key: "evidence", label: "Evidence in", state: "current" }
@@ -61,7 +64,13 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
       key: "ruling",
       label: "Ruling",
       state: "current",
-      note: c.staff?.proposedRuling ? "Waiting for approval" : undefined,
+      note: c.staff?.proposedRuling
+        ? "Waiting for approval"
+        : c.rulingReturn && c.returnStage === "rejected"
+          ? c.returnNotArrived
+            ? "Return not arrived: rule again"
+            : "Return disputed: rule again"
+          : undefined,
     };
   else if (ended) rule = { key: "ruling", label: "Ruling", state: "skipped", note: "Not needed" };
   else rule = { key: "ruling", label: "Ruling", state: "todo" };
@@ -69,11 +78,19 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
   let appeal: CaseStage;
   if (!ruling) appeal = { key: "appeal", label: "Appeal window", state: ended ? "skipped" : "todo", note: ended ? "Not needed" : undefined };
   else if (appealPending) appeal = { key: "appeal", label: "Appeal window", state: "current", note: "Appeal filed" };
+  else if (returning) appeal = { key: "appeal", label: "Appeal window", state: "done", note: "Final" };
   else if (moved || c.rulingSettleError)
     appeal = { key: "appeal", label: "Appeal window", state: "done", note: appealDecided ? "Appeal decided" : undefined };
   else appeal = { key: "appeal", label: "Appeal window", state: "current" };
 
-  const money: CaseStage = moved
+  const money: CaseStage = returning
+    ? {
+        key: "money",
+        label: "Money moves",
+        state: "current",
+        note: c.returnStage === "shipped" ? "Item on its way back" : "Waiting for the return",
+      }
+    : moved
     ? { key: "money", label: "Money moves", state: "done" }
     : c.rulingSettleError
       ? { key: "money", label: "Money moves", state: "current", note: "Failed, retrying" }
@@ -119,7 +136,13 @@ export function caseCountdown(c: AdminDisputeCaseDTO, now: number): Countdown | 
     case "admin_mediation":
       if (offerOpen) return until(offerOpen.expiresAt, now, "Offer answer due", "The offer is");
       if (c.returnStage === "awaiting_return") return until(c.returnDeadline, now, "Return due", "The return is");
-      if (c.returnStage === "shipped") return { text: "Seller checking the return", tone: "neutral" };
+      if (c.returnStage === "shipped")
+        return (
+          until(c.returnCheckDueAt, now, "Seller's check due", "The seller's check is") ?? {
+            text: "Seller checking the return",
+            tone: "neutral",
+          }
+        );
       // rulingDueAt is the moment the server flags the case overdue (7 days
       // after it opened). Older API answers lack it; fall back to the flag.
       return (

@@ -137,17 +137,27 @@ func (s *DisputeService) ExpireEvidenceWindows(ctx context.Context, now time.Tim
 	return result
 }
 
-// ExpireReturnWindows closes disputes where the seller accepted a return but
-// the buyer gave no tracking number within the 72-hour return window: the
-// money is released to the seller. A dispute a mediator has already ruled on
-// is left to the ruling, and a "not received" dispute is never closed this
-// way. It returns how many were closed.
+// ExpireReturnWindows closes disputes where the buyer gave no tracking
+// number within the 72-hour return window, whether the seller accepted the
+// return or a final ruling asked for the item back: the money goes to the
+// seller. A "not received" dispute is never closed this way. It returns how
+// many were closed.
 func (s *DisputeService) ExpireReturnWindows(ctx context.Context, now time.Time) int {
 	var closed []dismissal
+	var lapsed []uuid.UUID
 
 	s.Mu.Lock()
 	for _, d := range s.DisputesByID {
-		if d.DeletedAt != nil || d.Status != db.DisputeStatusAdminMediation || d.MediationOutcome != nil {
+		if d.DeletedAt != nil {
+			continue
+		}
+		// A ruling's return: the ruling's refund lapses and the money goes
+		// to the seller through settleRuling (retried by the sweep).
+		if s.expireRulingReturnLocked(d, now) {
+			lapsed = append(lapsed, d.ID)
+			continue
+		}
+		if d.Status != db.DisputeStatusAdminMediation || d.MediationOutcome != nil {
 			continue
 		}
 		// Nothing arrived, so there was nothing to send back: a missing
@@ -168,6 +178,11 @@ func (s *DisputeService) ExpireReturnWindows(ctx context.Context, now time.Time)
 	s.Mu.Unlock()
 
 	count := 0
+	for _, id := range lapsed {
+		log.Printf("[CRON-DISPUTE] Buyer didn't send the return a ruling asked for within 72h on Dispute %s. Releasing funds to seller.", id)
+		s.settleRuling(ctx, id)
+		count++
+	}
 	for _, item := range closed {
 		d := item.dispute
 		log.Printf("[CRON-DISPUTE] Buyer failed to ship return within 72h for Dispute %s. Auto-releasing funds to seller.", d.ID)

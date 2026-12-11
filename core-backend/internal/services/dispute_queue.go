@@ -156,7 +156,7 @@ func (s *DisputeService) stageOf(d *db.Dispute) (stage, waitingOn string, dueAt 
 		case d.ReturnStage == db.ReturnStageAwaitingReturn:
 			out.Stage, out.WaitingOn, out.DueAt = "Buyer returning the device", WaitingOnBuyer, d.ReturnDeadline
 		case d.ReturnStage == db.ReturnStageShipped:
-			out.Stage, out.WaitingOn = "Seller checking the return", WaitingOnSeller
+			out.Stage, out.WaitingOn, out.DueAt = "Seller checking the return", WaitingOnSeller, d.ReturnCheckDueAt
 		case d.SellerResponseMissedAt != nil:
 			out.Stage, out.WaitingOn, out.DueAt = "Needs a decision (seller didn't answer)", WaitingOnStaff, RulingDueAt(d)
 		default:

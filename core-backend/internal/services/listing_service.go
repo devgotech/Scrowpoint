@@ -1071,6 +1071,7 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	}
 
 	listing.Status = db.ListingLive
+	listing.RefundedBackAt = nil
 	listing.Seller = db.NewPublicSeller(seller)
 	listing.UpdatedAt = time.Now()
 	listingCopy := *listing
@@ -1184,6 +1185,28 @@ func (s *ListingService) TakeOffSale(_ context.Context, listingID uuid.UUID) err
 		listing.UpdatedAt = time.Now()
 	}
 	return nil
+}
+
+// offSaleAfterRefund takes a listing held by an order off sale once that
+// order is refunded: it leaves the marketplace like an unpublished listing,
+// marked so the seller knows to check the device before relisting it. Only
+// a locked listing changes (not a sold, taken-down or deleted one). It
+// reports whether it changed.
+func (s *ListingService) offSaleAfterRefund(listingID uuid.UUID, at time.Time) bool {
+	if s == nil {
+		return false
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	listing, ok := s.ListingsByID[listingID]
+	if !ok || listing.Status != db.ListingLocked || listing.DeletedAt != nil || listing.TakenDownAt != nil {
+		return false
+	}
+	listing.Status = db.ListingRemoved
+	refunded := at
+	listing.RefundedBackAt = &refunded
+	listing.UpdatedAt = at
+	return true
 }
 
 func (s *ListingService) UnlockListing(ctx context.Context, listingID uuid.UUID) error {

@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { PhotoThumbs } from "@/components/admin/dispute-case/EvidenceLightbox";
-import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
+import { VerdictActionGroup, type VerdictOptions, type VerdictType } from "@/components/admin/VerdictActionGroup";
 
 const when = (iso?: string) =>
   iso
@@ -53,10 +53,7 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
     onDone();
   };
 
-  const overturn = async (
-    type: VerdictType,
-    options: { refundFee: boolean; notes: string; refundAmount?: number }
-  ) => {
+  const overturn = async (type: VerdictType, options: VerdictOptions) => {
     setError(null);
     const outcome = type === "release_seller" ? "release_to_seller" : type;
     const res = await adminApi.decideAppeal(appeal.id, {
@@ -65,6 +62,7 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
       ruling: {
         outcome,
         ...(type === "refund_buyer" ? { refundFee: options.refundFee } : {}),
+        ...(type === "refund_buyer" && options.noReturn ? { noReturn: true, noReturnReason: options.noReturnReason } : {}),
         ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
       },
     });
@@ -128,7 +126,7 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
           <div className="border-t border-ink-faint pt-4">
             <VerdictActionGroup
               title="Or change the ruling"
-              intro="Replaces the ruling. Final: the money moves as soon as you confirm."
+              intro="Replaces the ruling. Final: the money moves as soon as you confirm (a full refund that needs the item back starts its 72-hour return instead)."
               itemPrice={itemPrice}
               deliveryFee={deliveryFee}
               fees={fees}

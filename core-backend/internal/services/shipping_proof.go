@@ -98,21 +98,27 @@ type DeviceCheck struct {
 
 // DeviceCheckDispute is the order's main dispute, as far as the return goes.
 type DeviceCheckDispute struct {
-	ID                     uuid.UUID            `json:"id"`
-	Status                 db.DisputeStatus     `json:"status"`
-	IssueType              string               `json:"issueType"`
-	EvidenceDeadline       *time.Time           `json:"evidenceDeadline,omitempty"` // the end of the buyer's 24 hours for evidence
-	SellerResponseDeadline *time.Time           `json:"sellerResponseDeadline,omitempty"`
-	SellerResponseNotes    string               `json:"sellerResponseNotes,omitempty"`
-	SellerResponseMissedAt *time.Time           `json:"sellerResponseMissedAt,omitempty"`
-	ReturnStage            db.ReturnStage       `json:"returnStage,omitempty"`
-	ReturnDeadline         *time.Time           `json:"returnDeadline,omitempty"`
-	ReturnCarrier          string               `json:"returnCarrier,omitempty"`
-	ReturnTrackingNumber   string               `json:"returnTrackingNumber,omitempty"`
-	ReturnShippedAt        *time.Time           `json:"returnShippedAt,omitempty"`
-	ReturnPhotoKeys        []string             `json:"returnPhotoKeys,omitempty"`
-	ReturnCheck            *db.ReturnCheck      `json:"returnCheck,omitempty"`
-	MediationOutcome       *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	ID                     uuid.UUID        `json:"id"`
+	Status                 db.DisputeStatus `json:"status"`
+	IssueType              string           `json:"issueType"`
+	EvidenceDeadline       *time.Time       `json:"evidenceDeadline,omitempty"` // the end of the buyer's 24 hours for evidence
+	SellerResponseDeadline *time.Time       `json:"sellerResponseDeadline,omitempty"`
+	SellerResponseNotes    string           `json:"sellerResponseNotes,omitempty"`
+	SellerResponseMissedAt *time.Time       `json:"sellerResponseMissedAt,omitempty"`
+	ReturnStage            db.ReturnStage   `json:"returnStage,omitempty"`
+	ReturnDeadline         *time.Time       `json:"returnDeadline,omitempty"`
+	ReturnCarrier          string           `json:"returnCarrier,omitempty"`
+	ReturnTrackingNumber   string           `json:"returnTrackingNumber,omitempty"`
+	ReturnShippedAt        *time.Time       `json:"returnShippedAt,omitempty"`
+	ReturnPhotoKeys        []string         `json:"returnPhotoKeys,omitempty"`
+	ReturnCheck            *db.ReturnCheck  `json:"returnCheck,omitempty"`
+	// RulingReturn: a final refund ruling asked for the item back.
+	// ReturnCheckDueAt is when the seller's silence counts as "arrived as
+	// sent"; ReturnMissedAt when the buyer let the 72 hours pass.
+	RulingReturn     bool                 `json:"rulingReturn,omitempty"`
+	ReturnCheckDueAt *time.Time           `json:"returnCheckDueAt,omitempty"`
+	ReturnMissedAt   *time.Time           `json:"returnMissedAt,omitempty"`
+	MediationOutcome *db.MediationOutcome `json:"mediationOutcome,omitempty"`
 	// Offer is the seller's offer of part of the item price back (D5).
 	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
 	// ItemPrice is the order's item price, which an offer must stay under.
@@ -129,6 +135,8 @@ type DeviceCheckDispute struct {
 	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty"`
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty"`
+	// RulingNoReturnReason: the full refund needs no return, and why.
+	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty"`
 	// Appeal is the case's appeal, if any; CanAppeal says the viewer may
 	// appeal now.
 	Appeal    *DeviceCheckAppeal `json:"appeal,omitempty"`
@@ -210,6 +218,10 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			BuyerNotes: main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
 			MediatorNotes: rulingNotes(main), RulingRefundAmount: main.RulingRefundAmount, RulingRefundFee: main.RulingRefundFee,
 			RulingSettlesAt: main.RulingSettlesAt, RulingSettledAt: main.RulingSettledAt,
+			RulingReturn: main.RulingReturn, ReturnCheckDueAt: main.ReturnCheckDueAt, ReturnMissedAt: main.ReturnMissedAt,
+		}
+		if main.MediationOutcome != nil {
+			dispute.RulingNoReturnReason = main.RulingNoReturnReason
 		}
 		if a, ok := s.AppealsByDsp[main.ID]; ok {
 			dispute.Appeal = &DeviceCheckAppeal{

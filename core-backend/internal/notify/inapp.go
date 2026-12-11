@@ -214,10 +214,15 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			break
 		}
 		outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, ev.UserID == buyer)
+		if ev.ReturnFirst {
+			outcome = ReturnFirstSummary(ev.UserID == buyer)
+		}
 		switch ev.Kind {
 		case services.EventDisputeRuled:
 			message := outcome + "."
-			if ev.ExpiresAt != nil {
+			if ev.ExpiresAt != nil && ev.ReturnFirst {
+				message += " It's final on " + emails.When(*ev.ExpiresAt) + " unless either side appeals; then the buyer has 72 hours to send the item back."
+			} else if ev.ExpiresAt != nil {
 				message += " The money moves on " + emails.When(*ev.ExpiresAt) + " unless either side appeals."
 			}
 			add(ev.UserID, "The mediator has decided", message, room)
@@ -289,7 +294,28 @@ func inAppNotices(ev services.Event) []inAppNotice {
 		if ev.Text != "" {
 			message += " (tracking " + ev.Text + ")"
 		}
-		add(ev.UserID, "The item is on its way back", message+". Check it when it arrives and record what you found.", room)
+		message += ". Check it when it arrives and record what you found"
+		if ev.ExpiresAt != nil {
+			message += ", or tell us it hasn't arrived, by " + emails.When(*ev.ExpiresAt) + ". If you don't, the buyer is refunded"
+		}
+		add(ev.UserID, "The item is on its way back", message+".", room)
+	case services.EventDisputeReturnCheckDue:
+		if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+			add(seller, "Has it come back?", "Has "+item+" come back? Confirm it, or tell us it hasn't arrived or isn't as sent, by "+
+				emails.When(*ev.ExpiresAt)+". If you don't, the buyer is refunded.", room)
+		}
+	case services.EventDisputeReturnRequired:
+		by := ""
+		if ev.ExpiresAt != nil {
+			by = " by " + emails.When(*ev.ExpiresAt)
+		}
+		if ev.UserID == buyer && buyer != uuid.Nil {
+			add(buyer, "Send it back within 72 hours", "The ruling is final. Send "+item+" back to the seller with a tracking number"+by+
+				", and add the tracking in the escrow room. Ask the seller for the address in the trade chat. You're refunded once it's back; if you don't send it, the seller is paid.", room)
+		} else if ev.UserID == seller && seller != uuid.Nil {
+			add(seller, "The buyer is sending it back", "The ruling is final. The buyer has until "+strings.TrimPrefix(by, " by ")+
+				" to send "+item+" back. Check it when it arrives; if they don't send it, you're paid.", room)
+		}
 	}
 	return out
 }

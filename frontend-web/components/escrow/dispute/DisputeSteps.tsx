@@ -56,6 +56,8 @@ export function DisputeSteps({
   const stage = dispute.returnStage;
   const returnCheck = dispute.returnCheck;
   const afterStep = onDone;
+  // A final refund ruling asked for the item back: show the ruling, then the return steps.
+  const ruledReturn = Boolean(dispute.rulingReturn && dispute.status === "admin_mediation" && dispute.mediationOutcome);
   return (
     <div className="space-y-4">
 
@@ -71,7 +73,17 @@ export function DisputeSteps({
             />
           )}
 
-          {dispute.rulingSettlesAt && dispute.mediationOutcome ? (
+          {ruledReturn && (
+            <RulingPanel
+              dispute={dispute}
+              role={role}
+              orderId={orderId}
+              appealPhotos={check.appealPhotos ?? []}
+              onDone={afterStep}
+            />
+          )}
+
+          {dispute.rulingSettlesAt && dispute.mediationOutcome && !ruledReturn ? (
             <RulingPanel
               dispute={dispute}
               role={role}
@@ -151,13 +163,15 @@ export function DisputeSteps({
                 disputeId={dispute.id}
                 listingImeiLast4={check.listingImeiLast4}
                 deadline={dispute.returnDeadline}
+                ruled={ruledReturn}
                 onDone={afterStep}
               />
             ) : (
               <Note>
                 <p className="text-sm text-ink/80 leading-relaxed">
-                  Return accepted. Waiting for the buyer to send the device back
+                  {ruledReturn ? "The buyer is sending the device back" : "Return accepted. Waiting for the buyer to send the device back"}
                   {dispute.returnDeadline ? ` by ${when(dispute.returnDeadline)}` : ""}.
+                  {ruledReturn ? " If they don't send it in time, you're paid." : ""}
                 </p>
               </Note>
             )
@@ -181,12 +195,16 @@ export function DisputeSteps({
                   orderId={orderId}
                   disputeId={dispute.id}
                   listingImeiLast4={check.listingImeiLast4}
+                  checkBy={ruledReturn ? dispute.returnCheckDueAt : undefined}
                   onDone={afterStep}
                 />
               ) : (
                 <p className="text-sm text-ink/75 leading-relaxed">
                   The seller checks the device when it arrives. If it&apos;s the same one, in the same
                   condition, you&apos;re refunded.
+                  {ruledReturn && dispute.returnCheckDueAt
+                    ? ` If they haven't recorded a check by ${when(dispute.returnCheckDueAt)}, you're refunded anyway.`
+                    : ""}
                 </p>
               )}
             </>
@@ -198,6 +216,19 @@ export function DisputeSteps({
               </div>
               <p className="text-sm text-ink/80">
                 {role === "buyer" ? "You've been refunded." : "The buyer has been refunded."}
+              </p>
+            </Note>
+          ) : stage === "rejected" && returnCheck?.notArrived ? (
+            <Note tone="warn">
+              <div className="flex items-center gap-2 text-sm font-semibold text-state-warning-strong">
+                <ShieldAlert className="h-4 w-4" />
+                <span>The seller says the return hasn&apos;t arrived</span>
+              </div>
+              {returnCheck.notes && (
+                <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{returnCheck.notes}&rdquo;</p>
+              )}
+              <p className="text-sm text-ink/80">
+                A mediator will check the tracking and decide. The money stays held until then.
               </p>
             </Note>
           ) : stage === "rejected" && returnCheck ? (

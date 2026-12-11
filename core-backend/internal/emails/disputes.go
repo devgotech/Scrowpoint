@@ -137,6 +137,8 @@ type DisputeVerdict struct {
 	Outcome  string // e.g. "Full refund to the buyer after the item is returned"
 	Summary  string // the mediator's reasons
 	AppealBy time.Time
+	// ReturnFirst: a full refund that waits for the item to come back.
+	ReturnFirst bool
 }
 
 func (DisputeVerdict) Name() string { return "dispute_verdict" }
@@ -153,7 +155,10 @@ func (e DisputeVerdict) Build(links Links) (string, Content) {
 	if e.Summary != "" {
 		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
 	}
-	if !e.AppealBy.IsZero() {
+	if !e.AppealBy.IsZero() && e.ReturnFirst {
+		c.Paragraphs = append(c.Paragraphs, "The decision is final on "+When(e.AppealBy)+". Until then either side can appeal once from the escrow room, with new evidence. Once it's final, the buyer has 72 hours to send the item back with tracking, and the refund follows once it's back with the seller. The money stays held until then.")
+		c.Note = "If you disagree, appeal before " + When(e.AppealBy) + "."
+	} else if !e.AppealBy.IsZero() {
 		c.Paragraphs = append(c.Paragraphs, "The money moves on "+When(e.AppealBy)+". Until then either side can appeal once from the escrow room, with new evidence; an appeal keeps the money held until it's decided.")
 		c.Note = "If you disagree, appeal before " + When(e.AppealBy) + "."
 	}
@@ -204,6 +209,8 @@ type DisputeAppealDecided struct {
 	Summary    string
 	Upheld     bool // the ruling stands
 	Overturned bool // a new ruling replaced it
+	// ReturnFirst: a full refund that waits for the item to come back.
+	ReturnFirst bool
 }
 
 func (DisputeAppealDecided) Name() string { return "dispute_appeal_decided" }
@@ -215,11 +222,15 @@ func (e DisputeAppealDecided) Build(links Links) (string, Content) {
 	} else if e.Overturned {
 		lead = "The appeal on your dispute has been reviewed and the decision was changed. This is final, and the money now moves as below."
 	}
+	paragraphs := []string{lead}
+	if e.ReturnFirst {
+		paragraphs = append(paragraphs, "The buyer now has 72 hours to send the item back with tracking. The refund follows once it's back with the seller; the money stays held until then.")
+	}
 	c := Content{
 		Preheader:  e.Outcome,
 		Heading:    "The appeal has been decided",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{lead},
+		Paragraphs: paragraphs,
 		Details:    append(e.Order.details(), Detail{Label: "Decision", Value: e.Outcome}),
 		Action:     e.Order.room(links),
 	}
@@ -271,6 +282,9 @@ type DisputeReturnShipped struct {
 	Order    Order
 	Carrier  string
 	Tracking string
+	// CheckBy, for a ruling's return, is when the seller's silence counts as
+	// "arrived as sent" and the buyer is refunded.
+	CheckBy time.Time
 }
 
 func (DisputeReturnShipped) Name() string { return "dispute_return_shipped" }
@@ -283,11 +297,16 @@ func (e DisputeReturnShipped) Build(links Links) (string, Content) {
 	if e.Tracking != "" {
 		rows = append(rows, Detail{Label: "Return tracking", Value: e.Tracking})
 	}
+	paragraphs := []string{"The buyer has sent " + e.Order.itemOr("the item") + " back to you."}
+	if !e.CheckBy.IsZero() {
+		rows = append(rows, Detail{Label: "Check it by", Value: When(e.CheckBy)})
+		paragraphs = append(paragraphs, "Record what you found, or tell us it hasn't arrived, by "+When(e.CheckBy)+". If you don't, it counts as arrived as sent and the buyer is refunded.")
+	}
 	return "The buyer has sent the item back on order " + e.Order.ref(), Content{
 		Preheader:  "When it arrives, check it and confirm in the escrow room.",
 		Heading:    "The item is on its way back",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"The buyer has sent " + e.Order.itemOr("the item") + " back to you."},
+		Paragraphs: paragraphs,
 		Details:    rows,
 		Steps: []string{
 			"When it arrives, check the IMEI or serial matches your listing and it's in the condition you sent it.",
@@ -298,6 +317,34 @@ func (e DisputeReturnShipped) Build(links Links) (string, Content) {
 	}
 }
 
+// DisputeReturnCheckDue reminds the seller, a day before, that a ruling's
+// return must be checked: silence refunds the buyer.
+type DisputeReturnCheckDue struct {
+	disputes
+	UserName string
+	Order    Order
+	CheckBy  time.Time
+}
+
+func (DisputeReturnCheckDue) Name() string { return "dispute_return_check_due" }
+
+func (e DisputeReturnCheckDue) Build(links Links) (string, Content) {
+	item := e.Order.itemOr("the item")
+	rows := append(e.Order.details(), Detail{Label: "Check it by", Value: When(e.CheckBy)})
+	return "Has the item come back? Order " + e.Order.ref(), Content{
+		Preheader: "Confirm it by " + When(e.CheckBy) + ", or the buyer is refunded.",
+		Heading:   "Has it come back?",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"Has " + item + " come back? Confirm it, or tell us it hasn't arrived or isn't as sent, by " + When(e.CheckBy) + ".",
+			"If you don't, the buyer is refunded.",
+		},
+		Details: rows,
+		Action:  e.Order.room(links),
+		Note:    "If it hasn't arrived, say so in the escrow room. The money stays held and a mediator looks at it.",
+	}
+}
+
 // DisputeReturn tells the buyer how and when to send the item back.
 type DisputeReturn struct {
 	disputes
@@ -305,16 +352,23 @@ type DisputeReturn struct {
 	Order        Order
 	ReturnBy     time.Time
 	Instructions string // courier, address or label details
+	// Ruled: a mediator's final ruling asked for the item back (not the
+	// seller accepting a return).
+	Ruled bool
 }
 
 func (DisputeReturn) Name() string { return "dispute_return" }
 
 func (e DisputeReturn) Build(links Links) (string, Content) {
+	lead := "A return was agreed for " + e.Order.itemOr("this order") + ". Send it back within 72 hours, with a tracking number, so your refund can go ahead."
+	if e.Ruled {
+		lead = "The mediator's ruling is final: you get a full refund once " + e.Order.itemOr("the item") + " is back with the seller. Send it back within 72 hours, with a tracking number. Ask the seller for the address in the trade chat. If it isn't sent in time, the seller is paid instead."
+	}
 	c := Content{
 		Preheader:  "Send the item back by " + When(e.ReturnBy) + ".",
 		Heading:    "Please return the item",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"A return was agreed for " + e.Order.itemOr("this order") + ". Send it back within 72 hours, with a tracking number, so your refund can go ahead."},
+		Paragraphs: []string{lead},
 		Details:    append(e.Order.details(), Detail{Label: "Return by", Value: When(e.ReturnBy)}),
 		Action:     e.Order.room(links),
 		Note:       "Pack it the way it arrived, with every accessory. Add the tracking number in the escrow room.",
