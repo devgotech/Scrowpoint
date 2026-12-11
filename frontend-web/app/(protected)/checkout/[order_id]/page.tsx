@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Lock, RotateCcw, ShieldCheck, Smartphone, Truck } from "lucide-react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { MinimalistAuthFooter } from "@/components/footers";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
@@ -319,8 +320,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
           <section aria-label="What you're buying" className="flex gap-4 rounded-card border border-ink/15 bg-surface p-4 sm:p-5">
             <div className="flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-ui border border-ink/10 bg-surface-muted sm:size-24">
               {gadget.images[0] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={gadget.images[0]} alt="" className="size-full object-cover" />
+                <MediaPhoto src={gadget.images[0]} widths={[192, 384]} sizes="96px" alt="" className="size-full object-cover" />
               ) : (
                 <Smartphone className="size-8 text-ink/40" aria-hidden="true" />
               )}

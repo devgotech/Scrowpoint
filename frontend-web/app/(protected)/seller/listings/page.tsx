@@ -7,6 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { PageHeading } from "@/components/ui/page-heading";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -198,8 +199,7 @@ export default function MyListingsPage() {
                         <div className="flex min-w-0 flex-1 items-start gap-4">
                           <div className="size-16 shrink-0 overflow-hidden rounded-ui border border-ink/10 bg-paper sm:size-20">
                             {photo && (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={photo} alt="" className="size-full object-cover" />
+                              <MediaPhoto src={photo} widths={[160, 320]} sizes="80px" alt="" className="size-full object-cover" />
                             )}
                           </div>
                           <div className="min-w-0 space-y-1.5">

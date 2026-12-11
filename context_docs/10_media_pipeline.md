@@ -38,8 +38,10 @@ Public listing responses never include the full IMEI (only `imeiLast4`) or the s
 ## Next: Cloudflare image resizing (option D)
 Serve each photo at the size the screen needs, in WebP/AVIF, from Cloudflare's edge.
 
-- **Turn on:** in Cloudflare, enable Images → Transformations for the zone that serves the media domain. Restrict allowed origins to the media domain.
-- **Website:** set `NEXT_PUBLIC_IMAGE_RESIZING=cloudflare` on Vercel. `lib/mediaUrl.ts` then rewrites photo URLs to `/cdn-cgi/image/width=…,format=auto,metadata=none/…`. Cards ask for 640 px, the gadget page 1200 px. Nothing else changes, and turning it off just serves the originals again.
+- **Turn on (do this first):** in Cloudflare, enable Images → Transformations for the zone that serves the media domain. Restrict allowed origins to the media domains (`media.scrowpoint.com`, `media-staging.scrowpoint.com`). Until this is on, every `/cdn-cgi/image/…` address returns 404.
+- **Website (only after the step above):** set `NEXT_PUBLIC_IMAGE_RESIZING=cloudflare` on Vercel. `lib/mediaUrl.ts` then rewrites photo URLs on our two media hosts (and only those; avatars, Google images, signed private links and blob: previews are never touched) to `/cdn-cgi/image/width=…,format=auto,quality=82,metadata=none,fit=scale-down/…`. Turning the variable off just serves the originals again.
+- **Responsive sizes:** public listing photos render through `components/ui/MediaPhoto.tsx`, which sets a `srcset` and `sizes` so each screen downloads about the size it shows. Listing cards: 320/480/640 w (two across on phones, then 3, 4, 5). Gadget page gallery: main photo 640/960/1200/1600 w, thumbnails 160/320 w. Other thumbnails (escrow, checkout, notifications, seller pages): about 2x their size.
+- **Fallback:** if a resized copy fails to load, `MediaPhoto` swaps once to the original photo (no srcset), including when the failure happened before the page's scripts loaded. A photo never goes blank, but if Transformations is not enabled each photo costs one failed request first, so enable it before setting the variable.
 - **Cost:** Cloudflare's free allowance of unique transformations, then a per-use charge; check current pricing before turning it on.
 - **Why it's safe:** originals already have no metadata, and `metadata=none` strips anything Cloudflare would otherwise keep.
 

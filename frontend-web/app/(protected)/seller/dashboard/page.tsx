@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Clock, Package, Plus, Search, Smartphone, Truck, Undo2, XCircle } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { DashboardUtilityBar } from "@/components/footers";
+import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { PageHeading } from "@/components/ui/page-heading";
 import { ButtonLink } from "@/components/ui/button";
 import { LoadError, ListSkeleton } from "@/components/ui/states";
@@ -220,8 +221,7 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                         >
                           <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-ui bg-surface-muted">
                             {photo ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={photo} alt="" className="size-full object-cover" />
+                              <MediaPhoto src={photo} widths={[112, 224]} sizes="56px" alt="" className="size-full object-cover" />
                             ) : (
                               <Smartphone className="size-5 text-ink/40" aria-hidden="true" />
                             )}
@@ -330,8 +330,7 @@ function Thumb({ order, small }: { order: BackendOrderDTO; small?: boolean }) {
   return (
     <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-ui bg-surface-muted", small ? "size-12" : "size-16")}>
       {media ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={mediaImageUrl(media.mediaUrl, 160)} alt="" className="size-full object-cover" />
+        <MediaPhoto src={mediaImageUrl(media.mediaUrl, 160)} widths={[128, 256]} sizes="64px" alt="" className="size-full object-cover" />
       ) : (
         <Smartphone className="size-5 text-ink/40" aria-hidden="true" />
       )}
