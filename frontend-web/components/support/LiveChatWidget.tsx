@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { SupportChatWindow } from "./SupportChatWindow";
+import { SupportChatWindow } from "./chat-window/SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
 import { hasBuyBar, hasStepActionBar, hidesBottomBar, hidesChatButton, hidesSupportBubble } from "@/lib/app-chrome";

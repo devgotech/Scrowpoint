@@ -1,6 +1,6 @@
 "use client";
 
-import { SupportInbox } from "@/components/admin/SupportInbox";
+import { SupportInbox } from "@/components/admin/support-inbox/SupportInbox";
 import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { useAuth } from "@/components/providers/AuthContext";
 

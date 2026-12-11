@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, LifeBuoy, Mail, MessageCircle, ShieldAlert } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { SUPPORT_EMAIL } from "@/components/support/SupportChatWindow";
+import { SUPPORT_EMAIL } from "@/components/support/chat-window/storage";
 
 /**
  * Help centre: answers to common questions and the ways to reach the support

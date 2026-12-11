@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
-import { AlertTriangle, ArrowRight, ChevronRight, Clock, Flag } from "lucide-react";
-import { Button, ButtonLink } from "@/components/ui/button";
+import React, { useMemo, useState } from "react";
+import { AlertTriangle, Clock, Flag } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
+import { formatMoney, formatWhen, shortId } from "@/components/admin/list/format";
+import { useNow } from "@/components/admin/dispute-case/caseFormat";
 import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
 
 /**
@@ -14,7 +15,7 @@ import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
  * issue, the two sides, the money held, where the case is and how long is
  * left. Cases waiting on staff come first, then the nearest deadline.
  * A row of chips narrows the list. Phones get cards in the same order; the
- * table shows from 768px.
+ * table shows from 768px. Built on the shared staff list (AdminList).
  */
 
 export interface DisputeQueueRecord {
@@ -147,22 +148,6 @@ const WAITING_LABEL: Record<string, string> = {
   staff: "Waiting on us",
 };
 
-function money(amount: number, currency: string) {
-  try {
-    return new Intl.NumberFormat("en-NG", {
-      style: "currency",
-      currency: currency || "NGN",
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${currency} ${Math.round(amount).toLocaleString("en-NG")}`;
-  }
-}
-
-function shortId(id: string) {
-  return id.slice(0, 8).toUpperCase();
-}
-
 type QueueFilter = "all" | "us" | "them" | "senior";
 
 /** How long is left, as a pill: a clock normally, a warning sign when it's urgent or late. */
@@ -177,7 +162,7 @@ function TimingPill({ c, now }: { c: DisputeQueueRecord; now: number }) {
           ? "border-state-error-strong/40 bg-state-error/10 text-state-error-strong"
           : "border-ink-faint bg-surface-muted text-ink"
       )}
-      title={c.dueAt ? `Due ${new Date(c.dueAt).toLocaleString("en-NG")}` : undefined}
+      title={c.dueAt ? `Due ${formatWhen(c.dueAt)}` : undefined}
     >
       <Icon className="size-3.5 shrink-0" aria-hidden="true" />
       {t.text}
@@ -198,6 +183,9 @@ function SeniorTag({ c }: { c: DisputeQueueRecord }) {
   );
 }
 
+const held = (c: DisputeQueueRecord) => formatMoney(c.amountHeld, c.currency);
+const assignee = (c: DisputeQueueRecord) => (c.assigneeName ? `With ${c.assigneeName}` : "Not assigned");
+
 export function DisputeQueueDataTable({
   cases = NO_CASES,
   onSelectCase,
@@ -205,11 +193,7 @@ export function DisputeQueueDataTable({
   className,
 }: DisputeQueueDataTableProps) {
   // Countdowns move on their own once a minute.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useNow();
   const [filter, setFilter] = useState<QueueFilter>("all");
 
   const sorted = useMemo(() => [...cases].sort(triageOrder), [cases]);
@@ -219,11 +203,11 @@ export function DisputeQueueDataTable({
     them: cases.filter((c) => c.waitingOn === "buyer" || c.waitingOn === "seller").length,
     senior: cases.filter((c) => c.needsSenior).length,
   };
-  const chips: { id: QueueFilter; label: string }[] = [
-    { id: "all", label: "All" },
-    { id: "us", label: "Waiting on us" },
-    { id: "them", label: "Waiting on buyer or seller" },
-    ...(counts.senior > 0 || filter === "senior" ? [{ id: "senior" as const, label: "Needs a senior" }] : []),
+  const chips = [
+    { key: "all" as const, label: "All", count: counts.all },
+    { key: "us" as const, label: "Waiting on us", count: counts.us },
+    { key: "them" as const, label: "Waiting on buyer or seller", count: counts.them },
+    ...(counts.senior > 0 || filter === "senior" ? [{ key: "senior" as const, label: "Needs a senior", count: counts.senior }] : []),
   ];
   const shown = sorted.filter((c) =>
     filter === "us"
@@ -235,167 +219,102 @@ export function DisputeQueueDataTable({
           : true
   );
 
-  const open = (c: DisputeQueueRecord, label: string) =>
-    caseHref ? (
-      <ButtonLink href={caseHref(c.id)} size="sm" trailingIcon={<ArrowRight />} aria-label={`${label} ${c.gadget}, case ${shortId(c.id)}`}>
-        {label}
-      </ButtonLink>
-    ) : (
-      <Button
-        size="sm"
-        onClick={() => onSelectCase?.(c.id)}
-        trailingIcon={<ArrowRight />}
-        aria-label={`${label} ${c.gadget}, case ${shortId(c.id)}`}
-      >
-        {label}
-      </Button>
-    );
+  const columns: ListColumn<DisputeQueueRecord>[] = [
+    {
+      key: "case",
+      header: "Case",
+      className: "whitespace-nowrap",
+      cell: (c) => (
+        <>
+          <span className="block font-semibold tabular-nums text-ink">#{shortId(c.id)}</span>
+          <span className="block text-xs tabular-nums text-ink/65">Order {shortId(c.orderId)}</span>
+          <span className="mt-0.5 block text-xs text-ink/65">{assignee(c)}</span>
+        </>
+      ),
+    },
+    {
+      key: "gadget",
+      header: "Gadget and issue",
+      className: "max-w-xs",
+      cell: (c) => (
+        <>
+          <span className="block truncate font-primary font-semibold tracking-[-0.02em] text-ink" title={c.gadget}>
+            {c.gadget}
+          </span>
+          <span className="block text-ink">{c.issue}</span>
+          {c.buyerNotes && (
+            <span className="block truncate text-xs text-ink/65" title={c.buyerNotes}>
+              &ldquo;{c.buyerNotes}&rdquo;
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "sides",
+      header: "Buyer and seller",
+      cell: (c) => (
+        <>
+          <span className="block font-medium text-ink">
+            {c.buyerName} <span className="font-normal text-ink/65">(buyer)</span>
+          </span>
+          <span className="block text-ink">
+            {c.sellerName} <span className="text-ink/65">(seller)</span>
+          </span>
+        </>
+      ),
+    },
+    { key: "held", header: "Held", className: "whitespace-nowrap font-semibold tabular-nums", cell: held },
+    {
+      key: "stage",
+      header: "Stage",
+      cell: (c) => (
+        <>
+          <span className="block font-medium text-ink">{c.stage}</span>
+          {c.waitingOn && <span className="block text-xs text-ink/65">{WAITING_LABEL[c.waitingOn]}</span>}
+          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <TimingPill c={c} now={now} />
+            <SeniorTag c={c} />
+          </span>
+        </>
+      ),
+    },
+  ];
 
   return (
-    <div className={cn("space-y-4", className)}>
-      <div>
-        <h2 className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">Dispute queue</h2>
-        <p className="mt-0.5 text-sm text-ink-medium">Cases waiting on us come first, then the nearest deadline.</p>
-      </div>
-
-      {/* Filters: a row of chips that scrolls sideways on phones. */}
-      <div role="group" aria-label="Show" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-        {chips.map((chip) => {
-          const on = filter === chip.id;
-          return (
-            <button
-              key={chip.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => setFilter(chip.id)}
-              className={cn(
-                "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper motion-reduce:transition-none",
-                on ? "border-ink bg-ink font-semibold text-surface" : "border-ink/30 bg-surface font-medium text-ink hover:border-ink/60"
-              )}
-            >
-              {chip.label}
-              <span className={cn("tabular-nums", on ? "text-surface/80" : "text-ink-medium")}>{counts[chip.id]}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {shown.length === 0 ? (
-        <p className="rounded-xl border border-ink-faint bg-surface px-4 py-10 text-center text-sm text-ink-medium">
-          {cases.length === 0 ? "No open disputes." : "No cases match this filter."}
-        </p>
-      ) : (
+    <AdminList
+      className={className}
+      label="Dispute queue"
+      title="Dispute queue"
+      description="Cases waiting on us come first, then the nearest deadline."
+      chips={chips}
+      activeChip={filter}
+      onChip={setFilter}
+      rows={shown}
+      rowKey={(c) => c.id}
+      columns={columns}
+      rowHref={caseHref ? (c) => caseHref(c.id) : undefined}
+      onSelect={caseHref ? undefined : (c) => onSelectCase?.(c.id)}
+      rowLabel={(c) => `Open ${c.gadget}, case ${shortId(c.id)}`}
+      empty={cases.length === 0 ? "No open disputes." : "No cases match this filter."}
+      card={(c) => (
         <>
-          {/* Phones: one card per case, same order as the table. */}
-          <ul className="space-y-3 md:hidden">
-            {shown.map((c) => {
-              const body = (
-                <>
-                  <span className="flex items-start justify-between gap-3">
-                    <span className="min-w-0">
-                      <span className="block break-words font-primary text-base font-semibold leading-snug tracking-[-0.02em] text-ink">
-                        {c.gadget}
-                      </span>
-                      <span className="block text-sm text-ink-medium">{c.issue}</span>
-                    </span>
-                    <ChevronRight className="mt-1 size-5 shrink-0 text-ink-medium" aria-hidden="true" />
-                  </span>
-                  <span className="mt-3 flex flex-wrap items-center gap-2">
-                    <TimingPill c={c} now={now} />
-                    <SeniorTag c={c} />
-                  </span>
-                  <span className="mt-3 block text-sm font-medium text-ink">{c.stage}</span>
-                  <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-ink-faint pt-2 text-sm">
-                    <span className="font-semibold tabular-nums text-ink">{money(c.amountHeld, c.currency)} held</span>
-                    <span className="text-ink-medium">{c.assigneeName ? `With ${c.assigneeName}` : "Not assigned"}</span>
-                  </span>
-                </>
-              );
-              const cardClass =
-                "block w-full rounded-xl border border-ink-faint bg-surface p-4 text-left transition-colors hover:border-ink/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper motion-reduce:transition-none";
-              return (
-                <li key={c.id}>
-                  {caseHref ? (
-                    <Link href={caseHref(c.id)} className={cardClass}>
-                      {body}
-                    </Link>
-                  ) : (
-                    <button type="button" onClick={() => onSelectCase?.(c.id)} className={cn(cardClass, "cursor-pointer")}>
-                      {body}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-
-          {/* From 768px: the table. */}
-          <div className="hidden overflow-hidden rounded-xl border border-ink-faint bg-surface md:block">
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-ink-faint bg-paper text-sm text-ink-medium">
-                    <th scope="col" className="px-4 py-3 font-medium">Case</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Gadget and issue</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Buyer and seller</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Held</th>
-                    <th scope="col" className="px-4 py-3 font-medium">Stage</th>
-                    <th scope="col" className="px-4 py-3 text-right font-medium">
-                      <span className="sr-only">Open</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-ink-faint">
-                  {shown.map((c) => (
-                    <tr key={c.id} className="transition-colors hover:bg-paper motion-reduce:transition-none">
-                      <td className="px-4 py-3.5 align-top">
-                        <span className="block font-semibold tabular-nums text-ink">#{shortId(c.id)}</span>
-                        <span className="block text-xs tabular-nums text-ink-medium">Order {shortId(c.orderId)}</span>
-                        <span className="mt-0.5 block text-xs text-ink-medium">
-                          {c.assigneeName ? `With ${c.assigneeName}` : "Not assigned"}
-                        </span>
-                      </td>
-
-                      <td className="max-w-xs px-4 py-3.5 align-top">
-                        <span className="block truncate font-primary font-semibold tracking-[-0.02em] text-ink" title={c.gadget}>
-                          {c.gadget}
-                        </span>
-                        <span className="block text-ink">{c.issue}</span>
-                        {c.buyerNotes && (
-                          <span className="block truncate text-xs text-ink-medium" title={c.buyerNotes}>
-                            &ldquo;{c.buyerNotes}&rdquo;
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3.5 align-top">
-                        <span className="block font-medium text-ink">{c.buyerName} <span className="font-normal text-ink-medium">(buyer)</span></span>
-                        <span className="block text-ink">{c.sellerName} <span className="text-ink-medium">(seller)</span></span>
-                      </td>
-
-                      <td className="whitespace-nowrap px-4 py-3.5 align-top font-semibold tabular-nums text-ink">
-                        {money(c.amountHeld, c.currency)}
-                      </td>
-
-                      <td className="px-4 py-3.5 align-top">
-                        <span className="block font-medium text-ink">{c.stage}</span>
-                        {c.waitingOn && <span className="block text-xs text-ink-medium">{WAITING_LABEL[c.waitingOn]}</span>}
-                        <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          <TimingPill c={c} now={now} />
-                          <SeniorTag c={c} />
-                        </span>
-                      </td>
-
-                      <td className="px-4 py-3.5 text-right align-top">{open(c, "Open")}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <span className="block break-words font-primary text-base font-semibold leading-snug tracking-[-0.02em] text-ink">
+            {c.gadget}
+          </span>
+          <span className="block text-sm text-ink/65">{c.issue}</span>
+          <span className="mt-3 flex flex-wrap items-center gap-2">
+            <TimingPill c={c} now={now} />
+            <SeniorTag c={c} />
+          </span>
+          <span className="mt-3 block text-sm font-medium text-ink">{c.stage}</span>
+          <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-ink-faint pt-2 text-sm">
+            <span className="font-semibold tabular-nums text-ink">{held(c)} held</span>
+            <span className="text-ink/65">{assignee(c)}</span>
+          </span>
         </>
       )}
-    </div>
+    />
   );
 }
 

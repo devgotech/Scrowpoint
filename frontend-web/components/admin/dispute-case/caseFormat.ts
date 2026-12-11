@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AdminDisputeCaseDTO } from "@/lib/api";
+import { formatMoney, formatWhen } from "@/components/admin/list/format";
 
 /** Wording, formatting and small hooks shared by the dispute case screen. */
 
@@ -61,27 +62,11 @@ export const TIMELINE_LABELS: Record<string, string> = {
   PARTIAL_REFUND_EXPIRED: "Nobody settled the offer in 48 hours, so a mediator decides.",
 };
 
-export const formatNaira = (val: number) =>
-  new Intl.NumberFormat("en-NG", {
-    style: "currency",
-    currency: "NGN",
-    maximumFractionDigits: 0,
-  }).format(val);
+/** ₦862,500 */
+export const formatNaira = (val: number) => formatMoney(val);
 
-/** "9 Dec, 14:14"; empty for a missing or bad date. */
-export const formatWhen = (iso?: string) => {
-  if (!iso) return "";
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  // Fixed day-month order and a 24-hour clock, like the rest of the staff pages,
-  // whatever the browser's own locale is.
-  return new Date(ms).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
+/** "9 Dec, 14:14"; one helper for every staff page (components/admin/list/format.ts). */
+export { formatWhen };
 
 /** A length of time in the largest unit that fits: "45 min", "14 h", "3 d". */
 export function span(ms: number): string {
