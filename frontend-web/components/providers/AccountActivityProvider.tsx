@@ -9,6 +9,13 @@ import {
   type ActivityNotificationDTO,
   type EscrowTradeDTO,
 } from "@/lib/api";
+import {
+  canRetryStream,
+  MAX_STREAM_FAILURES,
+  notificationStreamUrl,
+  pollIntervalMs,
+  POLL_EVERY_MS,
+} from "@/lib/notificationStream";
 
 export interface EscrowTrade extends EscrowTradeDTO {
   side: "buying" | "selling";
@@ -36,8 +43,8 @@ export function announceActivityChanged() {
 
 /** Navigation and focus only refetch when the data is older than this. */
 export const STALE_AFTER_MS = 30_000;
-/** Background refresh while the tab is visible. */
-export const POLL_EVERY_MS = 60_000;
+/** Background refresh while the tab is visible (and no stream is open). */
+export { POLL_EVERY_MS };
 
 /** True when the data is old enough that navigation or focus should refetch it. */
 export function isStale(lastFetchedAt: number, now: number): boolean {
@@ -103,6 +110,10 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<ActivityNotificationDTO[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [tradesFailed, setTradesFailed] = useState(false);
+  // True while the live stream is open (ready received, no error since).
+  const [streamOpen, setStreamOpen] = useState(false);
+  // Bumped when a pushed notification raises the unread count, for the live region.
+  const [announced, setAnnounced] = useState(0);
 
   // When the account changes (sign out, or another account signs in on this
   // browser), drop the last account's trades at once instead of showing them
@@ -114,6 +125,7 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     setNotifications([]);
     setLoaded(false);
     setTradesFailed(false);
+    setAnnounced(0);
   }
 
   const account = useRef({ userId, sells });
@@ -122,6 +134,12 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
   const inFlight = useRef<number | null>(null);
   const queued = useRef(false);
   const lastFetchedAt = useRef(0);
+  // Set by a pushed event; the next fetch that starts takes it.
+  const pushPending = useRef(false);
+  const lastUnread = useRef<number | null>(null);
+  const stream = useRef<EventSource | null>(null);
+  const streamFailures = useRef(0);
+  const streamGaveUpAt = useRef<number | null>(null);
 
   const fetchNow = useCallback(async () => {
     const gen = generation.current;
@@ -135,6 +153,8 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     try {
       do {
         queued.current = false;
+        const pushed = pushPending.current;
+        pushPending.current = false;
         const { sells: canSell } = account.current;
         const [buying, selling, notes] = await Promise.all([
           activityApi.trades("buyer"),
@@ -158,7 +178,14 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
         merged.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
         setTrades(merged);
         setTradesFailed(!buying.ok || (selling !== null && !selling.ok));
-        setNotifications((notes.ok && notes.data) || []);
+        const notes_ = (notes.ok && notes.data) || [];
+        setNotifications(notes_);
+        const unread = notes_.filter((n) => !n.isRead).length;
+        // Only a pushed event announces, and never the first load.
+        if (pushed && notes.ok && lastUnread.current !== null && unread > lastUnread.current) {
+          setAnnounced((n) => n + 1);
+        }
+        if (notes.ok) lastUnread.current = unread;
         setLoaded(true);
         lastFetchedAt.current = Date.now();
       } while (queued.current && gen === generation.current);
@@ -178,6 +205,63 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     void fetchNow();
   }, [fetchNow]);
 
+  const closeStream = useCallback(() => {
+    stream.current?.close();
+    stream.current = null;
+    setStreamOpen(false);
+  }, []);
+
+  /** Opens the one stream for this tab (closing any earlier one first). */
+  const openStream = useCallback(() => {
+    if (typeof EventSource === "undefined" || !account.current.userId) return;
+    closeStream();
+    streamGaveUpAt.current = null;
+    streamFailures.current = 0;
+    const es = new EventSource(notificationStreamUrl(), { withCredentials: true });
+    stream.current = es;
+    // After an error, or a restart after giving up, something may have changed
+    // while disconnected, so the next "ready" refetches once.
+    let catchUp = false;
+    es.addEventListener("ready", () => {
+      if (stream.current !== es) return;
+      streamFailures.current = 0;
+      setStreamOpen(true);
+      if (catchUp) {
+        catchUp = false;
+        void fetchNow();
+      }
+    });
+    es.addEventListener("notification", () => {
+      if (stream.current !== es) return;
+      pushPending.current = true;
+      void fetchNow();
+    });
+    es.onerror = () => {
+      if (stream.current !== es) return;
+      setStreamOpen(false);
+      catchUp = true;
+      streamFailures.current += 1;
+      // The browser retries by itself while readyState is CONNECTING. It can't
+      // show the status code (401 signed out, 429 too many streams), so after
+      // repeated errors with no "ready" (or when it has stopped retrying) give
+      // up and leave the work to the poll until a later retry.
+      if (es.readyState === EventSource.CLOSED || streamFailures.current >= MAX_STREAM_FAILURES) {
+        es.close();
+        stream.current = null;
+        streamGaveUpAt.current = Date.now();
+      }
+    };
+  }, [closeStream, fetchNow]);
+
+  /** Tries the stream again after a give-up, once enough time has passed. */
+  const retryStreamIfDue = useCallback(() => {
+    if (!account.current.userId || stream.current) return;
+    if (canRetryStream(streamGaveUpAt.current, Date.now())) {
+      openStream();
+      void fetchNow();
+    }
+  }, [openStream, fetchNow]);
+
   // First fetch, and a fresh start whenever the account (or its ability to
   // sell) changes.
   useEffect(() => {
@@ -185,26 +269,46 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
     generation.current += 1;
     queued.current = false;
     lastFetchedAt.current = 0;
+    lastUnread.current = null;
+    pushPending.current = false;
     if (userId) void fetchNow();
   }, [userId, sells, fetchNow]);
 
+  // One live stream per signed-in account: closed on sign-out, on an account
+  // change and on unmount (StrictMode's extra run closes before it reopens).
   useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") refreshIfStale();
+    if (!userId) return;
+    openStream();
+    return () => {
+      closeStream();
+      streamGaveUpAt.current = null;
     };
+  }, [userId, openStream, closeStream]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      retryStreamIfDue();
+      refreshIfStale();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") onFocus();
+    };
+    // Every minute normally; every 5 minutes while the stream is open.
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, POLL_EVERY_MS);
-    window.addEventListener("focus", refreshIfStale);
+      if (document.visibilityState !== "visible") return;
+      retryStreamIfDue();
+      refresh();
+    }, pollIntervalMs(streamOpen));
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener(ACTIVITY_CHANGED, refresh);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", refreshIfStale);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(ACTIVITY_CHANGED, refresh);
     };
-  }, [refresh, refreshIfStale]);
+  }, [refresh, refreshIfStale, retryStreamIfDue, streamOpen]);
 
   const value = useMemo<AccountActivity>(() => {
     if (!userId) return { ...EMPTY, refresh };
@@ -225,6 +329,9 @@ export function AccountActivityProvider({ children }: { children: ReactNode }) {
         <RefetchOnNavigation onNavigate={refreshIfStale} />
       </Suspense>
       {children}
+      <div role="status" aria-live="polite" className="sr-only">
+        <span key={announced}>{announced > 0 ? "New notification" : ""}</span>
+      </div>
     </AccountActivityContext.Provider>
   );
 }
