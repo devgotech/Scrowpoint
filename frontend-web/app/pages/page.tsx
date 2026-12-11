@@ -626,60 +626,17 @@ function AppInner() {
 
                 {/* 6. Auth Login Screen */}
                 {activeRoute === "phase2_login" && (
-                  <LoginPage
-                    onSuccess={() => {
-                      setActiveRoute("phase2_kyc");
-                      navigate("/verify-identity");
-                    }}
-                    onNavigateRegister={() => {
-                      setActiveRoute("phase2_register");
-                      navigate("/register");
-                    }}
-                    onNavigateForgotPassword={() => {
-                      setActiveRoute("phase2_forgot_password");
-                      navigate("/forgot-password");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <LoginPage />
                 )}
 
                 {/* 6b. Auth Register & Email OTP Screen */}
                 {activeRoute === "phase2_register" && (
-                  <RegisterPage
-                    onSuccess={() => {
-                      setActiveRoute("phase2_kyc");
-                      navigate("/verify-identity");
-                    }}
-                    onNavigateLogin={() => {
-                      setActiveRoute("phase2_login");
-                      navigate("/login");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <RegisterPage />
                 )}
 
                 {/* 6c. Auth Forgot & Reset Password Screen */}
                 {activeRoute === "phase2_forgot_password" && (
-                  <ForgotPasswordPage
-                    onBackToLogin={() => {
-                      setActiveRoute("phase2_login");
-                      navigate("/login");
-                    }}
-                    onResetSuccess={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <ForgotPasswordPage />
                 )}
 
                 {/* 7. SmileID KYC Identity Verification Screen */}
