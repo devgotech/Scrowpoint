@@ -45,7 +45,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
     if (!leading) return input;
     return (
       <div className="relative">
-        <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-base text-ink/50" aria-hidden="true">
+        <span className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-base text-ink-medium" aria-hidden="true">
           {leading}
         </span>
         {input}

@@ -21,15 +21,23 @@ export function escrowFeeRate(priceNaira: number): number {
 }
 
 /**
+ * Paystack's fee rule (naira): `rate` of the whole charge plus `flat`, the
+ * flat part waived while the charge is under `flatWaivedUnder`, and the fee
+ * never more than `cap`. paystackFee() and the pricing page's words both read
+ * this, so they cannot drift apart.
+ */
+export const PAYSTACK_RULE = { rate: 0.015, flat: 100, flatWaivedUnder: 2_500, cap: 2_000 } as const;
+
+/**
  * Paystack's fee added to an amount so the amount is left after Paystack
- * takes its cut: 1.5% + ₦100 (₦100 waived under ₦2,500), on the whole
- * charge, rounded up, capped at ₦2,000.
+ * takes its cut (see PAYSTACK_RULE), rounded up.
  */
 export function paystackFee(amountNaira: number): number {
   if (amountNaira <= 0) return 0;
-  let charge = amountNaira / (1 - 0.015);
-  if (charge >= 2500) charge = (amountNaira + 100) / (1 - 0.015);
-  return Math.min(Math.ceil(charge - amountNaira - 1e-9), 2000);
+  const { rate, flat, flatWaivedUnder, cap } = PAYSTACK_RULE;
+  let charge = amountNaira / (1 - rate);
+  if (charge >= flatWaivedUnder) charge = (amountNaira + flat) / (1 - rate);
+  return Math.min(Math.ceil(charge - amountNaira - 1e-9), cap);
 }
 
 export interface EscrowEstimate {
