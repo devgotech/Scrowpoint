@@ -523,6 +523,8 @@ export interface BackendListingDTO {
   deliveryFeeOtherState?: number;
   media?: ListingMediaDTO[];
   seller?: PublicSellerDTO;
+  /** Set when the listing came off sale because its order was refunded: check the device, then relist. */
+  refundedBackAt?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -900,6 +902,8 @@ export interface ReturnCheckDTO {
   imeiMatches: boolean;
   conditionOk: boolean;
   notes?: string;
+  /** The seller said a ruling's return never reached them. */
+  notArrived?: boolean;
   subCaseId?: string;
 }
 
@@ -977,6 +981,14 @@ export interface DeviceCheckDTO {
     rulingSettlesAt?: string;
     /** When the ruling's money moved. */
     rulingSettledAt?: string;
+    /** A full refund ruled with no return needed, and why. */
+    rulingNoReturnReason?: string;
+    /** The return was asked for by a final refund ruling (not the seller accepting one). */
+    rulingReturn?: boolean;
+    /** A ruling's return: when the seller's silence counts as "arrived as sent" and the buyer is refunded. */
+    returnCheckDueAt?: string;
+    /** A ruling's return the buyer didn't send in time; the money went to the seller. */
+    returnMissedAt?: string;
     /** The case's appeal, if any. */
     appeal?: DisputeAppealDTO;
     /** The viewer may appeal the ruling now. */
@@ -1548,6 +1560,8 @@ export interface ProposedRulingDTO {
   outcome: MediationOutcome;
   refundAmount?: number;
   refundFee?: boolean;
+  /** A full refund with no return needed: why. */
+  noReturnReason?: string;
   notes: string;
   by: string;
   at: string;
@@ -1672,7 +1686,10 @@ export const disputesApi = {
    */
   checkReturn: (
     id: string,
-    payload: { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+    payload:
+      | { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+      // A ruling's return only: the parcel never arrived; a mediator decides.
+      | { notArrived: true; notes?: string }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/check-return`, {
       method: "POST",
@@ -1914,6 +1931,17 @@ export interface AdminDisputeCaseDTO {
   sellerResponseDeadline?: string;
   returnDeadline?: string;
   returnStage?: string;
+  /** The return was asked for by a final refund ruling. */
+  rulingReturn?: boolean;
+  returnShippedAt?: string;
+  /** A ruling's return: when the seller's silence counts as "arrived as sent". */
+  returnCheckDueAt?: string;
+  /** A ruling's return the buyer didn't send in time. */
+  returnMissedAt?: string;
+  /** The seller said a ruling's return never reached them. */
+  returnNotArrived?: boolean;
+  /** A full refund ruled with no return needed, and why. */
+  rulingNoReturnReason?: string;
   /** When a case waiting on a mediator's decision becomes overdue (7 days after it opened). */
   rulingDueAt?: string;
   /** The latest partial refund offer or suggestion. */
@@ -2298,7 +2326,13 @@ export const adminApi = {
     payload: {
       uphold: boolean;
       notes: string;
-      ruling?: { outcome: "refund_buyer" | "release_to_seller" | "split"; refundAmount?: number; refundFee?: boolean };
+      ruling?: {
+        outcome: "refund_buyer" | "release_to_seller" | "split";
+        refundAmount?: number;
+        refundFee?: boolean;
+        noReturn?: boolean;
+        noReturnReason?: string;
+      };
     }
   ) =>
     apiFetch<AdminAppealDTO>(`/api/admin/appeals/${encodeURIComponent(appealId)}/decide`, {
@@ -2328,6 +2362,9 @@ export const adminApi = {
       refundFee?: boolean;
       /** Partial refund ("split"): how much of the item price the buyer gets back. */
       refundAmount?: number;
+      /** Full refund with no return needed (refund_buyer only), with a 5 to 300 character reason. */
+      noReturn?: boolean;
+      noReturnReason?: string;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(

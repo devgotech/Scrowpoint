@@ -33,7 +33,8 @@ Transactions strictly follow these state transitions:
 *   **Inspection Window Duration:** 48 hours from delivery confirmation.
 *   **Auto-Release Policy:** If no dispute is opened within 48 hours, background cron automatically transitions state from `INSPECTION_PERIOD` to `COMPLETED`.
 *   **Dispute Trigger:** Buyers must upload at least 1 photo/video proof and select an issue type to transition to `DISPUTED`.
-*   **Return Timeline:** If admin sides with buyer, buyer has 72 hours to ship item back.
+*   **Return Timeline:** If a mediator rules a full refund to the buyer, the ruling first waits the 24-hour appeal window. Once it is final, the buyer has 72 hours to ship the item back with tracking. The seller then has until 72 hours (transit) + 48 hours after the tracking was added to confirm it came back as sent; silence counts as confirmed. The refund follows (with the escrow fee if the ruling said so). The seller is reminded once, 24 hours before that check is due. If it came back different, or the seller says it hasn't arrived (a guard against fake tracking; this stops the silence clock), a mediator rules again. If the buyer doesn't ship in time, the money goes to the seller. No return is needed when the item never arrived, or when the mediator ticks "No return needed" with a reason (counterfeit or unsafe, or not worth sending back). Split rulings (buyer keeps the item), returns the seller accepted and agreed offers don't change.
+*   **Listing after a refund:** A fully refunded order's listing goes off sale ("unpublished", marked "back with you after a refund"); the seller checks the device and relists it.
 
 ## 6. External Verification Fallbacks
 *   **Identity Verification Provider:** SmileID.

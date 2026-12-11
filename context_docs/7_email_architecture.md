@@ -104,7 +104,9 @@ Emails are designed, not typed into handlers. Each one is a small Go type in `co
 | Funds released | `order_receipt` (only when the sale completed normally, not after a dispute) | `order_funds_released` |
 | Dispute: the seller contests, or misses the 24 hours to respond | `dispute_sent_to_mediator` | `dispute_sent_to_mediator` |
 | Dispute: the seller accepts a return | `dispute_return` (send it back within 72 hours) | |
-| Dispute: the buyer sends the return | | `dispute_return_shipped` (courier and tracking) |
+| Dispute: a final "refund the buyer" ruling needs the item back | `dispute_return` (ruling wording: refund once it's back, ask the seller for the address in the chat; if not sent, the seller is paid) | bell only |
+| Dispute: the buyer sends the return | | `dispute_return_shipped` (courier and tracking; after a ruling, the date to check it by, or the buyer is refunded) |
+| Dispute: a ruling's return check is due within 24 hours | | `dispute_return_check_due` (seller, once: confirm it, or say it hasn't arrived or isn't as sent, or the buyer is refunded) |
 | Refunded after a dispute | `refund_issued` (item price; the escrow fee isn't refunded) | |
 | Seller cancelled a paid order before sending it | `order_seller_cancelled` (the reason, and everything back including our fee) | `order_cancel_confirmed` (the strike count; says when 3 in 90 days paused their listings) |
 | Withdrawal paid out | | `payout_sent` |

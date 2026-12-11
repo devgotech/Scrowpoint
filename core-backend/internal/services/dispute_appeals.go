@@ -58,9 +58,16 @@ type AppealDecisionInput struct {
 // checkRuling validates and normalizes a ruling before anything changes.
 func (s *DisputeService) checkRuling(ctx context.Context, disputeID uuid.UUID, in *DisputeVerdictInput) error {
 	in.Notes = strings.TrimSpace(in.Notes)
+	in.NoReturnReason = strings.TrimSpace(in.NoReturnReason)
+	if in.Outcome != db.MediationOutcomeRefundBuyer || !in.NoReturn {
+		in.NoReturn, in.NoReturnReason = false, ""
+	}
 	switch in.Outcome {
 	case db.MediationOutcomeRefundBuyer:
 		in.RefundAmount = 0
+		if n := len([]rune(in.NoReturnReason)); in.NoReturn && (n < MinNoReturnReason || n > MaxNoReturnReason) {
+			return ErrNoReturnReason
+		}
 	case db.MediationOutcomeReleaseToSeller:
 		in.RefundAmount, in.RefundFee = 0, false
 	case db.MediationOutcomeSplit:
@@ -95,6 +102,7 @@ func (s *DisputeService) recordRulingLocked(d *db.Dispute, actorID uuid.UUID, in
 	d.MediatorNotes = in.Notes
 	d.RulingRefundAmount = in.RefundAmount
 	d.RulingRefundFee = in.RefundFee
+	d.RulingNoReturnReason = in.NoReturnReason
 	d.RulingSettledAt = nil
 	d.RulingSettleError = ""
 	d.UpdatedAt = now
@@ -104,10 +112,14 @@ func (s *DisputeService) recordRulingLocked(d *db.Dispute, actorID uuid.UUID, in
 func rulingText(in DisputeVerdictInput) string {
 	switch in.Outcome {
 	case db.MediationOutcomeRefundBuyer:
+		text := "full refund to the buyer"
 		if in.RefundFee {
-			return "full refund to the buyer, with our fee"
+			text += ", with our fee"
 		}
-		return "full refund to the buyer"
+		if in.NoReturnReason != "" {
+			text += ", no return needed (" + in.NoReturnReason + ")"
+		}
+		return text
 	case db.MediationOutcomeReleaseToSeller:
 		return "release to the seller"
 	case db.MediationOutcomeSplit:
@@ -313,6 +325,12 @@ func (s *DisputeService) settleRuling(ctx context.Context, disputeID uuid.UUID) 
 		return false
 	}
 	now := time.Now()
+	// A final "refund the buyer" ruling first needs the item back: start
+	// the return; the refund comes when it's resolved.
+	if s.settleRulingReturnStart(d, now) {
+		s.Mu.Unlock()
+		return true
+	}
 	d.RulingSettledAt = &now // claimed, so a second sweep doesn't pay twice
 	outcome, orderID, amount, fee := *d.MediationOutcome, d.OrderID, d.RulingRefundAmount, d.RulingRefundFee
 	s.Mu.Unlock()
@@ -369,7 +387,8 @@ func (s *DisputeService) emitRulingEventLocked(kind EventKind, d *db.Dispute, pa
 			order.Listing = listing
 		}
 	}
-	ev := Event{Kind: kind, Order: &order, Reason: reason, Text: d.MediatorNotes, Amount: d.RulingRefundAmount}
+	ev := Event{Kind: kind, Order: &order, Reason: reason, Text: d.MediatorNotes, Amount: d.RulingRefundAmount,
+		ReturnFirst: rulingNeedsReturnLocked(d)}
 	if d.MediationOutcome != nil {
 		ev.Item = string(*d.MediationOutcome)
 	}

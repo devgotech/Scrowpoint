@@ -185,13 +185,15 @@ components:
           description: shipping_proof uploads by the buyer of the device packed for return
     ReturnCheckRequest:
       type: object
-      required:
-      - imei
-      - conditionOk
       properties:
         imei:
           type: string
-          description: IMEI or serial on the returned device; compared with the one recorded at listing
+          description: IMEI or serial on the returned device; compared with the one recorded at listing. Required
+            unless notArrived is true
+        notArrived:
+          type: boolean
+          description: Only on a return a ruling asked for. True when the parcel never reached the seller; sends the
+            case back to a mediator with the money held
         conditionOk:
           type: boolean
           description: True when it came back in the condition it was sent
@@ -2774,6 +2776,9 @@ paths:
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
         (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
         (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        For a return a ruling asked for, `notArrived` true says the parcel never reached the seller (no IMEI needed).
+        The dispute goes back to a mediator with the ruling's outcome cleared, the refund stays held, `returnStage`
+        becomes `rejected` and the seller's silence no longer refunds the buyer.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2808,6 +2813,9 @@ paths:
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
         (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
         (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        For a return a ruling asked for, `notArrived` true says the parcel never reached the seller (no IMEI needed).
+        The dispute goes back to a mediator with the ruling's outcome cleared, the refund stays held, `returnStage`
+        becomes `rejected` and the seller's silence no longer refunds the buyer.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -4300,9 +4308,14 @@ paths:
       operationId: issueVerdict
       description: An ordinary mediator can't rule on an escalated or flagged case (403), and their ruling on a case above
         their ruling limit is saved as staff.proposedRuling for a senior mediator to approve, with status unchanged.
-        Otherwise it records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless
-        the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer
-        still waiting.
+        Otherwise it records the ruling (`status` `resolved`). The ruling becomes final 24 hours later (`rulingSettlesAt`)
+        unless the buyer or seller appeals first; both are emailed the decision and the deadline. Then the money moves,
+        except for a full refund (`refund_buyer`) that needs the item back. For that one the dispute returns to `admin_mediation`
+        with `rulingReturn` true and `returnStage` `awaiting_return`, the buyer has 72 hours (`returnDeadline`) to send
+        it back with tracking, the seller then has until `returnCheckDueAt` (tracking time + 72 hours to arrive + 48
+        hours to check) to record what came back, and the refund follows once it is accepted or that time passes. If
+        the buyer doesn't send it, the money goes to the seller (`returnMissedAt`). No return is needed for "not
+        received", or when `noReturn` is set with `noReturnReason`. A ruling closes any offer still waiting.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -4331,13 +4344,19 @@ paths:
                 refundAmount:
                   type: number
                   description: For split, the part of the item price back to the buyer, above 0 and below the item price. Our fees aren't refunded.
+                noReturn:
+                  type: boolean
+                  description: "refund_buyer only: refund as soon as the ruling is final, without the item coming back first (a counterfeit or unsafe item, or one that costs more to return than it's worth). Needs noReturnReason. Default false."
+                noReturnReason:
+                  type: string
+                  description: Why no return is needed, 5 to 300 characters. Required when noReturn is true; shown on the case and its history and kept in the audit log.
               required:
               - outcome
       responses:
         '200':
           description: OK
         '400':
-          description: A split without an amount above 0 and below the item price
+          description: A split without an amount above 0 and below the item price, or noReturn without a 5 to 300 character noReturnReason
   /api/admin/disputes/{disputeId}/escalate:
     post:
       tags:
@@ -4530,8 +4549,9 @@ paths:
       description: Nobody but an admin decides the appeal of a ruling they made or approved. An appeal of a ruling a
         senior made or approved, or of an escalated or flagged case, is for a senior mediator or admin (403 for a
         mediator). Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount`
-        for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to
-        both sides.
+        for a partial refund or `refundFee` and `noReturn`/`noReturnReason` for a full refund). The money then moves at
+        once, except a full refund that needs the item back, whose 72-hour return starts now (see the verdict route).
+        `notes` are shown to both sides.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -4564,6 +4584,12 @@ paths:
                       type: number
                     refundFee:
                       type: boolean
+                    noReturn:
+                      type: boolean
+                      description: refund_buyer only; needs noReturnReason
+                    noReturnReason:
+                      type: string
+                      description: 5 to 300 characters
               required:
               - uphold
               - notes

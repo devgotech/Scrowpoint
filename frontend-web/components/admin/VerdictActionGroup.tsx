@@ -19,6 +19,21 @@ import { Input, Textarea } from "@/components/ui/input";
 
 export type VerdictType = "refund_buyer" | "release_seller" | "split";
 
+/** What goes with the chosen ruling. */
+export interface VerdictOptions {
+  refundFee: boolean;
+  notes: string;
+  /** Partial refund only. */
+  refundAmount?: number;
+  /** Full refund only: the buyer keeps the item, and why (5 to 300 characters). */
+  noReturn?: boolean;
+  noReturnReason?: string;
+}
+
+/** Shortest and longest reason for a refund with no return (the server checks the same). */
+const NO_RETURN_MIN = 5;
+const NO_RETURN_MAX = 300;
+
 export interface VerdictActionGroupProps {
   /** Item price held in escrow. */
   itemPrice: number;
@@ -28,13 +43,16 @@ export interface VerdictActionGroupProps {
   fees?: number;
   caseId: string;
   /**
-   * Called with the chosen ruling, the mediator's reason, refundFee (full
-   * refund only) and refundAmount (partial refund only).
+   * Called with the chosen ruling, the mediator's reason, refundFee and
+   * noReturn with its reason (full refund only) and refundAmount (partial
+   * refund only).
    */
-  onExecuteVerdict?: (
-    verdictType: VerdictType,
-    options: { refundFee: boolean; notes: string; refundAmount?: number }
-  ) => Promise<void> | void;
+  onExecuteVerdict?: (verdictType: VerdictType, options: VerdictOptions) => Promise<void> | void;
+  /**
+   * Whether a full refund first needs the item back (false when it never
+   * arrived, or it's already back with the seller). Hides "No return needed".
+   */
+  returnNeeded?: boolean;
   /** Set when the case can't be ruled on, with the reason shown instead. */
   disabledReason?: string | null;
   /** Heading; "Your ruling" by default. */
@@ -72,12 +90,15 @@ export function VerdictActionGroup({
   caseId,
   onExecuteVerdict,
   disabledReason,
+  returnNeeded = true,
   title = "Your ruling",
   intro = "Money moves 24 hours after your ruling, unless someone appeals; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
   className,
 }: VerdictActionGroupProps) {
   const uid = useId();
   const [refundFee, setRefundFee] = useState(false);
+  const [noReturn, setNoReturn] = useState(false);
+  const [noReturnReason, setNoReturnReason] = useState("");
   const [partial, setPartial] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState<VerdictType | null>(null);
@@ -96,14 +117,20 @@ export function VerdictActionGroup({
   };
 
   const notesReady = notes.trim().length >= 10;
-  const ready = Boolean(pending) && notesReady && (pending !== "split" || partialValid);
+  const askingNoReturn = pending === "refund_buyer" && returnNeeded && noReturn;
+  const noReturnLength = noReturnReason.trim().length;
+  const noReturnReady = !askingNoReturn || (noReturnLength >= NO_RETURN_MIN && noReturnLength <= NO_RETURN_MAX);
+  const ready = Boolean(pending) && notesReady && (pending !== "split" || partialValid) && noReturnReady;
   const missing = !pending
     ? "Choose a ruling first."
     : pending === "split" && !partialValid
       ? "Enter the amount that goes back to the buyer."
-      : !notesReady
-        ? "Add a reason first: at least a sentence."
-        : null;
+      : !noReturnReady
+        ? `Say why no return is needed: at least ${NO_RETURN_MIN} characters.`
+        : !notesReady
+          ? "Add a reason first: at least a sentence."
+          : null;
+  const keepsItem = asked === "refund_buyer" && returnNeeded && noReturn;
 
   const confirm = async () => {
     if (!asked || !ready) return;
@@ -112,6 +139,7 @@ export function VerdictActionGroup({
         refundFee: asked === "refund_buyer" && refundFee,
         notes: notes.trim(),
         ...(asked === "split" ? { refundAmount: partialAmount } : {}),
+        ...(keepsItem ? { noReturn: true, noReturnReason: noReturnReason.trim() } : {}),
       });
     } finally {
       setPending(null);
@@ -157,6 +185,33 @@ export function VerdictActionGroup({
               title={<span className="tabular-nums">Also refund the escrow fee ({formatNaira(fees)})</span>}
               description="Tick this when the buyer did nothing wrong, for example a fake or misdescribed item. Otherwise the buyer gets the item price back and we keep our fee."
             />
+          )}
+
+          {pending === "refund_buyer" && returnNeeded && (
+            <>
+              <Choice
+                type="checkbox"
+                name={`${uid}-no-return`}
+                value="no-return"
+                checked={noReturn}
+                onChange={(_, checked) => setNoReturn(checked)}
+                title="No return needed"
+                description="The buyer keeps the item and is refunded once the ruling is final. For a counterfeit or unsafe item, or one that costs more to send back than it's worth. Otherwise the buyer has 72 hours to send it back first, and is refunded once it's back."
+              />
+              {noReturn && (
+                <Field
+                  label="Why no return is needed"
+                  hint={`${NO_RETURN_MIN} to ${NO_RETURN_MAX} characters. Both sides see it, and it's kept with the case.`}
+                >
+                  <Input
+                    value={noReturnReason}
+                    onChange={(e) => setNoReturnReason(e.target.value)}
+                    maxLength={NO_RETURN_MAX}
+                    autoComplete="off"
+                  />
+                </Field>
+              )}
+            </>
           )}
 
           {pending === "split" && (
@@ -206,8 +261,13 @@ export function VerdictActionGroup({
                   On case {caseId.slice(0, 8)}:{" "}
                   {amounts[asked].buyer > 0 && <>the buyer gets {formatNaira(amounts[asked].buyer)}</>}
                   {amounts[asked].buyer > 0 && amounts[asked].seller > 0 && ", "}
-                  {amounts[asked].seller > 0 && <>the seller gets {formatNaira(amounts[asked].seller)}</>}. This can&apos;t be
-                  undone.
+                  {amounts[asked].seller > 0 && <>the seller gets {formatNaira(amounts[asked].seller)}</>}
+                  {asked === "refund_buyer" && returnNeeded
+                    ? keepsItem
+                      ? ", and keeps the item"
+                      : ", once the item is back with the seller"
+                    : ""}
+                  . This can&apos;t be undone.
                 </>
               }
               confirmLabel="Confirm ruling"

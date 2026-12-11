@@ -89,6 +89,7 @@ func Samples() []Email {
 		DisputeSentToMediator{UserName: "Ada Obi", Role: Buyer, Order: order},
 		DisputeSentToMediator{UserName: "Tunde Bakare", Role: Seller, Order: order, Missed: true},
 		DisputeReturnShipped{UserName: "Tunde Bakare", Order: order, Carrier: "GIG Logistics", Tracking: "GIG-7741-3310"},
+		DisputeReturnCheckDue{UserName: "Tunde Bakare", Order: order, CheckBy: at.Add(24 * time.Hour)},
 		DisputeReturn{UserName: "Ada Obi", Order: order, ReturnBy: at.Add(72 * time.Hour), Instructions: "Send it with GIG Logistics to:\nTunde Bakare\n14 Allen Avenue, Ikeja, Lagos"},
 
 		SupportTicketReceived{UserName: "Ada Obi", Ticket: "SUP-1042"},

@@ -173,9 +173,10 @@ func TestFailedSettlementIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	// The fixture escrow is unfunded, so a refund cannot settle.
+	// The fixture escrow is unfunded, so a refund cannot settle. (No return
+	// is needed, so the refund is due as soon as the ruling is final.)
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin,
-		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer, Notes: "Refund"}); err != nil {
+		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer, Notes: "Refund", NoReturn: true, NoReturnReason: "Counterfeit; not to be sent back"}); err != nil {
 		t.Fatalf("ruling: %v", err)
 	}
 	disputes.SweepDisputes(ctx, time.Now().Add(AppealWindow+time.Minute))

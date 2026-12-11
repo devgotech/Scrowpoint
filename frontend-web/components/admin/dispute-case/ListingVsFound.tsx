@@ -114,7 +114,14 @@ export function ListingVsFound({
       verdict: listedEnding && check.shippedImeiLast4 ? (listedEnding === check.shippedImeiLast4 ? "matches" : "differs") : "unknown",
     });
   }
-  if (returned) {
+  if (returned?.notArrived) {
+    rows.push({
+      what: "Return, as the seller found it",
+      listed: <span className="text-ink-medium">Sent back by the buyer</span>,
+      found: "Hasn't arrived",
+      verdict: "differs",
+    });
+  } else if (returned) {
     rows.push({
       what: "IMEI or serial, found by the seller on return",
       listed: <Ending last4={listedEnding} />,

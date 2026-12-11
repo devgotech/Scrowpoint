@@ -24,6 +24,15 @@ type DisputeCase struct {
 	SellerResponseDeadline *time.Time `json:"sellerResponseDeadline,omitempty"`
 	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty"`
 	ReturnStage            string     `json:"returnStage,omitempty"`
+	// RulingReturn: the return was started by a final refund ruling.
+	// ReturnCheckDueAt is when the seller's silence counts as "arrived as
+	// sent"; ReturnMissedAt when the buyer let the 72 hours pass.
+	RulingReturn     bool       `json:"rulingReturn,omitempty"`
+	ReturnShippedAt  *time.Time `json:"returnShippedAt,omitempty"`
+	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty"`
+	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty"`
+	// ReturnNotArrived: the seller said a ruling's return never reached them.
+	ReturnNotArrived bool `json:"returnNotArrived,omitempty"`
 	// RulingDueAt is when a case waiting on a mediator's decision becomes
 	// overdue (CaseDecisionWindow after it opened); nil at other stages.
 	RulingDueAt *time.Time `json:"rulingDueAt,omitempty"`
@@ -36,7 +45,9 @@ type DisputeCase struct {
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty"`
 	RulingSettleError  string     `json:"rulingSettleError,omitempty"`
-	MediatorNotes      string     `json:"mediatorNotes,omitempty"`
+	// RulingNoReturnReason: the full refund needs no return, and why.
+	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty"`
+	MediatorNotes        string `json:"mediatorNotes,omitempty"`
 	// VerdictIssuedBy is who ruled; a mediator can't decide the appeal of
 	// their own ruling.
 	VerdictIssuedBy *uuid.UUID `json:"verdictIssuedBy,omitempty"`
@@ -97,6 +108,12 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		SellerResponseDeadline: dispute.SellerResponseDeadline,
 		ReturnDeadline:         dispute.ReturnDeadline,
 		ReturnStage:            string(dispute.ReturnStage),
+		RulingReturn:           dispute.RulingReturn,
+		ReturnShippedAt:        dispute.ReturnShippedAt,
+		ReturnCheckDueAt:       dispute.ReturnCheckDueAt,
+		ReturnMissedAt:         dispute.ReturnMissedAt,
+		ReturnNotArrived:       dispute.ReturnCheck != nil && dispute.ReturnCheck.NotArrived,
+		RulingNoReturnReason:   dispute.RulingNoReturnReason,
 		RulingDueAt:            RulingDueAt(dispute),
 		Offer:                  copyOffer(dispute.Offer),
 		RulingRefundAmount:     dispute.RulingRefundAmount,

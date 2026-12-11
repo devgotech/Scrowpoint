@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ReadonlyChatTranscript, type TranscriptMessage } from "@/components/admin/ReadonlyChatTranscript";
-import type { VerdictType } from "@/components/admin/VerdictActionGroup";
+import type { VerdictOptions, VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseHeader } from "@/components/admin/dispute-case/CaseHeader";
 import { CaseHistory } from "@/components/admin/dispute-case/CaseHistory";
 import { CaseSkeleton } from "@/components/admin/dispute-case/CaseSkeleton";
@@ -146,10 +146,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
   const dispute = state.caseId === caseId ? state.data : null;
   const c = dispute?.case;
 
-  const handleExecuteVerdict = async (
-    type: VerdictType,
-    options: { refundFee: boolean; notes: string; refundAmount?: number }
-  ) => {
+  const handleExecuteVerdict = async (type: VerdictType, options: VerdictOptions) => {
     const outcomeMap = {
       refund_buyer: "refund_buyer" as const,
       release_seller: "release_to_seller" as const,
@@ -163,6 +160,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
       notes: options.notes,
       refundFee: type === "refund_buyer" && options.refundFee,
       ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
+      ...(type === "refund_buyer" && options.noReturn ? { noReturn: true, noReturnReason: options.noReturnReason } : {}),
     });
     if (!result.ok) {
       setVerdictMessage(null);
@@ -185,10 +183,11 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
     }
     const after = " in 24 hours, unless the buyer or seller appeals first.";
     if (type === "refund_buyer") {
+      const what = options.refundFee ? "everything they paid" : "the item price";
       setVerdictMessage(
-        options.refundFee
-          ? "Ruling recorded: the buyer is refunded everything they paid" + after
-          : "Ruling recorded: the buyer is refunded the item price" + after
+        returnNeeded && !options.noReturn
+          ? `Ruling recorded: the buyer is refunded ${what} once the item is back. It's final in 24 hours unless either side appeals; then the buyer has 72 hours to send it back.`
+          : `Ruling recorded: the buyer is refunded ${what}` + after
       );
     } else if (type === "release_seller") {
       setVerdictMessage("Ruling recorded: the money is paid to the seller's bank account" + after);
@@ -202,6 +201,11 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
   };
 
   const ruled = Boolean(c?.mediationOutcome) || c?.status === "resolved";
+  // A full refund needs the item back first, unless it never arrived or it's
+  // already back with the seller (the server decides the same way).
+  const returnNeeded =
+    dispute?.issueType !== "not_received" && !["shipped", "accepted", "rejected"].includes(c?.returnStage ?? "");
+  const returning = Boolean(c?.rulingReturn && c.status === "admin_mediation" && c.mediationOutcome);
   const flags = c?.flags ?? [];
   const limit = c?.viewerRulingLimit ?? 0;
   const overLimit = Boolean(c && limit > 0 && c.itemPrice > limit);
@@ -223,12 +227,22 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
     ? `This case has been ruled on${c.mediationOutcome ? `: ${OUTCOME_LABELS[c.mediationOutcome]}` : ""}.${
         c.rulingSettleError
           ? ` Moving the money failed (${c.rulingSettleError}); it's retried automatically.`
+          : returning
+            ? c.returnStage === "shipped"
+              ? ` The item is on its way back; the refund follows once the seller checks it${c.returnCheckDueAt ? ` (or ${formatWhen(c.returnCheckDueAt)} passes)` : ""}.`
+              : ` The ruling is final. The buyer has${c.returnDeadline ? ` until ${formatWhen(c.returnDeadline)}` : " 72 hours"} to send the item back; the money stays held.`
+          : c.returnMissedAt
+            ? ` The buyer didn't send the item back in time, so the money went to the seller.`
+          : c.rulingNoReturnReason
+            ? ` No return needed: ${c.rulingNoReturnReason}.${c.rulingSettledAt ? ` Carried out ${formatWhen(c.rulingSettledAt)}.` : ""}`
           : c.rulingSettledAt
             ? ` Carried out ${formatWhen(c.rulingSettledAt)}.`
             : c.appeal?.status === "pending"
               ? " Appealed: the money is held until the appeal is decided."
               : c.rulingSettlesAt
-                ? ` The money moves ${formatWhen(c.rulingSettlesAt)} unless either side appeals.`
+                ? c.mediationOutcome === "refund_buyer" && returnNeeded
+                  ? ` Final ${formatWhen(c.rulingSettlesAt)} unless either side appeals; then the buyer has 72 hours to send the item back.`
+                  : ` The money moves ${formatWhen(c.rulingSettlesAt)} unless either side appeals.`
                 : ""
       }`
     : null;
@@ -263,6 +277,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
     message: verdictMessage,
     error: verdictError,
     onExecuteVerdict: handleExecuteVerdict,
+    returnNeeded,
     onProposalReviewed: (message) => {
       setVerdictMessage(message);
       void load();

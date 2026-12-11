@@ -533,12 +533,14 @@ func (s *EscrowService) RefundBuyer(ctx context.Context, orderID uuid.UUID, note
 // item price and delivery fee, or everything they paid when includeFee is set (for example a
 // seller who never shipped). The payment sweep sends it back through Paystack.
 // The state is claimed before the ledger is written, so two refunds at once
-// can't both go through.
+// can't both go through. The listing comes off sale for the seller to check
+// and relist (a seller's own cancel settles its listing itself).
 func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
 	order, err := s.refundBuyer(ctx, orderID, includeFee, notes, nil)
 	if err != nil {
 		return nil, err
 	}
+	s.orderService.takeListingOffSaleAfterRefund(order)
 	s.events.emit(orderEvent(EventOrderRefunded, order))
 	return order, nil
 }

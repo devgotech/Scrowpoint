@@ -52,7 +52,19 @@ export function RulingPanel({
   const [error, setError] = useState<string | null>(null);
   const appeal = dispute.appeal;
   const party = role === "buyer" || role === "seller" ? role : "";
-  const outcome = rulingInWords(dispute.mediationOutcome, dispute.rulingRefundAmount ?? 0, !!dispute.rulingRefundFee, party);
+  // A final refund ruling waiting for the item to come back; the return steps show under this.
+  const returning = Boolean(dispute.rulingReturn && dispute.status === "admin_mediation");
+  // A refund ruling still open for appeal that will need the item back first.
+  const returnFirst =
+    !dispute.rulingSettledAt &&
+    !returning &&
+    dispute.mediationOutcome === "refund_buyer" &&
+    !dispute.rulingNoReturnReason &&
+    dispute.issueType !== "not_received" &&
+    !dispute.returnStage;
+  const outcome =
+    rulingInWords(dispute.mediationOutcome, dispute.rulingRefundAmount ?? 0, !!dispute.rulingRefundFee, party) +
+    (returning || returnFirst ? (party === "seller" ? ", once the item is back with you" : ", once the item is back with the seller") : "");
   const trimmed = reason.trim();
 
   const send = async () => {
@@ -79,13 +91,24 @@ export function RulingPanel({
         {dispute.mediatorNotes && (
           <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{dispute.mediatorNotes}&rdquo;</p>
         )}
+        {dispute.rulingNoReturnReason && (
+          <p className="text-sm text-ink/80 leading-relaxed">
+            <span className="font-bold text-ink">No return needed:</span> {dispute.rulingNoReturnReason}
+          </p>
+        )}
         <p className="text-sm text-ink/70">
-          {dispute.rulingSettledAt
+          {dispute.returnMissedAt
+            ? `The item wasn't sent back within 72 hours, so the money went to the seller${dispute.rulingSettledAt ? ` on ${when(dispute.rulingSettledAt)}` : ""}.`
+            : returning
+            ? "This decision is final. The item goes back to the seller first, and the refund follows once it's back. The money stays held until then."
+            : dispute.rulingSettledAt
             ? `Carried out on ${when(dispute.rulingSettledAt)}.`
             : appeal?.status === "pending"
               ? "The money stays held until the appeal is decided."
               : appeal
                 ? "The money is being moved now."
+                : dispute.rulingSettlesAt && returnFirst
+                ? `This becomes final on ${when(dispute.rulingSettlesAt)} unless either side appeals. Then the buyer has 72 hours to send the item back.`
                 : dispute.rulingSettlesAt
                 ? `The money moves on ${when(dispute.rulingSettlesAt)} unless either side appeals.`
                 : "The money is being moved."}

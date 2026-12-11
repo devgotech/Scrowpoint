@@ -68,6 +68,19 @@ func TestAuditDetailsDropSecretsAndShortenText(t *testing.T) {
 	}
 }
 
+// A ruling's "no return needed" and its reason are kept with the ruling.
+func TestAuditKeepsTheNoReturnReason(t *testing.T) {
+	if spec := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/verdict", splitPath("/api/admin/disputes/d1/verdict")); spec == nil || spec.action != "dispute.ruled" {
+		t.Fatalf("verdict spec = %+v", spec)
+	}
+	got := auditDetails(map[string]interface{}{
+		"outcome": "refund_buyer", "refundFee": true, "noReturn": true, "noReturnReason": "Counterfeit; not to be resold",
+	})
+	if got["noReturn"] != true || got["noReturnReason"] != "Counterfeit; not to be resold" || got["outcome"] != "refund_buyer" {
+		t.Fatalf("audit details = %v", got)
+	}
+}
+
 func TestAuditRefinesTheAction(t *testing.T) {
 	verdict := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/verdict", splitPath("/api/admin/disputes/d1/verdict"))
 	proposed := map[string]interface{}{"data": map[string]interface{}{"staff": map[string]interface{}{"proposedRuling": map[string]interface{}{}}}}
