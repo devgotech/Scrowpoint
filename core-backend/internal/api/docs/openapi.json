@@ -3764,7 +3764,7 @@
         ],
         "summary": "Submit evidence",
         "operationId": "submitEvidence",
-        "description": "Buyer or seller on the order, while evidence is being collected. `mediaUrl` must be a key the submitter uploaded: a `video` from a dispute_evidence upload (`dispute_evidence/{userId}/{id}.mp4|.mov|.webm`), or a `photo` or `tracking` photo from a shipping_proof upload (`shipping_proof/{userId}/{id}.jpg`). Links and other people's files are refused (400).",
+        "description": "Buyer or seller on the order, while evidence is being collected. `mediaUrl` must be a key the submitter uploaded: a `video` from a dispute_evidence upload (`dispute_evidence/{userId}/{id}.mp4|.mov|.webm`), or a `photo` or `tracking` photo from a shipping_proof upload (`shipping_proof/{userId}/{id}.jpg`). Links and other people's files are refused (400). Each side can have at most 12 photos (proof-of-delivery photos count as photos) and 4 videos on a dispute, in total across everything they add; more is refused (400). Once a mediator has the case, only a side the mediator asked for more through `/api/admin/disputes/{disputeId}/ask-for-more` can add evidence, and only until that request's deadline; adding something marks the request fulfilled.",
         "security": [
           {
             "BearerAuth": []
@@ -6887,6 +6887,81 @@
           },
           "409": {
             "description": "A suggestion can't be made now"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/ask-for-more": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Ask the buyer or the seller for more evidence",
+        "operationId": "askForMoreEvidence",
+        "description": "Admin, senior mediator, or the mediator assigned to the case, while it is in `admin_mediation` with no ruling. Asks one side (`buyer` or `seller`) for one named item, in free text, due in 24 hours. That side is emailed (`dispute_evidence_requested`) and gets a notification, and may add photos and/or video through `/api/disputes/{disputeId}/evidence` until `dueAt`, though the normal evidence window has closed. One open request per side at a time. A sweep closes requests whose deadline has passed; the mediator then decides with what is there. Requests and their `state` (`open`, `fulfilled`, `lapsed`) are in the case's `evidenceRequests`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "party",
+                  "request"
+                ],
+                "properties": {
+                  "party": {
+                    "type": "string",
+                    "enum": [
+                      "buyer",
+                      "seller"
+                    ]
+                  },
+                  "request": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 300,
+                    "description": "What is needed, e.g. A screenshot of Settings > Battery > Battery Health"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request, with `id`, `party`, `request`, `createdAt`, `dueAt` and `state`"
+          },
+          "400": {
+            "description": "Unknown side, or the wording is too short or too long"
+          },
+          "403": {
+            "description": "Not staff on this case, or a party to the order"
+          },
+          "404": {
+            "description": "Dispute not found"
+          },
+          "409": {
+            "description": "The case isn't with a mediator (or is already ruled), or that side already has an open request"
           }
         }
       }

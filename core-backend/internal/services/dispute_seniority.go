@@ -106,6 +106,7 @@ func copyDisputeLocked(d *db.Dispute) *db.Dispute {
 	out := *d
 	out.Offer = copyOffer(d.Offer)
 	out.Staff = copyStaff(d.Staff)
+	out.EvidenceRequests = append([]db.EvidenceRequest(nil), d.EvidenceRequests...)
 	return &out
 }
 

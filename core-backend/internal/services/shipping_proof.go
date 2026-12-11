@@ -133,6 +133,13 @@ type DeviceCheckDispute struct {
 	// appeal now.
 	Appeal    *DeviceCheckAppeal `json:"appeal,omitempty"`
 	CanAppeal bool               `json:"canAppeal"`
+	// EvidenceRequest is a mediator's request to the viewer that is still open
+	// for answers (buyer or seller only). While there is one, the viewer may
+	// add evidence even though the evidence window has closed.
+	EvidenceRequest *EvidenceRequestView `json:"evidenceRequest,omitempty"`
+	// EvidenceLeft is how many more photos and videos the viewer may add
+	// (buyer or seller only).
+	EvidenceLeft *EvidenceLeft `json:"evidenceLeft,omitempty"`
 	// Evidence is what both sides have added, oldest first. Each item's
 	// MediaKey is turned into a short-lived link by the handler.
 	Evidence []DeviceCheckEvidence `json:"-"`
@@ -221,6 +228,11 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 				SubmittedBy: item.SubmittedBy, Type: item.EvidenceType, MediaKey: item.MediaURL,
 				Description: item.Description, CreatedAt: item.CreatedAt,
 			})
+		}
+		if viewer == partyBuyer || viewer == partySeller {
+			dispute.EvidenceRequest = viewerEvidenceRequestLocked(main, viewer, time.Now())
+			left := s.evidenceLeftLocked(main.ID, userID, activeRequestLocked(main, viewer, time.Now()))
+			dispute.EvidenceLeft = &left
 		}
 		if main.ReturnCheck != nil {
 			check := *main.ReturnCheck

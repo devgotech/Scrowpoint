@@ -258,8 +258,15 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 		return nil, ErrDisputeNotFound
 	}
 
-	if dispute.Status != db.DisputeStatusOpen && dispute.Status != db.DisputeStatusEvidenceCollection {
-		return nil, fmt.Errorf("cannot submit evidence when dispute is in %s status", dispute.Status)
+	now := time.Now()
+	// While the dispute collects evidence either side may add to it. Once a
+	// mediator has it, only a side the mediator asked for more can, until the
+	// request's deadline.
+	var request *db.EvidenceRequest
+	if !collectingEvidence(dispute) {
+		if request = activeRequestLocked(dispute, party, now); request == nil {
+			return nil, fmt.Errorf("cannot submit evidence when dispute is in %s status", dispute.Status)
+		}
 	}
 
 	if in.MediaURL == "" {
@@ -269,7 +276,10 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 		return nil, err
 	}
 
-	now := time.Now()
+	if err := s.checkEvidenceLimitLocked(dispute.ID, userID, in.EvidenceType, request); err != nil {
+		return nil, err
+	}
+
 	evidence := db.DisputeEvidence{
 		ID:           uuid.New(),
 		DisputeID:    dispute.ID,
@@ -280,12 +290,19 @@ func (s *DisputeService) SubmitEvidence(ctx context.Context, disputeID, userID u
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
+	if request != nil {
+		id := request.ID
+		evidence.RequestID = &id
+	}
 
 	s.EvidenceByDsp[dispute.ID] = append(s.EvidenceByDsp[dispute.ID], evidence)
 	if evidence.EvidenceType == db.EvidenceTypeVideo && strings.HasPrefix(evidence.MediaURL, "dispute_evidence/") {
 		s.MediaJobs.Enqueue(MediaJobDisputeVideo, "private", evidence.MediaURL, dispute.ID, evidence.ID)
 	}
 	s.appendTimelineLocked(dispute.ID, party, "EVIDENCE_SUBMITTED", fmt.Sprintf("Uploaded %s evidence: %s", in.EvidenceType, in.Description))
+	if request != nil {
+		s.markRequestAnsweredLocked(dispute, request, party, now)
+	}
 
 	return &evidence, nil
 }

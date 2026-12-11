@@ -47,6 +47,7 @@ type orderDetails struct {
 	gadget, buyerName, sellerName, currency string
 	listingID                               uuid.UUID
 	snapshot                                *db.ListingSnapshot
+	liveVideos                              []db.ListingVideo
 	escrowState                             db.EscrowState
 	itemPrice, deliveryFee, fees, total     float64
 }
@@ -78,6 +79,7 @@ func (s *DisputeService) orderDetails(ctx context.Context, orderID uuid.UUID) (*
 	}
 	if order.Listing != nil {
 		d.gadget = gadgetName(order.Listing)
+		d.liveVideos = db.ListingVideos(order.Listing.Media)
 		if s.authService != nil {
 			if seller, err := s.authService.GetUserByID(ctx, order.Listing.SellerID); err == nil {
 				if pub := db.NewPublicSeller(seller); pub != nil {

@@ -7,6 +7,7 @@ import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { EscalatePanel, ProposedRulingPanel, SeniorFlagsBanner, SentBackNote } from "@/components/admin/SeniorPanels";
 import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
 import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
+import { AskForMorePanel } from "./AskForMorePanel";
 import { formatNaira, STATUS_LABELS } from "./caseFormat";
 import { Notice } from "./Notice";
 
@@ -47,6 +48,9 @@ export function decisionState(p: DecisionPanelProps) {
   const offerPending = c?.offer?.status === "pending";
   const canSuggest = Boolean(c && !p.ruled && c.status === "admin_mediation" && !c.returnStage);
   const showOffer = Boolean(c && !p.ruled && (c.offer || canSuggest));
+  // "Ask for more" needs a case with a mediator that isn't ruled on; the list of what was asked stays after.
+  const canAsk = Boolean(c && !p.ruled && c.status === "admin_mediation");
+  const showAsk = canAsk || (c?.evidenceRequests?.length ?? 0) > 0;
   const showEscalate = Boolean(
     c &&
       !p.canActAsSenior &&
@@ -58,7 +62,7 @@ export function decisionState(p: DecisionPanelProps) {
   const canReview = Boolean(proposal && p.canActAsSenior && proposal.by !== p.userId);
   const canDecideAppeal = c?.appeal?.status === "pending" && !p.appealBlockedReason;
   const canRule = !p.disabledReason;
-  const hasOther = (canSuggest && !offerPending) || showEscalate || showAssign;
+  const hasOther = (canSuggest && !offerPending) || canAsk || showEscalate || showAssign;
 
   /** The one thing the phone bar's button offers; null when there's nothing to do. */
   const action: "review" | "appeal" | "rule" | "other" | null = canReview
@@ -71,7 +75,7 @@ export function decisionState(p: DecisionPanelProps) {
           ? "other"
           : null;
 
-  return { flags, proposal, canSuggest, showOffer, showEscalate, showAssign, canReview, action };
+  return { flags, proposal, canSuggest, showOffer, canAsk, showAsk, showEscalate, showAssign, canReview, action };
 }
 
 export const ACTION_LABEL: Record<NonNullable<ReturnType<typeof decisionState>["action"]>, string> = {
@@ -110,7 +114,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
   }, [message, error]);
 
   const aboveLimit = overLimit && !canActAsSenior;
-  const hasSecondary = state.showOffer || state.showEscalate || state.showAssign;
+  const hasSecondary = state.showOffer || state.showAsk || state.showEscalate || state.showAssign;
 
   return (
     <div className="space-y-5">
@@ -201,6 +205,14 @@ export function DecisionPanel(props: DecisionPanelProps) {
               itemPrice={c.itemPrice}
               offer={c.offer}
               canSuggest={state.canSuggest}
+              onDone={props.onReload}
+            />
+          )}
+          {c && state.showAsk && (
+            <AskForMorePanel
+              caseId={caseId}
+              requests={c.evidenceRequests ?? []}
+              canAsk={state.canAsk}
               onDone={props.onReload}
             />
           )}
