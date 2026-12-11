@@ -538,8 +538,11 @@ export interface BackendListingDTO {
 
 /** "shipping" is a courier with tracking; "park" is a driver through a motor park. */
 export type DeliveryMethod = "shipping" | "park" | "local_handoff";
-/** "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park. */
-export type DeliveryFeeMode = "checkout" | "on_collection";
+/**
+ * "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park.
+ * "courier": Courier via Scrowpoint (D6): the buyer pays the live courier price at checkout and Scrowpoint books the courier.
+ */
+export type DeliveryFeeMode = "checkout" | "on_collection" | "courier";
 
 export const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
   shipping: "Courier",
@@ -835,6 +838,8 @@ export interface BackendOrderDTO {
   deliveryState?: string;
   /** Park delivery details: shown only to the buyer and seller. */
   park?: ParkDeliveryDTO;
+  /** Set when Scrowpoint books the courier (deliveryFeeMode "courier"). */
+  courier?: OrderCourierDTO;
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
@@ -893,6 +898,104 @@ export interface BackendOrderDTO {
     seller?: { displayName?: string };
   };
 }
+
+/** The courier on an order booked through Scrowpoint, as the order carries it. */
+export interface OrderCourierDTO {
+  provider?: string;
+  courierName: string;
+  courierLogo?: string;
+  amount: number;
+  deliveryTime?: string;
+  deliveryCity?: string;
+  deliveryState?: string;
+  /** "" before booking, then "booking", "booked", "failed", "cancelled" ... */
+  bookingStatus?: string;
+  bookedAt?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  status?: string;
+  pickedUpAt?: string;
+  deliveredAt?: string;
+  returnedAt?: string;
+}
+
+/** An address for the courier: the seller's pickup address or the buyer's delivery address. */
+export interface CourierAddressDTO {
+  name: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  postcode?: string;
+}
+
+/** One courier's live price for the buyer's address. */
+export interface CourierRateDTO {
+  rateId: string;
+  courier: string;
+  logo?: string;
+  amount: number;
+  currency: string;
+  deliveryTime?: string;
+  pickupTime?: string;
+  expiresAt: string;
+}
+
+/** POST /api/listings/{id}/courier-quotes: prices kept on the server until expiresAt. */
+export interface CourierQuoteDTO {
+  quoteId: string;
+  expiresAt: string;
+  rates: CourierRateDTO[];
+}
+
+export interface CourierEventDTO {
+  at: string;
+  status: string;
+  description?: string;
+  location?: string;
+}
+
+/** GET /api/orders/{id}/courier. The full address only for the buyer; the label only for the seller. */
+export interface CourierOrderViewDTO {
+  provider: string;
+  courier: string;
+  courierLogo?: string;
+  deliveryTime?: string;
+  bookingStatus: string;
+  status?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  labelUrl?: string;
+  deliveryCity?: string;
+  deliveryState?: string;
+  deliveryAddress?: CourierAddressDTO;
+  bookedAt?: string;
+  pickedUpAt?: string;
+  deliveredAt?: string;
+  returnedAt?: string;
+  events: CourierEventDTO[];
+}
+
+/** Courier via Scrowpoint (D6). Everything answers 404 while it's switched off. */
+export const couriersApi = {
+  status: () => apiFetch<{ enabled: boolean; provider: string }>("/api/couriers/status", { cache: "no-store" }),
+  pickupAddress: () =>
+    apiFetch<{ enabled: boolean; address: CourierAddressDTO | null }>("/api/users/me/pickup-address", { cache: "no-store" }),
+  savePickupAddress: (address: CourierAddressDTO) =>
+    apiFetch<{ enabled: boolean; address: CourierAddressDTO }>("/api/users/me/pickup-address", {
+      method: "PUT",
+      body: JSON.stringify(address),
+    }),
+  quotes: (listingId: string, address: CourierAddressDTO) =>
+    apiFetch<CourierQuoteDTO>(`/api/listings/${encodeURIComponent(listingId)}/courier-quotes`, {
+      method: "POST",
+      body: JSON.stringify(address),
+    }),
+  forOrder: (orderId: string, refresh = false) =>
+    apiFetch<CourierOrderViewDTO>(`/api/orders/${encodeURIComponent(orderId)}/courier${refresh ? "?refresh=1" : ""}`, {
+      cache: "no-store",
+    }),
+};
 
 export interface ParkDeliveryDTO {
   departPark: string;
@@ -1217,10 +1320,17 @@ export interface CancelRequestStateDTO {
 
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
-  quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
+  quote: (
+    listingOrOrderId: string,
+    delivery?: { method?: DeliveryMethod; state?: string; courierQuote?: string; courierRate?: string }
+  ) => {
     const params = new URLSearchParams();
     if (delivery?.method) params.set("delivery", delivery.method);
     if (delivery?.state) params.set("state", delivery.state);
+    if (delivery?.courierQuote && delivery.courierRate) {
+      params.set("courierQuote", delivery.courierQuote);
+      params.set("courierRate", delivery.courierRate);
+    }
     const qs = params.toString();
     return apiFetch<EscrowQuoteDTO>(
       `/api/orders/${encodeURIComponent(listingOrOrderId)}/quote${qs ? `?${qs}` : ""}`,
@@ -1233,6 +1343,9 @@ export const ordersApi = {
     fulfillmentMethod: DeliveryMethod;
     /** The buyer's state, when the delivery fee depends on it. */
     deliveryState?: string;
+    /** Courier via Scrowpoint: the quote and the courier the buyer picked. */
+    courierQuoteId?: string;
+    courierRateId?: string;
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",

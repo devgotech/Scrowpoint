@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { Lock, RotateCcw, ShieldCheck, Smartphone } from "lucide-react";
+import { Lock, RotateCcw, ShieldCheck, Smartphone, Truck } from "lucide-react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
 import { MinimalistAuthFooter } from "@/components/footers";
@@ -21,12 +21,16 @@ import { useAccountActivity } from "@/components/providers/useAccountActivity";
 import {
   DELIVERY_METHOD_LABELS,
   NIGERIAN_STATES,
+  couriersApi,
   listingsApi,
   ordersApi,
   paymentsApi,
+  type CourierAddressDTO,
+  type CourierQuoteDTO,
   type DeliveryMethod,
   type EscrowQuoteDTO,
 } from "@/lib/api";
+import { CourierAddressFields, EMPTY_COURIER_ADDRESS, courierAddressErrors } from "@/components/delivery/courier";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { toGadgetListing } from "@/lib/listingView";
 
@@ -56,6 +60,12 @@ type Load = { id: string; gadget: GadgetListingData | null; status: string };
 function methodNote(method: DeliveryMethod, d: GadgetDelivery): string {
   if (method === "local_handoff") return `Meet the seller${d.fromState ? ` in ${d.fromState}` : ""}. No delivery fee.`;
   const how = method === "park" ? "Collect it at the arrival park. " : "";
+  if (d.feeMode === "courier") {
+    // Courier via Scrowpoint (D6): the courier is booked by us; park delivery
+    // on such a listing is paid to the driver.
+    if (method === "shipping") return "We book the courier, with tracking. Enter your address to see prices.";
+    return `${how}Pay the driver or park when you collect it.`;
+  }
   if (d.feeMode === "on_collection") return `${how}Pay the ${method === "park" ? "driver or park" : "courier"} when you collect it.`;
   if (d.feeMode !== "checkout") return `${how}Agree the cost with the seller in the trade chat.`;
   const { feeSameStateKobo: same, feeOtherStateKobo: other } = d;
@@ -83,6 +93,13 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
   const [quoteAttempt, setQuoteAttempt] = useState(0);
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  // Courier via Scrowpoint: the buyer's address, the live prices and their pick.
+  const [courierAddress, setCourierAddress] = useState<CourierAddressDTO>(EMPTY_COURIER_ADDRESS);
+  const [showAddressErrors, setShowAddressErrors] = useState(false);
+  const [courierQuote, setCourierQuote] = useState<CourierQuoteDTO | null>(null);
+  const [courierRateId, setCourierRateId] = useState<string | null>(null);
+  const [courierLoading, setCourierLoading] = useState(false);
+  const [courierError, setCourierError] = useState<string | null>(null);
 
   const current = load?.id === listingId ? load : null;
   const gadget = current?.gadget ?? null;
@@ -92,7 +109,10 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
   const needsState = Boolean(
     delivery && method !== "local_handoff" && delivery.feeMode === "checkout" && delivery.feeSameStateKobo !== delivery.feeOtherStateKobo,
   );
-  const quoteKey = `${listingId}|${method}|${needsState ? buyerState : ""}|${quoteAttempt}`;
+  const courierMode = delivery?.feeMode === "courier" && method === "shipping";
+  const chosenRate = courierMode && courierQuote ? courierQuote.rates.find((r) => r.rateId === courierRateId) ?? null : null;
+  const courierKey = chosenRate && courierQuote ? `${courierQuote.quoteId}:${chosenRate.rateId}` : "";
+  const quoteKey = `${listingId}|${method}|${needsState ? buyerState : ""}|${courierKey}|${quoteAttempt}`;
 
   useEffect(() => {
     let active = true;
@@ -118,16 +138,18 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
   useEffect(() => {
     if (!live) return;
     let active = true;
-    const key = `${listingId}|${method}|${needsState ? buyerState : ""}|${quoteAttempt}`;
+    const key = `${listingId}|${method}|${needsState ? buyerState : ""}|${courierKey}|${quoteAttempt}`;
     if (needsState && !buyerState) return;
+    if (courierMode && !courierKey) return;
+    const [courierQuoteId, courierRate] = courierKey ? courierKey.split(":") : [undefined, undefined];
     ordersApi
-      .quote(listingId, { method, state: needsState ? buyerState : undefined })
+      .quote(listingId, { method, state: needsState ? buyerState : undefined, courierQuote: courierQuoteId, courierRate })
       .then((res) => active && setQuote({ key, data: res.ok && res.data ? res.data : null }))
       .catch(() => active && setQuote({ key, data: null }));
     return () => {
       active = false;
     };
-  }, [live, listingId, method, needsState, buyerState, quoteAttempt]);
+  }, [live, listingId, method, needsState, buyerState, courierMode, courierKey, quoteAttempt]);
 
   // Paystack used to send buyers back here. It now returns them to the escrow
   // room, which checks the payment; send anyone on an old link there too.
@@ -223,7 +245,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     );
   }
 
-  const stateMissing = needsState && !buyerState;
+  const stateMissing = (needsState && !buyerState) || (courierMode && !chosenRate);
   const priced = !stateMissing && quote?.key === quoteKey ? quote.data : null;
   const quoteLoading = !stateMissing && quote?.key !== quoteKey;
   const quoteFailed = !stateMissing && quote?.key === quoteKey && !quote.data;
@@ -235,12 +257,39 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     if (!priced) return null;
     if (priced.deliveryFee > 0) return naira(priced.deliveryFee);
     if (method === "local_handoff") return "None";
-    if (delivery?.feeMode === "on_collection") return "Paid when you collect";
+    if (delivery?.feeMode === "on_collection" || (delivery?.feeMode === "courier" && method === "park")) return "Paid when you collect";
     if (delivery?.feeMode === "checkout") return "Free";
     return "Agreed with the seller";
   })();
 
+  const getCourierPrices = async () => {
+    setShowAddressErrors(true);
+    setCourierError(null);
+    setPayError(null);
+    if (Object.keys(courierAddressErrors(courierAddress)).length > 0) return;
+    setCourierLoading(true);
+    try {
+      const res = await couriersApi.quotes(gadget.id, courierAddress);
+      if (!res.ok || !res.data) throw new Error(res.error || "We couldn't get courier prices.");
+      setCourierQuote(res.data);
+      setCourierRateId(res.data.rates[0]?.rateId ?? null);
+    } catch (error) {
+      setCourierQuote(null);
+      setCourierRateId(null);
+      const message = error instanceof Error ? error.message : "We couldn't get courier prices.";
+      setCourierError(`${message.charAt(0).toUpperCase()}${message.slice(1).replace(/\.?$/, ".")}`);
+    } finally {
+      setCourierLoading(false);
+    }
+  };
+
   const pay = async () => {
+    if (courierMode && courierQuote && Date.now() >= new Date(courierQuote.expiresAt).getTime()) {
+      setPayError("The courier prices have expired. Get new prices, then pay.");
+      setCourierQuote(null);
+      setCourierRateId(null);
+      return;
+    }
     setPaying(true);
     setPayError(null);
     try {
@@ -248,6 +297,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
         listingId: gadget.id,
         fulfillmentMethod: method,
         ...(needsState ? { deliveryState: buyerState } : {}),
+        ...(courierMode && courierQuote && chosenRate ? { courierQuoteId: courierQuote.quoteId, courierRateId: chosenRate.rateId } : {}),
       });
       if (!created.ok || !created.data?.id) throw new Error(created.error || "We couldn't start your order.");
       const started = await paymentsApi.initializePaystack({ order_id: created.data.id });
@@ -323,6 +373,62 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
                 </p>
               )}
 
+              {courierMode && (
+                <div className="space-y-4">
+                  <CourierAddressFields
+                    idPrefix="delivery"
+                    value={courierAddress}
+                    nameLabel="Name for the delivery"
+                    onChange={(next) => {
+                      setCourierAddress(next);
+                      setCourierQuote(null);
+                      setCourierRateId(null);
+                      setPayError(null);
+                    }}
+                    errors={showAddressErrors ? courierAddressErrors(courierAddress) : {}}
+                  />
+                  <p className="text-sm text-ink-medium">
+                    Only the courier and the seller&apos;s delivery label use your address. The seller sees your city on the order.
+                  </p>
+                  {!courierQuote && (
+                    <Button type="button" variant="secondary" onClick={() => void getCourierPrices()} loading={courierLoading} leadingIcon={<Truck aria-hidden="true" />}>
+                      {courierLoading ? "Getting prices…" : "Get courier prices"}
+                    </Button>
+                  )}
+                  {courierError && (
+                    <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+                      {courierError}
+                    </p>
+                  )}
+                  {courierQuote && (
+                    <ChoiceGroup legend="Choose a courier">
+                      <div className="grid grid-cols-1 gap-2">
+                        {courierQuote.rates.map((r) => (
+                          <Choice
+                            key={r.rateId}
+                            name="courier-rate"
+                            value={r.rateId}
+                            checked={r.rateId === courierRateId}
+                            onChange={() => {
+                              setCourierRateId(r.rateId);
+                              setPayError(null);
+                            }}
+                            title={`${r.courier} · ${naira(r.amount)}`}
+                            description={r.deliveryTime ? `Usually ${r.deliveryTime}.` : "Delivery time not given."}
+                          />
+                        ))}
+                      </div>
+                      <p className="text-sm text-ink-medium">
+                        Prices hold for about 15 minutes.{" "}
+                        <button type="button" className="underline underline-offset-4" onClick={() => void getCourierPrices()}>
+                          Get new prices
+                        </button>
+                      </p>
+                    </ChoiceGroup>
+                  )}
+                </div>
+              )}
+
               {needsState && (
                 <Field label="Your state" id="buyer-state" hint="Delivery costs differ by state." required>
                   <Select
@@ -356,7 +462,9 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
 
           {stateMissing ? (
             <p role="status" className="text-sm text-ink-medium">
-              Choose your state under Delivery to see your total.
+              {courierMode
+                ? "Enter your address and choose a courier under Delivery to see your total."
+                : "Choose your state under Delivery to see your total."}
             </p>
           ) : quoteFailed ? (
             <LoadError compact title="We couldn't work out your total" description="Nothing has been charged." onRetry={() => setQuoteAttempt((n) => n + 1)} />
@@ -377,7 +485,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
                 was={priced.platformFee < priced.feeBeforeDiscount ? naira(priced.feeBeforeDiscount) : undefined}
               />
               {priced.gatewayFee > 0 && <Row label="Payment processing (Paystack)" value={naira(priced.gatewayFee)} />}
-              {deliveryLine && <Row label="Delivery" value={deliveryLine} />}
+              {deliveryLine && <Row label={chosenRate ? `Delivery (${chosenRate.courier})` : "Delivery"} value={deliveryLine} />}
               <div className="flex items-baseline justify-between gap-3 border-t border-ink/10 pt-3 text-lg font-semibold">
                 <dt>You pay now</dt>
                 <dd className="tabular-nums">{naira(priced.totalDue)}</dd>

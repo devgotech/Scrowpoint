@@ -18,6 +18,7 @@ import (
 	"core-backend/internal/api"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
+	"core-backend/internal/courier"
 	"core-backend/internal/db"
 	"core-backend/internal/notify"
 	"core-backend/internal/services"
@@ -138,6 +139,25 @@ func main() {
 	moderationService.SetEvents(events)
 	moderationService.SetListings(listingService)
 	rewardService.SetEvents(events)
+	// Courier through Scrowpoint (D6): off unless COURIER_PROVIDER is set.
+	// A set but broken configuration stops the server rather than quietly
+	// turning couriers off.
+	courierConfig := courier.ConfigFromEnv()
+	courierProvider, err := courier.New(courierConfig, nil)
+	if err != nil {
+		log.Fatalf("[FATAL] Courier configuration: %v", err)
+	}
+	courierService := services.NewCourierService(courierProvider, orderService, authService)
+	courierService.SetEvents(events)
+	courierService.SetAutoBook(true)
+	paymentService.SetCouriers(courierService)
+	if courierService.Enabled() {
+		where := "sandbox"
+		if strings.TrimRight(courierConfig.BaseURL, "/") == courier.TerminalLiveURL {
+			where = "live"
+		}
+		log.Printf("[INFO] Courier delivery through Scrowpoint is ON (%s, %s)", courierService.ProviderName(), where)
+	}
 	mailer := services.NewSMTPEmailSenderFromEnv()
 	if missing := mailer.MissingSettings(); len(missing) > 0 && env != "development" {
 		// Without these every email (sign-up codes, password resets, order and
@@ -163,6 +183,7 @@ func main() {
 		Notifications: notificationService,
 		Waitlist:      waitlistService,
 		Support:       supportService,
+		Couriers:      courierService,
 	}
 	// Take over saving before loading: from here on, saves from an older
 	// server (still running during a deploy) are refused, so everything it
@@ -193,6 +214,8 @@ func main() {
 	// Refunds and payouts are saved before they go to Paystack, so a restart
 	// can never send the same money twice.
 	paymentService.SetCheckpoint(persistState)
+	// Courier bookings are saved as claimed before the label is paid for.
+	courierService.SetCheckpoint(persistState)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -328,6 +351,7 @@ func main() {
 		log.Printf("[WARN] MEDIA_SERVICE_TOKEN is not set (or shorter than 32 characters); videos get no poster or smaller copy")
 	}
 	router.SetMediaJobs(mediaJobsHandler)
+	router.SetCourierHandler(handlers.NewCourierHandler(courierService))
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}
@@ -351,6 +375,7 @@ func main() {
 		cronInterval,
 	)
 	escrowWorker.SetPersistenceHook(persistState)
+	escrowWorker.SetCouriers(courierService)
 	escrowWorker.Start(ctx)
 	saveMonitor.OnReplaced(escrowWorker.Stop)
 

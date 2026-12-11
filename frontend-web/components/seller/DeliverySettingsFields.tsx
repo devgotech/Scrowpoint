@@ -4,6 +4,8 @@ import React from "react";
 import { Check, Truck } from "lucide-react";
 import { DELIVERY_METHOD_LABELS, type DeliveryFeeMode, type DeliveryMethod } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useCourierEnabled } from "@/components/delivery/courier";
+import { CourierPickupAddress } from "@/components/seller/CourierPickupAddress";
 
 /** The order delivery methods are shown and saved in. */
 export const DELIVERY_METHOD_ORDER: DeliveryMethod[] = ["shipping", "park", "local_handoff"];
@@ -44,6 +46,10 @@ export function DeliverySettingsFields({
   stateName: string;
 }) {
   const needsPayment = methods.some((m) => m !== "local_handoff");
+  // Courier via Scrowpoint (D6) is offered only while it's switched on; a
+  // listing already set to it keeps showing it so the seller can change it.
+  const courierOn = useCourierEnabled();
+  const offerCourier = courierOn === true || feeMode === "courier";
   return (
     <>
       {/* Delivery methods */}
@@ -112,7 +118,11 @@ export function DeliverySettingsFields({
           <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
             How does the buyer pay for delivery?
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="How the buyer pays for delivery">
+          <div
+            className={cn("grid grid-cols-1 gap-3", offerCourier ? "sm:grid-cols-3" : "sm:grid-cols-2")}
+            role="radiogroup"
+            aria-label="How the buyer pays for delivery"
+          >
             {(
               [
                 {
@@ -125,6 +135,15 @@ export function DeliverySettingsFields({
                   title: "When collecting it",
                   hint: "The buyer pays the driver or park directly. No delivery money goes through Scrowpoint.",
                 },
+                ...(offerCourier
+                  ? [
+                      {
+                        id: "courier",
+                        title: "Courier via Scrowpoint",
+                        hint: "The buyer pays the courier's price at checkout. We book the courier to collect it from you, with tracking.",
+                      },
+                    ]
+                  : []),
               ] as { id: DeliveryFeeMode; title: string; hint: string }[]
             ).map((item) => {
               const isSelected = feeMode === item.id;
@@ -149,6 +168,26 @@ export function DeliverySettingsFields({
               );
             })}
           </div>
+
+          {feeMode === "courier" && (
+            <div className="space-y-3">
+              {!methods.includes("shipping") && (
+                <p role="alert" className="text-sm text-state-error-strong">
+                  Courier via Scrowpoint needs Courier as one of the ways to get it.
+                </p>
+              )}
+              {courierOn === false && (
+                <p role="alert" className="text-sm text-state-error-strong">
+                  Courier via Scrowpoint isn&apos;t available right now. Choose another way for the buyer to pay for delivery.
+                </p>
+              )}
+              <p className="text-sm text-ink-medium">
+                The delivery fee pays for the courier, so it isn&apos;t paid to you. Park and in-person delivery, if you
+                offer them, are paid when collecting.
+              </p>
+              <CourierPickupAddress />
+            </div>
+          )}
 
           {feeMode === "checkout" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">

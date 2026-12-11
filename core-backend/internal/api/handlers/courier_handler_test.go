@@ -1,0 +1,93 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"core-backend/internal/courier"
+	"core-backend/internal/services"
+)
+
+func TestCourierWebhookAnswers(t *testing.T) {
+	auth := services.NewAuthService()
+	listings := services.NewListingService(auth)
+	orders := services.NewOrderService(listings, auth)
+	provider := courier.NewTerminal("sk_test_key", "", "", nil)
+	h := NewCourierHandler(services.NewCourierService(provider, orders, auth))
+
+	at := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	body := `{"event_id":"EV-1","event":"pickup.completed","occurred_at":"` + at + `","data":{"pickup_id":"PK-1","version":1,"shipment_ids":["SH-1"]}}`
+	old := `{"event_id":"EV-2","event":"pickup.completed","occurred_at":"2020-01-01T00:00:00Z","data":{"pickup_id":"PK-1","version":1,"shipment_ids":["SH-1"]}}`
+	cases := []struct {
+		name, provider, body, sig string
+		want                      int
+	}{
+		{"signed", "terminal", body, courier.SignTerminal("sk_test_key", []byte(body)), http.StatusOK},
+		{"duplicate", "terminal", body, courier.SignTerminal("sk_test_key", []byte(body)), http.StatusOK},
+		{"wrong signature", "terminal", body, courier.SignTerminal("sk_wrong", []byte(body)), http.StatusUnauthorized},
+		{"no signature", "terminal", body, "", http.StatusUnauthorized},
+		{"too old", "terminal", old, courier.SignTerminal("sk_test_key", []byte(old)), http.StatusBadRequest},
+		{"other provider", "shipbubble", body, courier.SignTerminal("sk_test_key", []byte(body)), http.StatusNotFound},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodPost, "/api/couriers/webhooks/"+tc.provider, strings.NewReader(tc.body))
+		if tc.sig != "" {
+			req.Header.Set("X-Terminal-Signature", tc.sig)
+		}
+		rec := httptest.NewRecorder()
+		h.Webhook(rec, req, tc.provider)
+		if rec.Code != tc.want {
+			t.Errorf("%s: status %d, want %d (%s)", tc.name, rec.Code, tc.want, rec.Body.String())
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	h.Status(rec, httptest.NewRequest(http.MethodGet, "/api/couriers/status", nil))
+	var out struct {
+		Data struct {
+			Enabled  bool   `json:"enabled"`
+			Provider string `json:"provider"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rec.Body.String(), `"enabled":true`) || !strings.Contains(rec.Body.String(), `"provider":"terminal"`) {
+		t.Errorf("status = %s", rec.Body.String())
+	}
+}
+
+func TestPickupAddressRoute(t *testing.T) {
+	auth := services.NewAuthService()
+	seller, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "pickup@example.com", Password: "password-123", Name: "Ada Obi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orders := services.NewOrderService(services.NewListingService(auth), auth)
+	h := NewCourierHandler(services.NewCourierService(courier.NewTerminal("k", "", "", nil), orders, auth))
+	call := func(method, body string, user uuid.UUID) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.PickupAddress(rec, httptest.NewRequest(method, "/api/users/me/pickup-address", strings.NewReader(body)), user)
+		return rec
+	}
+	if rec := call(http.MethodPut, `{"name":"Ada Obi","phone":"123","street":"1 A Road","city":"Ikeja","state":"Lagos"}`, seller.ID); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad phone: %d", rec.Code)
+	}
+	if rec := call(http.MethodPut, `{"name":"Ada Obi","phone":"08031234567","street":"1 A Road","city":"Ikeja","state":"Lagos"}`, seller.ID); rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(http.MethodGet, "", seller.ID); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "1 A Road") {
+		t.Fatalf("read: %d %s", rec.Code, rec.Body.String())
+	}
+	// Someone else sees only their own (none).
+	if rec := call(http.MethodGet, "", uuid.New()); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "1 A Road") {
+		t.Fatalf("other user: %d %s", rec.Code, rec.Body.String())
+	}
+}

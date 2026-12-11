@@ -1,6 +1,6 @@
 # 16 · Delivery methods, delivery fees and returns
 
-Status: agreed 8 Dec 2026. D1–D3 built (8 Dec 2026). Damage in delivery decided and built as D5 (9 Dec 2026). This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
+Status: agreed 8 Dec 2026. D1–D3 built (8 Dec 2026). Damage in delivery decided and built as D5 (9 Dec 2026). Courier partner built as D6 (11 Dec 2026), off until the Terminal Africa keys are set. This builds on `13_delivery_and_release.md`, which sets the deadlines and timers.
 
 ## Why
 
@@ -79,9 +79,44 @@ We looked at what others do before building the agreed 50/50 split. eBay lets a 
 6. **Our fees aren't refunded on a partial refund,** agreed or ruled, because the trade went through.
 7. **The liability wording** in the terms of service is checked by the lawyer (P10).
 
-## Courier partner (later)
+## Courier partner (D6, built 11 Dec 2026, off until keys)
 
-A delivery aggregator (one company whose service books many couriers) would give delivery quotes at checkout and tracking we can read automatically. The 48h inspection could then start by itself, and most "not received" disputes would go away. Candidates to look into: Shipbubble, Sendbox, Terminal Africa. Their current prices and terms haven't been checked. Take this on once real orders show where delivery causes problems.
+Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Africa** as the first provider, so Shipbubble or another aggregator can replace it. Off unless `COURIER_PROVIDER=terminal` and `TERMINAL_API_KEY` are set (see `ENVIRONMENT_VARIABLES_GUIDE.md`); while it's off nothing in the app changes.
+
+**How it works**
+
+1. **The seller picks "Courier via Scrowpoint"** as the delivery payment option (`deliveryFeeMode: courier`). It's offered only while couriers are on, needs courier as a delivery method, and needs the seller's pickup address (name, phone, street, city, state) saved on their profile. The pickup address goes to the courier provider only; buyers never see it.
+2. **At checkout the buyer enters their delivery address** and gets live prices (courier, price, estimated days), cheapest first, and picks one. The prices are kept on the server for 15 minutes; the order is priced from the stored price, never from what the browser sends. An expired price is refused and the buyer gets new prices. Our escrow fee is on the item price only; Paystack's processing fee covers the delivery fee, as in option 1.
+3. **The label is booked only after Paystack confirms the payment**, once per order (claimed under the order lock, saved before it's paid for, never retried automatically). If the price lapsed before payment, the same courier is priced again and booked at today's price; what Scrowpoint paid is recorded as the courier cost next to the delivery fee the buyer paid.
+4. **If booking fails** (wallet empty, courier refuses, no answer), the order stays paid and the seller is told to send it the usual way, with the delivery fee paid to them on release as in option 1. Staff see the failure in `GET /api/admin/couriers`.
+5. **The courier's updates come by webhook** (signed, deduplicated, older than 7 days refused):
+   - collected → the order is marked sent with the courier's tracking number;
+   - delivered → the buyer's 48-hour inspection starts. **No money moves.** The buyer can still report a problem or say it never arrived, and the usual auto-release after 48 hours applies;
+   - returned, failed pickup, "take it to the hub", cancelled by the courier → both sides (or the seller) are told and staff alerted; no money moves.
+   - During a ship-by cancel (`cancel_pending`, doc 13): collected *before* the cancel counts like the seller's dated proof (order back in transit, no strike); collected or delivered *after* it, the cancel stands, the buyer can keep the order if it arrives, and staff are alerted.
+6. **Refund before pickup:** the label is cancelled with the provider (once; a failure goes to staff) so the wallet is refunded.
+
+**Money, and where it differs from option 1**
+
+| When | Option 1 (fee at checkout) | Courier via Scrowpoint, label booked |
+|---|---|---|
+| Release to the seller | Item price + delivery fee to the seller | **Item price only.** The delivery fee is Scrowpoint's (it paid the courier); it leaves escrow as a `courier_fee` ledger entry |
+| Full refund (not sent, not received, seller at fault) | Buyer gets the delivery fee back | Same: the buyer gets the delivery fee back. If the courier had already collected it, Scrowpoint has paid the courier and absorbs that cost (open question below) |
+| Partial refund / split | Seller keeps the delivery fee | The delivery fee is Scrowpoint's; the seller gets the rest of the item price |
+| Booking failed or cancelled by the courier | n/a | As option 1: the seller sends it and gets the delivery fee |
+
+Lost in delivery with a courier Scrowpoint booked follows the same rule for the buyer (full refund if there's no proof it arrived). Who carries the loss between Scrowpoint and the seller is open (below); for now the seller's payout is not touched and staff handle the claim with the courier.
+
+**Open questions (business)**
+
+- **Insurance.** Not bought in this build. Terminal sells it per shipment; whether there's a ₦500,000 cap or another limit isn't in their docs. Decide whether to insure phones above a price and who pays.
+- **Under-declared weight.** Terminal bills differences after the courier weighs the parcel (about 7 days later). We estimate weight by category (phone 0.5 kg, tablet 1 kg, laptop 2.5 kg). Who pays a surcharge: Scrowpoint, or the seller from their next payout?
+- **Label cancel and refund.** Terminal says shipments can be cancelled before pickup and the wallet refunded; the timing and any fee aren't documented. Check in the sandbox.
+- **Failed pickup.** Whether a failed pickup is charged, and who pays (seller not ready vs courier no-show).
+- **Courier cost on refunds after pickup** (lost, not as described, ship-by cancel): Scrowpoint currently absorbs it. Recharge the seller when they're at fault?
+- **Price changes between quote and booking:** Scrowpoint absorbs a higher price (or keeps a lower one).
+- **Postcode.** Terminal's address form lists a zip code; Nigerian addresses usually have none, so it's sent empty. Check the sandbox accepts that.
+- **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work).
 
 ## Build order
 
@@ -92,4 +127,4 @@ A delivery aggregator (one company whose service books many couriers) would give
 | D3 | Park / driver delivery | Built: park and driver fields, the driver's phone in the escrow room and email, "I've collected it", the seller warning. Not built: the arrival-waybill fallback (the seller uploads proof of arrival and the buyer has 24h to object), which couriers don't have either yet |
 | D4 | Return costs | Mediator records the return cost; it's taken from the seller's next payouts |
 | D5 | Damage in delivery | Built (9 Dec 2026): seller offers part of the price back, buyer accepts or a mediator decides; mediator can suggest or rule an amount |
-| D6 | Courier partner | After launch |
+| D6 | Courier partner | Built (11 Dec 2026), off until `COURIER_PROVIDER` and the Terminal Africa key are set. Quotes at checkout, label booked after payment, tracking by webhook; delivery fee kept by Scrowpoint on release when it paid for the label |

@@ -45,6 +45,14 @@ type Router struct {
 	emailWebhook *handlers.EmailWebhookHandler
 	// mediaJobs is how the media service gets video jobs.
 	mediaJobs *handlers.MediaJobsHandler
+	// couriers serves courier delivery through Scrowpoint (D6); without one
+	// its routes answer 404 and the status says it's off.
+	couriers *handlers.CourierHandler
+}
+
+// SetCourierHandler turns on the courier routes.
+func (rt *Router) SetCourierHandler(h *handlers.CourierHandler) {
+	rt.couriers = h
 }
 
 // SetMediaJobs turns on /api/internal/media-jobs for the media service.
@@ -447,6 +455,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.userHandler.GetPublicProfile(w, r)
 		return
 	}
+	if path == "/api/couriers/status" {
+		rt.couriers.Status(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/couriers/webhooks/") {
+		rt.couriers.Webhook(w, r, strings.TrimPrefix(path, "/api/couriers/webhooks/"))
+		return
+	}
 	if path == "/api/payments/paystack/webhook" || path == "/api/payments/webhook" {
 		rt.paymentHandler.PaystackWebhook(w, r)
 		return
@@ -592,6 +608,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/users/me/deletion/confirm":
 			rt.authHandler.ConfirmAccountDeletion(w, r, userID)
 
+		case path == "/api/users/me/pickup-address":
+			rt.couriers.PickupAddress(w, r, userID)
 		case path == "/api/users/me/payment-methods":
 			rt.paymentHandler.HandlePaymentMethods(w, r, userID)
 		case len(parts) >= 5 && parts[1] == "users" && parts[2] == "me" && parts[3] == "payment-methods":
@@ -671,6 +689,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.DisputeShipProof(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "courier-quotes":
+			rt.couriers.Quote(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "courier":
+			rt.couriers.OrderCourier(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":
@@ -851,6 +873,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case path == "/api/admin/couriers":
+					rt.couriers.AdminIssues(w, r)
+				case len(parts) == 5 && parts[2] == "couriers" && parts[4] == "resolve":
+					rt.couriers.AdminResolve(w, r, parts[3])
 				case path == "/api/admin/payouts":
 					rt.paymentHandler.MoneyQueue(w, r)
 				case path == "/api/admin/return-costs":

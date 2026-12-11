@@ -46,13 +46,21 @@ const (
 	EventOrderShipCancelObjected    EventKind = "order_ship_cancel_objected"
 	EventOrderShipCancelKept        EventKind = "order_ship_cancel_kept"
 	EventOrderShipCancelRefunded    EventKind = "order_ship_cancel_refunded"
-	EventOrderMessage               EventKind = "order_message"           // a trade chat message for UserID, from SenderName
-	EventPayoutSent                 EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
-	EventPayoutHeld                 EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
-	EventPayoutFailed               EventKind = "payout_failed"           // the bank didn't accept an order's payout
-	EventPayoutAccountHeld          EventKind = "payout_account_held"     // a new account waits for review
-	EventPayoutAccountApproved      EventKind = "payout_account_approved" // an admin approved a held account
-	EventPayoutAccountRejected      EventKind = "payout_account_rejected" // an admin rejected a held account
+	// Courier booked by Scrowpoint (D6, courier_service.go). Booked tells
+	// the seller the label is paid and the courier will collect it;
+	// BookingFailed tells both sides the seller sends it the usual way.
+	// CourierUpdate is a step the courier reported, Reason one of the
+	// CourierUpdate* values; Text is the provider's next step, if any.
+	EventOrderCourierBooked        EventKind = "order_courier_booked"
+	EventOrderCourierBookingFailed EventKind = "order_courier_booking_failed"
+	EventOrderCourierUpdate        EventKind = "order_courier_update"
+	EventOrderMessage              EventKind = "order_message"           // a trade chat message for UserID, from SenderName
+	EventPayoutSent                EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
+	EventPayoutHeld                EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
+	EventPayoutFailed              EventKind = "payout_failed"           // the bank didn't accept an order's payout
+	EventPayoutAccountHeld         EventKind = "payout_account_held"     // a new account waits for review
+	EventPayoutAccountApproved     EventKind = "payout_account_approved" // an admin approved a held account
+	EventPayoutAccountRejected     EventKind = "payout_account_rejected" // an admin rejected a held account
 
 	// Identity checks. Each is sent once, when the user's status changes.
 	EventIdentitySubmitted EventKind = "identity_submitted" // selfie and ID sent (Smile ID or manual upload)

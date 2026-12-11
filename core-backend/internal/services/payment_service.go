@@ -151,7 +151,13 @@ type PaymentService struct {
 	returnCosts map[uuid.UUID]*db.ReturnCost
 	// disputes is read to check return cost claims.
 	disputes *DisputeService
+	// couriers books the courier label once a payment is confirmed (D6).
+	couriers *CourierService
 }
+
+// SetCouriers books courier labels for courier orders as their payment is
+// confirmed, never before.
+func (s *PaymentService) SetCouriers(c *CourierService) { s.couriers = c }
 
 // SetEvents makes the service report payout events (for customer emails).
 func (s *PaymentService) SetEvents(events *Events) { s.events = events }
@@ -456,6 +462,8 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 	if _, err := s.escrowService.FundEscrow(ctx, order.ID, order.BuyerID, payment.Method, gatewayRef); err != nil {
 		return fmt.Errorf("failed to transition escrow to funds_held: %w", err)
 	}
+	// Paystack has confirmed the money: only now is the courier booked.
+	s.couriers.OrderFunded(order.ID)
 
 	now := time.Now()
 	s.mu.Lock()

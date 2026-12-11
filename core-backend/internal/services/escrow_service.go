@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -82,7 +83,7 @@ func (s *EscrowService) AppendLedgerEntry(
 			currentBalance += entry.Amount
 		case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee:
 			currentBalance -= entry.Amount
-		case db.EscrowTxRelease, db.EscrowTxRefund:
+		case db.EscrowTxRelease, db.EscrowTxRefund, db.EscrowTxCourierFee:
 			currentBalance -= entry.Amount
 		}
 	}
@@ -91,7 +92,7 @@ func (s *EscrowService) AppendLedgerEntry(
 	switch txType {
 	case db.EscrowTxDeposit:
 		newBalance = currentBalance + amount
-	case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee, db.EscrowTxRelease, db.EscrowTxRefund:
+	case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee, db.EscrowTxRelease, db.EscrowTxRefund, db.EscrowTxCourierFee:
 		if amount > currentBalance {
 			return nil, fmt.Errorf("insufficient escrow balance for debit: current %.2f, attempted %.2f", currentBalance, amount)
 		}
@@ -273,6 +274,16 @@ func (s *EscrowService) TransitionToInTransit(
 			carrier = "Handed over in person"
 		}
 	default:
+		// A courier Scrowpoint booked: its name and tracking number are
+		// already known.
+		if c := order.Courier; c != nil && c.BookingStatus == db.CourierBookingBooked {
+			if carrier == "" {
+				carrier = c.CourierName
+			}
+			if trackingNumber == "" {
+				trackingNumber = c.TrackingNo
+			}
+		}
 		if carrier == "" {
 			return nil, &ShipmentProofError{"carrier is required"}
 		}
@@ -500,6 +511,7 @@ func (s *EscrowService) releaseFunds(
 		sellerID = listing.SellerID
 	}
 	amount, currency := order.SellerAmount(), order.Currency
+	courierFee := courierFeeKept(order)
 	s.orderService.Mu.Unlock()
 
 	relRef := fmt.Sprintf("REL-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
@@ -521,6 +533,7 @@ func (s *EscrowService) releaseFunds(
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
+	s.recordCourierFee(ctx, orderID, courierFee, currency)
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
@@ -582,14 +595,14 @@ func (s *EscrowService) refundBuyer(ctx context.Context, orderID uuid.UUID, incl
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
-	refund := order.SellerAmount()
+	refund := order.EscrowHeld()
 	if includeFee {
 		refund = order.TotalAmount
 	}
 	order.EscrowState = db.EscrowStateRefunded
 	order.BuyerRefundAmount = db.RoundToKobo(refund)
 	order.RefundIncludesFee = includeFee
-	itemPrice, currency, buyerID := order.SellerAmount(), order.Currency, order.BuyerID
+	itemPrice, currency, buyerID := order.EscrowHeld(), order.Currency, order.BuyerID
 	s.orderService.Mu.Unlock()
 
 	feeNote := "platform fee non-refundable"
@@ -663,10 +676,14 @@ func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyer
 		return nil, ErrPartialRefundAmount
 	}
 	buyerHalf := db.RoundToKobo(buyerShare)
-	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf + order.DeliveryFee)
+	// The seller gets the rest of the item price and the delivery fee,
+	// unless Scrowpoint paid the courier for the label (then the fee is
+	// Scrowpoint's).
+	courierFee := courierFeeKept(order)
+	sellerHalf := db.RoundToKobo(order.EscrowHeld() - buyerHalf - courierFee)
 	refund := buyerHalf
 	if includeFee {
-		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.SellerAmount())
+		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.EscrowHeld())
 	}
 	order.EscrowState = db.EscrowStateReleasedManual
 	order.BuyerRefundAmount = refund
@@ -702,6 +719,7 @@ func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyer
 		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), sellerNote+notes); err != nil {
 		return undo(err)
 	}
+	s.recordCourierFee(ctx, orderID, courierFee, currency)
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
@@ -759,6 +777,30 @@ func (s *EscrowService) GetLedger(ctx context.Context, orderID, requestorID uuid
 		copyEntries = append(copyEntries, e)
 	}
 	return copyEntries, nil
+}
+
+// courierFeeKept is the delivery fee Scrowpoint keeps when the escrow ends
+// in the seller's favour: all of it when Scrowpoint paid the courier for the
+// label (D6), otherwise nothing. The caller holds the order lock.
+func courierFeeKept(o *db.Order) float64 {
+	if o.CourierLabelPaid() {
+		return db.RoundToKobo(o.DeliveryFee)
+	}
+	return 0
+}
+
+// recordCourierFee writes the delivery fee leaving escrow to Scrowpoint, which
+// paid the courier. The release is already recorded, so a failure here is
+// logged for staff and doesn't undo it.
+func (s *EscrowService) recordCourierFee(ctx context.Context, orderID uuid.UUID, amount float64, currency string) {
+	if amount <= 0 {
+		return
+	}
+	ref := fmt.Sprintf("CRF-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
+	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxCourierFee, amount, currency, nil, nil, ref,
+		fmt.Sprintf("Delivery fee kept by Scrowpoint, which paid the courier for the label: %.2f %s", amount, currency)); err != nil {
+		log.Print("[COURIER] Could not record the courier fee leaving escrow; the release itself is recorded")
+	}
 }
 
 // MarkReceived is the buyer saying the item has arrived; see OrderService.MarkReceived.

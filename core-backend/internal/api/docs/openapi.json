@@ -80,6 +80,9 @@
     },
     {
       "name": "Mediation"
+    },
+    {
+      "name": "Couriers"
     }
   ],
   "components": {
@@ -479,9 +482,10 @@
             "type": "string",
             "enum": [
               "checkout",
-              "on_collection"
+              "on_collection",
+              "courier"
             ],
-            "description": "How the buyer pays for delivery. checkout = paid with the order, held in escrow, paid to the seller on release and refunded with the item; on_collection = paid to the driver or park, not through Scrowpoint. Required to publish unless the only method is local_handoff."
+            "description": "How the buyer pays for delivery. checkout = paid with the order, held in escrow, paid to the seller on release and refunded with the item; on_collection = paid to the driver or park, not through Scrowpoint; courier = Courier via Scrowpoint (card D6, only while couriers are on and the seller has a pickup address), the buyer pays the live courier price at checkout, held in escrow, and Scrowpoint books and pays the courier. Required to publish unless the only method is local_handoff."
           },
           "deliveryFeeSameState": {
             "type": "number",
@@ -572,11 +576,60 @@
             "maxLength": 40,
             "description": "The buyer's state. Required when the listing charges different delivery fees within and outside the seller's state. An unpaid order for the same listing with a different delivery choice must be cancelled first (400).",
             "example": "Oyo"
+          },
+          "courierQuoteId": {
+            "type": "string",
+            "description": "For a listing with deliveryFeeMode courier sent by courier, the quoteId from POST /api/listings/{listingId}/courier-quotes. The delivery fee is the stored price of the chosen rate; an expired quote is refused (400) and the buyer gets new prices."
+          },
+          "courierRateId": {
+            "type": "string",
+            "description": "The rateId the buyer chose from that quote."
           }
         },
         "required": [
           "listingId"
         ]
+      },
+      "CourierAddress": {
+        "type": "object",
+        "required": [
+          "name",
+          "phone",
+          "street",
+          "city",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Tunde Bakare"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Nigerian mobile number; stored as 0XXXXXXXXXX.",
+            "example": "08031234567"
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 160,
+            "example": "4 Aminu Kano Crescent"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 60,
+            "example": "Wuse"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 40,
+            "example": "FCT"
+          },
+          "postcode": {
+            "type": "string",
+            "maxLength": 12
+          }
+        }
       },
       "InitializePaymentRequest": {
         "type": "object",
@@ -2462,6 +2515,232 @@
         }
       }
     },
+    "/api/couriers/status": {
+      "get": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "Whether courier through Scrowpoint is on",
+        "description": "Card D6. Public. `enabled` is false (and `provider` empty) unless the server has COURIER_PROVIDER set. The listing form offers \"Courier via Scrowpoint\" and checkout asks for an address only when it is on.",
+        "operationId": "courierStatus",
+        "responses": {
+          "200": {
+            "description": "{\"enabled\": bool, \"provider\": \"terminal\" or \"\"}"
+          }
+        }
+      }
+    },
+    "/api/couriers/webhooks/{provider}": {
+      "post": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "Courier provider webhook",
+        "description": "Called by the courier provider (Terminal Africa: X-Terminal-Signature, hex HMAC-SHA512 of the raw body with the API secret key). Bad signature 401; events older than 7 days or malformed 400; an event already applied, or for a shipment we don't know, 200 and nothing changes. Pickup completed marks the order sent; delivered starts the 48-hour inspection and never releases money; returned, failed pickup and cancelled tell both sides and staff and move no money. 404 while couriers are off. Request bodies are never logged.",
+        "operationId": "courierWebhook",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terminal"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received"
+          },
+          "400": {
+            "description": "Too old or not a courier event"
+          },
+          "401": {
+            "description": "Invalid signature"
+          },
+          "404": {
+            "description": "Couriers are off, or another provider"
+          },
+          "503": {
+            "description": "Not applied; the provider should send it again"
+          }
+        }
+      }
+    },
+    "/api/users/me/pickup-address": {
+      "get": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "My courier pickup address",
+        "description": "Where the courier collects the seller's gadgets (card D6). Only the seller sees it; it is sent to the courier provider, never to a buyer. 404 while couriers are off.",
+        "operationId": "getPickupAddress",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"enabled\": bool, \"address\": CourierAddress or null}"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "Save my courier pickup address",
+        "description": "Needed before a listing can use \"Courier via Scrowpoint\". Staff accounts are refused (403).",
+        "operationId": "setPickupAddress",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourierAddress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved, tidied (phone written 0XXXXXXXXXX)"
+          },
+          "400": {
+            "description": "A field is missing or the phone isn't a Nigerian mobile number"
+          }
+        }
+      }
+    },
+    "/api/listings/{listingId}/courier-quotes": {
+      "post": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "Live courier prices for a listing",
+        "description": "The buyer's delivery address in, prices out (cheapest first, at most 8). The prices are kept on the server for about 15 minutes (expiresAt); checkout sends quoteId and rateId and the order is priced from the stored quote, never from the request. At most 30 price checks an hour per buyer (429). Only for listings with deliveryFeeMode courier.",
+        "operationId": "courierQuotes",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "listingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourierAddress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "{\"quoteId\", \"expiresAt\", \"rates\": [{\"rateId\", \"courier\", \"logo\", \"amount\", \"currency\", \"deliveryTime\", \"pickupTime\", \"expiresAt\"}]}"
+          },
+          "400": {
+            "description": "Bad address, no courier for this route, or the listing doesn't use courier through Scrowpoint"
+          },
+          "404": {
+            "description": "Couriers are off, or no such listing"
+          },
+          "429": {
+            "description": "Too many price checks"
+          },
+          "502": {
+            "description": "The courier provider didn't answer"
+          }
+        }
+      }
+    },
+    "/api/orders/{orderId}/courier": {
+      "get": {
+        "tags": [
+          "Couriers"
+        ],
+        "summary": "The courier part of an order",
+        "description": "Courier, tracking number and link, timeline and status, for the order's buyer, seller or staff (anyone else 404). The buyer and staff see the full delivery address; the seller and staff the label link; staff also see the provider's ids, Scrowpoint's cost and any alert. `refresh=1` reads the latest tracking from the provider first (at most every 2 minutes).",
+        "operationId": "orderCourier",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Courier view"
+          },
+          "404": {
+            "description": "Not found, not yours, or the order doesn't use a courier booked through Scrowpoint"
+          }
+        }
+      }
+    },
     "/api/orders": {
       "get": {
         "tags": [
@@ -2562,6 +2841,24 @@
               "type": "string"
             },
             "description": "The buyer's state, for a delivery fee that depends on it. Without it, such a fee is left out (deliveryFee 0)."
+          },
+          {
+            "name": "courierQuote",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Courier via Scrowpoint (D6) only, with courierRate; the quoteId from the courier-quotes call. Without them a courier listing's delivery fee is left out."
+          },
+          {
+            "name": "courierRate",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The chosen rateId from that quote."
           }
         ],
         "responses": {
@@ -9272,6 +9569,65 @@
         "responses": {
           "200": {
             "description": "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
+          }
+        }
+      }
+    },
+    "/api/admin/couriers": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Courier problems for staff",
+        "description": "Admin only. Courier orders needing a look, newest first; booking failed, a label not cancelled after a refund, a return, a failed pickup, a pickup or delivery after a ship-by cancel. Each has the alert, the provider's shipment id, the delivery fee the buyer paid and what Scrowpoint paid the courier.",
+        "operationId": "adminCourierIssues",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"enabled\": bool, \"items\": [...]}"
+          }
+        }
+      }
+    },
+    "/api/admin/couriers/{orderId}/resolve": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Mark a courier problem dealt with",
+        "operationId": "adminResolveCourierIssue",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resolved"
+          },
+          "404": {
+            "description": "No courier issue on that order"
           }
         }
       }
