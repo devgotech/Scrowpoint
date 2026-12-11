@@ -40,6 +40,8 @@ const (
 	// Disputes. Each goes to one side of the order (UserID); Reason is the
 	// reported issue and ExpiresAt the seller's response deadline.
 	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
+	EventDisputeStarted        EventKind = "dispute_started"         // the buyer opened a dispute; they have 24 hours to add evidence (buyer only; ExpiresAt: that deadline, Text: the issue type)
+	EventDisputeEvidenceDue    EventKind = "dispute_evidence_due"    // a few hours left and no evidence yet (buyer only; ExpiresAt: the deadline, Text: the issue type)
 	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
 	EventDisputeContested      EventKind = "dispute_contested"       // the seller disagreed; a mediator decides (both sides)
 	EventDisputeReturnAccepted EventKind = "dispute_return_accepted" // the seller accepted a return (buyer; ExpiresAt: send it back by)

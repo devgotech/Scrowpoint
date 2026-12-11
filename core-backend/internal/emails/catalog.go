@@ -72,6 +72,7 @@ func Samples() []Email {
 
 		DisputeOpened{UserName: "Ada Obi", Role: Buyer, Order: order, Reason: "Battery health is 71%, the listing said 92%.", Due: at.Add(24 * time.Hour)},
 		DisputeOpened{UserName: "Tunde Bakare", Role: Seller, Order: order, Reason: "Battery health is 71%, the listing said 92%.", Due: at.Add(24 * time.Hour)},
+		DisputeEvidenceDue{UserName: "Ada Obi", Order: order, Reason: "Battery health is 71%, the listing said 92%.", Due: at.Add(4 * time.Hour)},
 		DisputeOfferMade{UserName: "Ada Obi", Role: Buyer, Order: order, Amount: "₦225,000", Note: "Sorry about the crack. The courier damaged the box.", Due: at.Add(48 * time.Hour)},
 		DisputeOfferMade{UserName: "Tunde Bakare", Role: Seller, Order: order, Amount: "₦150,000", Note: "The packing photo shows the screen intact; the crack is likely from delivery.", FromMediator: true, Due: at.Add(48 * time.Hour)},
 		DisputeOfferAnswered{UserName: "Tunde Bakare", Role: Seller, Order: order, Amount: "₦225,000", Accepted: true},

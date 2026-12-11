@@ -156,6 +156,9 @@ func (s *DisputeService) OpenDispute(ctx context.Context, buyerID uuid.UUID, in 
 
 	s.DisputesByID[dispute.ID] = dispute
 	s.appendTimelineLocked(dispute.ID, "buyer", "DISPUTE_OPENED", fmt.Sprintf("Dispute opened for issue: %s. Escrow funds hard-frozen.", in.IssueType))
+	// The buyer is told now, so leaving the page doesn't hide the clock. The
+	// seller hears once the buyer's evidence is in.
+	s.emitDisputeEventLocked(EventDisputeStarted, dispute, partyBuyer)
 
 	return dispute, nil
 }

@@ -166,6 +166,24 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeStarted:
+		if ev.UserID != buyer || buyer == uuid.Nil {
+			break
+		}
+		by := ""
+		if ev.ExpiresAt != nil {
+			by = " by " + emails.When(*ev.ExpiresAt)
+		}
+		if ev.Text == services.IssueNotReceived {
+			add(buyer, "Your dispute is open", "No photos needed. Press Submit"+by+" to send it to the seller.", room)
+		} else {
+			add(buyer, "Your dispute is open", "Add your photos or video"+by+", then press Submit. If you add nothing, the dispute closes and the seller is paid.", room)
+		}
+	case services.EventDisputeEvidenceDue:
+		if ev.UserID != buyer || buyer == uuid.Nil {
+			break
+		}
+		add(buyer, "4 hours left to add your evidence", "Add your photos or video for "+item+", or the dispute closes and the seller is paid.", room)
 	case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
 		if ev.UserID != buyer && ev.UserID != seller {
 			break

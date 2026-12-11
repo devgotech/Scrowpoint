@@ -58,6 +58,32 @@ func (e DisputeOpened) Build(links Links) (string, Content) {
 	return "Your dispute on order " + e.Order.ref() + " is open", c
 }
 
+// DisputeEvidenceDue reminds the buyer that their evidence window is closing
+// and they have added nothing yet.
+type DisputeEvidenceDue struct {
+	disputes
+	UserName string
+	Order    Order
+	Reason   string
+	Due      time.Time
+}
+
+func (DisputeEvidenceDue) Name() string { return "dispute_evidence_due" }
+
+func (e DisputeEvidenceDue) Build(links Links) (string, Content) {
+	return "Add your evidence on order " + e.Order.ref() + " before " + When(e.Due), Content{
+		Preheader: "Add photos or a video before " + When(e.Due) + ".",
+		Heading:   "4 hours left to add your evidence",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"You have 4 hours left to add your photos or video, then press Submit. If you add nothing, the dispute closes and the seller is paid.",
+		},
+		Details: append(e.Order.details(), Detail{Label: "Reported issue", Value: e.Reason}, Detail{Label: "Due", Value: When(e.Due)}),
+		Action:  e.Order.room(links),
+		Note:    "The money stays held in escrow until the dispute is resolved.",
+	}
+}
+
 // DisputeEvidenceRequested asks one side for something specific.
 type DisputeEvidenceRequested struct {
 	disputes
