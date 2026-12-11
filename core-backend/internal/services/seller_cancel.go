@@ -100,6 +100,7 @@ func SellerCancelReasonText(reason, note string) string {
 
 // SellerCancelReasonLabel names the seller's reason as they chose it, for
 // their own emails and staff ("Sold elsewhere"); "other" shows their note.
+// It also names a strike's reason, which can be a missed ship-by deadline.
 func SellerCancelReasonLabel(reason, note string) string {
 	switch reason {
 	case db.SellerCancelSoldElsewhere:
@@ -108,6 +109,8 @@ func SellerCancelReasonLabel(reason, note string) string {
 		return "Damaged or faulty"
 	case db.SellerCancelCantShip:
 		return "Can't ship"
+	case db.StrikeShipDeadlineMissed:
+		return "Missed the ship-by deadline"
 	}
 	if n := strings.TrimSpace(note); n != "" {
 		return "Other: " + n

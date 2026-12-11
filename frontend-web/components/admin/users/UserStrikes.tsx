@@ -19,10 +19,12 @@ export const STRIKE_REASONS: Record<string, string> = {
   damaged_or_faulty: "Damaged or faulty",
   cant_ship: "Couldn't ship",
   other: "Other",
+  ship_deadline_missed: "Missed the ship-by deadline",
 };
 
 /**
- * A seller's strikes (paid orders they cancelled before sending): the list
+ * A seller's strikes (paid orders they cancelled before sending, or didn't
+ * send by the ship-by deadline): the list
  * with order, reason, date and who removed it and why, and a Remove button
  * with a note for admins and senior mediators. The server enforces who can.
  */

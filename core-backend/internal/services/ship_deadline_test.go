@@ -654,3 +654,9 @@ func TestShipDeadlineFieldsSurviveARestart(t *testing.T) {
 		t.Fatalf("restored cancel not refunded: %+v", run)
 	}
 }
+
+func TestShipDeadlineStrikeHasALabel(t *testing.T) {
+	if got := SellerCancelReasonLabel(db.StrikeShipDeadlineMissed, ""); got != "Missed the ship-by deadline" {
+		t.Fatalf("label = %q", got)
+	}
+}
