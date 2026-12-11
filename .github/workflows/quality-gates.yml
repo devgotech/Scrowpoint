@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   go:
-    name: Go tests, vet, and build
+    name: Go vet and build
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -35,15 +35,6 @@ jobs:
           check-latest: true
           cache-dependency-path: core-backend/go.sum
 
-      # One run, with the race detector: a plain run first caught nothing
-      # this one misses. The script splits internal/services, the big
-      # package, across one process per CPU (see the script).
-      - name: Run Go tests with the race detector
-        working-directory: core-backend
-        env:
-          CGO_ENABLED: "1"
-        run: bash scripts/race-test.sh
-
       - name: Run Go vet
         working-directory: core-backend
         run: go vet ./...
@@ -51,6 +42,59 @@ jobs:
       - name: Build Go backend
         working-directory: core-backend
         run: go build ./...
+
+      # The race tests below are split over three runners. This proves the
+      # two halves of the services tests add up to the full list (nothing
+      # missing, nothing twice), so a test can never silently go unrun.
+      # It builds the tests without the race detector and runs none.
+      - name: Check the Go test split covers every test
+        working-directory: core-backend
+        env:
+          RACE_PART: check-split
+          RACE_SPLIT_N: "2"
+        run: bash scripts/race-test.sh
+
+  # One run with the race detector (a plain run first caught nothing this one
+  # misses), split over three runners that run side by side: each half of
+  # the internal/services tests (the big package, ~350 tests) and every
+  # other package. The script splits each services half again across one
+  # process per CPU (see the script). The split check in the `go` job proves
+  # the halves together are every test. If you change the split here, change
+  # that check's RACE_SPLIT_N to match.
+  go-race:
+    name: Go race tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: services 1 of 2
+            race_part: services
+            race_split: 0/2
+          - part: services 2 of 2
+            race_part: services
+            race_split: 1/2
+          - part: others
+            race_part: others
+            race_split: ""
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.x"
+          check-latest: true
+          cache-dependency-path: core-backend/go.sum
+
+      - name: Run Go tests with the race detector
+        working-directory: core-backend
+        env:
+          CGO_ENABLED: "1"
+          RACE_PART: ${{ matrix.race_part }}
+          RACE_SPLIT: ${{ matrix.race_split }}
+        run: bash scripts/race-test.sh
 
   frontend:
     name: Frontend lint and build
@@ -142,6 +186,7 @@ jobs:
     if: always()
     needs:
       - go
+      - go-race
       - frontend
       - media
       - dependency-audit
@@ -150,11 +195,13 @@ jobs:
       - name: Require every quality job to pass
         env:
           GO_RESULT: ${{ needs.go.result }}
+          GO_RACE_RESULT: ${{ needs.go-race.result }}
           FRONTEND_RESULT: ${{ needs.frontend.result }}
           MEDIA_RESULT: ${{ needs.media.result }}
           AUDIT_RESULT: ${{ needs.dependency-audit.result }}
         run: |
           test "${GO_RESULT}" = "success"
+          test "${GO_RACE_RESULT}" = "success"
           test "${FRONTEND_RESULT}" = "success"
           test "${MEDIA_RESULT}" = "success"
           test "${AUDIT_RESULT}" = "success"
