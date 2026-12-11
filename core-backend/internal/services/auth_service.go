@@ -381,6 +381,61 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	return user, nil
 }
 
+// ErrStaffInviteUnknown means no staff invitation matches the token. It reads
+// the same as the accept path's message for an invalid link.
+var ErrStaffInviteUnknown = errors.New("this invitation link is invalid or has already been used")
+
+// Staff invitation lookup statuses.
+const (
+	StaffInviteValid   = "valid"
+	StaffInviteUsed    = "used"
+	StaffInviteExpired = "expired"
+)
+
+// StaffInviteInfo is all a staff invite link reveals before it is accepted:
+// a masked email, the role, when it lapses and whether it can still be used.
+type StaffInviteInfo struct {
+	Email     string      `json:"email"`
+	Role      db.UserRole `json:"role"`
+	ExpiresAt time.Time   `json:"expiresAt"`
+	Status    string      `json:"status"`
+}
+
+// MaskInviteEmail keeps the first letter and the domain: j***@scrowpoint.com.
+func MaskInviteEmail(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		return "***"
+	}
+	return email[:1] + "***" + email[at:]
+}
+
+// LookupStaffInvitation describes the invitation a token belongs to, found the
+// same way AcceptMediatorInvitation finds it (the token's hash). It changes
+// nothing. An unknown token returns ErrStaffInviteUnknown.
+func (s *AuthService) LookupStaffInvitation(_ context.Context, token string) (*StaffInviteInfo, error) {
+	tokenHash := hashInvitationToken(strings.TrimSpace(token))
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	invitation, exists := s.MediatorInvitations[tokenHash]
+	if !exists {
+		return nil, ErrStaffInviteUnknown
+	}
+	status := StaffInviteValid
+	switch {
+	case invitation.AcceptedAt != nil:
+		status = StaffInviteUsed
+	case time.Now().After(invitation.ExpiresAt):
+		status = StaffInviteExpired
+	}
+	return &StaffInviteInfo{
+		Email:     MaskInviteEmail(invitation.Email),
+		Role:      invitationRole(invitation),
+		ExpiresAt: invitation.ExpiresAt,
+		Status:    status,
+	}, nil
+}
+
 // DefaultRulingLimit is the highest item price a mediator can rule on
 // without a senior mediator's approval, unless an admin sets another.
 const DefaultRulingLimit = 500000

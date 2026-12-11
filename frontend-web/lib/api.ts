@@ -259,6 +259,12 @@ export const authApi = {
       method: "POST",
     }),
 
+  /** What a staff invite link is for: masked email, role and whether it still works. */
+  lookupStaffInvite: (token: string) =>
+    apiFetch<{ email: string; role: string; expiresAt: string; status: "valid" | "used" | "expired" }>(
+      `/api/auth/staff-invites/${encodeURIComponent(token)}`,
+    ),
+
   acceptMediatorInvitation: (payload: {
     token: string;
     name: string;

@@ -250,3 +250,31 @@ func TestLogoutRevokesSession(t *testing.T) {
 		t.Fatal("Logout did not revoke the session")
 	}
 }
+
+func TestLookupStaffInvitationMatchesAcceptPathAndMasksEmail(t *testing.T) {
+	service := NewAuthService()
+	ctx := context.Background()
+	token, _, err := service.InviteStaff(ctx, uuid.New(), "j@scrowpoint.com", db.RoleSupport, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whitespace around the token is trimmed, as the accept path does.
+	info, err := service.LookupStaffInvitation(ctx, "  "+token+"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Email != "j***@scrowpoint.com" || info.Role != db.RoleSupport || info.Status != StaffInviteValid {
+		t.Fatalf("lookup = %+v", info)
+	}
+	// The stored key is the token's hash, so the hash of another token finds nothing.
+	if _, err := service.LookupStaffInvitation(ctx, hashInvitationToken(token)); err != ErrStaffInviteUnknown {
+		t.Fatalf("looking up the hash itself = %v, want ErrStaffInviteUnknown", err)
+	}
+	for in, want := range map[string]string{
+		"jane@x.com": "j***@x.com", "a@b.co": "a***@b.co", "nobody": "***", "@x.com": "***",
+	} {
+		if got := MaskInviteEmail(in); got != want {
+			t.Errorf("MaskInviteEmail(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

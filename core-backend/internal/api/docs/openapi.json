@@ -5741,6 +5741,77 @@
         }
       }
     },
+    "/api/auth/staff-invites/{token}": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Look up a staff invitation before accepting it",
+        "description": "Public; the token is the credential. Returns the masked email, the role, when the invite lapses and whether it is valid, used or expired. An unknown token is 404 with the same message as an invalid invite. Limited to 30 lookups a minute per address.",
+        "operationId": "lookupStaffInvitation",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "example": "j***@scrowpoint.com"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "mediator",
+                            "senior_mediator",
+                            "support",
+                            "admin"
+                          ]
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "valid",
+                            "used",
+                            "expired"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invitation matches the token"
+          },
+          "429": {
+            "description": "Too many lookups from this address"
+          }
+        }
+      }
+    },
     "/api/auth/mediator-invitations/accept": {
       "post": {
         "tags": [
