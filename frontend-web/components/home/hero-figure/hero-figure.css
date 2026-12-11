@@ -1,0 +1,37 @@
+/* Fig 1, the hero figure: tokens it adds to the kit's light theme, and its entrance. */
+.hf .hf-screen { fill: var(--anatomy-shade-1); stroke: none; }
+.hf .hf-glass { fill: #eef4f6; stroke: none; opacity: 0.5; mix-blend-mode: multiply; }
+.hf .hf-rim { fill: var(--anatomy-shade-2); stroke: none; }
+.hf .hf-hoop { fill: var(--anatomy-shade-3); stroke: none; }
+.hf .hf-hoop-in { fill: var(--anatomy-shade-1); stroke: none; }
+.hf .hf-shine { fill: none; stroke: var(--anatomy-face); stroke-width: 1.4; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.hf .hf-glow { fill: var(--color-accent-orange); stroke: none; opacity: 0.35; filter: blur(3px); }
+
+/* The money: brass coins, the figure's one lit part (the same brass as Fig 3). */
+.hf .hf-coins {
+  --anatomy-lit-top: #f3c64f;
+  --anatomy-lit-shade: #d9a52e;
+  --anatomy-face: #e6b53c;
+  --anatomy-lit: #5c3f08;
+  --anatomy-hi: #5c3f08;
+  --anatomy-mid: #8a6214;
+  --anatomy-lo: #a77a22;
+}
+
+/*
+ * The entrance, once on load: the lid lowers onto the bars, the bolt drops
+ * through both tabs, the lamp lights and the magnifier glides over the phone.
+ * Every part is drawn at rest, so under reduced motion nothing moves and
+ * nothing is missing. CSS animations run once and never again on scroll.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .hf .hf-enter { animation: hf-settle 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .hf .hf-enter-lid { animation-delay: 150ms; }
+  .hf .hf-enter-bolt { animation-duration: 420ms; animation-delay: 700ms; }
+  .hf .hf-enter-loupe { animation-duration: 1000ms; animation-delay: 250ms; }
+  .hf .hf-lamp { animation: hf-lamp 320ms ease-out 1000ms both; }
+  .hf .hf-glow { animation: hf-glow 420ms ease-out 1000ms both; }
+}
+@keyframes hf-settle { from { transform: var(--hf-from); } to { transform: none; } }
+@keyframes hf-lamp { from { fill: var(--anatomy-top); } to { fill: var(--color-accent-orange); } }
+@keyframes hf-glow { from { opacity: 0; } to { opacity: 0.35; } }

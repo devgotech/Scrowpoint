@@ -4,7 +4,6 @@ import React, { useEffect, useState } from "react";
 import { Monitor, ShieldCheck, Smartphone, Tablet, User, UserCheck } from "lucide-react";
 
 // Phase 1 Screens
-import LandingPage from "../(marketing)/page";
 import WaitlistPage from "../(marketing)/waitlist/page";
 import PricingPage from "../(marketing)/pricing/page";
 import LegalDocumentPage from "../(marketing)/legal/[slug]/page";
@@ -526,20 +525,9 @@ function AppInner() {
               <div className="flex-1 w-full flex flex-col overflow-y-auto relative pb-16 md:pb-0">
                 {/* 1. Landing Page Screen */}
                 {activeRoute === "phase1_landing" && (
-                  <LandingPage
-                    onNavigateToPricing={() => {
-                      setActiveRoute("phase1_pricing");
-                      navigate("/pricing");
-                    }}
-                    onNavigateToMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateToEscrow={() => {
-                      setActiveRoute("phase4_escrow_room");
-                      navigate(`/escrow/${selectedOrderId}`);
-                    }}
-                  />
+                  // The home page is a server component (it fetches listings on the
+                  // server), so the gallery shows the real route instead of importing it.
+                  <iframe title="Home page" src="/" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 1b. Early Access Waitlist & Founding Cohort Screen */}

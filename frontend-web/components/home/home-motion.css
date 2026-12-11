@@ -1,0 +1,31 @@
+/*
+ * Home page motion (design-taste-frontend motion.md): the hero's entrance, once
+ * on load, and the problem heading's light-up. Nothing else on the page moves
+ * with the scroll except Fig 3, inside its own section.
+ */
+
+/*
+ * The hero's entrance, in CSS so it needs no script and runs once: the h1
+ * rises whole (700ms), visible from the first frame (it starts at 0.2, so
+ * the largest paint is not held back), then the sub-line, the buttons and the fact line fade
+ * up 12px, 60ms apart, from when the h1 is half way up. The figure is never
+ * hidden: it settles from 0.98. About 1.1 s in all. Under reduced motion the
+ * hero stands as written.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-enter-h1 { animation: hero-rise 700ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .hero-enter-up { animation: hero-up 520ms cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(350ms + var(--hero-step, 0) * 60ms); }
+  .hero-enter-figure { animation: hero-settle 900ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+}
+@keyframes hero-rise { from { opacity: 0.2; transform: translateY(0.35em); } to { opacity: 1; transform: none; } }
+@keyframes hero-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes hero-settle { from { transform: scale(0.98); } to { transform: none; } }
+
+/*
+ * The problem heading's light-up (LightUpHeading.tsx). Words rest at their
+ * full colour; only once the script arms the heading (motion allowed) do the
+ * words not yet reached dim, to ink at 50% on the paper: 3.4:1, above the 3:1
+ * large text needs. A short colour step as each one lights.
+ */
+.lightup[data-armed] [data-word] { transition: color 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.lightup[data-armed] [data-word]:not([data-lit]) { color: color-mix(in srgb, var(--color-ink) 50%, var(--color-paper)); }
