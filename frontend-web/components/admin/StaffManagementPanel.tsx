@@ -1,16 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { ShieldCheck, UserX, UserCheck, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { UserCheck, UserX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
-import {
-  adminApi,
-  type PendingStaffInvitationDTO,
-  type StaffMemberDTO,
-} from "@/lib/api";
+import { adminApi, type PendingStaffInvitationDTO, type StaffMemberDTO } from "@/lib/api";
 import { useAuth } from "@/components/providers/AuthContext";
+import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
+import { ListNotice, type ListChip } from "@/components/admin/list/parts";
+import { formatMoney, formatWhen, pillClass } from "@/components/admin/list/format";
+import { RulingLimit } from "@/components/admin/staff/RulingLimit";
 
 const STAFF_ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
@@ -19,90 +18,43 @@ const STAFF_ROLE_LABELS: Record<string, string> = {
   support: "Support agent",
 };
 
-const naira = (amount: number) =>
-  new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
+type Chip = "active" | "deactivated" | "invitations";
+type Row = { kind: "member"; member: StaffMemberDTO } | { kind: "invite"; invite: PendingStaffInvitationDTO };
 
-/** A mediator's ruling limit, with a small form to change it. */
-function RulingLimit({ member, onSaved }: { member: StaffMemberDTO; onSaved: (message: string) => void }) {
-  const [editing, setEditing] = useState(false);
-  const [value, setValue] = useState(String(member.rulingLimit ?? ""));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    const amount = Number(value.replace(/[^0-9.]/g, "")) || 0;
-    const result = await adminApi.setRulingLimit(member.id, amount);
-    setBusy(false);
-    if (!result.ok || !result.data) {
-      setError(result.error || "Could not save the limit.");
-      return;
-    }
-    setEditing(false);
-    onSaved(`${member.name} can now rule on cases up to ${naira(result.data.staff.rulingLimit ?? amount)}.`);
-  };
-  if (!editing) {
-    return (
-      <p className="text-meta text-ink/60">
-        Rules up to {naira(member.rulingLimit ?? 0)} ·{" "}
-        <button type="button" onClick={() => setEditing(true)} className="underline hover:text-ink">
-          Change
-        </button>
-      </p>
-    );
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-1">
-      <label className="sr-only" htmlFor={`limit-${member.id}`}>
-        Ruling limit for {member.name}
-      </label>
-      <input
-        id={`limit-${member.id}`}
-        inputMode="numeric"
-        value={value}
-        onChange={(event) => setValue(event.target.value)}
-        className="w-32 border border-ink/20 px-2 py-1 text-xs outline-none focus:border-accent-orange"
-      />
-      <Button size="sm" disabled={busy} onClick={() => void save()}>
-        Save
-      </Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
-        Cancel
-      </Button>
-      <span className="text-meta text-ink/55 w-full">0 restores the default (₦500,000).</span>
-      {error && <span role="alert" className="text-meta text-state-error-strong w-full">{error}</span>}
-    </div>
-  );
-}
+const rowKey = (row: Row) => (row.kind === "member" ? row.member.id : `invite-${row.invite.email}`);
 
 /**
- * Admin-only list of staff (admins, mediators, support agents). Deactivating someone signs them out
+ * Admin-only list of staff (admins, mediators, support agents) and the
+ * invitations waiting to be accepted. Deactivating someone signs them out
  * everywhere at once and returns their open cases to the unassigned queue.
  */
 export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   const { user } = useAuth();
-  const [staff, setStaff] = useState<StaffMemberDTO[]>([]);
+  const [staff, setStaff] = useState<StaffMemberDTO[] | null>(null);
   const [pending, setPending] = useState<PendingStaffInvitationDTO[]>([]);
+  const [chip, setChip] = useState<Chip>("active");
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   // The staff member waiting for "Deactivate …?".
   const [deactivating, setDeactivating] = useState<StaffMemberDTO | null>(null);
 
-  const applyResult = useCallback(
-    (result: Awaited<ReturnType<typeof adminApi.listStaff>>) => {
-      if (!result.ok || !result.data) {
-        setError(result.error || "Could not load staff.");
-        return;
-      }
-      setError(null);
-      setStaff(result.data.staff);
-      setPending(result.data.pendingInvitations);
-    },
-    []
-  );
+  const applyResult = useCallback((result: Awaited<ReturnType<typeof adminApi.listStaff>>) => {
+    setLoading(false);
+    if (!result.ok || !result.data) {
+      setError(result.error || "Could not load staff.");
+      return;
+    }
+    setError(null);
+    setStaff(result.data.staff);
+    setPending(result.data.pendingInvitations);
+  }, []);
 
-  const load = useCallback(() => adminApi.listStaff().then(applyResult), [applyResult]);
+  const load = useCallback(() => {
+    setLoading(true);
+    return adminApi.listStaff().then(applyResult);
+  }, [applyResult]);
 
   // Initial load, and reload whenever a new invitation is created.
   useEffect(() => {
@@ -115,27 +67,22 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
     };
   }, [applyResult, refreshKey]);
 
-  const toggleActive = (member: StaffMemberDTO) => {
-    if (member.isActive) setDeactivating(member);
-    else void setActive(member);
-  };
-
   const setActive = async (member: StaffMemberDTO) => {
-    const deactivating = member.isActive;
+    const deactivate = member.isActive;
     setBusyId(member.id);
     setNotice(null);
-    const result = await adminApi.setStaffActive(member.id, !deactivating);
+    const result = await adminApi.setStaffActive(member.id, !deactivate);
     setBusyId(null);
     if (!result.ok || !result.data) {
-      setError(result.error || "Could not update this staff member.");
+      setNotice({ ok: false, text: result.error || "Could not update this staff member." });
       return;
     }
-    setError(null);
-    setNotice(
-      deactivating
+    setNotice({
+      ok: true,
+      text: deactivate
         ? `${member.name} deactivated. ${result.data.casesUnassigned} open case(s) returned to the queue.`
-        : `${member.name} reactivated.`
-    );
+        : `${member.name} reactivated.`,
+    });
     void load();
   };
 
@@ -144,113 +91,128 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
     const result = await adminApi.revokeMediatorInvitation(email);
     setBusyId(null);
     if (!result.ok) {
-      setError(result.error || "Could not cancel the invitation.");
+      setNotice({ ok: false, text: result.error || "Could not cancel the invitation." });
       return;
     }
-    setNotice(`Invitation for ${email} cancelled.`);
+    setNotice({ ok: true, text: `Invitation for ${email} cancelled.` });
     void load();
   };
 
+  const limitSaved = (text: string) => {
+    setNotice({ ok: true, text });
+    void load();
+  };
+
+  const rows = useMemo<Row[] | null>(() => {
+    if (!staff) return null;
+    if (chip === "invitations") return pending.map((invite) => ({ kind: "invite", invite }));
+    return staff.filter((m) => m.isActive === (chip === "active")).map((member) => ({ kind: "member", member }));
+  }, [staff, pending, chip]);
+
+  const chips: ListChip<Chip>[] = [
+    { key: "active", label: "Active", count: staff ? staff.filter((m) => m.isActive).length : undefined },
+    { key: "deactivated", label: "Deactivated", count: staff ? staff.filter((m) => !m.isActive).length : undefined },
+    { key: "invitations", label: "Invitations", count: staff ? pending.length : undefined },
+  ];
+
+  const name = (row: Row) =>
+    row.kind === "member" ? (
+      <>
+        <span className="block font-semibold text-ink">
+          {row.member.name}
+          {row.member.id === user?.id && <span className="font-normal text-ink/65"> (you)</span>}
+        </span>
+        <span className="block break-all text-xs text-ink/65">{row.member.email}</span>
+      </>
+    ) : (
+      <span className="block break-all font-semibold text-ink">{row.invite.email}</span>
+    );
+
+  const role = (row: Row) => STAFF_ROLE_LABELS[row.kind === "member" ? row.member.role : row.invite.role] ?? "Mediator";
+
+  const limit = (row: Row) => {
+    if (row.kind === "invite") return row.invite.rulingLimit ? `Up to ${formatMoney(row.invite.rulingLimit)}` : "—";
+    if (row.member.role !== "mediator") return <span className="text-ink/65">No limit</span>;
+    return <RulingLimit member={row.member} onSaved={limitSaved} />;
+  };
+
+  const status = (row: Row) =>
+    row.kind === "invite" ? (
+      <span className="text-ink/80">Invited · expires {formatWhen(row.invite.expiresAt)}</span>
+    ) : row.member.isActive ? (
+      <span className="text-ink/65">Active</span>
+    ) : (
+      <span className={pillClass("bad")}>Deactivated</span>
+    );
+
+  const action = (row: Row) => {
+    if (row.kind === "invite") {
+      return (
+        <Button variant="ghost" loading={busyId === row.invite.email} onClick={() => void revokeInvitation(row.invite.email)} leadingIcon={<X />}>
+          Cancel invitation
+        </Button>
+      );
+    }
+    const m = row.member;
+    if (m.id === user?.id) return null;
+    return (
+      <Button
+        variant="secondary"
+        loading={busyId === m.id}
+        onClick={() => (m.isActive ? setDeactivating(m) : void setActive(m))}
+        leadingIcon={m.isActive ? <UserX /> : <UserCheck />}
+        className={m.isActive ? "text-state-error-strong" : undefined}
+      >
+        {m.isActive ? "Deactivate" : "Reactivate"}
+      </Button>
+    );
+  };
+
+  const columns: ListColumn<Row>[] = [
+    { key: "name", header: "Name", className: "max-w-64", cell: name },
+    { key: "role", header: "Role", className: "whitespace-nowrap", cell: role },
+    { key: "limit", header: "Ruling limit", interactive: true, cell: limit },
+    { key: "status", header: "Status", cell: status },
+    { key: "action", header: "Actions", hideHeader: true, align: "right", interactive: true, cell: action },
+  ];
+
+  const empty =
+    chip === "invitations" ? "No invitations waiting." : chip === "deactivated" ? "No one is deactivated." : "No active staff.";
+
   return (
-    <section className="border border-ink-faint bg-surface p-5 space-y-4 rounded-card">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="font-primary text-base font-bold tracking-[-0.03em]">Staff access</h2>
-          <p className="mt-1 text-xs text-ink/65">
-            Admins, senior mediators, mediators and support agents. Deactivating someone signs them out
-            everywhere and returns any open dispute cases to the queue.
-          </p>
-        </div>
-        <ShieldCheck className="h-5 w-5 shrink-0 text-trust" aria-hidden="true" />
-      </div>
-
-      {error && <p role="alert" className="text-xs text-state-error-strong">{error}</p>}
-      {notice && <p role="status" className="text-xs text-trust-strong">{notice}</p>}
-
-      <ul className="divide-y divide-ink-faint border border-ink-faint rounded-card">
-        {staff.length === 0 && !error && (
-          <li className="p-4 text-xs text-ink/60">Loading staff…</li>
+    <>
+      <AdminList
+        label="Staff"
+        title="Staff access"
+        description="Admins, senior mediators, mediators and support agents. Deactivating someone signs them out everywhere and returns any open dispute cases to the queue."
+        chips={chips}
+        activeChip={chip}
+        onChip={setChip}
+        above={
+          notice && (
+            <ListNotice tone={notice.ok ? "ok" : "error"} onDismiss={() => setNotice(null)}>
+              {notice.text}
+            </ListNotice>
+          )
+        }
+        rows={rows}
+        refreshing={loading && staff !== null}
+        error={error}
+        onRetry={load}
+        rowKey={rowKey}
+        columns={columns}
+        skeletonRows={3}
+        empty={empty}
+        card={(row) => (
+          <>
+            {name(row)}
+            <span className="mt-1 block text-sm text-ink/80">{role(row)}</span>
+            <span className="mt-1 block text-sm">{status(row)}</span>
+            {(row.kind === "invite" || row.member.role === "mediator") && <span className="mt-1 block text-sm">{limit(row)}</span>}
+            <span className="mt-2 block">{action(row)}</span>
+          </>
         )}
-        {staff.map((member) => {
-          const isSelf = member.id === user?.id;
-          return (
-            <li key={member.id} className="flex items-center justify-between gap-4 p-4">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-2">
-                  <span className="font-primary text-sm font-bold text-ink truncate">{member.name}</span>
-                  <span className="font-mono text-caption uppercase tracking-wider bg-surface-muted text-ink/70 px-1.5 py-0.5">
-                    {STAFF_ROLE_LABELS[member.role] ?? member.role}
-                  </span>
-                  {!member.isActive && (
-                    <span className="font-mono text-caption uppercase tracking-wider bg-state-error/15 text-state-error-strong px-1.5 py-0.5">
-                      Deactivated
-                    </span>
-                  )}
-                </div>
-                <p className="font-mono text-xs text-ink/65 truncate">{member.email}</p>
-                {member.role === "mediator" && (
-                  <RulingLimit
-                    member={member}
-                    onSaved={(message) => {
-                      setNotice(message);
-                      void load();
-                    }}
-                  />
-                )}
-              </div>
-              {!isSelf && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busyId === member.id}
-                  onClick={() => toggleActive(member)}
-                  className={cn(
-                    "gap-1.5 rounded-full",
-                    member.isActive && "text-state-error-strong border-state-error/40"
-                  )}
-                >
-                  {member.isActive ? (
-                    <UserX className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>{member.isActive ? "Deactivate" : "Reactivate"}</span>
-                </Button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
-      {pending.length > 0 && (
-        <div className="space-y-2">
-          <span className="label block">Pending invitations</span>
-          <ul className="divide-y divide-ink-faint border border-ink-faint rounded-card">
-            {pending.map((inv) => (
-              <li key={inv.email} className="flex items-center justify-between gap-4 p-3">
-                <div className="min-w-0">
-                  <p className="font-mono text-xs text-ink truncate">{inv.email}</p>
-                  <p className="text-meta text-ink/60">
-                    {STAFF_ROLE_LABELS[inv.role] ?? "Mediator"}
-                    {inv.rulingLimit ? ` · rules up to ${naira(inv.rulingLimit)}` : ""} · Expires{" "}
-                    {new Date(inv.expiresAt).toLocaleString("en-NG")}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busyId === inv.email}
-                  onClick={() => void revokeInvitation(inv.email)}
-                  className="gap-1 text-xs"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Cancel</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      />
 
       {deactivating && (
         <ConfirmDialog
@@ -265,7 +227,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
           onConfirm={() => setActive(deactivating)}
         />
       )}
-    </section>
+    </>
   );
 }
 
