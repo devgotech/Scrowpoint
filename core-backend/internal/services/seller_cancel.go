@@ -285,6 +285,23 @@ func (s *EscrowService) SellerStrikes(ctx context.Context, sellerID uuid.UUID, n
 	return out, nil
 }
 
+// SellerStrikesForStaff is a seller's strikes for a staff screen: like
+// SellerStrikes, with the name of the staff member who removed each one.
+func (s *EscrowService) SellerStrikesForStaff(ctx context.Context, sellerID uuid.UUID, now time.Time) (*SellerStrikes, error) {
+	out, err := s.SellerStrikes(ctx, sellerID, now)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out.Strikes {
+		if by := out.Strikes[i].RemovedBy; by != nil {
+			if staff, err := s.authService.GetUserByID(ctx, *by); err == nil {
+				out.Strikes[i].RemovedByName = staff.Name
+			}
+		}
+	}
+	return out, nil
+}
+
 // RemoveSellerStrike is staff taking a strike away, with a note. When the
 // seller then has fewer than 3 active strikes, their listings are unpaused.
 func (s *EscrowService) RemoveSellerStrike(ctx context.Context, staffID, sellerID, strikeID uuid.UUID, note string, now time.Time) (*SellerStrikes, error) {
@@ -318,12 +335,15 @@ func (s *EscrowService) RemoveSellerStrike(ctx context.Context, staffID, sellerI
 	active := activeStrikes(s.orderService.Strikes[sellerID], now)
 	s.orderService.Mu.Unlock()
 
+	unpaused := false
 	if active < StrikesToPause && s.authService.listingsPaused(sellerID) {
 		s.authService.setListingsPaused(sellerID, nil)
+		unpaused = true
 		// IDs come from the request; the staff audit log records who and which.
 		log.Printf("[STRIKES] A strike was removed and the seller's listings are unpaused")
 	}
-	return s.SellerStrikes(ctx, sellerID, now)
+	s.events.emit(Event{Kind: EventSellerStrikeRemoved, UserID: sellerID, Strikes: active, ListingsPaused: !unpaused && s.authService.listingsPaused(sellerID), Unpaused: unpaused})
+	return s.SellerStrikesForStaff(ctx, sellerID, now)
 }
 
 // listingsPaused reports whether the user's listings are paused.

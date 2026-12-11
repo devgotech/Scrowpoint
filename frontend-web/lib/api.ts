@@ -851,7 +851,7 @@ export interface BackendOrderDTO {
    * before sending it ("seller_cancelled": the order is refunded in full).
    */
   cancelledAt?: string;
-  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled";
+  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled" | "mutual";
   /** Why the seller cancelled, and their own words for "other". */
   sellerCancelReason?: SellerCancelReason;
   sellerCancelNote?: string;
@@ -1123,6 +1123,49 @@ export interface SellerCancelResultDTO {
   listingBackOnSale: boolean;
 }
 
+/** One strike: a paid order the seller cancelled. Staff can remove it with a note. */
+export interface SellerStrikeDTO {
+  id: string;
+  sellerId: string;
+  orderId: string;
+  reason: SellerCancelReason;
+  createdAt: string;
+  removedAt?: string;
+  /** Staff screens only. */
+  removedByName?: string;
+  removalNote?: string;
+}
+
+/** GET /api/seller/strikes, and the staff view of one seller. */
+export interface SellerStrikesDTO {
+  sellerId: string;
+  strikes: SellerStrikeDTO[];
+  /** Not removed, from the last windowDays. */
+  activeStrikes: number;
+  strikesToPause: number;
+  windowDays: number;
+  /** When the listings were paused; absent when they aren't. */
+  listingsPausedAt?: string;
+}
+
+/** A cancel request on a paid order that hasn't been sent (either side can ask). */
+export interface CancelRequestDTO {
+  id: string;
+  from: "buyer" | "seller";
+  /** The viewer asked it. */
+  mine: boolean;
+  note?: string;
+  status: "open" | "declined" | "withdrawn" | "expired" | "accepted" | "closed";
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** What GET /api/orders/{id}/cancel-request answers. */
+export interface CancelRequestStateDTO {
+  request: CancelRequestDTO | null;
+  canAsk: boolean;
+}
+
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
   quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
@@ -1210,6 +1253,37 @@ export const ordersApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /** The signed-in seller's own strikes and whether their listings are paused. */
+  myStrikes: () => apiFetch<SellerStrikesDTO>("/api/seller/strikes"),
+
+  /** Buyer or seller: the order's latest cancel request, and whether you can ask now. */
+  cancelRequest: (id: string) =>
+    apiFetch<CancelRequestStateDTO>(`/api/orders/${encodeURIComponent(id)}/cancel-request`),
+
+  /**
+   * Ask the other side to cancel a paid order before it's sent. note is
+   * optional (300 characters at most). 409 when one is already open or the
+   * order has moved on.
+   */
+  askToCancel: (id: string, note?: string) =>
+    apiFetch<CancelRequestStateDTO>(`/api/orders/${encodeURIComponent(id)}/cancel-request`, {
+      method: "POST",
+      body: JSON.stringify({ note: note ?? "" }),
+    }),
+
+  /** The other side agrees: a full refund including our fee, and no strike. */
+  acceptCancel: (id: string) =>
+    apiFetch<{ order: BackendOrderDTO; listingBackOnSale: boolean }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/accept`, {
+      method: "POST",
+    }),
+
+  declineCancel: (id: string) =>
+    apiFetch<{ status: string }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/decline`, { method: "POST" }),
+
+  /** The asker takes their request back. */
+  withdrawCancel: (id: string) =>
+    apiFetch<{ status: string }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/withdraw`, { method: "POST" }),
 
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
   deviceCheck: (id: string) =>
@@ -2458,6 +2532,19 @@ export const adminApi = {
     apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/suspend`, {
       method: "POST",
       body: JSON.stringify({ reason }),
+    }),
+
+  /** Admin and senior mediator: a seller's strikes, with who removed each one. */
+  userStrikes: (userId: string) => apiFetch<SellerStrikesDTO>(`/api/admin/users/${encodeURIComponent(userId)}/strikes`),
+
+  /**
+   * Admin and senior mediator: remove one strike, with a note of 5 to 300
+   * characters. Under 3 active strikes, the seller's listings are live again.
+   */
+  removeStrike: (userId: string, strikeId: string, note: string) =>
+    apiFetch<SellerStrikesDTO>(`/api/admin/users/${encodeURIComponent(userId)}/strikes/remove`, {
+      method: "POST",
+      body: JSON.stringify({ strikeId, note }),
     }),
 
   /** Admin only: lifts a suspension; the user is emailed. */

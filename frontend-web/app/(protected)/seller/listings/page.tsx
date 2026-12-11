@@ -15,6 +15,7 @@ import { ListSkeleton, LoadError } from "@/components/ui/states";
 import { listingDeliveryMethods, listingsApi, type BackendListingDTO } from "@/lib/api";
 import { listingPhotoUrls } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
+import { SellerStrikesNotice } from "@/components/seller/SellerStrikesNotice";
 
 /**
  * Screen: Your listings (seller)
@@ -123,6 +124,8 @@ export default function MyListingsPage() {
               </ButtonLink>
             }
           />
+
+          <SellerStrikesNotice />
 
           {draft && (
             <div className="flex flex-col gap-3 rounded-card border border-ink/15 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">

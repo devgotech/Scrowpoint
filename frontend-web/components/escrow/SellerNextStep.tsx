@@ -3,11 +3,12 @@
 import React from "react";
 import { ButtonLink } from "@/components/ui/button";
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
-import type { DeliveryMethod, DeviceCheckDTO, ParkDeliveryDTO, SellerCancelResultDTO } from "@/lib/api";
+import type { BackendOrderDTO, DeliveryMethod, DeviceCheckDTO, ParkDeliveryDTO, SellerCancelResultDTO } from "@/lib/api";
 import type { Shipment } from "@/components/escrow/useEscrowOrder";
 import { ShipmentDetails } from "@/components/escrow/ShipmentDetails";
 import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { SellerCancelOrder } from "@/components/escrow/SellerCancelOrder";
+import { CancelRequestPanel } from "@/components/escrow/CancelRequestPanel";
 import { DisputeSteps } from "@/components/escrow/dispute/DisputeSteps";
 
 export interface SellerNextStepProps {
@@ -22,6 +23,12 @@ export interface SellerNextStepProps {
   /** Everything the buyer paid (what they get back if the seller cancels). */
   total: number;
   onCancelled: (result: SellerCancelResultDTO) => void;
+  /** The buyer's name, for the cancel request wording. */
+  buyerName: string;
+  /** The buyer accepted a cancel request: the order is refunded. */
+  onMutualCancelled: (order: BackendOrderDTO) => void;
+  /** A cancel request ended because the order moved on. */
+  onMoved: () => void;
 }
 
 /** The seller's actions for each stage, under the Next step title. */
@@ -31,6 +38,14 @@ export function SellerNextStep(props: SellerNextStepProps) {
       return (
         <div className="space-y-6">
           <ShipOrderForm orderId={props.orderId} method={props.method} listingImeiLast4={props.imeiLast4} onShipped={props.onShipped} />
+          <CancelRequestPanel
+            orderId={props.orderId}
+            role="seller"
+            total={props.total}
+            otherName={props.buyerName}
+            onCancelled={props.onMutualCancelled}
+            onMoved={props.onMoved}
+          />
           <SellerCancelOrder orderId={props.orderId} total={props.total} onCancelled={props.onCancelled} />
         </div>
       );

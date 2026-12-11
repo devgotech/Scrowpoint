@@ -345,6 +345,8 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				return emails.OrderCancelConfirmed{SellerName: name, Order: sellerView, Reason: services.SellerCancelReasonLabel(ev.Reason, ev.Text),
 					Strikes: ev.Strikes, Limit: services.StrikesToPause, Paused: ev.ListingsPaused, BackOnSale: ev.ListingBackOnSale}
 			})
+		case services.EventCancelRequested, services.EventCancelRequestAnswered, services.EventOrderMutualCancelled:
+			out = append(out, mutualCancelEmails(ev, add, buyer, seller, buyerView, sellerView)...)
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
@@ -399,6 +401,11 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventListingTakenDown:
 		add(ev.UserID, func(name string) emails.Email {
 			return emails.ListingTakenDown{UserName: name, Item: ev.Item, Reason: ev.Reason}
+		})
+		return out
+	case services.EventSellerStrikeRemoved:
+		add(ev.UserID, func(name string) emails.Email {
+			return emails.SellerStrikeRemoved{UserName: name, Strikes: ev.Strikes, Limit: services.StrikesToPause, Unpaused: ev.Unpaused}
 		})
 		return out
 	}

@@ -83,6 +83,9 @@ func TestSellerCancelRoute(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), strikeID) {
 		t.Fatalf("admin strikes = %d %s", rec.Code, rec.Body.String())
 	}
+	if strings.Contains(rec.Body.String(), "removedBy") {
+		t.Fatalf("admin strikes before any removal = %s", rec.Body.String())
+	}
 	remove := func(user uuid.UUID, body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		f.handler.AdminRemoveStrike(rec, httptest.NewRequest(http.MethodPost, "/api/admin/users/x/strikes/remove", strings.NewReader(body)), user, f.seller.ID.String())

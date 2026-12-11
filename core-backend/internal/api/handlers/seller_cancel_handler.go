@@ -65,6 +65,10 @@ func (h *EscrowHandler) MyStrikes(w http.ResponseWriter, r *http.Request, userID
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	// The seller sees that staff removed a strike and why, not which person.
+	for i := range out.Strikes {
+		out.Strikes[i].RemovedBy = nil
+	}
 	JSONSuccess(w, http.StatusOK, out)
 }
 
@@ -79,7 +83,7 @@ func (h *EscrowHandler) AdminStrikes(w http.ResponseWriter, r *http.Request, raw
 		JSONError(w, http.StatusBadRequest, "Invalid user ID")
 		return
 	}
-	out, err := h.escrowService.SellerStrikes(r.Context(), sellerID, time.Now())
+	out, err := h.escrowService.SellerStrikesForStaff(r.Context(), sellerID, time.Now())
 	if err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return

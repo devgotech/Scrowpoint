@@ -12,6 +12,7 @@ import { ListNotice } from "@/components/admin/list/parts";
 import { formatWhen } from "@/components/admin/list/format";
 import { cn } from "@/lib/utils";
 import { KYC_LABELS, UserBadges } from "./userParts";
+import { UserStrikes } from "./UserStrikes";
 
 const MIN_REASON = 10;
 
@@ -141,6 +142,8 @@ export function UserDetail({ user, onChanged }: { user: AdminUserDetailDTO; onCh
           onConfirm={carryOut}
         />
       </div>
+
+      <UserStrikes key={user.id} userId={user.id} />
 
       <div className="border-t border-ink-faint pt-4">
         <h3 className="mb-2 text-sm font-semibold text-ink">History</h3>

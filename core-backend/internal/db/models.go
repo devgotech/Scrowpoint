@@ -123,6 +123,35 @@ const (
 	CancelReasonBuyer   = "buyer_cancelled"
 	CancelReasonExpired = "payment_window_expired"
 	CancelReasonSeller  = "seller_cancelled"
+	// CancelReasonMutual: both sides agreed to cancel a paid order before it
+	// was sent (it ends refunded, with the fee, and no strike).
+	CancelReasonMutual = "mutual"
+)
+
+// CancelRequest is one side asking the other to cancel a paid order before
+// it is sent. Status is one of the CancelRequest* values.
+type CancelRequest struct {
+	ID      uuid.UUID `json:"id"`
+	OrderID uuid.UUID `json:"orderId"`
+	// From is who asked: "buyer" or "seller".
+	From       string     `json:"from"`
+	FromUserID uuid.UUID  `json:"fromUserId"`
+	Note       string     `json:"note,omitempty"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
+}
+
+const (
+	CancelRequestOpen      = "open"
+	CancelRequestAccepted  = "accepted"
+	CancelRequestDeclined  = "declined"
+	CancelRequestWithdrawn = "withdrawn"
+	// CancelRequestExpired: nobody answered in 24 hours.
+	CancelRequestExpired = "expired"
+	// CancelRequestClosed: the order was sent, cancelled or disputed first.
+	CancelRequestClosed = "closed"
 )
 
 // Why the seller cancelled a paid order (Order.SellerCancelReason). Other
@@ -155,6 +184,9 @@ type SellerStrike struct {
 	RemovedAt   *time.Time `json:"removedAt,omitempty"`
 	RemovedBy   *uuid.UUID `json:"removedBy,omitempty"`
 	RemovalNote string     `json:"removalNote,omitempty"`
+	// RemovedByName is the staff member's name. Never stored: staff screens
+	// fill it in on a copy (SellerStrikesForStaff).
+	RemovedByName string `json:"removedByName,omitempty"`
 }
 
 const (

@@ -16,6 +16,7 @@ import { mediaImageUrl } from "@/lib/mediaUrl";
 import { listingPhotoUrls } from "@/lib/listingView";
 import { listingsApi, ordersApi, paymentsApi, type BackendListingDTO, type BackendOrderDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { SellerStrikesNotice } from "@/components/seller/SellerStrikesNotice";
 
 /**
  * The seller dashboard (R16, context_docs/17_ui_redesign.md).
@@ -82,6 +83,8 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
             </>
           }
         />
+
+        <SellerStrikesNotice />
 
         <div className="grid gap-10 lg:grid-cols-[1fr_340px] lg:grid-rows-[auto_1fr] lg:gap-x-12">
             {/* 1. Needs you */}
