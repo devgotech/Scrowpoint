@@ -336,6 +336,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.authHandler.AcceptMediatorInvitation(w, r)
 		return
 	}
+	if strings.HasPrefix(path, "/api/auth/staff-invites/") {
+		token := strings.TrimPrefix(path, "/api/auth/staff-invites/")
+		if token == "" || strings.Contains(token, "/") {
+			handlers.JSONError(w, http.StatusNotFound, "Not found")
+			return
+		}
+		rt.authHandler.LookupStaffInvitation(w, r, token)
+		return
+	}
 	if path == "/api/auth/login" {
 		rt.authHandler.Login(w, r)
 		return

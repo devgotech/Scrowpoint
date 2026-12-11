@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Check, Circle } from "lucide-react";
 import { normalizeRole, useAuth } from "@/components/providers/AuthContext";
@@ -18,9 +18,11 @@ import { friendlyApiError } from "@/lib/apiErrors";
  * mediator, senior mediator or support). The token decides the role; the path
  * keeps its old name so links already sent keep working.
  *
- * The invite email's link carries only the token today. If it also carries
- * `email` and `role`, they're shown ("You're joining as a mediator"); they're
- * for display only, the API decides both from the token.
+ * The link carries only the token. On open the page looks the invite up
+ * (GET /api/auth/staff-invites/{token}) to show the masked email and the role,
+ * and to show the dead-invite screen at once for a used, expired or unknown
+ * invite. The lookup is for display only; accepting still checks everything.
+ * If the lookup can't be reached, the form shows and submit decides.
  */
 
 const ROLE_NAMES: Record<string, string> = {
@@ -62,8 +64,9 @@ function StaffInvite() {
   const params = useSearchParams();
   const { setUser } = useAuth();
   const token = params.get("token") || "";
-  const invitedEmail = params.get("email")?.trim().slice(0, 254) || "";
-  const roleName = ROLE_NAMES[params.get("role") ?? ""];
+  const [invitedEmail, setInvitedEmail] = useState("");
+  const [roleName, setRoleName] = useState<string | undefined>(undefined);
+  const [checking, setChecking] = useState(Boolean(token));
 
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -73,6 +76,30 @@ function StaffInvite() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    authApi.lookupStaffInvite(token).then((result) => {
+      if (cancelled) return;
+      const info = result.data;
+      if (result.ok && info) {
+        if (info.status === "expired") setDead("expired");
+        else if (info.status === "used") setDead("used");
+        else {
+          setInvitedEmail(info.email);
+          setRoleName(ROLE_NAMES[info.role]);
+        }
+      } else if (result.status === 404) {
+        setDead("used");
+      }
+      // Any other failure (offline, rate limited): show the form; submit decides.
+      setChecking(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const longEnough = password.length >= MIN_STAFF_PASSWORD_LENGTH;
 
@@ -128,6 +155,16 @@ function StaffInvite() {
   };
 
   if (dead) return <DeadInvite reason={dead} />;
+  if (checking) {
+    return (
+      <AuthCard>
+        <AuthHeading title="Checking your invite" />
+        <p role="status" className="font-secondary text-base text-ink-medium">
+          One moment…
+        </p>
+      </AuthCard>
+    );
+  }
 
   return (
     <AuthCard>
@@ -143,10 +180,6 @@ function StaffInvite() {
       {formError && <FormAlert>{formError}</FormAlert>}
 
       <form onSubmit={acceptInvitation} noValidate className="flex flex-col gap-5">
-        {invitedEmail && (
-          // Lets password managers save the new password against the right email.
-          <input type="email" name="username" autoComplete="username" value={invitedEmail} readOnly hidden />
-        )}
         <Field label="Full name" error={errors.name}>
           <Input
             ref={nameRef}

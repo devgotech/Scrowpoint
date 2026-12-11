@@ -37,6 +37,8 @@ type AuthHandler struct {
 	verifyGoogle func(ctx context.Context, credential string) (*services.GoogleIdentity, error)
 	// background tracks security alerts still being sent after a response.
 	background sync.WaitGroup
+	// limits slows down unauthenticated lookups; nil allows everything.
+	limits *supportLimiter
 }
 
 func NewAuthHandler(
@@ -47,6 +49,7 @@ func NewAuthHandler(
 	handler := &AuthHandler{
 		authService: authService,
 		tokenGen:    tokenGen,
+		limits:      newSupportLimiter(),
 	}
 	if len(emailSenders) > 0 {
 		handler.emailSender = emailSenders[0]
@@ -246,6 +249,29 @@ func (h *AuthHandler) CreateMediatorInvitation(w http.ResponseWriter, r *http.Re
 		"emailed":     emailed,
 		"emailError":  emailError,
 	})
+}
+
+// staffInviteLookupsPerIPPerMinute caps invite lookups from one address.
+const staffInviteLookupsPerIPPerMinute = 30
+
+// LookupStaffInvitation is GET /api/auth/staff-invites/{token}. It is public:
+// the token is the credential. It returns the masked email, the role, when the
+// invite lapses and whether it is valid, used or expired, and nothing else.
+func (h *AuthHandler) LookupStaffInvitation(w http.ResponseWriter, r *http.Request, token string) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	if h.limits != nil && !h.limits.allow("staff-invite-ip:"+requestIP(r), staffInviteLookupsPerIPPerMinute, time.Minute) {
+		JSONError(w, http.StatusTooManyRequests, "Too many attempts. Please wait a minute and try again.")
+		return
+	}
+	info, err := h.authService.LookupStaffInvitation(r.Context(), token)
+	if err != nil {
+		JSONError(w, http.StatusNotFound, services.ErrStaffInviteUnknown.Error())
+		return
+	}
+	JSONSuccess(w, http.StatusOK, info)
 }
 
 func (h *AuthHandler) AcceptMediatorInvitation(w http.ResponseWriter, r *http.Request) {
