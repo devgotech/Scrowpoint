@@ -1,4 +1,5 @@
 import { ESCROW_FEE_BANDS, estimateEscrow } from "@/lib/escrowFees";
+import { groupThousands, percent, wholeNairaRows } from "@/lib/priceInput";
 import type { ListingCategory } from "@/lib/listingCategories";
 
 /**
@@ -105,15 +106,6 @@ export const SELLER_POINTS = [
   },
 ] as const;
 
-/** "150,000" (fixed format, so server and browser print the same). */
-function groupThousands(n: number): string {
-  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-function percent(rate: number): string {
-  return `${Number((rate * 100).toFixed(2))}%`;
-}
-
 /** The buyer's escrow fee bands, from lib/escrowFees.ts. */
 export const FEE_BANDS: { label: string; rate: string }[] = ESCROW_FEE_BANDS.map((band, i) => {
   const prev = i > 0 ? ESCROW_FEE_BANDS[i - 1].upTo : null;
@@ -125,7 +117,7 @@ export const FEE_BANDS: { label: string; rate: string }[] = ESCROW_FEE_BANDS.map
 });
 
 /** "5% on items up to ₦150,000, 2.5% up to ₦750,000 and 1.5% above that" */
-function feeSentence(): string {
+export function feeSentence(): string {
   const parts = ESCROW_FEE_BANDS.map((band, i) => {
     if (band.upTo === null) return `${percent(band.rate)} above that`;
     return i === 0
@@ -264,7 +256,9 @@ export const SELLERS = {
 } as const;
 
 /** One worked example, computed with lib/escrowFees.ts the way the server charges it. */
-const EXAMPLE = estimateEscrow(EXAMPLE_PRICE);
+const EXAMPLE_ESTIMATE = estimateEscrow(EXAMPLE_PRICE);
+/** The example's rows in whole naira, adding up the way the pricing calculator's do. */
+const EXAMPLE = { ...wholeNairaRows(EXAMPLE_ESTIMATE), feeRate: EXAMPLE_ESTIMATE.feeRate };
 export const FEE_EXAMPLE = {
   intro: "Sellers pay nothing. The buyer's escrow fee depends on the price, and Paystack's payment fee is added at checkout.",
   heading: `A ₦${groupThousands(EXAMPLE.itemPrice)} phone`,

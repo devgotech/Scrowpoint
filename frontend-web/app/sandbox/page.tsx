@@ -31,8 +31,6 @@ import { InstitutionalHero } from "@/components/marketing/InstitutionalHero";
 import { TrustPillarsGrid } from "@/components/marketing/TrustPillarsGrid";
 import { PolicyAccordion } from "@/components/marketing/PolicyAccordion";
 import { EscrowTimelineExplainer } from "@/components/marketing/EscrowTimelineExplainer";
-import { PricingTierCards } from "@/components/marketing/PricingTierCards";
-import { EscrowFeeCalculator } from "@/components/marketing/EscrowFeeCalculator";
 import { LegalSidebarNav } from "@/components/marketing/LegalSidebarNav";
 
 // Auth & Onboarding Components (Phase 1 & Phase 2)
@@ -385,24 +383,6 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     description: "Visual 4-step escrow timeline walkthrough for buyers and sellers.",
     tags: ["Escrow Flow", "Timeline", "Milestones"],
     render: () => <EscrowTimelineExplainer />,
-  },
-  {
-    id: "marketing-pricing-tier-cards",
-    title: "PricingTierCards (Phase 1 §2)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Transparent fee tiers: 2.5% Premium (>₦500k), 3.5% Standard (₦100k-₦500k), and 5.0% Basic (<₦100k).",
-    tags: ["Pricing", "Fee Tiers", "Escrow Calculator"],
-    render: () => <PricingTierCards />,
-  },
-  {
-    id: "marketing-fee-calculator",
-    title: "EscrowFeeCalculator (Phase 1 §2)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Interactive real-time client arithmetic fee calculator with exact kobo precision and buyer/seller toggles.",
-    tags: ["Fee Calculator", "Client Math", "Kobo Precision"],
-    render: () => <EscrowFeeCalculator />,
   },
   {
     id: "marketing-legal-sidebar-nav",

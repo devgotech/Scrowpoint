@@ -5,7 +5,6 @@ import { Monitor, ShieldCheck, Smartphone, Tablet, User, UserCheck } from "lucid
 
 // Phase 1 Screens
 import WaitlistPage from "../(marketing)/waitlist/page";
-import PricingPage from "../(marketing)/pricing/page";
 import LegalDocumentPage from "../(marketing)/legal/[slug]/page";
 import TrustAndSafetyPage from "../(marketing)/trust-and-safety/page";
 import MarketplacePage from "../(public)/marketplace/page";
@@ -585,20 +584,9 @@ function AppInner() {
 
                 {/* 4. Pricing & Fee Calculator Screen */}
                 {activeRoute === "phase1_pricing" && (
-                  <PricingPage
-                    onBackToHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                    onExploreMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onInitiateEscrow={() => {
-                      setActiveRoute("phase4_escrow_room");
-                      navigate(`/escrow/${selectedOrderId}`);
-                    }}
-                  />
+                  // The pricing page is a server component (metadata, JSON-LD), so the
+                  // gallery shows the real route instead of importing it.
+                  <iframe title="Pricing page" src="/pricing" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 5. Legal & Trust Shield Documents */}

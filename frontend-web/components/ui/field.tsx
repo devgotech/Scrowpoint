@@ -85,7 +85,7 @@ export function Field({
         <div className={cn("flex items-baseline justify-between gap-3", hideLabel && !labelAside && "sr-only")}>
           <label htmlFor={id} className={cn("font-secondary text-sm font-medium text-ink", hideLabel && "sr-only")}>
             {label}
-            {optional && <span className="font-normal text-ink/50"> (optional)</span>}
+            {optional && <span className="font-normal text-ink-medium"> (optional)</span>}
           </label>
           {labelAside}
         </div>

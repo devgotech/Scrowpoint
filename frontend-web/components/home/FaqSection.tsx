@@ -7,17 +7,25 @@ import { FAQS, FAQ_MORE, HEADINGS } from "./homeContent";
 /**
  * Questions, as native disclosures: every answer is in the HTML (and matches
  * the FAQPage JSON-LD, which reads the same FAQS), and they open without
- * script. The first one starts open.
+ * script. The first one starts open. The home page uses the defaults; the
+ * pricing page passes its own questions and heading (and builds its JSON-LD
+ * from the same list).
  */
-export function FaqSection() {
+export function FaqSection({
+  items = FAQS,
+  heading = HEADINGS.faq,
+}: {
+  items?: readonly { q: string; a: string }[];
+  heading?: string;
+} = {}) {
   return (
     <HomeSection id="faq">
       <div className="mx-auto max-w-3xl">
         <SectionHeading id="faq" className="text-center">
-          {HEADINGS.faq}
+          {heading}
         </SectionHeading>
         <div className="mt-14 border-t border-ink-faint">
-          {FAQS.map((item, index) => (
+          {items.map((item, index) => (
             <details key={item.q} open={index === 0} className="group border-b border-ink-faint">
               <summary
                 className={cn(
