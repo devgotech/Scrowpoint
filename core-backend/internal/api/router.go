@@ -579,6 +579,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) >= 5 && parts[1] == "users" && parts[2] == "me" && parts[3] == "payment-methods":
 			rt.paymentHandler.HandleSinglePaymentMethod(w, r, userID)
 
+		case path == services.NotificationStreamPath && r.Method == http.MethodGet:
+			// Live bell (Server-Sent Events). Bypasses the save-after-request
+			// buffer in services.PersistingHandler; see IsNotificationStream.
+			rt.notificationHandler.Stream(w, r, userID)
 		case path == "/api/notifications" && r.Method == http.MethodGet:
 			rt.notificationHandler.ListNotifications(w, r, userID)
 		case path == "/api/notifications/mark-all-read" && r.Method == http.MethodPut:

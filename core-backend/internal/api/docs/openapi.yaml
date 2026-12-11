@@ -2826,6 +2826,28 @@ paths:
       responses:
         '200':
           description: All marked read
+  /api/notifications/stream:
+    get:
+      tags:
+      - Notifications
+      summary: Live bell stream (Server-Sent Events)
+      description: "Server-Sent Events stream for the in-app bell. It carries no notification content: on each change to your notifications (a new one, one marked read, all marked read) it sends `event: notification` with `data: {}`, and the client fetches GET /api/notifications again. It starts with `retry: 5000` and `event: ready`, sends a `: keep-alive` comment every 25 seconds, and ends when the client disconnects or the server shuts down (EventSource reconnects by itself). At most 5 open streams per account."
+      operationId: streamNotifications
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: 'Event stream (Cache-Control: no-cache, X-Accel-Buffering: no)'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: "retry: 5000\n\nevent: ready\ndata: {}\n\nevent: notification\ndata: {}\n\n: keep-alive\n\n"
+        '401':
+          description: Not signed in (JSON error)
+        '429':
+          description: This account already has 5 open streams (JSON error)
   /api/notifications/{notificationId}/read:
     put:
       tags:
