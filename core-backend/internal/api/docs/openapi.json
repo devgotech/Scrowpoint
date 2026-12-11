@@ -2731,6 +2731,81 @@
         }
       }
     },
+    "/api/orders/{orderId}/seller-cancel": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "Seller cancels a paid order before sending it (full refund, a strike)",
+        "operationId": "sellerCancelOrder",
+        "description": "The order's seller only, while it is paid and not sent: `funds_held`, with no shipment or tracking recorded (a dispute can't be open in that state). Staff accounts are refused (403). Body: `reason` is one of `sold_elsewhere`, `damaged_or_faulty`, `cant_ship`, `other`; `note` (5 to 300 characters, contact details hidden) is required for `other` and ignored otherwise. The buyer is refunded everything they paid, our escrow fee and the payment processing fee included: the order becomes `refunded` with `buyerRefundAmount` = `totalAmount`, `refundIncludesFee`, `cancelReason` `seller_cancelled`, `sellerCancelReason`, `sellerCancelNote` and `cancelledAt`, and the money sweep sends the refund through Paystack. The listing comes off sale (status `removed`, not deleted) for `sold_elsewhere` and `damaged_or_faulty`, and goes back on sale for `cant_ship` and `other`. The seller gets a strike; 3 strikes in 90 days pause their listings (hidden from buyers, can't be bought, publish and relist refused with 403) until staff remove one. The buyer is emailed `order_seller_cancelled` and the seller `order_cancel_confirmed` (with the strike count), and both get a bell entry. The check and the state change happen under the order lock, so a double tap, or the seller marking it shipped at the same moment, lets exactly one through.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "sold_elsewhere",
+                      "damaged_or_faulty",
+                      "cant_ship",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "order (now `refunded`), strike, activeStrikes, strikesToPause (3), listingsPaused, listingBackOnSale"
+          },
+          "400": {
+            "description": "Invalid order ID, no or unknown reason, or `other` without a 5 to 300 character note"
+          },
+          "403": {
+            "description": "Caller is the buyer, or a staff account"
+          },
+          "404": {
+            "description": "Order not found, or not the caller's"
+          },
+          "409": {
+            "description": "The order isn't paid-and-not-sent (unpaid, sent, disputed, already cancelled or settled)"
+          }
+        }
+      }
+    },
     "/api/orders/{orderId}/release": {
       "post": {
         "tags": [
@@ -3325,6 +3400,29 @@
         "responses": {
           "200": {
             "description": "Balances"
+          }
+        }
+      }
+    },
+    "/api/seller/strikes": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "summary": "The seller's own strikes and whether their listings are paused",
+        "operationId": "getMyStrikes",
+        "description": "Every strike (newest first: orderId, reason, createdAt, and removedAt / removalNote when staff took it away), activeStrikes (not removed, from the last 90 days), strikesToPause (3), windowDays (90) and listingsPausedAt when the listings are paused.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The seller's strike record"
           }
         }
       }
@@ -8290,6 +8388,117 @@
           },
           "400": {
             "description": "No reason given"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/strikes": {
+      "get": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "A seller's strikes (cancelled paid orders)",
+        "operationId": "adminSellerStrikes",
+        "description": "Admins and senior mediators. Same shape as `GET /api/seller/strikes`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The seller's strike record"
+          },
+          "403": {
+            "description": "Not an admin or senior mediator"
+          },
+          "404": {
+            "description": "User not found"
+          }
+        }
+      }
+    },
+    "/api/admin/users/{id}/strikes/remove": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Remove one of a seller's strikes",
+        "operationId": "adminRemoveSellerStrike",
+        "description": "Admins and senior mediators. The strike is kept, marked removed with the staff member and the note (5 to 300 characters). If the seller then has fewer than 3 active strikes, their listings are unpaused. Recorded in the staff audit log as `strike.removed`.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "strikeId",
+                  "note"
+                ],
+                "properties": {
+                  "strikeId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "note": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 300
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The seller's strike record after the removal"
+          },
+          "400": {
+            "description": "No strike ID, or a note that isn't 5 to 300 characters"
+          },
+          "403": {
+            "description": "Not an admin or senior mediator, or their own account"
+          },
+          "404": {
+            "description": "User or strike not found"
+          },
+          "409": {
+            "description": "The strike was already removed"
           }
         }
       }

@@ -1,6 +1,7 @@
 package emails
 
 import (
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +72,102 @@ func (e OrderCancelled) Build(links Links) (string, Content) {
 		Paragraphs: []string{"We didn't receive a payment for " + e.Order.itemOr("your order") + " within 24 hours, so we cancelled the order and let the seller sell it again. Nothing was charged.", "If you still want it and it's available, you can start a new order from the listing."},
 		Details:    e.Order.details(),
 		Action:     &Action{Label: "Browse the marketplace", URL: links.URL("/marketplace")},
+	}
+}
+
+// OrderSellerCancelled tells the buyer the seller cancelled their paid order
+// before sending it, and that everything they paid is coming back.
+type OrderSellerCancelled struct {
+	orders
+	BuyerName string
+	Order     Order
+	// Seller is the seller's public name; Reason says why in plain words
+	// ("it was sold elsewhere", or the seller's own note).
+	Seller string
+	Reason string
+	Refund string
+}
+
+func (OrderSellerCancelled) Name() string { return "order_seller_cancelled" }
+
+func (e OrderSellerCancelled) Build(links Links) (string, Content) {
+	seller := e.Seller
+	if seller == "" {
+		seller = "The seller"
+	}
+	reason := strings.TrimSpace(e.Reason)
+	if reason == "" {
+		reason = "they can't complete the order"
+	}
+	return seller + " cancelled your order " + e.Order.ref(), Content{
+		Preheader: "You'll get " + e.Refund + " back, including our fee.",
+		Heading:   "The seller cancelled your order",
+		Greeting:  greet(e.BuyerName),
+		Paragraphs: []string{
+			seller + " cancelled your order for " + e.Order.itemOr("your gadget") + ": " + reason + ".",
+			"You'll get " + e.Refund + " back, including our fee. It goes back to the card or bank account you paid with. Card refunds can take 5 to 10 working days to show.",
+		},
+		Details: append([]Detail{{Label: "Refund", Value: e.Refund}}, e.Order.details()...),
+		Action:  &Action{Label: "Find another gadget", URL: links.URL("/marketplace")},
+		Note:    "You don't need to do anything. If the refund hasn't arrived after 10 working days, reply to this email.",
+	}
+}
+
+// OrderCancelConfirmed tells the seller their cancel went through: the buyer
+// is refunded, what happened to the listing, and their strike count.
+type OrderCancelConfirmed struct {
+	orders
+	SellerName string
+	Order      Order
+	// Reason is the seller's reason as they chose it ("Sold elsewhere").
+	Reason string
+	// Strikes is their strikes in the last 90 days, this one included, out
+	// of Limit; Paused is set when this one paused their listings.
+	Strikes int
+	Limit   int
+	Paused  bool
+	// BackOnSale: the listing is on the marketplace again; otherwise it was
+	// taken off sale.
+	BackOnSale bool
+}
+
+func (OrderCancelConfirmed) Name() string { return "order_cancel_confirmed" }
+
+func (e OrderCancelConfirmed) Build(links Links) (string, Content) {
+	limit := e.Limit
+	if limit <= 0 {
+		limit = 3
+	}
+	strike := "This is strike " + strconv.Itoa(e.Strikes) + " of " + strconv.Itoa(limit) + " in 90 days."
+	listing := e.Order.itemOr("Your listing") + " is off sale. You can put it back on sale from your listings if it becomes available again."
+	if e.BackOnSale && e.Paused {
+		listing = e.Order.itemOr("Your listing") + " goes back on sale once your listings are unpaused."
+	} else if e.BackOnSale {
+		listing = e.Order.itemOr("Your listing") + " is back on sale."
+	}
+	paras := []string{
+		"You cancelled order " + e.Order.ref() + " before sending it. The buyer gets everything they paid back, including our fee.",
+		listing,
+	}
+	heading, subject := "Order cancelled", "You cancelled order "+e.Order.ref()
+	if e.Paused {
+		heading = "Your listings are paused"
+		subject = "Order " + e.Order.ref() + " cancelled: your listings are paused"
+		paras = append(paras, strike+" That pauses your listings: buyers can't see them and you can't publish new ones until our team has reviewed your account. Reply to this email if you'd like to explain.")
+	} else {
+		paras = append(paras, strike+" Cancelling counts as a strike, and "+strconv.Itoa(limit)+" strikes in 90 days pauses your listings.")
+	}
+	rows := e.Order.details()
+	if e.Reason != "" {
+		rows = append(rows, Detail{Label: "Reason", Value: e.Reason})
+	}
+	return subject, Content{
+		Preheader:  strike,
+		Heading:    heading,
+		Greeting:   greet(e.SellerName),
+		Paragraphs: paras,
+		Details:    rows,
+		Action:     &Action{Label: "Your listings", URL: links.URL("/seller/listings")},
 	}
 }
 

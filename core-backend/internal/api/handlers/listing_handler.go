@@ -121,7 +121,7 @@ func (h *ListingHandler) publishListing(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if err != nil {
-		if errors.Is(err, services.ErrSellerNotVerified) {
+		if errors.Is(err, services.ErrSellerNotVerified) || errors.Is(err, services.ErrListingsPaused) {
 			JSONError(w, http.StatusForbidden, err.Error())
 			return
 		}
@@ -321,7 +321,7 @@ func (h *ListingHandler) HandleListingVisibility(w http.ResponseWriter, r *http.
 		listing, err := h.listingService.RelistListing(r.Context(), userID, listingID)
 		if err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, services.ErrSellerNotVerified) {
+			if errors.Is(err, services.ErrSellerNotVerified) || errors.Is(err, services.ErrListingsPaused) {
 				status = http.StatusForbidden
 			}
 			JSONError(w, status, err.Error())

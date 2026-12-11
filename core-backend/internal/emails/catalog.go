@@ -49,6 +49,9 @@ func Samples() []Email {
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order, Lapsed: true},
 		OrderCancelled{UserName: "Ada Obi", Role: Buyer, Order: order, Lapsed: true},
+		OrderSellerCancelled{BuyerName: "Ada Obi", Order: order, Seller: "Bakare Gadgets", Reason: "it was sold elsewhere", Refund: "₦706,425"},
+		OrderCancelConfirmed{SellerName: "Tunde Bakare", Order: order, Reason: "Sold elsewhere", Strikes: 1, Limit: 3},
+		OrderCancelConfirmed{SellerName: "Tunde Bakare", Order: order, Reason: "Can't ship", Strikes: 3, Limit: 3, Paused: true, BackOnSale: true},
 		OrderMessage{UserName: "Tunde Bakare", SenderName: "Ada", Text: "Could you share the tracking number?", Order: order},
 		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦697,275", PaidAt: at},
 

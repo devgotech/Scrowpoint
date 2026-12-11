@@ -535,17 +535,38 @@ func (s *EscrowService) RefundBuyer(ctx context.Context, orderID uuid.UUID, note
 // The state is claimed before the ledger is written, so two refunds at once
 // can't both go through.
 func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
+	order, err := s.refundBuyer(ctx, orderID, includeFee, notes, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.events.emit(orderEvent(EventOrderRefunded, order))
+	return order, nil
+}
+
+// refundBuyer is RefundBuyerWithFee without the event. claim, when set, runs
+// under the order lock before the state is claimed: it can refuse the refund
+// (its error is returned and nothing changes) or record why on the order (a
+// failed ledger write puts the order back as it was).
+func (s *EscrowService) refundBuyer(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string, claim func(*db.Order) error) (*db.Order, error) {
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
 	if !exists {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
 	}
+	before := *order
+	if claim != nil {
+		if err := claim(order); err != nil {
+			undoRefundClaim(order, before)
+			s.orderService.Mu.Unlock()
+			return nil, err
+		}
+	}
 	if err := db.ValidateStateTransition(order.EscrowState, db.EscrowStateRefunded); err != nil {
+		undoRefundClaim(order, before)
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
-	previousState := order.EscrowState
 	refund := order.SellerAmount()
 	if includeFee {
 		refund = order.TotalAmount
@@ -567,9 +588,7 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 		fmt.Sprintf("Refund to buyer. Amount: %.2f %s (%s). %s", refund, currency, feeNote, notes))
 	if err != nil {
 		s.orderService.Mu.Lock()
-		order.EscrowState = previousState
-		order.BuyerRefundAmount = 0
-		order.RefundIncludesFee = false
+		undoRefundClaim(order, before)
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
@@ -577,11 +596,21 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 	now := time.Now()
 	s.orderService.Mu.Lock()
 	order.UpdatedAt = now
-	refunded := orderEvent(EventOrderRefunded, order)
 	orderCopy := *order
 	s.orderService.Mu.Unlock()
-	s.events.emit(refunded)
 	return &orderCopy, nil
+}
+
+// undoRefundClaim puts back what refundBuyer and its claim set on an order.
+// The caller holds the order lock.
+func undoRefundClaim(order *db.Order, before db.Order) {
+	order.EscrowState = before.EscrowState
+	order.BuyerRefundAmount = before.BuyerRefundAmount
+	order.RefundIncludesFee = before.RefundIncludesFee
+	order.CancelledAt = before.CancelledAt
+	order.CancelReason = before.CancelReason
+	order.SellerCancelReason = before.SellerCancelReason
+	order.SellerCancelNote = before.SellerCancelNote
 }
 
 // ErrPartialRefundAmount: a partial refund must be above zero and below the

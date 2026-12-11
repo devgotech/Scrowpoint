@@ -26,6 +26,10 @@ export function tradeAction(t: EscrowTrade): NextAction {
     paymentDeadline: createdAt ? new Date(Date.parse(createdAt) + 24 * 3_600_000).toISOString() : null,
     inspectionEnds: t.inspectionExpiresAt ?? null,
     cancelledByBuyer: t.cancelReason === "buyer_cancelled",
+    sellerCancel:
+      t.cancelReason === "seller_cancelled"
+        ? { reason: t.sellerCancelReason, note: t.sellerCancelNote, refund: t.buyerRefundAmount ?? t.totalAmount }
+        : undefined,
   });
 }
 

@@ -141,7 +141,9 @@ type OrderService struct {
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	// Reviews are buyers' reviews of sellers, by order (see reviews.go).
-	Reviews        map[uuid.UUID]*db.Review
+	Reviews map[uuid.UUID]*db.Review
+	// Strikes are sellers' cancelled paid orders, by seller (seller_cancel.go).
+	Strikes        map[uuid.UUID][]*db.SellerStrike
 	listingService *ListingService
 	authService    *AuthService
 	events         *Events
@@ -240,6 +242,7 @@ func NewOrderService(listingService *ListingService, authService *AuthService) *
 		OrdersBySeller:  make(map[uuid.UUID][]uuid.UUID),
 		MessagesByOrder: make(map[string][]*db.OrderChatMessage),
 		Reviews:         make(map[uuid.UUID]*db.Review),
+		Strikes:         make(map[uuid.UUID][]*db.SellerStrike),
 		listingService:  listingService,
 		authService:     authService,
 	}

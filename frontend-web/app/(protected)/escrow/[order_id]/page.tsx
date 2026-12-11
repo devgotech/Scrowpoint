@@ -24,7 +24,7 @@ import { LoadError } from "@/components/ui/states";
 import { announceActivityChanged } from "@/components/providers/AccountActivityProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ordersApi, type DeliveryMethod, type ParkDeliveryDTO } from "@/lib/api";
+import { ordersApi, type DeliveryMethod, type ParkDeliveryDTO, type SellerCancelResultDTO } from "@/lib/api";
 
 /**
  * The escrow room for one order. One Next step card says what happens now
@@ -58,6 +58,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const [disputeMode, setDisputeMode] = useState<"problem" | "not_received" | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [cancelResult, setCancelResult] = useState<SellerCancelResultDTO | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isDesktop = useIsDesktop();
   const [chatOpen, setChatOpen] = useState(false);
@@ -89,6 +90,17 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     paymentDeadline,
     inspectionEnds,
     cancelledByBuyer: order?.cancelReason === "buyer_cancelled",
+    sellerCancel:
+      order?.cancelReason === "seller_cancelled"
+        ? {
+            reason: order.sellerCancelReason,
+            note: order.sellerCancelNote,
+            refund: order.buyerRefundAmount ?? order.totalAmount ?? 0,
+            strikes: cancelResult
+              ? { active: cancelResult.activeStrikes, limit: cancelResult.strikesToPause, paused: cancelResult.listingsPaused }
+              : undefined,
+          }
+        : undefined,
     lateRefund: order?.buyerRefundAmount ?? 0,
     payoutNote: room.payoutNote,
     dispute: check?.dispute,
@@ -167,6 +179,13 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const shipped = (next: { carrier: string; trackingNumber: string; park?: ParkDeliveryDTO }) => {
     room.setShipment({ courier: next.carrier, waybill: next.trackingNumber, park: next.park ?? null });
     room.setState("in_transit");
+    announceActivityChanged();
+    focusNextStep();
+  };
+
+  const sellerCancelled = (result: SellerCancelResultDTO) => {
+    setCancelResult(result);
+    room.mergeOrder(result.order);
     announceActivityChanged();
     focusNextStep();
   };
@@ -270,6 +289,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         check={check}
                         onShipped={shipped}
                         onDisputeChanged={disputeChanged}
+                        total={order.totalAmount ?? 0}
+                        onCancelled={sellerCancelled}
                       />
                     ) : (
                       <BuyerNextStep
