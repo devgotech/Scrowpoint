@@ -498,6 +498,10 @@ type Listing struct {
 	// report; the seller sees TakeDownReason and can't relist it.
 	TakenDownAt    *time.Time `json:"takenDownAt,omitempty" db:"taken_down_at"`
 	TakeDownReason string     `json:"takeDownReason,omitempty" db:"take_down_reason"`
+	// RefundedBackAt is set when the listing came off sale because its
+	// order was refunded: the seller checks the device and relists it.
+	// Cleared when it goes back on sale.
+	RefundedBackAt *time.Time `json:"refundedBackAt,omitempty" db:"-"`
 	CreatedAt      time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt      time.Time  `json:"updatedAt" db:"updated_at"`
 	DeletedAt      *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
@@ -790,14 +794,27 @@ type Dispute struct {
 	ReturnLabelURL       string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
 	// The return: where it stands, how the buyer sent it, and what the seller
 	// found when it came back.
-	ReturnStage         ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
-	ReturnCarrier       string       `json:"returnCarrier,omitempty" db:"return_carrier"`
-	ReturnShippedAt     *time.Time   `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
-	ReturnPhotoKeys     []string     `json:"returnPhotoKeys,omitempty" db:"-"`
-	ReturnCheck         *ReturnCheck `json:"returnCheck,omitempty" db:"-"`
-	MediatorNotes       string       `json:"mediatorNotes,omitempty" db:"mediator_notes"`
-	BuyerNotes          string       `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
-	SellerResponseNotes string       `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
+	ReturnStage     ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
+	ReturnCarrier   string       `json:"returnCarrier,omitempty" db:"return_carrier"`
+	ReturnShippedAt *time.Time   `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
+	ReturnPhotoKeys []string     `json:"returnPhotoKeys,omitempty" db:"-"`
+	ReturnCheck     *ReturnCheck `json:"returnCheck,omitempty" db:"-"`
+	// RulingReturn is set when a mediator's final "refund the buyer" ruling
+	// started the return (not the seller accepting one): the refund waits
+	// for the item to come back. ReturnCheckDueAt is when the seller's
+	// silence after the buyer sent it counts as "arrived as sent", and
+	// ReturnMissedAt when the buyer let the 72 hours pass (the money then
+	// went to the seller).
+	RulingReturn     bool       `json:"rulingReturn,omitempty" db:"-"`
+	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty" db:"-"`
+	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty" db:"-"`
+	// ReturnCheckReminderSentAt is when the seller was reminded their check
+	// is nearly due. Set once, before the reminder goes, so it never goes
+	// twice.
+	ReturnCheckReminderSentAt *time.Time `json:"returnCheckReminderSentAt,omitempty" db:"-"`
+	MediatorNotes             string     `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	BuyerNotes                string     `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
+	SellerResponseNotes       string     `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	// Offer is the seller offering part of the item price back so the buyer
 	// keeps the device instead of returning it (D5).
 	Offer *PartialRefundOffer `json:"offer,omitempty" db:"-"`
@@ -810,6 +827,10 @@ type Dispute struct {
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
 	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
+	// RulingNoReturnReason is set when the mediator ruled a full refund with
+	// no return needed (a counterfeit or unsafe item, or one that costs more
+	// to send back than it's worth), and says why.
+	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty" db:"-"`
 	// Staff is what only staff see: escalation, a ruling waiting for a
 	// senior's approval, who approved it. Cleared before a dispute is sent
 	// to the buyer or seller.
@@ -848,9 +869,11 @@ type ProposedRuling struct {
 	Outcome      MediationOutcome `json:"outcome"`
 	RefundAmount float64          `json:"refundAmount,omitempty"`
 	RefundFee    bool             `json:"refundFee,omitempty"`
-	Notes        string           `json:"notes"`
-	By           uuid.UUID        `json:"by"`
-	At           time.Time        `json:"at"`
+	// NoReturnReason is set when the buyer keeps the item on a full refund.
+	NoReturnReason string    `json:"noReturnReason,omitempty"`
+	Notes          string    `json:"notes"`
+	By             uuid.UUID `json:"by"`
+	At             time.Time `json:"at"`
 }
 
 // OfferStatus is where a partial refund offer stands.
@@ -922,6 +945,9 @@ type ReturnCheck struct {
 	ConditionOK    bool     `json:"conditionOk"`
 	Notes          string   `json:"notes,omitempty"`
 	PhotoKeys      []string `json:"photoKeys,omitempty"`
+	// NotArrived: the seller says the return never reached them (no device
+	// was checked); a mediator decides.
+	NotArrived bool `json:"notArrived,omitempty"`
 	// SubCaseID is the separate case older checks opened; new checks keep
 	// everything on the dispute itself.
 	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`

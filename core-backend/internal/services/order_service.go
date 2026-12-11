@@ -319,6 +319,54 @@ func (s *OrderService) listingHeldByOtherOrderLocked(listingID, orderID uuid.UUI
 	return false
 }
 
+// takeListingOffSaleAfterRefund moves a refunded order's listing from
+// locked to off sale (see ListingService.offSaleAfterRefund), unless another
+// open order holds it. Safe on a nil service.
+func (s *OrderService) takeListingOffSaleAfterRefund(order *db.Order) {
+	if s == nil || order == nil {
+		return
+	}
+	s.Mu.RLock()
+	held := s.listingHeldByOtherOrderLocked(order.ListingID, order.ID)
+	s.Mu.RUnlock()
+	if held {
+		return
+	}
+	s.listingService.offSaleAfterRefund(order.ListingID, time.Now())
+}
+
+// RepairRefundedListings takes off sale every listing still locked although
+// its orders all ended in a refund or a cancellation (refunds didn't free the
+// listing before). Run at start-up; once fixed there is nothing left to do,
+// so later runs change nothing. It returns how many listings it moved.
+func (s *OrderService) RepairRefundedListings(now time.Time) int {
+	s.Mu.RLock()
+	ended := map[uuid.UUID]bool{}
+	open := map[uuid.UUID]bool{}
+	for _, o := range s.OrdersByID {
+		if o.DeletedAt != nil {
+			continue
+		}
+		switch o.EscrowState {
+		case db.EscrowStateRefunded, db.EscrowStateCancelled:
+			ended[o.ListingID] = true
+		default:
+			open[o.ListingID] = true
+		}
+	}
+	s.Mu.RUnlock()
+	moved := 0
+	for listingID := range ended {
+		if open[listingID] {
+			continue
+		}
+		if s.listingService.offSaleAfterRefund(listingID, now) {
+			moved++
+		}
+	}
+	return moved
+}
+
 // cancelUnpaid marks an unpaid order cancelled and puts its listing back on
 // sale. PaymentService.cancelIfUnpaidLocked calls it once Paystack has
 // confirmed the order wasn't paid.

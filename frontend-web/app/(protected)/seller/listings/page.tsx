@@ -211,7 +211,11 @@ export default function MyListingsPage() {
                               <StatusChip tone={status.tone} icon={status.icon} size="sm">
                                 {status.label}
                               </StatusChip>
-                              <span className="text-sm text-ink-medium">{status.hint}</span>
+                              <span className="text-sm text-ink-medium">
+                                {l.status === "removed" && l.refundedBackAt
+                                  ? "Back with you after a refund. Check it, then relist."
+                                  : status.hint}
+                              </span>
                             </div>
                             {needsDelivery && (
                               <p className="flex items-start gap-1.5 text-sm text-state-warning-strong">

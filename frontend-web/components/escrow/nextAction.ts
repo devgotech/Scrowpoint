@@ -207,7 +207,24 @@ function disputeAction(ctx: NextActionContext): NextAction {
     return { tone: "problem", title: "Problem reported", reason: "The money stays held while the problem is sorted out." };
   }
   const stage = d.returnStage;
-  if (d.rulingSettlesAt && d.mediationOutcome) {
+  // A final refund ruling asked for the item back; the return steps below apply.
+  const ruledReturn = Boolean(d.rulingReturn && d.status === "admin_mediation" && d.mediationOutcome);
+  if (d.returnMissedAt && d.mediationOutcome) {
+    return {
+      tone: "done",
+      title: buyer ? "The item wasn't sent back in time" : "The buyer didn't send it back. You've been paid",
+      reason: buyer
+        ? "The ruling's refund needed the item back within 72 hours, so the money went to the seller."
+        : "The ruling's refund needed the item back within 72 hours. It wasn't sent, so the money was released to you.",
+    };
+  }
+  if (d.rulingSettlesAt && d.mediationOutcome && !ruledReturn) {
+    const returnFirst =
+      d.mediationOutcome === "refund_buyer" &&
+      !d.rulingNoReturnReason &&
+      d.issueType !== "not_received" &&
+      !d.returnStage &&
+      !d.rulingSettledAt;
     const settled = Boolean(d.rulingSettledAt);
     const appealPending = d.appeal?.status === "pending";
     return {
@@ -218,9 +235,16 @@ function disputeAction(ctx: NextActionContext): NextAction {
         : appealPending
         ? "An appeal is being reviewed. The money stays held until it's decided."
         : d.canAppeal && !d.appeal
-        ? "Read the decision below. If you think it's wrong, you can appeal once before the money moves."
+        ? returnFirst
+          ? "Read the decision below. You can appeal once before it's final. Then the buyer has 72 hours to send the item back, and the refund follows once it's back."
+          : "Read the decision below. If you think it's wrong, you can appeal once before the money moves."
+        : returnFirst
+        ? "Once this is final, the buyer has 72 hours to send the item back."
         : "The money moves when the time below ends.",
-      deadline: !settled && !appealPending ? { label: "Money moves on", at: d.rulingSettlesAt } : undefined,
+      deadline:
+        !settled && !appealPending
+          ? { label: returnFirst ? "Final on" : "Money moves on", at: d.rulingSettlesAt }
+          : undefined,
     };
   }
   if (d.evidenceRequest) {
@@ -296,24 +320,51 @@ function disputeAction(ctx: NextActionContext): NextAction {
       ? {
           tone: "action",
           title: "Send it back",
-          reason: "The seller accepted a return. Send it with tracking and a photo of it packed, and you're refunded once they've checked it.",
+          reason: ruledReturn
+            ? "The mediator ruled you get a full refund once it's back with the seller. Ask the seller for the address in the chat, send it with tracking and a photo of it packed. If you don't send it in time, the seller is paid."
+            : "The seller accepted a return. Send it with tracking and a photo of it packed, and you're refunded once they've checked it.",
           deadline: d.returnDeadline ? { label: "Send by", at: d.returnDeadline } : undefined,
         }
       : {
           tone: "wait",
           title: "Waiting for the buyer to send it back",
-          reason: "You'll see the tracking here once it's sent.",
+          reason: ruledReturn
+            ? "The mediator ruled a refund once the item is back with you. You'll see the tracking here once it's sent. If they don't send it in time, you're paid."
+            : "You'll see the tracking here once it's sent.",
           deadline: d.returnDeadline ? { label: "Due to be sent by", at: d.returnDeadline } : undefined,
           waitingOn: "the buyer",
         };
   }
   if (stage === "shipped") {
+    const checkBy = ruledReturn ? d.returnCheckDueAt : undefined;
     return buyer
-      ? { tone: "wait", title: "The seller is checking the return", reason: "If it's the same gadget in the same condition, you're refunded.", waitingOn: "the seller" }
-      : { tone: "action", title: "Check the returned gadget", reason: "Make sure it's the one you sent, in the same condition, then record what you found." };
+      ? {
+          tone: "wait",
+          title: "The seller is checking the return",
+          reason: checkBy
+            ? "If it's the same gadget in the same condition, you're refunded. If they don't record a check by the time below, you're refunded anyway."
+            : "If it's the same gadget in the same condition, you're refunded.",
+          deadline: checkBy ? { label: "Seller checks by", at: checkBy } : undefined,
+          waitingOn: "the seller",
+        }
+      : {
+          tone: "action",
+          title: "Check the returned gadget",
+          reason: checkBy
+            ? "Make sure it's the one you sent, in the same condition, then record what you found. If you don't by the time below, the buyer is refunded."
+            : "Make sure it's the one you sent, in the same condition, then record what you found.",
+          deadline: checkBy ? { label: "Check by", at: checkBy } : undefined,
+        };
   }
   if (stage === "accepted") {
     return { tone: "done", title: buyer ? "Return checked. You've been refunded" : "Return checked. The buyer was refunded", reason: "Same gadget, same condition." };
+  }
+  if (stage === "rejected" && d.returnCheck?.notArrived) {
+    return {
+      tone: "problem",
+      title: "A mediator will decide",
+      reason: `The seller says the return hasn't arrived. ${mediator} will check the tracking. The money stays held until then.`,
+    };
   }
   if (stage === "rejected") {
     return { tone: "problem", title: "A mediator will decide", reason: `The seller reported a problem with the return. ${mediator} will look at both sides' photos. The money stays held until then.` };

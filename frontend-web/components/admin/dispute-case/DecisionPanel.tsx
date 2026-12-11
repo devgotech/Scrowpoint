@@ -6,7 +6,7 @@ import { AppealPanel } from "@/components/admin/AppealPanel";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { EscalatePanel, ProposedRulingPanel, SeniorFlagsBanner, SentBackNote } from "@/components/admin/SeniorPanels";
 import { SuggestOfferPanel } from "@/components/admin/SuggestOfferPanel";
-import { VerdictActionGroup, type VerdictType } from "@/components/admin/VerdictActionGroup";
+import { VerdictActionGroup, type VerdictOptions, type VerdictType } from "@/components/admin/VerdictActionGroup";
 import { AskForMorePanel } from "./AskForMorePanel";
 import { formatNaira, STATUS_LABELS } from "./caseFormat";
 import { Notice } from "./Notice";
@@ -32,10 +32,9 @@ export interface DecisionPanelProps {
   /** What the last action did, and what went wrong with it. */
   message: string | null;
   error: string | null;
-  onExecuteVerdict: (
-    type: VerdictType,
-    options: { refundFee: boolean; notes: string; refundAmount?: number }
-  ) => Promise<void> | void;
+  onExecuteVerdict: (type: VerdictType, options: VerdictOptions) => Promise<void> | void;
+  /** A full refund first needs the item back (it arrived, and it isn't back with the seller already). */
+  returnNeeded?: boolean;
   onProposalReviewed: (message: string) => void;
   onReload: () => void | Promise<void>;
 }
@@ -190,6 +189,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
           fees={c?.fees ?? 0}
           caseId={caseId}
           disabledReason={disabledReason}
+          returnNeeded={props.returnNeeded}
           onExecuteVerdict={props.onExecuteVerdict}
         />
       </div>

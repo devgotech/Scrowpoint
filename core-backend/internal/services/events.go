@@ -53,7 +53,14 @@ const (
 	EventDisputeResponseMissed    EventKind = "dispute_response_missed"    // the seller didn't respond in time; a mediator decides
 	EventDisputeContested         EventKind = "dispute_contested"          // the seller disagreed; a mediator decides (both sides)
 	EventDisputeReturnAccepted    EventKind = "dispute_return_accepted"    // the seller accepted a return (buyer; ExpiresAt: send it back by)
-	EventDisputeReturnShipped     EventKind = "dispute_return_shipped"     // the buyer sent it back (seller; Text: tracking, Item: courier)
+	EventDisputeReturnShipped     EventKind = "dispute_return_shipped"     // the buyer sent it back (seller; Text: tracking, Item: courier; ExpiresAt: check it by, for a ruling's return)
+	// EventDisputeReturnRequired: a final "refund the buyer" ruling needs
+	// the item back first (both sides; ExpiresAt: send it back by).
+	EventDisputeReturnRequired EventKind = "dispute_return_required"
+	// EventDisputeReturnCheckDue: a ruling's return is due to be checked
+	// within a day (seller; ExpiresAt: the check deadline, after which the
+	// buyer is refunded).
+	EventDisputeReturnCheckDue EventKind = "dispute_return_check_due"
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).
@@ -126,6 +133,9 @@ type Event struct {
 	ReturnCost *db.ReturnCost
 	// EventOrderReleased: the inspection time ran out and the worker released it.
 	Automatic bool
+	// EventDisputeRuled and EventDisputeAppealDecided: the ruling is a full
+	// refund that waits for the item to come back.
+	ReturnFirst bool
 	// EventOrderSellerCancelled (see there).
 	Strikes           int
 	ListingsPaused    bool

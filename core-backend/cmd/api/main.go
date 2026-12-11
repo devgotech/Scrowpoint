@@ -182,6 +182,12 @@ func main() {
 	// Staff accounts get no founding perk, invite code or fee credit. Clean
 	// up any left from before that rule (safe to run on every start).
 	services.ClearStaffPerks(authService, rewardService, time.Now())
+	// Refunded orders used to leave their listing locked for good. Take any
+	// such listing off sale for its seller to check and relist (once: later
+	// starts find none). Saved with the first save below.
+	if moved := orderService.RepairRefundedListings(time.Now()); moved > 0 {
+		log.Printf("[REPAIR] Took %d listings of refunded or cancelled orders off sale (they were stuck locked)", moved)
+	}
 	saveMonitor := services.NewSaveMonitor()
 	persistState := saveMonitor.Wrap(services.NewStatePersistFunc(postgres, persistentServices))
 	// Refunds and payouts are saved before they go to Paystack, so a restart

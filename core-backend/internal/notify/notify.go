@@ -252,8 +252,27 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			}
 		case services.EventDisputeReturnShipped:
 			if ev.UserID == seller && seller != uuid.Nil {
+				var checkBy time.Time
+				if ev.ExpiresAt != nil {
+					checkBy = *ev.ExpiresAt
+				}
 				add(seller, func(name string) emails.Email {
-					return emails.DisputeReturnShipped{UserName: name, Order: sellerView, Carrier: ev.Item, Tracking: ev.Text}
+					return emails.DisputeReturnShipped{UserName: name, Order: sellerView, Carrier: ev.Item, Tracking: ev.Text, CheckBy: checkBy}
+				})
+			}
+		case services.EventDisputeReturnCheckDue:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				due := *ev.ExpiresAt
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeReturnCheckDue{UserName: name, Order: sellerView, CheckBy: due}
+				})
+			}
+		case services.EventDisputeReturnRequired:
+			// The buyer gets the email; the seller is told in the bell.
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				due := *ev.ExpiresAt
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due, Ruled: true}
 				})
 			}
 		case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
@@ -265,6 +284,10 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				break
 			}
 			outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, isBuyer)
+			if ev.ReturnFirst {
+				outcome = ReturnFirstSummary(isBuyer)
+			}
+			returnFirst := ev.ReturnFirst
 			switch ev.Kind {
 			case services.EventDisputeRuled:
 				var appealBy time.Time
@@ -272,7 +295,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					appealBy = *ev.ExpiresAt
 				}
 				add(to, func(name string) emails.Email {
-					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy}
+					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy, ReturnFirst: returnFirst}
 				})
 			case services.EventDisputeAppealed:
 				var decideBy time.Time
@@ -286,7 +309,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			default:
 				add(to, func(name string) emails.Email {
 					return emails.DisputeAppealDecided{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text,
-						Upheld: ev.Reason == string(db.AppealStatusUpheld), Overturned: ev.Reason == string(db.AppealStatusOverturned)}
+						Upheld: ev.Reason == string(db.AppealStatusUpheld), Overturned: ev.Reason == string(db.AppealStatusOverturned), ReturnFirst: returnFirst}
 				})
 			}
 		case services.EventDisputeOfferMade, services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
@@ -673,6 +696,15 @@ func Money(amount float64, currency string) string {
 
 // RulingSummary is a ruling in words for one side: "Full refund to you",
 // "₦60,000 back to the buyer, who keeps the device".
+// ReturnFirstSummary is a full refund ruling that waits for the item to come
+// back, in words for one side.
+func ReturnFirstSummary(toBuyer bool) string {
+	if toBuyer {
+		return "Full refund to you once the item is back with the seller"
+	}
+	return "Full refund to the buyer once the item is back with you"
+}
+
 func RulingSummary(outcome string, amount float64, currency string, toBuyer bool) string {
 	switch db.MediationOutcome(outcome) {
 	case db.MediationOutcomeRefundBuyer:

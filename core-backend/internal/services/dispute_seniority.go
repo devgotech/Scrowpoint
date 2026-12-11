@@ -143,7 +143,7 @@ func flagsLocked(d *db.Dispute, appeal *db.Appeal, now time.Time) []string {
 	if d.IssueType == "counterfeit" {
 		flags = append(flags, FlagCounterfeit)
 	}
-	if d.ReturnCheck != nil && !d.ReturnCheck.IMEIMatches {
+	if d.ReturnCheck != nil && !d.ReturnCheck.NotArrived && !d.ReturnCheck.IMEIMatches {
 		flags = append(flags, FlagIMEIMismatch)
 	}
 	if overdueLocked(d, appeal, now) {
@@ -166,7 +166,7 @@ func overdueLocked(d *db.Dispute, appeal *db.Appeal, now time.Time) bool {
 		if d.ReturnStage == db.ReturnStageAwaitingReturn || d.ReturnStage == db.ReturnStageShipped {
 			return false
 		}
-		return now.Sub(d.CreatedAt) > CaseDecisionWindow
+		return now.Sub(decisionClockStart(d)) > CaseDecisionWindow
 	}
 	return false
 }
@@ -185,8 +185,19 @@ func RulingDueAt(d *db.Dispute) *time.Time {
 	if d.ReturnStage == db.ReturnStageAwaitingReturn || d.ReturnStage == db.ReturnStageShipped {
 		return nil
 	}
-	due := d.CreatedAt.Add(CaseDecisionWindow)
+	due := decisionClockStart(d).Add(CaseDecisionWindow)
 	return &due
+}
+
+// decisionClockStart is when a case's wait for a mediator's decision began:
+// when it opened, or, for a ruling's return the seller says came back
+// different, when the seller checked it (the case was ruled on and waited
+// on the buyer and seller until then).
+func decisionClockStart(d *db.Dispute) time.Time {
+	if d.RulingReturn && d.ReturnStage == db.ReturnStageRejected && d.ReturnCheck != nil && d.ReturnCheck.CheckedAt.After(d.CreatedAt) {
+		return d.ReturnCheck.CheckedAt
+	}
+	return d.CreatedAt
 }
 
 // repeatParty reports whether the order's buyer or seller is in at least
@@ -401,7 +412,8 @@ func (s *DisputeService) ReviewRuling(ctx context.Context, disputeID, staffID uu
 		return copyDisputeLocked(d), nil
 	}
 
-	ruling := DisputeVerdictInput{Outcome: p.Outcome, RefundAmount: p.RefundAmount, RefundFee: p.RefundFee, Notes: p.Notes}
+	ruling := DisputeVerdictInput{Outcome: p.Outcome, RefundAmount: p.RefundAmount, RefundFee: p.RefundFee, Notes: p.Notes,
+		NoReturn: p.NoReturnReason != "", NoReturnReason: p.NoReturnReason}
 	s.withdrawOfferLocked(d, now)
 	s.recordRulingLocked(d, p.By, ruling, now)
 	st.RulingApprovedBy, st.RulingApprovedAt, st.RulingByRole = &staffID, &now, db.RoleMediator
@@ -414,7 +426,7 @@ func (s *DisputeService) ReviewRuling(ctx context.Context, disputeID, staffID uu
 	}
 	s.appendTimelineLocked(d.ID, "admin", "RULING_APPROVED", approval)
 	s.appendTimelineLocked(d.ID, "admin", "VERDICT_ISSUED",
-		fmt.Sprintf("Ruling: %s. Notes: %s. The money moves at %s unless either side appeals.", rulingText(ruling), ruling.Notes, settles.Format(time.RFC3339)))
+		fmt.Sprintf("Ruling: %s. Notes: %s. %s", rulingText(ruling), ruling.Notes, rulingMoneyLine(d, settles)))
 	s.emitRulingEventLocked(EventDisputeRuled, d, partyBuyer, "")
 	s.emitRulingEventLocked(EventDisputeRuled, d, partySeller, "")
 	return copyDisputeLocked(d), nil

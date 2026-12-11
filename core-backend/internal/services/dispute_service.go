@@ -70,6 +70,12 @@ type DisputeVerdictInput struct {
 	// RefundAmount is how much of the item price goes back to the buyer on a
 	// "split" (partial refund) ruling; the buyer keeps the device.
 	RefundAmount float64 `json:"refundAmount,omitempty"`
+	// NoReturn, on a full refund, refunds as soon as the ruling is final
+	// without the item coming back first (a counterfeit or unsafe item, or
+	// one that costs more to send back than it's worth). NoReturnReason says
+	// why: MinNoReturnReason to MaxNoReturnReason characters.
+	NoReturn       bool   `json:"noReturn,omitempty"`
+	NoReturnReason string `json:"noReturnReason,omitempty"`
 }
 
 type DisputeTimelineItem struct {
@@ -562,6 +568,12 @@ func (s *DisputeService) MarkReturnShipped(ctx context.Context, disputeID, buyer
 	dispute.ReturnTrackingNumber = tracking
 	dispute.ReturnShippedAt = &now
 	dispute.ReturnPhotoKeys = photos
+	if dispute.RulingReturn {
+		// No delivery signal comes back for a return: the seller's check is
+		// due once it has had time to arrive, then ReturnCheckWindow.
+		due := now.Add(ReturnTransitAllowance + ReturnCheckWindow)
+		dispute.ReturnCheckDueAt = &due
+	}
 	dispute.UpdatedAt = now
 
 	s.appendTimelineLocked(dispute.ID, "buyer", "RETURN_SHIPPED", fmt.Sprintf("Buyer sent the item back with %s. Tracking: %s", orDefault(carrier, "a courier"), tracking))
@@ -577,6 +589,10 @@ type ReturnCheckInput struct {
 	ConditionOK bool     `json:"conditionOk"`
 	Notes       string   `json:"notes,omitempty"`
 	PhotoKeys   []string `json:"photoKeys,omitempty"`
+	// NotArrived, on a return a ruling asked for, says the parcel never
+	// reached the seller: no IMEI is needed, the case goes back to a
+	// mediator and the money stays held.
+	NotArrived bool `json:"notArrived,omitempty"`
 }
 
 // CheckReturn records what the seller found in the returned parcel. If it
@@ -584,6 +600,9 @@ type ReturnCheckInput struct {
 // condition, the buyer is refunded. Otherwise the seller must say what is
 // wrong and add photos; a sub-case holds the refund for a mediator.
 func (s *DisputeService) CheckReturn(ctx context.Context, disputeID, sellerID uuid.UUID, in ReturnCheckInput) (*db.Dispute, error) {
+	if in.NotArrived {
+		return s.returnNotArrived(disputeID, sellerID, in)
+	}
 	found := normalizeIMEI(in.IMEI)
 	if len(found) < 8 || len(found) > 20 {
 		return nil, errors.New("enter the IMEI (dial *#06#) or serial number of the device that came back")
@@ -653,8 +672,26 @@ func (s *DisputeService) CheckReturn(ctx context.Context, disputeID, sellerID uu
 		dispute.ReturnStage = db.ReturnStageRejected
 		dispute.Status = db.DisputeStatusAdminMediation
 		s.appendTimelineLocked(dispute.ID, "seller", "RETURN_REJECTED", reason+". Seller: "+notes+". Refund held for a mediator.")
+		if dispute.RulingReturn {
+			s.rulingReturnRejectedLocked(dispute)
+		}
+		out := copyDisputeLocked(dispute)
 		s.Mu.Unlock()
-		return dispute, nil
+		return out, nil
+	}
+
+	if dispute.RulingReturn {
+		// A ruling's return: the ruling's refund (with its fee choice) is now
+		// due, through the same settlement as any ruling, which the sweep
+		// retries if moving the money fails.
+		rulingReturnAcceptedLocked(dispute, now)
+		s.appendTimelineLocked(dispute.ID, "seller", "RETURN_ACCEPTED", "Seller checked the returned device: same IMEI/serial, same condition. Refunding the buyer as the mediator ruled.")
+		s.Mu.Unlock()
+		s.settleRuling(ctx, disputeID)
+		s.Mu.RLock()
+		out := copyDisputeLocked(dispute)
+		s.Mu.RUnlock()
+		return out, nil
 	}
 
 	prevStatus := dispute.Status
@@ -829,7 +866,8 @@ func (s *DisputeService) IssueMediationVerdict(
 	}
 	if propose {
 		st.ProposedRuling = &db.ProposedRuling{
-			Outcome: in.Outcome, RefundAmount: in.RefundAmount, RefundFee: in.RefundFee, Notes: in.Notes, By: actorID, At: now,
+			Outcome: in.Outcome, RefundAmount: in.RefundAmount, RefundFee: in.RefundFee, NoReturnReason: in.NoReturnReason,
+			Notes: in.Notes, By: actorID, At: now,
 		}
 		st.SentBackNote, st.SentBackAt, st.SentBackBy = "", nil, nil
 		dispute.UpdatedAt = now
@@ -844,7 +882,7 @@ func (s *DisputeService) IssueMediationVerdict(
 	settles := now.Add(AppealWindow)
 	dispute.RulingSettlesAt = &settles
 	s.appendTimelineLocked(dispute.ID, "admin", "VERDICT_ISSUED",
-		fmt.Sprintf("Ruling: %s. Notes: %s. The money moves at %s unless either side appeals.", rulingText(in), in.Notes, settles.Format(time.RFC3339)))
+		fmt.Sprintf("Ruling: %s. Notes: %s. %s", rulingText(in), in.Notes, rulingMoneyLine(dispute, settles)))
 	s.emitRulingEventLocked(EventDisputeRuled, dispute, partyBuyer, "")
 	s.emitRulingEventLocked(EventDisputeRuled, dispute, partySeller, "")
 	return copyDisputeLocked(dispute), nil
