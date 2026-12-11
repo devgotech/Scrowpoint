@@ -86,8 +86,8 @@ type DisputeService struct {
 	AppealsByDsp  map[uuid.UUID]*db.Appeal
 	Timelines     map[uuid.UUID][]DisputeTimelineItem
 	// MediaJobs, when set, gets a job for each video submitted as evidence.
-	MediaJobs    *MediaJobQueue
-	orderService *OrderService
+	MediaJobs     *MediaJobQueue
+	orderService  *OrderService
 	escrowService *EscrowService
 	authService   *AuthService
 }

@@ -30,7 +30,7 @@ type ListingFilter struct {
 	Storage  string
 	MinRAM   int
 	MinPrice float64
-	MaxPrice  float64
+	MaxPrice float64
 	// Search matches listings containing every word, in any of brand, model,
 	// storage, colour, SKU or category ("apple 256" finds an Apple 256GB).
 	Search string
