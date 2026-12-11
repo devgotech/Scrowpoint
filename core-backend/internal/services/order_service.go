@@ -143,7 +143,9 @@ type OrderService struct {
 	// Reviews are buyers' reviews of sellers, by order (see reviews.go).
 	Reviews map[uuid.UUID]*db.Review
 	// Strikes are sellers' cancelled paid orders, by seller (seller_cancel.go).
-	Strikes        map[uuid.UUID][]*db.SellerStrike
+	Strikes map[uuid.UUID][]*db.SellerStrike
+	// CancelRequests are mutual cancel requests, by order (mutual_cancel.go).
+	CancelRequests map[uuid.UUID][]*db.CancelRequest
 	listingService *ListingService
 	authService    *AuthService
 	events         *Events

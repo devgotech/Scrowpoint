@@ -109,6 +109,10 @@ Emails are designed, not typed into handlers. Each one is a small Go type in `co
 | Dispute: a ruling's return check is due within 24 hours | | `dispute_return_check_due` (seller, once: confirm it, or say it hasn't arrived or isn't as sent, or the buyer is refunded) |
 | Refunded after a dispute | `refund_issued` (item price; the escrow fee isn't refunded) | |
 | Seller cancelled a paid order before sending it | `order_seller_cancelled` (the reason, and everything back including our fee) | `order_cancel_confirmed` (the strike count; says when 3 in 90 days paused their listings) |
+| Someone asked to cancel a paid order before it was sent | `order_cancel_requested` to the other side (note, answer-by time) | the same, to the other side |
+| A cancel request was declined, lapsed or withdrawn | `order_cancel_request_answered` to the asker (declined, lapsed) or the other side (withdrawn) | the same |
+| A cancel request was accepted | `order_mutual_cancelled` (everything back including our fee) | `order_mutual_cancelled` (no strike, listing back on sale) |
+| Staff removed a strike | n/a | `seller_strike_removed` (strikes left; "your listings are live again" when it unpaused them) |
 | Withdrawal paid out | | `payout_sent` |
 | Payout account held / approved / rejected | | `payout_account_held` / `_approved` / `_rejected` |
 

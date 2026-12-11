@@ -24,7 +24,7 @@ import { LoadError } from "@/components/ui/states";
 import { announceActivityChanged } from "@/components/providers/AccountActivityProvider";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ordersApi, type DeliveryMethod, type ParkDeliveryDTO, type SellerCancelResultDTO } from "@/lib/api";
+import { ordersApi, type BackendOrderDTO, type DeliveryMethod, type ParkDeliveryDTO, type SellerCancelResultDTO } from "@/lib/api";
 
 /**
  * The escrow room for one order. One Next step card says what happens now
@@ -101,6 +101,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
               : undefined,
           }
         : undefined,
+    mutualCancel: order?.cancelReason === "mutual" ? { refund: order.buyerRefundAmount ?? order.totalAmount ?? 0 } : undefined,
     lateRefund: order?.buyerRefundAmount ?? 0,
     payoutNote: room.payoutNote,
     dispute: check?.dispute,
@@ -186,6 +187,12 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const sellerCancelled = (result: SellerCancelResultDTO) => {
     setCancelResult(result);
     room.mergeOrder(result.order);
+    announceActivityChanged();
+    focusNextStep();
+  };
+
+  const mutualCancelled = (next: BackendOrderDTO) => {
+    room.mergeOrder(next);
     announceActivityChanged();
     focusNextStep();
   };
@@ -291,6 +298,9 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         onDisputeChanged={disputeChanged}
                         total={order.totalAmount ?? 0}
                         onCancelled={sellerCancelled}
+                        buyerName={buyerName}
+                        onMutualCancelled={mutualCancelled}
+                        onMoved={room.reload}
                       />
                     ) : (
                       <BuyerNextStep
@@ -314,6 +324,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         onRelease={release}
                         onReport={setDisputeMode}
                         onDisputeChanged={disputeChanged}
+                        onMutualCancelled={mutualCancelled}
+                        onMoved={room.reload}
                       />
                     )}
                   </NextStepCard>

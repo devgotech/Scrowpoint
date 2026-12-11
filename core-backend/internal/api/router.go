@@ -640,6 +640,12 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "cancel":
 			rt.paymentHandler.CancelOrder(w, r, userID, parts[2])
+		case (len(parts) == 4 || len(parts) == 5) && parts[1] == "orders" && parts[3] == "cancel-request":
+			action := ""
+			if len(parts) == 5 {
+				action = parts[4]
+			}
+			rt.escrowHandler.CancelRequest(w, r, userID, parts[2], action)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "seller-cancel":
 			rt.escrowHandler.SellerCancel(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":

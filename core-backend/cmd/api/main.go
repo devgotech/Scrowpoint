@@ -362,6 +362,7 @@ func main() {
 	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
 	// Pays sellers and refunds buyers through Paystack for settled orders.
 	go paymentService.RunMoneySweeper(ctx, 30*time.Second, persistState)
+	go escrowService.RunMutualCancelSweeper(ctx, time.Minute, persistState)
 	// Sends a dispute to a mediator once the seller's 24 hours to respond run out.
 	go disputeService.RunDisputeSweeper(ctx, time.Minute, persistState)
 

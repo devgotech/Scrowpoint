@@ -30,6 +30,7 @@ export function tradeAction(t: EscrowTrade): NextAction {
       t.cancelReason === "seller_cancelled"
         ? { reason: t.sellerCancelReason, note: t.sellerCancelNote, refund: t.buyerRefundAmount ?? t.totalAmount }
         : undefined,
+    mutualCancel: t.cancelReason === "mutual" ? { refund: t.buyerRefundAmount ?? t.totalAmount } : undefined,
   });
 }
 

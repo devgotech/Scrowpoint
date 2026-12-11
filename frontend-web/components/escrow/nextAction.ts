@@ -42,6 +42,8 @@ export interface NextActionContext {
     /** Known right after the seller cancels in this visit. */
     strikes?: { active: number; limit: number; paused: boolean };
   };
+  /** Both sides agreed to cancel the paid order before it was sent. */
+  mutualCancel?: { refund: number };
   /** A payment that arrived after the order was cancelled, being refunded. */
   lateRefund?: number;
   payoutNote?: string;
@@ -139,6 +141,19 @@ export function nextAction(ctx: NextActionContext): NextAction {
 
     case "refunded":
       if (ctx.sellerCancel) return sellerCancelAction(ctx, ctx.sellerCancel);
+      if (ctx.mutualCancel) {
+        return buyer
+          ? {
+              tone: "done",
+              title: "Cancelled by agreement",
+              reason: `You and ${ctx.sellerName} agreed to cancel. You'll get ${naira(ctx.mutualCancel.refund)} back, including our fee. It goes back to the card or account you paid with; card refunds can take 5 to 10 working days to show.`,
+            }
+          : {
+              tone: "done",
+              title: "Cancelled by agreement",
+              reason: "You and the buyer agreed to cancel. They're refunded in full, you get no strike, and your listing is back on sale.",
+            };
+      }
       return buyer
         ? { tone: "done", title: "Refunded", reason: "Your money went back to the card or account you paid with. Card refunds can take 5 to 10 working days to show." }
         : { tone: "done", title: "The buyer was refunded", reason: "This trade ended with a refund, so there's no payout for it." };

@@ -141,6 +141,9 @@ type Event struct {
 	ListingsPaused    bool
 	ListingBackOnSale bool
 	SellerName        string
+	// EventSellerStrikeRemoved: the strike removal put the seller's listings
+	// live again (Strikes is what they have left).
+	Unpaused bool
 }
 
 // IsIdentity reports whether ev is about an identity check.

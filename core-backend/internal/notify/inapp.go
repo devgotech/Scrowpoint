@@ -61,6 +61,14 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventAccountReinstated:
 		add(ev.UserID, "Your account is back", "Your account has been reinstated. You can buy and sell again.", "/notifications")
 		return out
+	case services.EventSellerStrikeRemoved:
+		strikes := strconv.Itoa(ev.Strikes) + " of " + strconv.Itoa(services.StrikesToPause) + " strikes in 90 days"
+		if ev.Unpaused {
+			add(ev.UserID, "Your listings are live again", "Our team removed a strike and your listings are back on the marketplace. You have "+strikes+".", "/seller/listings")
+		} else {
+			add(ev.UserID, "A strike was removed", "Our team removed one of your strikes. You have "+strikes+".", "/seller/listings")
+		}
+		return out
 	case services.EventReportReviewed:
 		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
 		return out
@@ -159,6 +167,8 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			add(seller, "You cancelled an order",
 				"You cancelled the order for "+item+" and the buyer is being refunded. "+strikes, room)
 		}
+	case services.EventCancelRequested, services.EventCancelRequestAnswered, services.EventOrderMutualCancelled:
+		mutualCancelNotices(ev, add, buyer, seller, item, room)
 	case services.EventOrderRefunded:
 		refund := order.BuyerRefundAmount
 		if refund == 0 {

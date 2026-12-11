@@ -6,10 +6,11 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
-import type { DeliveryMethod, DeviceCheckDTO } from "@/lib/api";
+import type { BackendOrderDTO, DeliveryMethod, DeviceCheckDTO } from "@/lib/api";
 import type { Shipment } from "@/components/escrow/useEscrowOrder";
 import type { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
 import { ShipmentDetails } from "@/components/escrow/ShipmentDetails";
+import { CancelRequestPanel } from "@/components/escrow/CancelRequestPanel";
 import { DisputeSteps } from "@/components/escrow/dispute/DisputeSteps";
 
 const naira = (value: number) => `₦${Math.round(value).toLocaleString("en-NG")}`;
@@ -38,6 +39,10 @@ export interface BuyerNextStepProps {
   onRelease: () => Promise<void>;
   onReport: (mode: "problem" | "not_received") => void;
   onDisputeChanged: () => void;
+  /** The seller accepted a cancel request: the order is refunded. */
+  onMutualCancelled: (order: BackendOrderDTO) => void;
+  /** A cancel request ended because the order moved on. */
+  onMoved: () => void;
 }
 
 /** The buyer's actions for each stage, under the Next step title. */
@@ -147,7 +152,19 @@ export function BuyerNextStep(props: BuyerNextStepProps) {
   }
 
   if (state === "funds_held") {
-    return <ShipmentDetails shipment={props.shipment} method={props.method} viewer="buyer" />;
+    return (
+      <div className="space-y-6">
+        <ShipmentDetails shipment={props.shipment} method={props.method} viewer="buyer" />
+        <CancelRequestPanel
+          orderId={props.orderId}
+          role="buyer"
+          total={props.total}
+          otherName={props.sellerName}
+          onCancelled={props.onMutualCancelled}
+          onMoved={props.onMoved}
+        />
+      </div>
+    );
   }
 
   if (state === "cancelled" && props.listingId) {
