@@ -98,7 +98,7 @@ func applyDelivery(listing *db.Listing, in DraftListingInput) error {
 		listing.FulfillmentMethod = methods[0]
 	}
 	if in.DeliveryFeeMode != "" {
-		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection {
+		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection && in.DeliveryFeeMode != db.DeliveryFeeCourier {
 			return errors.New("choose whether the buyer pays for delivery at checkout or on collection")
 		}
 		listing.DeliveryFeeMode = in.DeliveryFeeMode
@@ -132,7 +132,23 @@ func checkDeliveryReady(listing *db.Listing) error {
 	if listing.NeedsBuyerState(db.FulfillmentShipping) && listing.LocationState == "" {
 		return errors.New("add the state the phone ships from, so buyers get the right delivery fee")
 	}
+	if listing.DeliveryFeeMode == db.DeliveryFeeCourier && !listing.Accepts(db.FulfillmentShipping) {
+		return errors.New("courier delivery through Scrowpoint needs courier as one of the delivery methods")
+	}
 	return nil
+}
+
+// checkCourierChoice: a seller can pick courier delivery through Scrowpoint
+// only while it's switched on and they have a pickup address (D6). The
+// caller holds s.Mu (the courier check takes no listing lock).
+func (s *ListingService) checkCourierChoice(sellerID uuid.UUID, mode db.DeliveryFeeMode) error {
+	if mode != db.DeliveryFeeCourier {
+		return nil
+	}
+	if s.courierReady == nil {
+		return errors.New("courier delivery through Scrowpoint isn't available right now")
+	}
+	return s.courierReady(sellerID)
 }
 
 // formatNaira writes a whole naira amount with thousands separators.
@@ -191,6 +207,9 @@ type ListingService struct {
 	// MediaBaseURL is the public address of the media bucket (CDN_BASE_URL).
 	// Listing photos must be served from it, from the seller's own folder.
 	MediaBaseURL string
+	// courierReady says whether a seller can offer courier delivery through
+	// Scrowpoint (set by NewCourierService; nil means it's off).
+	courierReady func(sellerID uuid.UUID) error
 }
 
 // ErrSellerNotVerified blocks publishing until the seller passes SmileID KYC.
@@ -387,6 +406,11 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
+	}
+	if in.DeliveryFeeMode != "" {
+		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
+			return nil, err
+		}
 	}
 	if err := applyDelivery(draft, in); err != nil {
 		return nil, err
@@ -600,6 +624,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, ErrListingsPaused
 	}
 	if err := checkDeliveryReady(draft); err != nil {
+		return nil, err
+	}
+	if err := s.checkCourierChoice(sellerID, draft.DeliveryFeeMode); err != nil {
 		return nil, err
 	}
 	if err := checkListingDetailsForPublish(*draft); err != nil {
@@ -985,6 +1012,11 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	}
 	if err := applyDelivery(&updated, in); err != nil {
 		return nil, err
+	}
+	if in.DeliveryFeeMode != "" {
+		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
+			return nil, err
+		}
 	}
 	// A live listing must stay buyable. Listings published before delivery
 	// settings existed are let through until the seller sets them.

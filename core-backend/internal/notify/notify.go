@@ -163,6 +163,8 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
 			services.EventOrderShipCancelRefunded:
 			shipDeadlineEmails(ev, order, buyerView, sellerView, buyer, seller, add)
+		case services.EventOrderCourierBooked, services.EventOrderCourierBookingFailed, services.EventOrderCourierUpdate:
+			courierEmails(ev, order, buyerView, sellerView, buyer, seller, add)
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
 				e := emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4,
@@ -360,7 +362,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
-				refund = order.SellerAmount()
+				refund = order.EscrowHeld()
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),

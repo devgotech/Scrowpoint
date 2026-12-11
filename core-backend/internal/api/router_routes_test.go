@@ -119,6 +119,15 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	cases := []routeCase{
 		{"health root", http.MethodGet, "/", "", "", http.StatusOK},
 		{"config", http.MethodGet, "/api/config", "", "", http.StatusOK},
+		// Courier through Scrowpoint (D6) is off without a provider.
+		{"courier status", http.MethodGet, "/api/couriers/status", "", "", http.StatusOK},
+		{"courier webhook while off", http.MethodPost, "/api/couriers/webhooks/terminal", "{}", "", http.StatusNotFound},
+		{"pickup address while off", http.MethodGet, "/api/users/me/pickup-address", "", buyerToken, http.StatusNotFound},
+		{"pickup address needs sign-in", http.MethodGet, "/api/users/me/pickup-address", "", "", http.StatusUnauthorized},
+		{"courier quotes while off", http.MethodPost, "/api/listings/" + id + "/courier-quotes", "{}", buyerToken, http.StatusNotFound},
+		{"order courier while off", http.MethodGet, "/api/orders/" + id + "/courier", "", buyerToken, http.StatusNotFound},
+		{"courier issues are admin only", http.MethodGet, "/api/admin/couriers", "", mediatorToken, http.StatusForbidden},
+		{"courier issues while off", http.MethodGet, "/api/admin/couriers", "", adminToken, http.StatusNotFound},
 		{"signup", http.MethodPost, "/api/auth/register", "{}", "", http.StatusBadRequest},
 		{"login", http.MethodPost, "/api/auth/login", "{}", "", http.StatusUnauthorized},
 		{"oauth", http.MethodPost, "/api/auth/oauth/google", "{}", "", http.StatusBadRequest},

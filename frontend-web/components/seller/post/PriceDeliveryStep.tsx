@@ -116,7 +116,9 @@ export function PriceDeliveryStep({ form }: { form: PostGadgetForm }) {
           Plus Paystack&apos;s payment processing fee, shown to the buyer at checkout.
           {needsDeliveryPayment && deliveryFeeMode === "on_collection"
             ? " The buyer pays for delivery separately when collecting it."
-            : ""}
+            : needsDeliveryPayment && deliveryFeeMode === "courier"
+              ? " The buyer also pays the courier's price at checkout; it pays for the courier we book."
+              : ""}
         </p>
       </section>
 

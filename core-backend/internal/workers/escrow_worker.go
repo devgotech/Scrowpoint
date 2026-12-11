@@ -24,6 +24,16 @@ type EscrowWorker struct {
 	mu                  sync.Mutex
 	isRunning           bool
 	persistenceHook     func(context.Context) error
+	// couriers books labels missed at payment and cancels labels of
+	// refunded orders (D6); nil when couriers are off.
+	couriers *services.CourierService
+}
+
+// SetCouriers runs the courier sweep with every check.
+func (w *EscrowWorker) SetCouriers(c *services.CourierService) {
+	w.mu.Lock()
+	w.couriers = c
+	w.mu.Unlock()
 }
 
 func (w *EscrowWorker) SetPersistenceHook(hook func(context.Context) error) {
@@ -78,6 +88,7 @@ func (w *EscrowWorker) Start(ctx context.Context) {
 				w.ProcessInspectionAutoReleases(ctx)
 				w.ProcessDisputeDeadlines(ctx)
 				w.ProcessShipDeadlines(ctx)
+				w.ProcessCouriers(ctx)
 				w.mu.Lock()
 				persist := w.persistenceHook
 				w.mu.Unlock()
@@ -176,6 +187,22 @@ func (w *EscrowWorker) ProcessDisputeDeadlines(ctx context.Context) int {
 		log.Printf("[CRON-DISPUTE] Sent %d disputes to the seller after the evidence window ended", evidence.Finalized)
 	}
 	return evidence.Finalized + evidence.Dismissed + returns
+}
+
+// ProcessCouriers runs the courier sweep: labels not booked at payment,
+// bookings interrupted mid-call, and labels of orders refunded before pickup.
+func (w *EscrowWorker) ProcessCouriers(ctx context.Context) services.CourierSweep {
+	w.mu.Lock()
+	couriers := w.couriers
+	w.mu.Unlock()
+	if !couriers.Enabled() {
+		return services.CourierSweep{}
+	}
+	run := couriers.Sweep(ctx, time.Now())
+	if run.Booked > 0 || run.Failed > 0 || run.Cancelled > 0 || run.Resolved > 0 {
+		log.Printf("[CRON-COURIER] Booked %d, failed %d, settled %d interrupted, cancelled %d labels of refunded orders", run.Booked, run.Failed, run.Resolved, run.Cancelled)
+	}
+	return run
 }
 
 // ProcessShipDeadlines runs the ship-by timers (reminders, extensions not

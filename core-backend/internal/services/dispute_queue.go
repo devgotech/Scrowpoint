@@ -71,7 +71,7 @@ func (s *DisputeService) orderDetails(ctx context.Context, orderID uuid.UUID) (*
 	if d.currency == "" {
 		d.currency = "NGN"
 	}
-	if fees := db.RoundToKobo(order.TotalAmount - order.SellerAmount()); fees > 0 {
+	if fees := db.RoundToKobo(order.TotalAmount - order.EscrowHeld()); fees > 0 {
 		d.fees = fees
 	}
 	if d.buyerName == "" {

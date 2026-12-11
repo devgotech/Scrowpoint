@@ -35,6 +35,9 @@ type PersistentServices struct {
 	Rewards *RewardService
 	// MediaJobs is optional too: videos waiting for the media service.
 	MediaJobs *MediaJobQueue
+	// Couriers is optional too: pickup and delivery addresses and courier
+	// webhooks already applied (D6).
+	Couriers *CourierService
 }
 
 type authState struct {
@@ -259,6 +262,11 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 	if s.Rewards != nil {
 		if err := collect("rewards", s.Rewards.exportState()); err != nil {
+			return nil, err
+		}
+	}
+	if s.Couriers != nil {
+		if err := collect("couriers", s.Couriers.exportState()); err != nil {
 			return nil, err
 		}
 	}
@@ -539,6 +547,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 			return err
 		}
 		s.Rewards.restoreState(rewards)
+	}
+	if s.Couriers != nil {
+		var couriers courierState
+		if err := restore("couriers", &couriers); err != nil {
+			return err
+		}
+		s.Couriers.restoreState(couriers)
 	}
 
 	return nil

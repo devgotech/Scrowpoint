@@ -120,6 +120,19 @@ this flow, so do not post invitation links publicly.
 
 **Paystack test keys can look up only 3 real bank accounts a day.** After that, adding a payout account says "this test server has used up today's bank name checks". Paystack's test bank (code `001`) has no limit. A name looked up once is reused for 30 minutes, so the preview and saving share one lookup. Live keys don't have this limit.
 
+### F. Courier through Scrowpoint (Terminal Africa, card D6)
+
+Off unless `COURIER_PROVIDER` is set: with it empty, sellers aren't offered "Courier via Scrowpoint" and nothing else changes. A set but broken setting (unknown provider, missing key) stops the server from starting, so a typo can't quietly turn it off.
+
+| Variable Name | Purpose | Local Development (`development`) | Test / Staging (`test` / `staging`) | Production (`Render`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `COURIER_PROVIDER` | Turns courier booking on: empty (off) or `terminal` | empty | `terminal` once the sandbox key is in | `terminal` once the live wallet is funded |
+| `TERMINAL_API_KEY` | Terminal Africa secret key; also checks webhook signatures | empty | `sk_test_...` (sandbox) | `sk_live_...` |
+| `TERMINAL_BASE_URL` | Terminal API address; empty means the sandbox | empty | empty (`https://sandbox.terminal.africa/v1`) | `https://api.terminal.africa/v1` |
+| `TERMINAL_WEBHOOK_SECRET` | Only if Terminal gives a separate webhook secret; otherwise the API key is used | empty | empty | empty |
+
+Register the webhook in Terminal's dashboard as `https://<api host>/api/couriers/webhooks/terminal`. Labels are paid from the Terminal wallet, so keep it funded: a booking the wallet can't pay fails, the seller is told to send it the usual way, and staff see it under `GET /api/admin/couriers`.
+
 ---
 
 ## 3. Python EXIF-Stripping Media Service (`/scrowpoint_workspace/media-service/.env`)

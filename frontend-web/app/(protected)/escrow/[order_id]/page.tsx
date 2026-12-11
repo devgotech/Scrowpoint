@@ -16,6 +16,7 @@ import { ListingSnapshot } from "@/components/escrow/ListingSnapshot";
 import { NextStepCard } from "@/components/escrow/NextStepCard";
 import { BuyerNextStep } from "@/components/escrow/BuyerNextStep";
 import { SellerNextStep } from "@/components/escrow/SellerNextStep";
+import { CourierPanel } from "@/components/escrow/CourierPanel";
 import { nextAction } from "@/components/escrow/nextAction";
 import { statusBarStateOf, useDeviceCheck, useEscrowOrder, useNow } from "@/components/escrow/useEscrowOrder";
 import { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
@@ -367,6 +368,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                   </NextStepCard>
 
                   <OrderReviewPanel orderId={orderId} isSeller={isSeller} refreshKey={state} />
+
+                  {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} />}
 
                   {state !== "cancelled" && (
                     <EscrowTrackerStepper

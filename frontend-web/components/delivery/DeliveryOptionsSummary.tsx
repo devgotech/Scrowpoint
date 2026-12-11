@@ -13,6 +13,8 @@ export function deliveryCostText(delivery: GadgetDelivery): string {
   const onlyInPerson = delivery.methods.every((m) => m === "local_handoff");
   if (onlyInPerson) return "Meet the seller in person: no delivery fee.";
   if (delivery.feeMode === "on_collection") return "You pay the driver or park when you collect it.";
+  if (delivery.feeMode === "courier")
+    return "Courier booked by Scrowpoint, with tracking. You see the price for your address at checkout; it's held in escrow.";
   if (delivery.feeMode !== "checkout") return "Agree delivery with the seller in the trade chat.";
   const { feeSameStateKobo: same, feeOtherStateKobo: other, fromState } = delivery;
   if (same === 0 && other === 0) return "Free delivery.";

@@ -155,6 +155,8 @@ func inAppNotices(ev services.Event) []inAppNotice {
 		services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
 		services.EventOrderShipCancelRefunded:
 		shipDeadlineNotices(ev, order, item, room, buyer, seller, add)
+	case services.EventOrderCourierBooked, services.EventOrderCourierBookingFailed, services.EventOrderCourierUpdate:
+		courierNotices(ev, order, item, room, buyer, seller, add)
 	case services.EventOrderSellerCancelled:
 		who := ev.SellerName
 		if who == "" {
@@ -176,7 +178,7 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventOrderRefunded:
 		refund := order.BuyerRefundAmount
 		if refund == 0 {
-			refund = order.SellerAmount()
+			refund = order.EscrowHeld()
 		}
 		add(buyer, "Your refund is on its way",
 			Money(refund, order.Currency)+" for "+item+" is on its way back to you.", room)

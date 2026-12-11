@@ -704,8 +704,10 @@ type Order struct {
 	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty" db:"-"`
 	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty" db:"shipped_imei_last4"`
 	// Park is set when the order went through a motor park.
-	Park        *ParkDelivery `json:"park,omitempty" db:"-"`
-	CompletedAt *time.Time    `json:"completedAt,omitempty" db:"completed_at"`
+	Park *ParkDelivery `json:"park,omitempty" db:"-"`
+	// Courier is set when Scrowpoint books the courier (DeliveryFeeCourier, D6).
+	Courier     *CourierShipment `json:"courier,omitempty" db:"-"`
+	CompletedAt *time.Time       `json:"completedAt,omitempty" db:"completed_at"`
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
@@ -741,10 +743,16 @@ type Order struct {
 	DeletedAt *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
-// SellerAmount is what escrow holds for the seller: the item price plus the
-// delivery fee paid at checkout. It is paid on release and refunded with the
-// item.
-func (o Order) SellerAmount() float64 { return roundToCent(o.ItemPrice + o.DeliveryFee) }
+// SellerAmount is what the seller is paid on release: the item price plus
+// the delivery fee paid at checkout, except when Scrowpoint paid the courier
+// for the label (CourierLabelPaid), when the fee is Scrowpoint's. A refund
+// pays back EscrowHeld.
+func (o Order) SellerAmount() float64 {
+	if o.CourierLabelPaid() {
+		return roundToCent(o.ItemPrice)
+	}
+	return roundToCent(o.ItemPrice + o.DeliveryFee)
+}
 
 type Payment struct {
 	ID                 uuid.UUID     `json:"id" db:"id"`

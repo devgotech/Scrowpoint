@@ -69,7 +69,8 @@ func (h *OrderHandler) GetOrderQuote(w http.ResponseWriter, r *http.Request, use
 	// An order keeps the fee it was priced at; a listing is priced for this
 	// buyer, with any founding or friend discount and their fee credit.
 	q := r.URL.Query()
-	choice := services.DeliveryChoice{Method: db.FulfillmentMethod(q.Get("delivery")), State: q.Get("state")}
+	choice := services.DeliveryChoice{Method: db.FulfillmentMethod(q.Get("delivery")), State: q.Get("state"),
+		CourierQuote: q.Get("courierQuote"), CourierRate: q.Get("courierRate")}
 	quote, err := h.orderService.QuoteForBuyer(r.Context(), targetID, userID, choice)
 	if err != nil {
 		if order, oErr := h.orderService.GetOrderByID(r.Context(), targetID, userID); oErr == nil {
