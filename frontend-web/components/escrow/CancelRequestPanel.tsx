@@ -24,6 +24,11 @@ export interface CancelRequestPanelProps {
   onCancelled: (order: BackendOrderDTO) => void;
   /** The request ended some other way (the order moved on): reload the order. */
   onMoved: () => void;
+  /**
+   * Offer "Ask to cancel" (default true). False once the buyer can cancel on
+   * their own after a missed ship-by deadline; an open request still shows.
+   */
+  allowAsk?: boolean;
 }
 
 /**
@@ -31,7 +36,15 @@ export interface CancelRequestPanelProps {
  * and the pending request with Accept / Decline for the other side or
  * Withdraw for the asker. The server decides every rule; this only asks.
  */
-export function CancelRequestPanel({ orderId, role, total, otherName, onCancelled, onMoved }: CancelRequestPanelProps) {
+export function CancelRequestPanel({
+  orderId,
+  role,
+  total,
+  otherName,
+  onCancelled,
+  onMoved,
+  allowAsk = true,
+}: CancelRequestPanelProps) {
   const [state, setState] = useState<CancelRequestStateDTO | null>(null);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
@@ -91,6 +104,9 @@ export function CancelRequestPanel({ orderId, role, total, otherName, onCancelle
   };
 
   if (!state) return null;
+  const canAsk = state.canAsk && allowAsk;
+  // Nothing to show: no request to answer or report, and asking is off.
+  if (!request && !canAsk) return null;
 
   const refundLine = role === "buyer" ? `You get ${naira(total)} back, including our fee.` : "The buyer is refunded in full, and you get no strike.";
 
@@ -139,7 +155,7 @@ export function CancelRequestPanel({ orderId, role, total, otherName, onCancelle
           {request && request.status === "expired" && request.mine && (
             <p className="text-sm text-ink-medium">Your request lapsed with no answer. The order carries on.</p>
           )}
-          {state.canAsk && (
+          {canAsk && (
             <>
               <p className="text-sm text-ink-medium">Changed your mind? You can both agree to cancel before it&apos;s sent.</p>
               <Button variant="secondary" size="sm" onClick={() => setAsking(true)}>

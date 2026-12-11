@@ -77,6 +77,7 @@ func (w *EscrowWorker) Start(ctx context.Context) {
 				w.orderService.SendInspectionReminders(time.Now())
 				w.ProcessInspectionAutoReleases(ctx)
 				w.ProcessDisputeDeadlines(ctx)
+				w.ProcessShipDeadlines(ctx)
 				w.mu.Lock()
 				persist := w.persistenceHook
 				w.mu.Unlock()
@@ -175,4 +176,15 @@ func (w *EscrowWorker) ProcessDisputeDeadlines(ctx context.Context) int {
 		log.Printf("[CRON-DISPUTE] Sent %d disputes to the seller after the evidence window ended", evidence.Finalized)
 	}
 	return evidence.Finalized + evidence.Dismissed + returns
+}
+
+// ProcessShipDeadlines runs the ship-by timers (reminders, extensions not
+// answered in 12 hours, the day-5 cancel and the refund 24 hours after a
+// cancel). The escrow service does the work under the order lock.
+func (w *EscrowWorker) ProcessShipDeadlines(ctx context.Context) services.ShipDeadlineRun {
+	run := w.escrowService.ProcessShipDeadlines(ctx, time.Now())
+	if run.AutoCancelled > 0 || run.Refunded > 0 {
+		log.Printf("[CRON-SHIP-BY] Cancelled %d orders not sent in time; refunded %d after the 24-hour hold", run.AutoCancelled, run.Refunded)
+	}
+	return run
 }

@@ -10,7 +10,7 @@ import { escrowStateOf } from "@/components/escrow/useEscrowOrder";
  * words as that order's Next step card. Used by the orders list and the
  * notifications page.
  */
-export function tradeAction(t: EscrowTrade): NextAction {
+export function tradeAction(t: EscrowTrade, now?: number): NextAction {
   const buying = t.side === "buying";
   const createdAt = t.createdAt;
   return nextAction({
@@ -31,6 +31,11 @@ export function tradeAction(t: EscrowTrade): NextAction {
         ? { reason: t.sellerCancelReason, note: t.sellerCancelNote, refund: t.buyerRefundAmount ?? t.totalAmount }
         : undefined,
     mutualCancel: t.cancelReason === "mutual" ? { refund: t.buyerRefundAmount ?? t.totalAmount } : undefined,
+    shipBy: t.shipBy,
+    shipExtension: t.shipExtension,
+    shipCancel: t.shipCancel,
+    shipCancelRefund: t.cancelReason === "ship_deadline_missed" ? t.buyerRefundAmount ?? t.totalAmount : undefined,
+    now,
   });
 }
 

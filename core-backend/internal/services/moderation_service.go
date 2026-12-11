@@ -81,7 +81,8 @@ func (s *ModerationService) GetAdminSummary(ctx context.Context) (*AdminSummaryD
 		if o.EscrowState == db.EscrowStateFundsHeld ||
 			o.EscrowState == db.EscrowStateInTransit ||
 			o.EscrowState == db.EscrowStateInspectionPeriod ||
-			o.EscrowState == db.EscrowStateDisputed {
+			o.EscrowState == db.EscrowStateDisputed ||
+			o.EscrowState == db.EscrowStateCancelPending {
 			totalEscrow += o.TotalAmount
 			activeOrders++
 		}

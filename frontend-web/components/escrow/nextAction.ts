@@ -1,5 +1,5 @@
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
-import type { DeliveryMethod, DeviceCheckDTO } from "@/lib/api";
+import type { DeliveryMethod, DeviceCheckDTO, ShipCancelDTO, ShipExtensionDTO, ShipExtensionReason } from "@/lib/api";
 
 /**
  * What the escrow room's Next step card says: one title, one line of why,
@@ -48,6 +48,36 @@ export interface NextActionContext {
   lateRefund?: number;
   payoutNote?: string;
   dispute?: DeviceCheckDTO["dispute"];
+  /** The seller's deadline to send a paid order (paid + 3 days, or later after an extension). */
+  shipBy?: string | null;
+  shipExtension?: ShipExtensionDTO | null;
+  /** A cancel for a missed deadline, while it's held (cancel_pending) and how it ended. */
+  shipCancel?: ShipCancelDTO | null;
+  /** What the buyer gets back after a missed-deadline cancel (everything, our fee included). */
+  shipCancelRefund?: number;
+  /** The time now in ms; defaults to the clock. */
+  now?: number;
+}
+
+/** How long after the deadline the cancel starts on its own (day 5). */
+export const SHIP_CANCEL_AUTO_AFTER_MS = 48 * 3_600_000;
+
+/** When a paid order that hasn't been sent is cancelled on its own. */
+export function autoCancelAt(shipBy: string): string {
+  return new Date(Date.parse(shipBy) + SHIP_CANCEL_AUTO_AFTER_MS).toISOString();
+}
+
+/** The seller's reason for more time in plain words; mirrors the email. */
+export function shipExtensionReasonText(reason?: ShipExtensionReason, note?: string): string {
+  switch (reason) {
+    case "holiday":
+      return "a public holiday";
+    case "courier_closed":
+      return "the courier is closed";
+    case "waiting_on_stock":
+      return "they're waiting on stock";
+  }
+  return note?.trim() || "they need a little more time";
 }
 
 const naira = (value: number) => `₦${Math.round(value).toLocaleString("en-NG")}`;
@@ -72,7 +102,10 @@ export function nextAction(ctx: NextActionContext): NextAction {
             waitingOn: "the buyer",
           };
 
-    case "funds_held":
+    case "funds_held": {
+      const shipping = shipByAction(ctx);
+      if (shipping) return shipping;
+      const sendBy = ctx.shipBy ? { label: buyer ? "Seller sends it by" : "Send it by", at: ctx.shipBy } : undefined;
       if (buyer) {
         return {
           tone: "wait",
@@ -83,6 +116,7 @@ export function nextAction(ctx: NextActionContext): NextAction {
               : ctx.method === "local_handoff"
               ? "Your money is held. Agree where to meet in the chat, and only confirm you have it once it's in your hands."
               : "Your money is held. You'll see the courier and tracking number here, and by email, once it ships.",
+          deadline: sendBy,
           waitingOn: seller,
         };
       }
@@ -93,9 +127,28 @@ export function nextAction(ctx: NextActionContext): NextAction {
           ctx.method === "local_handoff"
             ? `The buyer has paid and we're holding the money. Follow the steps below when you meet. You get ${naira(ctx.sellerAmount)} once they've checked it.`
             : `The buyer has paid and we're holding the money. Follow the steps below as you pack. You get ${naira(ctx.sellerAmount)} once they've checked it.`,
+        deadline: sendBy,
       };
+    }
+
+    case "cancel_pending":
+      return shipCancelPendingAction(ctx);
 
     case "in_transit":
+      if (ctx.shipCancel?.outcome === "seller_shipped" && !ctx.shipCancel.disputed) {
+        return buyer
+          ? {
+              tone: "action",
+              title: "The seller says they sent it in time",
+              reason: `${ctx.sellerName} showed a waybill dated before the cancel, so the order is back on its way and your money stays held. Tell us when it arrives. If the proof isn't right, say so and a mediator looks at it.`,
+            }
+          : {
+              tone: "wait",
+              title: "Your proof was accepted. On its way to the buyer",
+              reason: "The cancel is off and there's no strike. You're paid once the buyer has checked it, or when their 48 hours end with no problem reported.",
+              waitingOn: "the buyer",
+            };
+      }
       return buyer
         ? {
             tone: "action",
@@ -154,6 +207,7 @@ export function nextAction(ctx: NextActionContext): NextAction {
               reason: "You and the buyer agreed to cancel. They're refunded in full, you get no strike, and your listing is back on sale.",
             };
       }
+      if (ctx.shipCancel?.outcome === "refunded") return shipCancelRefundedAction(ctx);
       return buyer
         ? { tone: "done", title: "Refunded", reason: "Your money went back to the card or account you paid with. Card refunds can take 5 to 10 working days to show." }
         : { tone: "done", title: "The buyer was refunded", reason: "This trade ended with a refund, so there's no payout for it." };
@@ -176,6 +230,84 @@ export function nextAction(ctx: NextActionContext): NextAction {
     }
   }
   return { tone: "wait", title: "Loading", reason: "" };
+}
+
+/**
+ * A paid order that isn't sent yet, when the deadline matters: the seller
+ * asked for more time, or the deadline has passed. Undefined otherwise.
+ */
+function shipByAction(ctx: NextActionContext): NextAction | undefined {
+  const buyer = ctx.role === "buyer";
+  const now = ctx.now ?? Date.now();
+  const ext = ctx.shipExtension;
+  if (ext?.status === "pending") {
+    const why = shipExtensionReasonText(ext.reason, ext.note);
+    return buyer
+      ? {
+          tone: "action",
+          title: "The seller asked for 2 more days",
+          reason: `Their reason: ${why}. Accept or decline below. If you don't answer in time, they get the 2 days.`,
+          deadline: { label: "Answer by", at: ext.answerBy },
+        }
+      : {
+          tone: "action",
+          title: "Pack it and send it",
+          reason: "You asked the buyer for 2 more days. Until they answer, your deadline stays the same. If they don't answer in 12 hours, you get the 2 days.",
+          deadline: ctx.shipBy ? { label: "Send it by", at: ctx.shipBy } : undefined,
+        };
+  }
+  if (!ctx.shipBy || Date.parse(ctx.shipBy) > now) return undefined;
+  const auto = { label: "Cancelled on its own on", at: autoCancelAt(ctx.shipBy) };
+  return buyer
+    ? {
+        tone: "action",
+        title: "The seller didn't send it in time",
+        reason: `You can cancel and get ${naira(ctx.total)} back, our fee included, or keep waiting. If it still isn't sent, we cancel it for you.`,
+        deadline: auto,
+      }
+    : {
+        tone: "problem",
+        title: "Your time to send it has run out",
+        reason: "Send it now and add the details below. The buyer can cancel at any time, and if it still isn't sent it's cancelled for you. A cancel for not sending counts as a strike.",
+        deadline: auto,
+      };
+}
+
+/** A missed-deadline cancel while the money is held for 24 hours. */
+function shipCancelPendingAction(ctx: NextActionContext): NextAction {
+  const c = ctx.shipCancel;
+  const refund = ctx.shipCancelRefund ?? ctx.total;
+  if (ctx.role === "buyer") {
+    return {
+      tone: "wait",
+      title: "Cancelled. Your refund follows in 24 hours",
+      reason: `${c?.automatic ? "It wasn't sent in time, so we cancelled it. " : ""}We hold your money for 24 hours in case ${ctx.sellerName} shows it was sent before the cancel. Then you get ${naira(refund)} back, our fee included. If the gadget turns up, tell us below.`,
+      deadline: c?.objectBy ? { label: "Refunded on", at: c.objectBy } : undefined,
+      waitingOn: ctx.sellerName,
+    };
+  }
+  return {
+    tone: "action",
+    title: "Order cancelled: shipping time ran out",
+    reason: "If you already sent it, show proof within 24h. If you haven't, don't send it. With no proof, the buyer is refunded, the listing comes off sale and you get a strike.",
+    deadline: c?.objectBy ? { label: "Show proof by", at: c.objectBy } : undefined,
+  };
+}
+
+/** A missed-deadline cancel that ended in a refund. */
+function shipCancelRefundedAction(ctx: NextActionContext): NextAction {
+  const refund = ctx.shipCancelRefund ?? ctx.total;
+  return ctx.role === "buyer"
+    ? {
+        tone: "done",
+        title: "Refunded: it wasn't sent in time",
+        reason: `You get ${naira(refund)} back, including our fee. It goes back to the card or account you paid with; card refunds can take 5 to 10 working days to show.`,
+      }
+    : {
+        tone: "done",
+        title: "Cancelled: it wasn't sent in time",
+        reason: `The buyer got everything back, ${naira(refund)} including our fee. The listing came off sale, and this counts as a strike. 3 strikes in 90 days pauses your listings.`,
+      };
 }
 
 /** The seller's reason in plain words for the buyer; mirrors the email. */

@@ -84,6 +84,8 @@ func (h *EscrowHandler) MarkShipped(w http.ResponseWriter, r *http.Request, user
 		switch {
 		case errors.As(err, &proofErr):
 			JSONError(w, http.StatusBadRequest, proofErr.Error())
+		case errors.Is(err, services.ErrShipDuringCancel):
+			JSONError(w, http.StatusConflict, err.Error())
 		case err.Error() == "order not found":
 			JSONError(w, http.StatusNotFound, err.Error())
 		case strings.HasPrefix(err.Error(), "forbidden"):

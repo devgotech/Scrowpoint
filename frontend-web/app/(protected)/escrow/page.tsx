@@ -41,7 +41,7 @@ export default function EscrowTradesPage() {
   const [side, setSide] = useState<Side>("all");
   const now = useNow(60_000);
 
-  const rows: Row[] = trades.map((trade) => ({ trade, action: tradeAction(trade), now }));
+  const rows: Row[] = trades.map((trade) => ({ trade, action: tradeAction(trade, now), now }));
   const shown = side === "all" ? rows : rows.filter((r) => r.trade.side === side);
   const yourTurn = shown.filter((r) => needsYou(r.action));
   const waiting = shown.filter((r) => r.action.tone === "wait");

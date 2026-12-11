@@ -8,7 +8,7 @@ import { ordersApi, type SellerStrikesDTO } from "@/lib/api";
 
 /**
  * Tells a seller where they stand on strikes (paid orders they cancelled
- * before sending): "1 of 3 strikes in 90 days", and when 3 have paused their
+ * before sending, or didn't send by the ship-by deadline): "1 of 3 strikes in 90 days", and when 3 have paused their
  * listings, why and that support can review it. Shows nothing with no
  * strikes, or if they can't be loaded. The server pauses and unpauses.
  */
@@ -38,7 +38,7 @@ export function SellerStrikesNotice() {
           <AlertTitle>Your listings are paused</AlertTitle>
           <AlertDescription>
             <p>
-              Cancelling paid orders counts as a strike, and {data.strikesToPause} strikes in {data.windowDays} days pauses your listings. Buyers can&apos;t see
+              Cancelling a paid order, or not sending it by the ship-by deadline, counts as a strike, and {data.strikesToPause} strikes in {data.windowDays} days pauses your listings. Buyers can&apos;t see
               them or order them, and you can&apos;t publish new ones.
             </p>
             <p className="mt-1">
@@ -56,7 +56,7 @@ export function SellerStrikesNotice() {
       <div>
         <AlertTitle>{count}</AlertTitle>
         <AlertDescription>
-          Cancelling a paid order counts as a strike. At {data.strikesToPause}, your listings are paused until our team has reviewed your account. If the buyer
+          Cancelling a paid order, or not sending it by the ship-by deadline, counts as a strike. At {data.strikesToPause}, your listings are paused until our team has reviewed your account. If the buyer
           agrees, you can ask to cancel an order without a strike.
         </AlertDescription>
       </div>

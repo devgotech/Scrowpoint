@@ -151,6 +151,10 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " \"" + text + "\""
 		}
 		add(seller, title, message+" You can answer it once, publicly, in the escrow room.", room)
+	case services.EventOrderShipByDue, services.EventOrderShipExtensionAsked, services.EventOrderShipExtensionAnswered,
+		services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
+		services.EventOrderShipCancelRefunded:
+		shipDeadlineNotices(ev, order, item, room, buyer, seller, add)
 	case services.EventOrderSellerCancelled:
 		who := ev.SellerName
 		if who == "" {

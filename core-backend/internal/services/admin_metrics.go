@@ -215,7 +215,8 @@ type metricsOrder struct {
 func wasPaid(state db.EscrowState) bool {
 	switch state {
 	case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod,
-		db.EscrowStateCompleted, db.EscrowStateDisputed, db.EscrowStateRefunded, db.EscrowStateReleasedManual:
+		db.EscrowStateCompleted, db.EscrowStateDisputed, db.EscrowStateRefunded, db.EscrowStateReleasedManual,
+		db.EscrowStateCancelPending:
 		return true
 	}
 	return false
@@ -275,7 +276,7 @@ func (s *ModerationService) GetAdminMetrics(ctx context.Context, rangeKey string
 	categories := map[string]*AdminMetricsCategory{}
 	for _, o := range orders {
 		switch o.state {
-		case db.EscrowStateFundsHeld:
+		case db.EscrowStateFundsHeld, db.EscrowStateCancelPending:
 			out.Stages.AwaitingShipment++
 		case db.EscrowStateInTransit:
 			out.Stages.Shipped++

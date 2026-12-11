@@ -234,3 +234,18 @@ func TestProcessDisputeDeadlinesRacesWithEvidence(t *testing.T) {
 func timePtr(value time.Time) *time.Time {
 	return &value
 }
+
+func TestWorkerStartsTheCancelForAnOrderNotSentByDay5(t *testing.T) {
+	orderService, escrowService, disputeService, notifications := newWorkerServices()
+	shipBy := time.Now().Add(-services.ShipCancelAutoAfter - time.Minute)
+	late := &db.Order{ID: uuid.New(), BuyerID: uuid.New(), EscrowState: db.EscrowStateFundsHeld, ItemPrice: 100, Currency: "NGN",
+		ShipBy: &shipBy, Listing: &db.Listing{SellerID: uuid.New()}}
+	orderService.OrdersByID[late.ID] = late
+	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
+	if run := worker.ProcessShipDeadlines(context.Background()); run.AutoCancelled != 1 {
+		t.Fatalf("run = %+v, want one cancel started", run)
+	}
+	if late.EscrowState != db.EscrowStateCancelPending || late.ShipCancel == nil || !late.ShipCancel.Automatic {
+		t.Fatalf("order = %s %+v", late.EscrowState, late.ShipCancel)
+	}
+}

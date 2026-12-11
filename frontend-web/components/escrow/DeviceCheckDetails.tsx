@@ -34,6 +34,13 @@ export function DeviceCheckDetails({ check }: { check: DeviceCheckDTO }) {
         </div>
       )}
 
+      {(check.waybillPhotos?.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          <p className="text-sm text-ink-medium">Waybill the seller showed after the cancel</p>
+          <ProofPhotos photos={check.waybillPhotos ?? []} label="Waybill photo" />
+        </div>
+      )}
+
       {dispute && dispute.status !== "open" && dispute.status !== "evidence_collection" && (
         <ClaimSummary dispute={dispute} evidence={check.evidence || []} role={check.viewerRole} />
       )}

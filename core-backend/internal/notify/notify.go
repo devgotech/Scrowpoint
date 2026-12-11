@@ -152,7 +152,17 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		// Their first email is OrderFundsHeld, once Paystack confirms payment.
 		case services.EventOrderFunded:
 			add(buyer, func(name string) emails.Email { return emails.OrderFundsHeld{BuyerName: name, Order: buyerView} })
-			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
+			add(seller, func(name string) emails.Email {
+				e := emails.OrderShipNow{SellerName: name, Order: sellerView}
+				if order.ShipBy != nil {
+					e.ShipBy = *order.ShipBy
+				}
+				return e
+			})
+		case services.EventOrderShipByDue, services.EventOrderShipExtensionAsked, services.EventOrderShipExtensionAnswered,
+			services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
+			services.EventOrderShipCancelRefunded:
+			shipDeadlineEmails(ev, order, buyerView, sellerView, buyer, seller, add)
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
 				e := emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4,

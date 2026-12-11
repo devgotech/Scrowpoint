@@ -204,14 +204,16 @@ func (OrderShipNow) Name() string { return "order_ship_now" }
 
 func (e OrderShipNow) Build(links Links) (string, Content) {
 	rows := e.Order.details()
+	paras := []string{"The buyer has paid and the money is held in escrow for you. Ship the gadget now."}
 	if !e.ShipBy.IsZero() {
 		rows = append(rows, Detail{Label: "Ship by", Value: When(e.ShipBy)})
+		paras = append(paras, "Send it by "+When(e.ShipBy)+". If it isn't sent by then, the buyer can cancel and get everything back, and you get a strike. Need more time? You can ask the buyer once for 2 more days before then.")
 	}
 	return "Payment is held: ship order " + e.Order.ref(), Content{
 		Preheader:  "The buyer's payment is in escrow. Ship now to get paid.",
 		Heading:    "Payment is held. Time to ship.",
 		Greeting:   greet(e.SellerName),
-		Paragraphs: []string{"The buyer has paid and the money is held in escrow for you. Ship the gadget now."},
+		Paragraphs: paras,
 		Details:    rows,
 		Steps: []string{
 			"Pack the gadget with everything in the listing: charger, box, accessories.",
