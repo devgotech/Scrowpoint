@@ -35,15 +35,14 @@ jobs:
           check-latest: true
           cache-dependency-path: core-backend/go.sum
 
-      - name: Run Go tests
-        working-directory: core-backend
-        run: go test ./...
-
+      # One run, with the race detector: a plain run first caught nothing
+      # this one misses. The script splits internal/services, the big
+      # package, across one process per CPU (see the script).
       - name: Run Go tests with the race detector
         working-directory: core-backend
         env:
           CGO_ENABLED: "1"
-        run: go test -race -count=1 ./...
+        run: bash scripts/race-test.sh
 
       - name: Run Go vet
         working-directory: core-backend
