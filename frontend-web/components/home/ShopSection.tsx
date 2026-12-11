@@ -6,10 +6,14 @@ import { cn } from "@/lib/utils";
 import { FOCUS_RING, HomeSection, LINK_LABEL, PRESS_STEP, SectionHeading, STANDALONE_LINK } from "./parts";
 import { CATEGORY_LABELS, HEADINGS, SHOP } from "./homeContent";
 
+// Two rows on desktop (4 a row), three on phones (2 a row) and two on
+// tablets (3 a row): the last two cards only show from lg up.
 const MAX_CARDS = 8;
+const SMALL_SCREEN_CARDS = 6;
 
 /**
- * The shop: category links into the marketplace and up to 8 live listings,
+ * The shop: category links into the marketplace and up to 8 live listings
+ * (6 below the lg breakpoint),
  * as the marketplace shows them. Not rendered at all without listings (the
  * API returned none or failed), so there is never an empty shelf.
  */
@@ -45,8 +49,13 @@ export function ShopSection({ listings }: { listings: HomeListing[] }) {
       </nav>
 
       <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">
-        {listings.slice(0, MAX_CARDS).map((listing) => (
-          <GadgetListingCard key={listing.id} listing={listing} href={`/gadget/${listing.id}`} />
+        {listings.slice(0, MAX_CARDS).map((listing, index) => (
+          <GadgetListingCard
+            key={listing.id}
+            listing={listing}
+            href={`/gadget/${listing.id}`}
+            className={index >= SMALL_SCREEN_CARDS ? "max-lg:hidden" : undefined}
+          />
         ))}
       </div>
     </HomeSection>
