@@ -141,7 +141,9 @@ type OrderService struct {
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	// Reviews are buyers' reviews of sellers, by order (see reviews.go).
-	Reviews        map[uuid.UUID]*db.Review
+	Reviews map[uuid.UUID]*db.Review
+	// Strikes are sellers' cancelled paid orders, by seller (seller_cancel.go).
+	Strikes        map[uuid.UUID][]*db.SellerStrike
 	listingService *ListingService
 	authService    *AuthService
 	events         *Events
@@ -240,6 +242,7 @@ func NewOrderService(listingService *ListingService, authService *AuthService) *
 		OrdersBySeller:  make(map[uuid.UUID][]uuid.UUID),
 		MessagesByOrder: make(map[string][]*db.OrderChatMessage),
 		Reviews:         make(map[uuid.UUID]*db.Review),
+		Strikes:         make(map[uuid.UUID][]*db.SellerStrike),
 		listingService:  listingService,
 		authService:     authService,
 	}
@@ -483,8 +486,9 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		return nil, errors.New("order not found")
 	}
 
+	// Read lock only: the listing goes on the copy below, never on the
+	// stored order, or two readers at once would race on it.
 	listing, _ := s.listingService.listingForOrder(ctx, order.ListingID)
-	order.Listing = listing
 
 	if requestorID != uuid.Nil {
 		reqUser, _ := s.authService.GetUserByID(ctx, requestorID)
@@ -496,6 +500,7 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 	}
 
 	orderCopy := shareableOrder(ctx, s.authService, order)
+	orderCopy.Listing = listing
 	return &orderCopy, nil
 }
 

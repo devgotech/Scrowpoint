@@ -87,7 +87,8 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrOfferNotAllowed), errors.Is(err, services.ErrNoPendingOffer),
 		errors.Is(err, services.ErrAppealClosed), errors.Is(err, services.ErrAppealExists), errors.Is(err, services.ErrAppealDecided),
-		errors.Is(err, services.ErrRulingAwaitingApproval), errors.Is(err, services.ErrNoProposedRuling), errors.Is(err, services.ErrAlreadyEscalated):
+		errors.Is(err, services.ErrRulingAwaitingApproval), errors.Is(err, services.ErrNoProposedRuling), errors.Is(err, services.ErrAlreadyEscalated),
+		errors.Is(err, services.ErrEvidenceRequestClosed), errors.Is(err, services.ErrEvidenceRequestOpen):
 		JSONError(w, http.StatusConflict, err.Error())
 	default:
 		JSONError(w, http.StatusBadRequest, err.Error())
@@ -102,6 +103,9 @@ func forParty(d *db.Dispute) *db.Dispute {
 	}
 	out := *d
 	out.Staff = nil
+	// What a mediator asked for is shown to the side asked, through the
+	// device check, not here.
+	out.EvidenceRequests = nil
 	return &out
 }
 

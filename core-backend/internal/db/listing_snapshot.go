@@ -28,8 +28,37 @@ type ListingSnapshot struct {
 	IMEILast4     string            `json:"imeiLast4,omitempty"`
 	IMEIVerified  bool              `json:"imeiVerified,omitempty"`
 	// Photos are the listing's photo URLs in display order (no videos).
-	Photos  []string  `json:"photos,omitempty"`
-	TakenAt time.Time `json:"takenAt"`
+	Photos []string `json:"photos,omitempty"`
+	// Videos are the listing's inspection video(s). Orders made before this
+	// field existed have none; the case then falls back to the live listing.
+	Videos  []ListingVideo `json:"videos,omitempty"`
+	TakenAt time.Time      `json:"takenAt"`
+}
+
+// ListingVideo is a listing's video as the mediator plays it. Listing videos
+// are public (served from the media bucket's CDN address), so these are plain
+// links, never storage keys.
+type ListingVideo struct {
+	URL         string `json:"url"`
+	PosterURL   string `json:"posterUrl,omitempty"`
+	PlaybackURL string `json:"playbackUrl,omitempty"`
+	DurationSec int    `json:"durationSec,omitempty"`
+}
+
+// ListingVideos are the videos among media (not deleted), in display order.
+func ListingVideos(media []ListingMedia) []ListingVideo {
+	var out []ListingVideo
+	sorted := make([]ListingMedia, 0, len(media))
+	for _, m := range media {
+		if m.DeletedAt == nil && m.MediaType == "video" && m.MediaURL != "" {
+			sorted = append(sorted, m)
+		}
+	}
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].SortOrder < sorted[j].SortOrder })
+	for _, m := range sorted {
+		out = append(out, ListingVideo{URL: m.MediaURL, PosterURL: m.PosterURL, PlaybackURL: m.PlaybackURL, DurationSec: m.DurationSec})
+	}
+	return out
 }
 
 func copyStrings(in []string) []string {
@@ -74,5 +103,6 @@ func NewListingSnapshot(l *Listing, now time.Time) *ListingSnapshot {
 	for _, m := range media {
 		snap.Photos = append(snap.Photos, m.MediaURL)
 	}
+	snap.Videos = ListingVideos(l.Media)
 	return snap
 }

@@ -640,6 +640,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "cancel":
 			rt.paymentHandler.CancelOrder(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "seller-cancel":
+			rt.escrowHandler.SellerCancel(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
@@ -687,6 +689,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.paymentHandler.VerifyPaystack(w, r, userID)
 		case path == "/api/payments/paystack/resolve-account":
 			rt.paymentHandler.ResolveBankAccount(w, r, userID)
+		case path == "/api/seller/strikes":
+			rt.escrowHandler.MyStrikes(w, r, userID)
 		case path == "/api/seller/earnings-summary":
 			rt.paymentHandler.GetEarningsSummary(w, r, userID)
 		case path == "/api/payouts" && r.Method == http.MethodPost:
@@ -776,6 +780,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer":
 					rt.adminHandler.SuggestOffer(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more":
+					rt.adminHandler.AskForMore(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate":
 					rt.adminHandler.Escalate(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling":
@@ -796,6 +802,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.ReinstateUser(w, r, userID, parts[3])
 				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
 					rt.kycHandler.AdminRequestReverification(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes":
+					rt.escrowHandler.AdminStrikes(w, r, parts[3])
+				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && parts[5] == "remove":
+					rt.escrowHandler.AdminRemoveStrike(w, r, userID, parts[3])
 				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
 					rt.identityAdmin.Lookup(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/payout-accounts/review" && r.Method == http.MethodGet:
@@ -887,13 +897,17 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:
 		return middleware.PermDisputes
 	case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign" && method == http.MethodPost,
-		path == "/api/admin/mediators" && method == http.MethodGet:
+		path == "/api/admin/mediators" && method == http.MethodGet,
+		// Seller strikes: admins and senior mediators see and remove them.
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && method == http.MethodGet,
+		len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && parts[5] == "remove" && method == http.MethodPost:
 		return middleware.PermCaseRouting
 	default:
 		return middleware.PermAdmin

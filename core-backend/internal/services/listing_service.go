@@ -249,11 +249,17 @@ func matchesAllTerms(l *db.Listing, terms []string) bool {
 	return true
 }
 
-// sellerSuspended reports whether a listing's seller is suspended.
+// sellerSuspended reports whether a listing's seller is suspended, or has
+// their listings paused after 3 cancelled orders in 90 days. Either way
+// their listings are off the marketplace and can't be bought.
 func (s *ListingService) sellerSuspended(ctx context.Context, sellerID uuid.UUID) bool {
 	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
-	return err == nil && seller.IsSuspended
+	return err == nil && (seller.IsSuspended || seller.ListingsPausedAt != nil)
 }
+
+// ErrListingsPaused: the seller cancelled 3 paid orders in 90 days, so they
+// can't put listings on sale until staff review it.
+var ErrListingsPaused = errors.New("your listings are paused because you cancelled 3 paid orders in 90 days; our team will review it, so reply to the email we sent if you need to explain")
 
 func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
 	item := l.PublicCopy()
@@ -589,6 +595,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	}
 	if seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
+	}
+	if seller.ListingsPausedAt != nil {
+		return nil, ErrListingsPaused
 	}
 	if err := checkDeliveryReady(draft); err != nil {
 		return nil, err
@@ -1032,6 +1041,9 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	if seller.IsSuspended || seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
 	}
+	if seller.ListingsPausedAt != nil {
+		return nil, ErrListingsPaused
+	}
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -1153,6 +1165,24 @@ func (s *ListingService) LockListing(ctx context.Context, listingID uuid.UUID) e
 
 	listing.Status = db.ListingLocked
 	listing.UpdatedAt = time.Now()
+	return nil
+}
+
+// TakeOffSale ends a listing held by an order the seller cancelled because
+// the gadget was sold elsewhere or is damaged: it leaves the marketplace like
+// an unpublished listing (not deleted), and the seller can relist it later.
+func (s *ListingService) TakeOffSale(_ context.Context, listingID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	listing, exists := s.ListingsByID[listingID]
+	if !exists {
+		return errors.New("listing not found")
+	}
+	if listing.Status == db.ListingLocked || listing.Status == db.ListingLive {
+		listing.Status = db.ListingRemoved
+		listing.UpdatedAt = time.Now()
+	}
 	return nil
 }
 

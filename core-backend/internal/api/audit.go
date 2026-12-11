@@ -20,9 +20,10 @@ import (
 
 // The staff audit log records what staff do with money and access: rulings
 // and their approval, appeal decisions, payout and refund retries, credits,
-// identity and bank-account reviews, suspensions, staff changes and report
-// outcomes. Support-chat actions have their own ticket history and dispute
-// case actions their case timeline, so they aren't repeated here.
+// identity and bank-account reviews, suspensions, seller strikes removed,
+// staff changes and report outcomes. Support-chat actions have their own
+// ticket history and dispute case actions their case timeline, so they aren't
+// repeated here.
 //
 // An entry is written after the action succeeds (a 2xx answer), from the
 // request: who, which route, the record in the path, and the fields they sent.
@@ -119,6 +120,8 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 			return &auditSpec{action: "credit.cancelled", targetType: "user"}
 		case "kyc/reverify":
 			return &auditSpec{action: "identity.reverify_requested", targetType: "user"}
+		case "strikes/remove":
+			return &auditSpec{action: "strike.removed", targetType: "user"}
 		}
 	}
 	return nil

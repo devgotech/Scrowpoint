@@ -4,6 +4,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"core-backend/internal/api/middleware"
+	"core-backend/internal/db"
 )
 
 func TestAuditCoversMoneyAndAccessRoutesOnly(t *testing.T) {
@@ -18,6 +21,8 @@ func TestAuditCoversMoneyAndAccessRoutesOnly(t *testing.T) {
 		{http.MethodPost, "/api/admin/users/u1/suspend", "account.suspended"},
 		{http.MethodPost, "/api/admin/users/u1/credits/cancel", "credit.cancelled"},
 		{http.MethodPost, "/api/admin/users/u1/kyc/reverify", "identity.reverify_requested"},
+		{http.MethodPost, "/api/admin/users/u1/strikes/remove", "strike.removed"},
+		{http.MethodGet, "/api/admin/users/u1/strikes", ""},
 		{http.MethodPost, "/api/admin/kyc/v1/review", "identity.reviewed"},
 		{http.MethodPost, "/api/admin/reports/x/dismiss", "report.dismissed"},
 		{http.MethodPost, "/api/admin/staff/invitations", "staff.invited"},
@@ -80,3 +85,19 @@ func TestAuditRefinesTheAction(t *testing.T) {
 }
 
 func splitPath(path string) []string { return strings.Split(strings.Trim(path, "/"), "/") }
+
+func TestSellerStrikeRoutesAreForAdminsAndSeniorMediators(t *testing.T) {
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/api/admin/users/u1/strikes"},
+		{http.MethodPost, "/api/admin/users/u1/strikes/remove"},
+	} {
+		perm := adminRoutePermission(c.path, c.method, splitPath(c.path))
+		for role, want := range map[db.UserRole]bool{
+			db.RoleAdmin: true, db.RoleSeniorMediator: true, db.RoleMediator: false, db.RoleSupport: false, db.RoleBuyer: false,
+		} {
+			if got := middleware.HasPermission(role, perm); got != want {
+				t.Errorf("%s %s as %s: allowed %v, want %v", c.method, c.path, role, got, want)
+			}
+		}
+	}
+}

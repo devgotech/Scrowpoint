@@ -35,6 +35,7 @@ import {
   ReturnShipForm,
 } from "@/components/escrow/dispute/ReturnForms";
 import { BuyerEvidenceForm } from "@/components/escrow/dispute/BuyerEvidenceForm";
+import { EvidenceRequestForm } from "@/components/escrow/dispute/EvidenceRequestForm";
 
 /**
  * The dispute's current step for this viewer: the form they need to fill
@@ -58,6 +59,18 @@ export function DisputeSteps({
   return (
     <div className="space-y-4">
 
+          {/* A mediator asked this viewer for more: the request and an upload box, whatever else is going on. */}
+          {dispute.evidenceRequest && !(dispute.rulingSettlesAt && dispute.mediationOutcome) && (
+            <EvidenceRequestForm
+              orderId={orderId}
+              disputeId={dispute.id}
+              request={dispute.evidenceRequest}
+              evidence={(check.evidence ?? []).filter((item) => item.party === role)}
+              left={dispute.evidenceLeft}
+              onDone={afterStep}
+            />
+          )}
+
           {dispute.rulingSettlesAt && dispute.mediationOutcome ? (
             <RulingPanel
               dispute={dispute}
@@ -74,6 +87,7 @@ export function DisputeSteps({
                 issueType={dispute.issueType}
                 deadline={dispute.evidenceDeadline}
                 evidence={(check.evidence ?? []).filter((item) => item.party === "buyer")}
+                left={dispute.evidenceLeft}
                 onDone={afterStep}
               />
             ) : (

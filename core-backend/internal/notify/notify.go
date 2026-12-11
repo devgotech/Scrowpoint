@@ -219,6 +219,18 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeEvidenceDue{UserName: name, Order: buyerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeEvidenceRequested:
+			// Only the side asked, and only with a deadline.
+			to, view := buyer, buyerView
+			if ev.UserID == seller {
+				to, view = seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) || ev.ExpiresAt == nil {
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeEvidenceRequested{UserName: name, Order: view, Request: ev.Text, Due: *ev.ExpiresAt}
+			})
 		case services.EventDisputeContested, services.EventDisputeResponseMissed:
 			to, role, view := buyer, emails.Buyer, buyerView
 			if ev.UserID == seller {
@@ -299,6 +311,16 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			add(to, func(name string) emails.Email {
 				return emails.DisputeOfferAnswered{UserName: name, Role: role, Order: view, Amount: amount, FromMediator: fromMediator,
 					Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: status == db.OfferExpired}
+			})
+		case services.EventOrderSellerCancelled:
+			refund := Money(order.BuyerRefundAmount, order.Currency)
+			add(buyer, func(name string) emails.Email {
+				return emails.OrderSellerCancelled{BuyerName: name, Order: buyerView, Seller: ev.SellerName,
+					Reason: services.SellerCancelReasonText(ev.Reason, ev.Text), Refund: refund}
+			})
+			add(seller, func(name string) emails.Email {
+				return emails.OrderCancelConfirmed{SellerName: name, Order: sellerView, Reason: services.SellerCancelReasonLabel(ev.Reason, ev.Text),
+					Strikes: ev.Strikes, Limit: services.StrikesToPause, Paused: ev.ListingsPaused, BackOnSale: ev.ListingBackOnSale}
 			})
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount

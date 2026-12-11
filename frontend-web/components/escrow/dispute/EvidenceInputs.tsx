@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { FileUploader } from "@/components/FileUploader";
-import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
+import { MAX_PROOF_PHOTOS, ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
+import { EVIDENCE_MAX_PHOTOS, EVIDENCE_MAX_VIDEOS } from "@/lib/api";
 import { uploadErrorText } from "@/lib/uploadErrors";
 
 /** Most videos one side sends at a time (the API's limit for a seller's reply). */
@@ -21,6 +22,33 @@ export const EVIDENCE_HINTS: Record<string, string> = {
   transit_damage: "Show the box and its label as they arrived, then the damage.",
   counterfeit: "Show the IMEI first, then the account lock or what shows it isn't genuine.",
 };
+
+/**
+ * How much more one side can add to a dispute: the totals (EVIDENCE_MAX_PHOTOS
+ * photos and EVIDENCE_MAX_VIDEOS videos) less what they've already added.
+ */
+export function EvidenceLeftNote({
+  left,
+  maxPhotos = EVIDENCE_MAX_PHOTOS,
+  maxVideos = EVIDENCE_MAX_VIDEOS,
+  forRequest = false,
+}: {
+  left?: { photos: number; videos: number };
+  maxPhotos?: number;
+  maxVideos?: number;
+  /** The allowance is for answering a mediator request. */
+  forRequest?: boolean;
+}) {
+  if (!left) return null;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return (
+    <p className="text-sm text-ink-medium tabular-nums">
+      {left.photos === 0 && left.videos === 0
+        ? `You've added the most allowed${forRequest ? " for this request" : ""}: ${maxPhotos} photos and ${maxVideos} videos.`
+        : `You can add ${plural(left.photos, "more photo")} and ${plural(left.videos, "more video")} (up to ${maxPhotos} photos and ${maxVideos} videos${forRequest ? " for this request" : " in all"}).`}
+    </p>
+  );
+}
 
 export function evidenceHint(issueType: string): string {
   return EVIDENCE_HINTS[issueType] ?? "Show the IMEI first (dial *#06#), then the problem.";
@@ -44,6 +72,7 @@ export function EvidenceInputs({
   photoHint,
   videoLabel = "Video",
   maxVideos = MAX_EVIDENCE_VIDEOS,
+  maxPhotos = MAX_PROOF_PHOTOS,
 }: {
   referenceId: string;
   photos: ProofPhoto[];
@@ -56,6 +85,8 @@ export function EvidenceInputs({
   photoHint?: string;
   videoLabel?: string;
   maxVideos?: number;
+  /** At most this many photos in the box at once (a step takes 6). */
+  maxPhotos?: number;
 }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
@@ -73,6 +104,7 @@ export function EvidenceInputs({
         }}
         label={photoLabel}
         hint={photoHint ?? "Clear photos or screenshots, up to 6. Only the other side and a mediator see them."}
+        max={maxPhotos}
       />
       {maxVideos > 0 && (
         <div className="space-y-2">

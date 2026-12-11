@@ -3,11 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { listingsApi, type BackendListingDTO, type DeviceCheckDTO, type ListingSnapshotDTO } from "@/lib/api";
+import { listingsApi, type BackendListingDTO, type DeviceCheckDTO, type ListingSnapshotDTO, type ListingVideoDTO } from "@/lib/api";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { detailRows, faultLines, repairLines } from "@/components/listing/ListingDetails";
 import { caseCard, formatWhen } from "./caseFormat";
 import { PhotoThumbs } from "./EvidenceLightbox";
+import { ListingVideos } from "./ListingVideos";
 
 type Verdict = "matches" | "differs" | "unknown";
 
@@ -86,12 +87,15 @@ const subhead = "text-sm font-semibold text-ink";
 export function ListingVsFound({
   listingId,
   snapshot,
+  videos = [],
   check,
   issueLabel,
   buyerEvidenceCount,
 }: {
   listingId?: string;
   snapshot?: ListingSnapshotDTO;
+  /** The listing's inspection video(s), from the case (the snapshot's, or the live listing's on older orders). */
+  videos?: ListingVideoDTO[];
   check?: DeviceCheckDTO;
   issueLabel: string;
   buyerEvidenceCount: number;
@@ -240,6 +244,13 @@ export function ListingVsFound({
                   <PhotoThumbs photos={listingPhotos} label="Listing photo" className="mt-2" />
                 </div>
               )}
+            </div>
+          )}
+          {videos.length > 0 && (
+            <div className="mt-4">
+              <h4 className="text-sm font-medium text-ink">Listing video</h4>
+              <p className="text-xs text-ink-medium">The seller&apos;s own inspection video of the gadget.</p>
+              <ListingVideos videos={videos} className="mt-2" />
             </div>
           )}
         </div>

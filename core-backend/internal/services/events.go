@@ -22,6 +22,13 @@ const (
 	EventOrderReleased         EventKind = "order_released"          // funds released to the seller
 	EventOrderRefunded         EventKind = "order_refunded"          // item price refunded to the buyer
 	EventOrderCancelled        EventKind = "order_cancelled"         // an unpaid order was cancelled; its listing is on sale again
+	// EventOrderSellerCancelled: the seller cancelled a paid order before
+	// sending it and the buyer is refunded everything. Reason is the seller's
+	// reason code and Text their words for "other"; Strikes is the seller's
+	// active strikes now, ListingsPaused whether that paused their listings,
+	// ListingBackOnSale whether the listing is on sale again, SellerName the
+	// seller's public name.
+	EventOrderSellerCancelled  EventKind = "order_seller_cancelled"
 	EventOrderMessage          EventKind = "order_message"           // a trade chat message for UserID, from SenderName
 	EventPayoutSent            EventKind = "payout_sent"             // an order's payout reached Paystack's bank transfer
 	EventPayoutHeld            EventKind = "payout_held"             // an order's payout can't be sent yet (Reason says why)
@@ -39,13 +46,14 @@ const (
 
 	// Disputes. Each goes to one side of the order (UserID); Reason is the
 	// reported issue and ExpiresAt the seller's response deadline.
-	EventDisputeOpened         EventKind = "dispute_opened"          // the buyer's evidence is in; the seller has 24 hours to respond
-	EventDisputeStarted        EventKind = "dispute_started"         // the buyer opened a dispute; they have 24 hours to add evidence (buyer only; ExpiresAt: that deadline, Text: the issue type)
-	EventDisputeEvidenceDue    EventKind = "dispute_evidence_due"    // a few hours left and no evidence yet (buyer only; ExpiresAt: the deadline, Text: the issue type)
-	EventDisputeResponseMissed EventKind = "dispute_response_missed" // the seller didn't respond in time; a mediator decides
-	EventDisputeContested      EventKind = "dispute_contested"       // the seller disagreed; a mediator decides (both sides)
-	EventDisputeReturnAccepted EventKind = "dispute_return_accepted" // the seller accepted a return (buyer; ExpiresAt: send it back by)
-	EventDisputeReturnShipped  EventKind = "dispute_return_shipped"  // the buyer sent it back (seller; Text: tracking, Item: courier)
+	EventDisputeOpened            EventKind = "dispute_opened"             // the buyer's evidence is in; the seller has 24 hours to respond
+	EventDisputeStarted           EventKind = "dispute_started"            // the buyer opened a dispute; they have 24 hours to add evidence (buyer only; ExpiresAt: that deadline, Text: the issue type)
+	EventDisputeEvidenceDue       EventKind = "dispute_evidence_due"       // a few hours left and no evidence yet (buyer only; ExpiresAt: the deadline, Text: the issue type)
+	EventDisputeEvidenceRequested EventKind = "dispute_evidence_requested" // a mediator asked this side for more (ExpiresAt: answer by, Text: what they asked for)
+	EventDisputeResponseMissed    EventKind = "dispute_response_missed"    // the seller didn't respond in time; a mediator decides
+	EventDisputeContested         EventKind = "dispute_contested"          // the seller disagreed; a mediator decides (both sides)
+	EventDisputeReturnAccepted    EventKind = "dispute_return_accepted"    // the seller accepted a return (buyer; ExpiresAt: send it back by)
+	EventDisputeReturnShipped     EventKind = "dispute_return_shipped"     // the buyer sent it back (seller; Text: tracking, Item: courier)
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).
@@ -118,6 +126,11 @@ type Event struct {
 	ReturnCost *db.ReturnCost
 	// EventOrderReleased: the inspection time ran out and the worker released it.
 	Automatic bool
+	// EventOrderSellerCancelled (see there).
+	Strikes           int
+	ListingsPaused    bool
+	ListingBackOnSale bool
+	SellerName        string
 }
 
 // IsIdentity reports whether ev is about an identity check.

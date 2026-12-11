@@ -756,6 +756,15 @@ export const listingsApi = {
 // ============================================================================
 // 4. ORDERS & ESCROW VAULT STATE MACHINE API
 // ============================================================================
+/** A listing's inspection video, as a mediator plays it. Public links, never storage keys. */
+export interface ListingVideoDTO {
+  url: string;
+  /** The poster image and the smaller 720p copy, once the media service has made them. */
+  posterUrl?: string;
+  playbackUrl?: string;
+  durationSec?: number;
+}
+
 /** The listing as it was when an order was made; never holds the full IMEI. */
 export interface ListingSnapshotDTO {
   category?: string;
@@ -778,6 +787,8 @@ export interface ListingSnapshotDTO {
   imeiVerified?: boolean;
   /** Photo URLs in display order. */
   photos?: string[];
+  /** The inspection video(s); absent on orders made before videos were kept. */
+  videos?: ListingVideoDTO[];
   /** When the snapshot was taken (the order was made). */
   takenAt: string;
 }
@@ -832,9 +843,18 @@ export interface BackendOrderDTO {
   inspectionExpiresAt?: string;
   completedAt?: string;
   createdAt?: string;
-  /** Set when an unpaid order was cancelled: "buyer_cancelled" or "payment_window_expired". */
+  /**
+   * Set when an unpaid order was cancelled ("buyer_cancelled" or
+   * "payment_window_expired"), or when the seller cancelled a paid order
+   * before sending it ("seller_cancelled": the order is refunded in full).
+   */
   cancelledAt?: string;
-  cancelReason?: "buyer_cancelled" | "payment_window_expired";
+  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled";
+  /** Why the seller cancelled, and their own words for "other". */
+  sellerCancelReason?: SellerCancelReason;
+  sellerCancelNote?: string;
+  /** The refund includes our escrow fee and the payment processing fee. */
+  refundIncludesFee?: boolean;
   /** What the buyer is being refunded, e.g. a charge that arrived after cancelling. */
   buyerRefundAmount?: number;
   /** When the seller marked it shipped, with photos of it packed. */
@@ -961,6 +981,13 @@ export interface DeviceCheckDTO {
     appeal?: DisputeAppealDTO;
     /** The viewer may appeal the ruling now. */
     canAppeal?: boolean;
+    /**
+     * A mediator's request to the viewer (buyer or seller) that is still open for
+     * answers. While it is, the viewer can add evidence though the 24 hours have ended.
+     */
+    evidenceRequest?: EvidenceRequestDTO;
+    /** How many more photos and videos the viewer can add to this dispute. */
+    evidenceLeft?: { photos: number; videos: number };
   };
   /** What the buyer and seller added to the dispute, oldest first. */
   evidence?: DisputeEvidenceItemDTO[];
@@ -997,6 +1024,32 @@ export interface AdminAppealDTO {
   newOutcome?: MediationOutcome;
   newRefundAmount?: number;
   createdAt: string;
+}
+
+/**
+ * The most evidence one side can have on a dispute, in total across everything they add.
+ * Match core-backend services.MaxEvidencePhotos and MaxEvidenceVideos.
+ */
+export const EVIDENCE_MAX_PHOTOS = 12;
+export const EVIDENCE_MAX_VIDEOS = 4;
+/** What one side can add to answer one mediator request, apart from the totals above (services.MaxRequestPhotos, MaxRequestVideos). */
+export const EVIDENCE_REQUEST_MAX_PHOTOS = 6;
+export const EVIDENCE_REQUEST_MAX_VIDEOS = 2;
+/** The mediator's wording for "ask for more"; match services.MinEvidenceRequestLength and MaxEvidenceRequestLength. */
+export const EVIDENCE_REQUEST_MIN_LENGTH = 5;
+export const EVIDENCE_REQUEST_MAX_LENGTH = 300;
+
+/** A mediator asking one side for a named item, due in 24 hours. */
+export interface EvidenceRequestDTO {
+  id: string;
+  party: "buyer" | "seller";
+  request: string;
+  createdAt: string;
+  dueAt: string;
+  fulfilledAt?: string;
+  closedAt?: string;
+  /** open: waiting; fulfilled: the asked side added something; lapsed: the deadline passed with nothing. */
+  state: "open" | "fulfilled" | "lapsed";
 }
 
 /** A piece of dispute evidence, with a 5-minute link to it. */
@@ -1044,6 +1097,18 @@ export interface EscrowQuoteDTO {
   discount?: number;
   discountKind?: FeeDiscountKind;
   creditUsed?: number;
+}
+
+/** Why a seller cancels a paid order before sending it. */
+export type SellerCancelReason = "sold_elsewhere" | "damaged_or_faulty" | "cant_ship" | "other";
+
+/** What POST /api/orders/{id}/seller-cancel answers. */
+export interface SellerCancelResultDTO {
+  order: BackendOrderDTO;
+  activeStrikes: number;
+  strikesToPause: number;
+  listingsPaused: boolean;
+  listingBackOnSale: boolean;
 }
 
 export const ordersApi = {
@@ -1120,6 +1185,18 @@ export const ordersApi = {
   cancel: (id: string) =>
     apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/cancel`, {
       method: "POST",
+    }),
+
+  /**
+   * Seller only, while the order is paid and not sent: cancel it. The buyer
+   * gets everything back, our fee included, and the seller gets a strike
+   * (3 in 90 days pauses their listings). note is required for "other"
+   * (5 to 300 characters). 409 once it's sent, disputed or already ended.
+   */
+  sellerCancel: (id: string, payload: { reason: SellerCancelReason; note?: string }) =>
+    apiFetch<SellerCancelResultDTO>(`/api/orders/${encodeURIComponent(id)}/seller-cancel`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
@@ -1864,6 +1941,10 @@ export interface AdminDisputeCaseDTO {
   listingId?: string;
   /** The listing as it was when the buyer ordered; absent on older orders. */
   listingSnapshot?: ListingSnapshotDTO;
+  /** The listing's inspection video(s): the snapshot's, or the live listing's on older orders. */
+  listingVideos?: ListingVideoDTO[];
+  /** What mediators asked each side for, oldest first. */
+  evidenceRequests?: EvidenceRequestDTO[];
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -2227,6 +2308,13 @@ export const adminApi = {
 
   suggestOffer: (disputeId: string, payload: { amount: number; notes?: string }) =>
     apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/suggest-offer`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Ask the buyer or seller for one named item, due in 24 hours. */
+  askForMore: (disputeId: string, payload: { party: "buyer" | "seller"; request: string }) =>
+    apiFetch<EvidenceRequestDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/ask-for-more`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -2672,6 +2760,9 @@ export interface EscrowTradeDTO {
   inspectionExpiresAt?: string;
   buyerName?: string;
   cancelReason?: string;
+  sellerCancelReason?: string;
+  sellerCancelNote?: string;
+  buyerRefundAmount?: number;
   listing?: {
     id: string;
     brand?: string;
