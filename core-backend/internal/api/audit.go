@@ -198,6 +198,14 @@ func (w *auditWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+// Unwrap lets http.NewResponseController reach the real writer (to flush,
+// for example). Only staff admin routes are audited, so the live bell stream
+// never passes through here; this keeps any future streamed admin answer
+// from being held back.
+func (w *auditWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // SetAuditStore turns on the staff audit log.
 func (rt *Router) SetAuditStore(store services.AuditStore) {
 	rt.audit = store

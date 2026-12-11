@@ -17,12 +17,22 @@ import (
 type NotificationService struct {
 	mu            sync.RWMutex
 	notifications map[uuid.UUID][]db.Notification
+	// hub pings the user's open bell streams after any change. Publish is
+	// always called after s.mu is released, so a slow stream never holds the
+	// notification lock.
+	hub *NotificationHub
 }
 
 func NewNotificationService() *NotificationService {
 	return &NotificationService{
 		notifications: make(map[uuid.UUID][]db.Notification),
+		hub:           NewNotificationHub(),
 	}
+}
+
+// Hub is the live bell hub fed by this service.
+func (s *NotificationService) Hub() *NotificationHub {
+	return s.hub
 }
 
 func (s *NotificationService) SendNotification(
@@ -34,9 +44,6 @@ func (s *NotificationService) SendNotification(
 	message string,
 	data map[string]interface{},
 ) (*db.Notification, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	var dataBytes []byte
 	if data != nil {
 		dataBytes, _ = json.Marshal(data)
@@ -56,7 +63,10 @@ func (s *NotificationService) SendNotification(
 		UpdatedAt:    now,
 	}
 
+	s.mu.Lock()
 	s.notifications[userID] = append(s.notifications[userID], notification)
+	s.mu.Unlock()
+	s.hub.Publish(userID)
 
 	if channel == db.NotificationChannelEmail {
 		fmt.Printf("[EMAIL-DISPATCH] To User %s | Event: %s | %s\n", userID.String()[:8], triggerEvent, title)
@@ -88,6 +98,14 @@ func (s *NotificationService) ListNotifications(ctx context.Context, userID uuid
 }
 
 func (s *NotificationService) MarkAsRead(ctx context.Context, userID, notificationID uuid.UUID) error {
+	if err := s.markAsRead(userID, notificationID); err != nil {
+		return err
+	}
+	s.hub.Publish(userID)
+	return nil
+}
+
+func (s *NotificationService) markAsRead(userID, notificationID uuid.UUID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -110,13 +128,13 @@ func (s *NotificationService) MarkAsRead(ctx context.Context, userID, notificati
 
 func (s *NotificationService) MarkAllAsRead(ctx context.Context, userID uuid.UUID) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	list := s.notifications[userID]
 	now := time.Now()
 	for i := range list {
 		list[i].IsRead = true
 		list[i].UpdatedAt = now
 	}
+	s.mu.Unlock()
+	s.hub.Publish(userID)
 	return nil
 }

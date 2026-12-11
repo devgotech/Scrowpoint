@@ -550,12 +550,30 @@ func (w *persistErrorResponseWriter) Write(data []byte) (int, error) {
 	return w.body.Write(data)
 }
 
+// NotificationStreamPath is the live bell stream (Server-Sent Events).
+const NotificationStreamPath = "/api/notifications/stream"
+
+// IsNotificationStream is true for exactly GET /api/notifications/stream.
+func IsNotificationStream(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == NotificationStreamPath
+}
+
 func PersistingHandler(next http.Handler, persist func(context.Context) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Health probes change nothing, and must answer even while saves
 		// fail: a failing probe gets the server restarted, losing whatever
 		// is in memory and not yet saved. /health reports the saves instead.
 		if IsHealthPath(r.URL.Path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The live bell stream stays open for minutes and must reach the
+		// browser as it is written, so it gets the real writer instead of the
+		// buffer below (which holds the whole answer until the request ends).
+		// Skipping the save is correct: the stream changes no state. The
+		// sign-in check may bump the session's last-seen time; the next save
+		// (any other request or a background sweep) picks that up.
+		if IsNotificationStream(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

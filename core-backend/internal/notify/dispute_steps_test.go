@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"core-backend/internal/db"
+	"core-backend/internal/emails"
 	"core-backend/internal/services"
 )
 
@@ -54,5 +55,37 @@ func TestDisputeStepEmails(t *testing.T) {
 	notices = inAppNotices(services.Event{Kind: services.EventDisputeContested, Order: order, UserID: buyerID})
 	if len(notices) != 1 || !strings.Contains(notices[0].message, "seller disagreed") {
 		t.Errorf("contested notice = %+v", notices)
+	}
+}
+
+func TestBuyerIsToldWhenADisputeOpensAndWhenTimeIsRunningOut(t *testing.T) {
+	due := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	order := testOrder(db.EscrowStateDisputed)
+	started := func(issue string) services.Event {
+		return services.Event{Kind: services.EventDisputeStarted, Order: order, UserID: buyerID, Reason: "Doesn't turn on", Text: issue, ExpiresAt: &due}
+	}
+
+	for _, tc := range []struct {
+		name string
+		ev   services.Event
+		mail string
+		want string
+	}{
+		{"opened", started("dead_on_arrival"), "dispute_opened", "Add your photos or video by " + emails.When(due)},
+		{"opened, not received", started(services.IssueNotReceived), "dispute_opened", "No photos needed. Press Submit by " + emails.When(due)},
+		{"reminder", services.Event{Kind: services.EventDisputeEvidenceDue, Order: order, UserID: buyerID, Reason: "Doesn't turn on", ExpiresAt: &due}, "dispute_evidence_due", "or the dispute closes and the seller is paid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mailer, inApp := &fakeMailer{}, &chatInApp{}
+			n := New(mailer, nil, lookup, "https://www.scrowpoint.test").WithInApp(inApp)
+			n.Handle(tc.ev)
+			n.Wait()
+			if got := mailer.byRecipient(); len(got) != 1 || strings.Join(got["ada@example.com"], ",") != tc.mail {
+				t.Fatalf("emails = %v, want %s to the buyer only", got, tc.mail)
+			}
+			if len(inApp.notices) != 1 || inApp.notices[0].userID != buyerID || !strings.Contains(inApp.notices[0].body, tc.want) {
+				t.Fatalf("notices = %+v, want one to the buyer containing %q", inApp.notices, tc.want)
+			}
+		})
 	}
 }

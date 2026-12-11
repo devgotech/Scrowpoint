@@ -159,3 +159,14 @@ func TestBuyerDisputeEmailStatesTheEvidenceRule(t *testing.T) {
 		t.Errorf("buyer dispute email doesn't show when the 24 hours end: %+v", c.Details)
 	}
 }
+
+func TestEvidenceReminderEmailSaysTheClockAndTheConsequence(t *testing.T) {
+	due := time.Date(2026, 12, 11, 15, 0, 0, 0, time.UTC)
+	_, c := DisputeEvidenceDue{UserName: "Ada", Reason: "Not as described", Due: due}.Build(Links{Base: "https://example.test"})
+	body := c.Heading + " " + strings.Join(c.Paragraphs, " ")
+	for _, want := range []string{"4 hours left", "press Submit", "the seller is paid"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("reminder misses %q: %s", want, body)
+		}
+	}
+}

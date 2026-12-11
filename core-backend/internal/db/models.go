@@ -720,6 +720,9 @@ type Dispute struct {
 	EvidenceDeadline       *time.Time        `json:"evidenceDeadline,omitempty" db:"evidence_deadline"`
 	SellerResponseDeadline *time.Time        `json:"sellerResponseDeadline,omitempty" db:"seller_response_deadline"`
 	SellerResponseMissedAt *time.Time        `json:"sellerResponseMissedAt,omitempty" db:"seller_response_missed_at"` // the seller didn't respond in time; a mediator decides
+	// EvidenceReminderSentAt is when the buyer was reminded the evidence window
+	// is closing. Set once, before the reminder is sent, so it never goes twice.
+	EvidenceReminderSentAt *time.Time        `json:"evidenceReminderSentAt,omitempty" db:"-"`
 	ReturnDeadline         *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`
 	ReturnTrackingNumber   string            `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
 	ReturnLabelURL         string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
