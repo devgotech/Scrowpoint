@@ -1,608 +1,309 @@
 "use client";
 
-import { homeHref } from "@/lib/launch-mode";
-import React, { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  Mail,
-  RefreshCw,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { MinimalistAuthFooter } from "@/components/footers";
+import { useSearchParams } from "next/navigation";
 import { useAuth } from "@/components/providers/AuthContext";
-import { cn } from "@/lib/utils";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/auth/PasswordInput";
+import { AuthCard, AuthHeading, FormAlert, FormNotice, authTextLink, useFocusHeadingOnChange } from "@/components/auth/AuthCard";
+import { carriedEmail, carryEmail, looksLikeEmail, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/components/auth/authFlow";
+import { friendlyApiError } from "@/lib/apiErrors";
 
 /**
- * Screen: Forgot Password & Cryptographic Password Reset Flow
- * Route: app/(auth)/forgot-password/page.tsx
- *
- * Backend Endpoints (`core-backend/internal/api/handlers/auth_handler.go`):
- * - Stage 1: `POST /api/auth/request-password-reset` -> `{ email }`
- * - Stage 2: `POST /api/auth/reset-password` -> `{ token, newPassword }`
- *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113), Vermilion (#FF5A25)
+ * Forgot password, in three screens inside the auth frame:
+ * 1. email → `POST /api/auth/request-password-reset` { email }
+ * 2. "Check your email" (resend, or use a different email)
+ * 3. opened from the emailed link (`?token=`): new password and confirm →
+ *    `POST /api/auth/reset-password` { token, newPassword }, then "Sign in".
+ * In development the API returns the token when email sending is off; screen
+ * 2 then offers to open the link directly.
  */
 
-export interface ForgotPasswordPageProps {
-  initialEmail?: string;
-  onBackToLogin?: () => void;
-  onResetSuccess?: (email: string) => void;
-  onNavigateHome?: () => void;
-}
+type Step = "email" | "sent" | "reset" | "done";
 
-type RecoveryStep = "request" | "verify_and_reset" | "completed";
+const RESEND_COOLDOWN_SECONDS = 60;
 
-function ForgotPasswordForm({
-  initialEmail = "",
-  onBackToLogin,
-  onResetSuccess,
-  onNavigateHome,
-}: ForgotPasswordPageProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialToken = searchParams.get("token") ?? "";
+function ForgotPassword() {
+  const linkToken = useSearchParams().get("token") ?? "";
   const { requestPasswordReset, resetPasswordWithToken } = useAuth();
 
-  const [step, setStep] = useState<RecoveryStep>(
-    initialToken ? "verify_and_reset" : "request"
-  );
-  const [email, setEmail] = useState(initialEmail);
-  const [resetToken, setResetToken] = useState(initialToken);
+  const [step, setStep] = useState<Step>(linkToken ? "reset" : "email");
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState(linkToken);
+  const [devToken, setDevToken] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [resendCooldown, setResendCooldown] = useState(0);
-  const [statusBanner, setStatusBanner] = useState<string | null>(
-    initialToken ? "Reset link loaded. Choose a new password to continue." : null
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [resent, setResent] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; newPassword?: string; confirm?: string }>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [linkExpired, setLinkExpired] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const newRef = useRef<HTMLInputElement>(null);
+  const confirmRef = useRef<HTMLInputElement>(null);
+  useFocusHeadingOnChange(linkExpired ? "expired" : step);
+
+  // Keep the token out of the address bar (history, screenshots, referrers).
+  useEffect(() => {
+    if (!linkToken) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("token");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [linkToken]);
+
+  // The email typed on the sign-in screen, so nobody types it twice.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setEmail((current) => current || carriedEmail()), 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setTimeout(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldown]);
+
+  const sendLink = async (address: string) => {
+    setFormError(null);
+    setBusy(true);
+    try {
+      const preview = await requestPasswordReset(address);
+      setDevToken(preview);
+      setCooldown(RESEND_COOLDOWN_SECONDS);
+      return true;
+    } catch (error) {
+      setFormError(friendlyApiError(error instanceof Error ? error.message : undefined));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRequest = async (event: FormEvent) => {
+    event.preventDefault();
+    const clean = email.trim().toLowerCase();
+    const emailError = !clean ? "Enter your email address." : !looksLikeEmail(clean) ? "Enter an email address like name@example.com." : undefined;
+    setFieldErrors({ email: emailError });
+    if (emailError) {
+      emailRef.current?.focus();
+      return;
+    }
+    setEmail(clean);
+    carryEmail(clean);
+    if (await sendLink(clean)) {
+      setResent(false);
+      setStep("sent");
+    }
+  };
+
+  const handleResend = async () => {
+    if (cooldown > 0 || busy) return;
+    if (await sendLink(email)) setResent(true);
+  };
+
+  const handleReset = async (event: FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+    setLinkExpired(false);
+    const errors = {
+      newPassword:
+        newPassword.length < MIN_PASSWORD_LENGTH
+          ? "Use at least 8 characters."
+          : newPassword.length > MAX_PASSWORD_LENGTH
+            ? "Use 72 characters or fewer."
+            : undefined,
+      confirm: confirmPassword !== newPassword ? "The passwords don't match. Type the same password in both fields." : undefined,
+    };
+    setFieldErrors(errors);
+    if (errors.newPassword || errors.confirm) {
+      (errors.newPassword ? newRef : confirmRef).current?.focus();
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await resetPasswordWithToken(token.trim(), newPassword);
+      setStep("done");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/reset token/i.test(message)) setLinkExpired(true);
+      else setFormError(friendlyApiError(message));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startOver = () => {
+    setFormError(null);
+    setLinkExpired(false);
+    setFieldErrors({});
+    setStep("email");
+  };
+
+  const backToSignIn = (
+    <Link href="/login" onClick={() => carryEmail(email)} className={authTextLink}>
+      Back to sign in
+    </Link>
   );
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (initialToken) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("token");
-      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
-    }
-  }, [initialToken]);
+  if (step === "sent") {
+    return (
+      <AuthCard>
+        <AuthHeading
+          title="Check your email"
+          description={
+            <>
+              If there&apos;s a Scrowpoint account for <span className="font-medium text-ink">{email}</span>, we&apos;ve sent it a
+              link to set a new password. The link works for 1 hour.
+            </>
+          }
+        />
+        {resent && <FormNotice>We sent another link to {email}.</FormNotice>}
+        {devToken && (
+          <div className="flex flex-col gap-3 rounded-ui border border-ink-faint bg-paper p-3">
+            <p className="font-secondary text-sm text-ink">Development: email sending is off on this server, so here is the link.</p>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setToken(devToken);
+                setStep("reset");
+              }}
+            >
+              Open the reset link
+            </Button>
+          </div>
+        )}
+        {formError && <FormAlert>{formError}</FormAlert>}
+        <div className="flex flex-col items-start">
+          <p className="font-secondary text-sm text-ink-medium">Nothing there? Check your spam folder, or:</p>
+          <button type="button" onClick={handleResend} disabled={cooldown > 0 || busy} className={authTextLink}>
+            {cooldown > 0 ? `Send the link again in ${cooldown}s` : "Send the link again"}
+          </button>
+          <button type="button" onClick={startOver} className={authTextLink}>
+            Use a different email
+          </button>
+          {backToSignIn}
+        </div>
+      </AuthCard>
+    );
+  }
 
-  useEffect(() => {
-    if (resendCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [resendCooldown]);
+  // A dead link can't set a password, so don't leave the form on screen.
+  if (step === "reset" && linkExpired) {
+    return (
+      <AuthCard>
+        <AuthHeading
+          title="This reset link can't be used"
+          description="Reset links work once, for 1 hour. Ask for a new one and use the newest email."
+        />
+        <Button type="button" size="lg" block onClick={startOver}>
+          Send a new link
+        </Button>
+        <div className="flex flex-col items-start">{backToSignIn}</div>
+      </AuthCard>
+    );
+  }
 
-  // Password policy checks
-  const hasMinLength = newPassword.length >= 8;
-  const hasUpperAndLower =
-    /[A-Z]/.test(newPassword) && /[a-z]/.test(newPassword);
-  const hasNumber = /\d/.test(newPassword);
-  const hasSymbol = /[^A-Za-z0-9]/.test(newPassword);
-  const passwordsMatch =
-    newPassword.length > 0 && newPassword === confirmPassword;
+  if (step === "reset") {
+    return (
+      <AuthCard>
+        <AuthHeading
+          title="Set a new password"
+          description="For your safety, payouts pause for 72 hours after a password reset."
+        />
+        {formError && <FormAlert>{formError}</FormAlert>}
+        <form onSubmit={handleReset} noValidate className="flex flex-col gap-5">
+          <Field label="New password" hint="8+ characters" error={fieldErrors.newPassword}>
+            <PasswordInput
+              ref={newRef}
+              autoComplete="new-password"
+              value={newPassword}
+              visible={showPassword}
+              onVisibleChange={setShowPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                setFieldErrors((f) => ({ ...f, newPassword: undefined }));
+              }}
+            />
+          </Field>
+          <Field label="Confirm new password" error={fieldErrors.confirm}>
+            <PasswordInput
+              ref={confirmRef}
+              autoComplete="new-password"
+              value={confirmPassword}
+              visible={showPassword}
+              hideToggle
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                setFieldErrors((f) => ({ ...f, confirm: undefined }));
+              }}
+            />
+          </Field>
+          <Button type="submit" size="lg" block loading={busy}>
+            {busy ? "Saving…" : "Set new password"}
+          </Button>
+        </form>
+        <div className="flex flex-col items-start">{backToSignIn}</div>
+      </AuthCard>
+    );
+  }
 
-  // Stage 1: Send a password reset link.
-  const handleRequestReset = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setStatusBanner(null);
-
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes("@")) {
-      setErrorMessage("Please enter the email address linked to your Scrowpoint account.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      const previewToken = await requestPasswordReset(cleanEmail);
-      setEmail(cleanEmail);
-      setResetToken(previewToken ?? "");
-      setResendCooldown(60);
-      setStep("verify_and_reset");
-      setStatusBanner(
-        previewToken
-          ? "Development reset token ready. Use it below to set a new password."
-          : `If an account exists for ${cleanEmail}, a password reset link has been sent.`
-      );
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to request a password reset.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleResendLink = async () => {
-    if (resendCooldown > 0) return;
-    setErrorMessage(null);
-    setIsSubmitting(true);
-    try {
-      const previewToken = await requestPasswordReset(email);
-      setResetToken(previewToken ?? "");
-      setResendCooldown(60);
-      setStatusBanner(
-        previewToken
-          ? "Development reset token ready. Use it below to set a new password."
-          : `If an account exists for ${email.trim()}, a password reset link has been sent.`
-      );
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to resend the password reset link.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  // Stage 2: Verify the reset token and update the password.
-  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-
-    if (!resetToken.trim()) {
-      setErrorMessage("Open the password reset link from your email to continue.");
-      return;
-    }
-
-    if (!hasMinLength) {
-      setErrorMessage("New password must be at least 8 characters long.");
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setErrorMessage("New password and confirmation password do not match.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      await resetPasswordWithToken(resetToken.trim(), newPassword);
-      setStep("completed");
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to reset the password.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  if (step === "done") {
+    return (
+      <AuthCard>
+        <AuthHeading
+          title="Password updated"
+          description="We signed you out on all your devices. Sign in with your new password."
+        />
+        <ButtonLink href="/login" onClick={() => carryEmail(email)} size="lg" block>
+          Sign in
+        </ButtonLink>
+      </AuthCard>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col justify-between antialiased font-secondary selection:bg-accent-orange selection:text-white">
-      {/* Top Bar with Back Link & Wordmark */}
-      <div className="w-full border-b border-ink-faint bg-surface py-3.5 px-4 sm:px-6">
-        <div className="mx-auto max-w-md flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => {
-              if (onBackToLogin) {
-                onBackToLogin();
-              } else {
-                router.push("/login");
-              }
+    <AuthCard>
+      <AuthHeading
+        title="Reset your password"
+        description="Enter the email you use for Scrowpoint and we'll send you a link to set a new password."
+      />
+      {formError && <FormAlert>{formError}</FormAlert>}
+      <form onSubmit={handleRequest} noValidate className="flex flex-col gap-5">
+        <Field label="Email" error={fieldErrors.email}>
+          <Input
+            ref={emailRef}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setFieldErrors({});
             }}
-            className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-[0.12em] text-ink/65 hover:text-accent-orange transition-colors cursor-pointer"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>Back to Sign In</span>
-          </button>
-
-          <Link
-            href={homeHref()}
-            onClick={onNavigateHome}
-            className="font-primary text-xl font-extrabold tracking-[-0.05em] text-ink select-none hover:opacity-80 transition-opacity"
-          >
-            SCROWPOINT<span className="text-accent-orange">.</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* Main Recovery Card */}
-      <main className="my-auto py-8 px-4 sm:px-6">
-        <div className="border border-ink-faint bg-surface p-6 sm:p-8 w-full max-w-md mx-auto rounded-card">
-          {/* Step Progress Strip */}
-          <div className="mb-6">
-            <div className="flex items-center justify-between text-caption font-mono uppercase tracking-wider text-ink/60 mb-2">
-              <span
-                className={cn(
-                  step === "request" && "text-ink font-bold"
-                )}
-              >
-                01. Request Link
-              </span>
-              <span>→</span>
-              <span
-                className={cn(
-                  step === "verify_and_reset" && "text-accent-orange font-bold"
-                )}
-              >
-                02. Set New Password
-              </span>
-              <span>→</span>
-              <span
-                className={cn(
-                  step === "completed" && "text-trust-strong font-bold"
-                )}
-              >
-                03. Password reset
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5 h-1">
-              <div className="bg-ink" />
-              <div
-                className={cn(
-                  "transition-colors",
-                  step === "verify_and_reset" || step === "completed"
-                    ? "bg-accent-orange"
-                    : "bg-ink/12"
-                )}
-              />
-              <div
-                className={cn(
-                  "transition-colors",
-                  step === "completed" ? "bg-trust" : "bg-ink/12"
-                )}
-              />
-            </div>
-          </div>
-
-          {/* =================================================================
-              STAGE 1: REQUEST PASSWORD RESET (`POST /api/auth/request-password-reset`)
-              ================================================================= */}
-          {step === "request" && (
-            <>
-              <div className="space-y-2 text-center pb-6 border-b border-ink-faint">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center bg-ink text-white">
-                  <KeyRound className="h-5 w-5 text-accent-orange" />
-                </div>
-
-                <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
-                  Recover Escrow Account
-                </h1>
-
-                <p className="font-secondary text-sm text-ink/65">
-                  Enter your registered email address and we’ll send you a
-                  secure password reset link.
-                </p>
-              </div>
-
-              {errorMessage && (
-                <div className="mt-4 border border-state-error/40 bg-state-error/10 p-3 flex items-start gap-2.5 text-xs text-state-error-strong">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleRequestReset} className="space-y-4 pt-6">
-                <div>
-                  <label htmlFor="reset-email" className="label block mb-1.5">
-                    Registered Email Address
-                  </label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink/50" />
-                    <input
-                      id="reset-email"
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="e.g. chidi.okafor@scrowpoint.com"
-                      className="w-full h-11 pl-9 pr-3 border border-ink/15 bg-surface text-xs font-secondary text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
-                    />
-                  </div>
-                  <p className="font-secondary text-xs text-ink/60 mt-1.5">
-                    Note: For security, active escrow payouts are paused for 72 hours
-                    following a password reset.
-                  </p>
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="default"
-                  size="lg"
-                  disabled={isSubmitting}
-                  className="w-full h-12 rounded-full text-xs font-semibold gap-2"
-                >
-                  {isSubmitting ? (
-                    <span>Sending Reset Link...</span>
-                  ) : (
-                    <>
-                      <span>Send Reset Link</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </Button>
-              </form>
-            </>
-          )}
-
-          {/* =================================================================
-              STAGE 2: VERIFY RESET LINK & SET NEW PASSWORD (`POST /api/auth/reset-password`)
-              ================================================================= */}
-          {step === "verify_and_reset" && (
-            <>
-              <div className="space-y-2 text-center pb-5 border-b border-ink-faint">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center bg-ink text-white">
-                  <Lock className="h-5 w-5 text-accent-orange" />
-                </div>
-
-                <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
-                  Set a New Password
-                </h1>
-
-                <p className="font-secondary text-xs text-ink/70">
-                  {email ? (
-                    <>
-                      The secure reset link is associated with{" "}
-                      <span className="font-mono font-semibold text-ink">
-                        {email}
-                      </span>
-                    </>
-                  ) : (
-                    "Use the secure reset link from your email to continue."
-                  )}
-                </p>
-              </div>
-
-              {statusBanner && (
-                <div className="mt-4 border border-trust-strong/30 bg-trust/10 p-3 flex items-center justify-between gap-2 text-xs text-trust-strong">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>{statusBanner}</span>
-                  </div>
-                </div>
-              )}
-
-              {errorMessage && (
-                <div className="mt-4 border border-state-error/40 bg-state-error/10 p-3 flex items-start gap-2.5 text-xs text-state-error-strong">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleResetPasswordSubmit} className="space-y-5 pt-5">
-                {/* The reset token comes from the emailed link or local dev preview. */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <label htmlFor="reset-token" className="label">Reset Link Token</label>
-                  </div>
-                  <input
-                    id="reset-token"
-                    type="password"
-                    autoComplete="off"
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    placeholder="Open the reset link from your email"
-                    className="w-full h-11 px-3 border border-ink/15 bg-surface text-xs font-mono text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
-                  />
-
-                  <div className="mt-2 flex items-center justify-between text-meta font-mono text-ink/60">
-                    <button
-                      type="button"
-                      onClick={() => setStep("request")}
-                      className="hover:text-ink underline underline-offset-4 cursor-pointer"
-                    >
-                      Change email address
-                    </button>
-
-                    {email && (
-                      <button
-                        type="button"
-                        disabled={resendCooldown > 0 || isSubmitting}
-                        onClick={handleResendLink}
-                        className={cn(
-                          "inline-flex items-center gap-1",
-                          resendCooldown > 0 || isSubmitting
-                            ? "opacity-50 cursor-not-allowed"
-                            : "text-ink hover:text-accent-orange cursor-pointer"
-                        )}
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        <span>
-                          {resendCooldown > 0
-                            ? `Resend in ${resendCooldown}s`
-                            : "Resend Link"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* New Password Input */}
-                <div>
-                  <label htmlFor="new-password" className="label block mb-1.5">
-                    New password
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="new-password"
-                      type={showNewPassword ? "text" : "password"}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                      className="w-full h-11 pl-3 pr-10 border border-ink/15 bg-surface text-xs font-mono text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-ink/50 hover:text-ink"
-                    >
-                      {showNewPassword ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Live 4-Checkpoint Password Policy Checklist */}
-                  <div className="mt-2.5 grid grid-cols-2 gap-1.5 p-2.5 bg-paper border border-ink/10 text-meta font-mono rounded-card">
-                    <div
-                      className={cn(
-                        "flex items-center gap-1.5",
-                        hasMinLength ? "text-trust-strong font-semibold" : "text-ink/50"
-                      )}
-                    >
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span>8+ Characters</span>
-                    </div>
-                    <div
-                      className={cn(
-                        "flex items-center gap-1.5",
-                        hasUpperAndLower
-                          ? "text-trust-strong font-semibold"
-                          : "text-ink/50"
-                      )}
-                    >
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span>Upper &amp; Lower</span>
-                    </div>
-                    <div
-                      className={cn(
-                        "flex items-center gap-1.5",
-                        hasNumber ? "text-trust-strong font-semibold" : "text-ink/50"
-                      )}
-                    >
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span>Number (0–9)</span>
-                    </div>
-                    <div
-                      className={cn(
-                        "flex items-center gap-1.5",
-                        hasSymbol ? "text-trust-strong font-semibold" : "text-ink/50"
-                      )}
-                    >
-                      <CheckCircle2 className="h-3 w-3 shrink-0" />
-                      <span>Symbol (!@#$)</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Confirm New Password Input */}
-                <div>
-                  <label
-                    htmlFor="confirm-password"
-                    className="label block mb-1.5"
-                  >
-                    Confirm New Password
-                  </label>
-                  <input
-                    id="confirm-password"
-                    type={showNewPassword ? "text" : "password"}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    className="w-full h-11 px-3 border border-ink/15 bg-surface text-xs font-mono text-ink outline-none focus:border-ink focus:ring-1 focus:ring-ink rounded-ui"
-                  />
-                  {confirmPassword.length > 0 && (
-                    <p
-                      className={cn(
-                        "mt-1 font-mono text-meta",
-                        passwordsMatch ? "text-trust-strong" : "text-state-error-strong"
-                      )}
-                    >
-                      {passwordsMatch
-                        ? "✓ Passwords match"
-                        : "Passwords do not match yet"}
-                    </p>
-                  )}
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="default"
-                  size="lg"
-                  disabled={isSubmitting}
-                  className="w-full h-12 rounded-full text-xs font-semibold gap-2"
-                >
-                  {isSubmitting ? (
-                    <span>Updating password...</span>
-                  ) : (
-                    <>
-                      <span>Verify Code &amp; Update Password</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </Button>
-              </form>
-            </>
-          )}
-
-          {/* =================================================================
-              STAGE 3: PASSWORD RESET COMPLETED
-              ================================================================= */}
-          {step === "completed" && (
-            <div className="space-y-6 pt-2 text-center">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center bg-trust/15 border border-trust-strong/30 text-trust-strong">
-                <CheckCircle2 className="h-6 w-6" />
-              </div>
-
-              <div className="space-y-2">
-                <h1 className="font-primary text-2xl font-bold tracking-[-0.04em] text-ink">
-                  Password updated
-                </h1>
-                <p className="font-secondary text-sm text-ink/70">
-                  Your password has been changed. You can sign in now. We
-                  signed you out on all your devices.
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <Button
-                  type="button"
-                  variant="default"
-                  size="lg"
-                  onClick={() => {
-                    // Sign in for real with the new password (the reset signs
-                    // out every device and doesn't start a session itself).
-                    if (onResetSuccess) {
-                      onResetSuccess(email);
-                    } else {
-                      router.push(`/login?email=${encodeURIComponent(email)}`);
-                    }
-                  }}
-                  className="w-full h-12 rounded-full text-xs font-semibold gap-2"
-                >
-                  <span>Sign in with your new password</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onBackToLogin) {
-                      onBackToLogin();
-                    } else {
-                      router.push("/login");
-                    }
-                  }}
-                  className="w-full py-2.5 text-xs font-mono uppercase tracking-wider text-ink/70 hover:text-ink cursor-pointer"
-                >
-                  Return to Sign In Screen
-                </button>
-              </div>
-            </div>
-          )}
-
-        </div>
-      </main>
-
-      <MinimalistAuthFooter />
-    </div>
+            placeholder="you@example.com"
+          />
+        </Field>
+        <Button type="submit" size="lg" block loading={busy}>
+          {busy ? "Sending…" : "Send reset link"}
+        </Button>
+      </form>
+      <div className="flex flex-col items-start">{backToSignIn}</div>
+    </AuthCard>
   );
 }
 
-export default function ForgotPasswordPage(props: ForgotPasswordPageProps) {
+export default function ForgotPasswordPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-paper" />}>
-      <ForgotPasswordForm {...props} />
+    <Suspense fallback={null}>
+      <ForgotPassword />
     </Suspense>
   );
 }
