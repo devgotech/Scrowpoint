@@ -486,8 +486,9 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		return nil, errors.New("order not found")
 	}
 
+	// Read lock only: the listing goes on the copy below, never on the
+	// stored order, or two readers at once would race on it.
 	listing, _ := s.listingService.listingForOrder(ctx, order.ListingID)
-	order.Listing = listing
 
 	if requestorID != uuid.Nil {
 		reqUser, _ := s.authService.GetUserByID(ctx, requestorID)
@@ -499,6 +500,7 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 	}
 
 	orderCopy := shareableOrder(ctx, s.authService, order)
+	orderCopy.Listing = listing
 	return &orderCopy, nil
 }
 
