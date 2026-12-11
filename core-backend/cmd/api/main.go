@@ -360,10 +360,18 @@ func main() {
 	go disputeService.RunDisputeSweeper(ctx, time.Minute, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
+	// No WriteTimeout on purpose: the live bell stream
+	// (GET /api/notifications/stream) stays open for minutes. Keep it that
+	// way, or exempt that path, if a timeout is ever added.
 	srv := &http.Server{
 		Addr:    serverAddr,
 		Handler: persistingRouter,
 	}
+	// Shutdown waits for open requests, and a bell stream's request context
+	// isn't cancelled by it, so every deploy (and a replaced server's exit)
+	// would wait the full timeout. End the streams as soon as Shutdown starts;
+	// browsers reconnect by themselves.
+	srv.RegisterOnShutdown(notificationService.Hub().Shutdown)
 
 	// A replaced server can't save anything, so it skips the final save.
 	stop := func() {

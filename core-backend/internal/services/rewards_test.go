@@ -204,7 +204,7 @@ func TestCreditIsUsedSoonestExpiryFirst(t *testing.T) {
 	f := newRewardFixture(t)
 	buyer := f.user("Ada Buyer", nil)
 	f.buy(buyer, 40000)
-	f.grant(buyer.ID, 2000, time.Now().Add(-24*time.Hour))   // newer: expires later
+	f.grant(buyer.ID, 2000, time.Now().Add(-24*time.Hour))    // newer: expires later
 	f.grant(buyer.ID, 2000, time.Now().Add(-90*24*time.Hour)) // older: expires sooner
 	f.buy(buyer, 30000)                                       // ₦1,500 fee
 	bal := f.rewards.Balance(buyer.ID, time.Now())
@@ -358,9 +358,9 @@ func TestReferralAbuseRulesBlockTheReward(t *testing.T) {
 		"same phone": func(_ *rewardFixture, referrer, friend *db.User) {
 			referrer.Phone, friend.Phone = "+2348031234567", "0803 123 4567"
 		},
-		"same email": func(_ *rewardFixture, referrer, friend *db.User) { friend.Email = " " + referrer.Email },
+		"same email":         func(_ *rewardFixture, referrer, friend *db.User) { friend.Email = " " + referrer.Email },
 		"suspended referrer": func(_ *rewardFixture, referrer, _ *db.User) { referrer.IsSuspended = true },
-		"referrer sold it": func(f *rewardFixture, referrer, _ *db.User) { f.seller = referrer },
+		"referrer sold it":   func(f *rewardFixture, referrer, _ *db.User) { f.seller = referrer },
 		"same payout account": func(f *rewardFixture, referrer, friend *db.User) {
 			for _, id := range []uuid.UUID{referrer.ID, friend.ID} {
 				f.payments.paymentMethods[id] = append(f.payments.paymentMethods[id], &db.SavedPaymentMethod{

@@ -78,9 +78,9 @@ func withDelivery(q db.EscrowQuote, listing *db.Listing, method db.FulfillmentMe
 }
 
 type SendOrderMessageInput struct {
-	SenderRole        string `json:"sender"`
-	SenderName        string `json:"senderName"`
-	Text string `json:"text"`
+	SenderRole string `json:"sender"`
+	SenderName string `json:"senderName"`
+	Text       string `json:"text"`
 	// AttachmentKey is a photo uploaded with purpose "chat_photo" by the
 	// sender. AttachmentURL is refused: outside links are never stored.
 	AttachmentKey     string `json:"attachmentKey,omitempty"`

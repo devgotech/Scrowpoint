@@ -330,12 +330,12 @@ type User struct {
 }
 
 type UserVerification struct {
-	ID              uuid.UUID  `json:"id" db:"id"`
-	UserID          uuid.UUID  `json:"userId" db:"user_id"`
-	ProviderRef     string     `json:"providerRef" db:"provider_ref"`
-	Status          KYCStatus  `json:"status" db:"status"`
-	RejectionReason string     `json:"rejectionReason,omitempty" db:"rejection_reason"`
-	Metadata        []byte     `json:"metadata,omitempty" db:"metadata"`
+	ID              uuid.UUID `json:"id" db:"id"`
+	UserID          uuid.UUID `json:"userId" db:"user_id"`
+	ProviderRef     string    `json:"providerRef" db:"provider_ref"`
+	Status          KYCStatus `json:"status" db:"status"`
+	RejectionReason string    `json:"rejectionReason,omitempty" db:"rejection_reason"`
+	Metadata        []byte    `json:"metadata,omitempty" db:"metadata"`
 	// ReviewedBy and ReviewedAt say which staff member made the manual
 	// decision on this check, and when. Empty for checks the provider decided.
 	ReviewedBy *uuid.UUID `json:"reviewedBy,omitempty" db:"reviewed_by"`
@@ -720,9 +720,12 @@ type Dispute struct {
 	EvidenceDeadline       *time.Time        `json:"evidenceDeadline,omitempty" db:"evidence_deadline"`
 	SellerResponseDeadline *time.Time        `json:"sellerResponseDeadline,omitempty" db:"seller_response_deadline"`
 	SellerResponseMissedAt *time.Time        `json:"sellerResponseMissedAt,omitempty" db:"seller_response_missed_at"` // the seller didn't respond in time; a mediator decides
-	ReturnDeadline         *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`
-	ReturnTrackingNumber   string            `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
-	ReturnLabelURL         string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
+	// EvidenceReminderSentAt is when the buyer was reminded the evidence window
+	// is closing. Set once, before the reminder is sent, so it never goes twice.
+	EvidenceReminderSentAt *time.Time `json:"evidenceReminderSentAt,omitempty" db:"-"`
+	ReturnDeadline         *time.Time `json:"returnDeadline,omitempty" db:"return_deadline"`
+	ReturnTrackingNumber   string     `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
+	ReturnLabelURL         string     `json:"returnLabelUrl,omitempty" db:"return_label_url"`
 	// The return: where it stands, how the buyer sent it, and what the seller
 	// found when it came back.
 	ReturnStage         ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
@@ -1060,12 +1063,12 @@ type WaitlistEntry struct {
 }
 
 type OrderChatMessage struct {
-	ID                   uuid.UUID `json:"id" db:"id"`
-	OrderID              string    `json:"orderId" db:"order_id"`
-	SenderID             string    `json:"senderId,omitempty" db:"sender_id"`
-	SenderRole           string    `json:"sender" db:"sender_role"`
-	SenderName           string    `json:"senderName" db:"sender_name"`
-	Text                 string    `json:"text" db:"message_text"`
+	ID         uuid.UUID `json:"id" db:"id"`
+	OrderID    string    `json:"orderId" db:"order_id"`
+	SenderID   string    `json:"senderId,omitempty" db:"sender_id"`
+	SenderRole string    `json:"sender" db:"sender_role"`
+	SenderName string    `json:"senderName" db:"sender_name"`
+	Text       string    `json:"text" db:"message_text"`
 	// AttachmentKey is a chat photo in private storage ("chat_photo/<sender>/<id>.jpg").
 	// The API swaps it for a short-lived AttachmentURL when the chat is read.
 	AttachmentKey string `json:"attachmentKey,omitempty" db:"attachment_key"`

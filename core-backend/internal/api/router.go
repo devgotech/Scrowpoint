@@ -234,7 +234,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Scrowpoint-Client, x-paystack-signature, Response-Signature, Response-Timestamp")
-	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	// Credentials are only ever allowed for one exact origin, never "*"
+	// (browsers refuse that pair). The answer depends on the Origin header,
+	// so caches must key on it. A cross-origin GET with cookies (the
+	// notifications EventSource) needs no preflight.
+	if allowedOrigin == "*" {
+		w.Header().Del("Access-Control-Allow-Credentials")
+	} else {
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+	w.Header().Add("Vary", "Origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-XSS-Protection", "1; mode=block")
@@ -579,6 +588,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case len(parts) >= 5 && parts[1] == "users" && parts[2] == "me" && parts[3] == "payment-methods":
 			rt.paymentHandler.HandleSinglePaymentMethod(w, r, userID)
 
+		case path == services.NotificationStreamPath && r.Method == http.MethodGet:
+			// Live bell (Server-Sent Events). Bypasses the save-after-request
+			// buffer in services.PersistingHandler; see IsNotificationStream.
+			rt.notificationHandler.Stream(w, r, userID)
 		case path == "/api/notifications" && r.Method == http.MethodGet:
 			rt.notificationHandler.ListNotifications(w, r, userID)
 		case path == "/api/notifications/mark-all-read" && r.Method == http.MethodPut:

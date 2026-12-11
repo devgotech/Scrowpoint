@@ -29,7 +29,7 @@ type fakePaystack struct {
 	refund   string // POST /refund: a status, "refuse" or "conflict" (409)
 	// lookup is what GET /refund?reference= finds: a status, or "" for none.
 	lookup string
-	server   *httptest.Server
+	server *httptest.Server
 }
 
 type fakeRequest struct {

@@ -73,6 +73,19 @@ services:
       - key: FRONTEND_BASE_URL
         sync: false
       # Comma-separated list of allowed browser origins (the frontend URL(s)).
+      # The API answers an allowed origin with that exact origin,
+      # Access-Control-Allow-Credentials: true and Vary: Origin.
+      #
+      # Live bell fallback: the website normally opens
+      # /api/notifications/stream through the Vercel rewrite. If Vercel
+      # buffers the stream, set NEXT_PUBLIC_NOTIFICATIONS_STREAM_URL on Vercel
+      # (a website variable, not set here) to
+      # https://api.scrowpoint.com/api/notifications/stream (staging:
+      # https://api-staging.scrowpoint.com/...) and redeploy. The browser then
+      # calls the API directly with cookies, so the website's exact origin
+      # must be listed here and the website and API must be the same site
+      # (scrowpoint.com subdomains), because the session cookie is SameSite=Lax.
+      # A Vercel preview URL (*.vercel.app) is a different site: no cookie.
       - key: CORS_ALLOWED_ORIGIN
         sync: false
 

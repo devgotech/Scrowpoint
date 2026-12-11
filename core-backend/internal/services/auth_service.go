@@ -46,13 +46,13 @@ type VerificationToken struct {
 // historical: Role says which staff role it grants (empty means mediator, as
 // every invitation saved before support roles existed was for a mediator).
 type MediatorInvitation struct {
-	Email      string      `json:"email"`
-	Role       db.UserRole `json:"role,omitempty"`
+	Email string      `json:"email"`
+	Role  db.UserRole `json:"role,omitempty"`
 	// RulingLimit is the new mediator's ruling limit (0: the default).
-	RulingLimit float64 `json:"rulingLimit,omitempty"`
-	InvitedBy  uuid.UUID   `json:"invitedBy"`
-	ExpiresAt  time.Time   `json:"expiresAt"`
-	AcceptedAt *time.Time  `json:"acceptedAt,omitempty"`
+	RulingLimit float64    `json:"rulingLimit,omitempty"`
+	InvitedBy   uuid.UUID  `json:"invitedBy"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	AcceptedAt  *time.Time `json:"acceptedAt,omitempty"`
 }
 
 type AuthService struct {

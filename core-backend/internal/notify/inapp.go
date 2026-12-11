@@ -55,6 +55,12 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		returnCostNotices(ev, add)
 		return out
+	case services.EventAccountSuspended:
+		add(ev.UserID, "Your account is suspended", withReason("You can't buy or sell until it's reinstated.", ev.Reason), "/notifications")
+		return out
+	case services.EventAccountReinstated:
+		add(ev.UserID, "Your account is back", "Your account has been reinstated. You can buy and sell again.", "/notifications")
+		return out
 	case services.EventReportReviewed:
 		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
 		return out
@@ -117,10 +123,14 @@ func inAppNotices(ev services.Event) []inAppNotice {
 				"Your time to check "+item+" ends "+emails.When(*order.InspectionExpiresAt)+". After that, the payment goes to the seller automatically.", room)
 		}
 	case services.EventOrderReleased:
-		add(seller, "Your funds are released",
-			"The payment for "+item+" is released to you. We send it to your payout bank account automatically.", "/seller/wallet")
-		add(buyer, "How did the trade go?",
-			"Rate the seller of "+item+" to help other buyers. You can leave a review in the escrow room for 60 days.", room)
+		sellerMsg := "The payment for " + item + " is released to you. We send it to your payout bank account automatically."
+		buyerMsg := "Rate the seller of " + item + " to help other buyers. You can leave a review in the escrow room for 60 days."
+		if ev.Automatic {
+			sellerMsg = "The buyer's time to check " + item + " ended with no problem reported, so the payment is released to you. We send it to your payout bank account automatically."
+			buyerMsg = "Your time to check " + item + " ended, so the payment went to the seller. " + buyerMsg
+		}
+		add(seller, "Your funds are released", sellerMsg, "/seller/wallet")
+		add(buyer, "How did the trade go?", buyerMsg, room)
 	case services.EventReviewPosted:
 		stars := int(ev.Amount)
 		title := "New review: " + strings.Repeat("★", stars) + strings.Repeat("☆", 5-stars)
@@ -156,6 +166,24 @@ func inAppNotices(ev services.Event) []inAppNotice {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The buyer opened a dispute", message+", or a mediator decides without your side.", room)
+	case services.EventDisputeStarted:
+		if ev.UserID != buyer || buyer == uuid.Nil {
+			break
+		}
+		by := ""
+		if ev.ExpiresAt != nil {
+			by = " by " + emails.When(*ev.ExpiresAt)
+		}
+		if ev.Text == services.IssueNotReceived {
+			add(buyer, "Your dispute is open", "No photos needed. Press Submit"+by+" to send it to the seller.", room)
+		} else {
+			add(buyer, "Your dispute is open", "Add your photos or video"+by+", then press Submit. If you add nothing, the dispute closes and the seller is paid.", room)
+		}
+	case services.EventDisputeEvidenceDue:
+		if ev.UserID != buyer || buyer == uuid.Nil {
+			break
+		}
+		add(buyer, "4 hours left to add your evidence", "Add your photos or video for "+item+", or the dispute closes and the seller is paid.", room)
 	case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
 		if ev.UserID != buyer && ev.UserID != seller {
 			break
