@@ -1,0 +1,30 @@
+/*
+ * The home page's three figures stand on the page itself, with no card: the
+ * paper colour shows through and behind the drawing. `.fig-ground` goes on
+ * each home figure (never on the waitlist's), so these rules stay on the home page.
+ *
+ * The base plate's halo is the one .iso-halo in each drawing without an inline
+ * style (the small halos under the phone, lens, shuttle and carrier carry their
+ * own blur in a style attribute, which wins). On the paper it becomes a contact
+ * shadow: the plate's footprint, a little wider, blurred wide and soft and
+ * dropped a few units down, as if lit from above. No outline, no box.
+ */
+.fig-ground .iso-svg .iso-halo:not([style]) {
+  fill: #6f6a5c;
+  opacity: 0.3;
+  filter: blur(10px);
+  transform-box: fill-box;
+  transform-origin: 50% 40%;
+  transform: translateY(9px) scale(1.04, 1.1);
+}
+
+/*
+ * The kit's light tones were set on a white card. On the paper the faces that
+ * sit in the light stay white (a shade lighter than the page, so the object
+ * reads as lit), and the palest shade moves down a step so the right-hand
+ * faces never melt into the page.
+ */
+.iso.fig-ground[data-theme="light"] {
+  --anatomy-shade-3: #f1efe9;
+  --anatomy-shade-2: #e9e7e0;
+}

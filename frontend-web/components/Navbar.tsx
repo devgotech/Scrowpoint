@@ -34,6 +34,9 @@ import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
  * - Before launch, signed out: the logo, "Join the waitlist" and "Sign in".
  *   Every other page would only bounce them back to the waitlist.
  * - After launch, signed out: Marketplace, Trust and safety, Fees, and sign in.
+ *   On the home page (R5) instead: Marketplace, How it works (the money-flow
+ *   section), Fees, "Sign in" and a "Sell a gadget" pill; on phones those sit
+ *   behind one Menu button.
  * - Signed in: the same links, "Sell a gadget", notifications and the account
  *   menu. Staff get their desk instead of selling.
  *
@@ -73,6 +76,12 @@ function initials(name?: string) {
 
 type Panel = "menu" | "notifications" | "account" | null;
 
+/**
+ * "/#how-it-works" is a jump within the home page: a plain <a>, because the
+ * router's <Link> did not scroll to the section in testing (16.5, dev).
+ */
+const isAnchor = (href: string) => href.startsWith("/#");
+
 const linkFocus = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper";
 
 export function Navbar({ className, unreadNotificationsCount: unreadOverride, onNavigate, activePath, variant = "site" }: NavbarProps) {
@@ -92,6 +101,8 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
   const prelaunchGuest = !signedIn && isWaitlistMode();
   const isStaff = isAdmin || isMediator || isSupport;
   const staffBar = variant === "staff";
+  // The home page's own nav for signed-out visitors (spec R5, section 1).
+  const homeGuest = !signedIn && !prelaunchGuest && !staffBar && currentPath === "/";
   const staffDesk = isSupport
     ? { href: "/admin/support", label: "Support desk" }
     : isMediator
@@ -106,11 +117,17 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
 
   const navLinks = prelaunchGuest || staffBar
     ? []
-    : [
-        { href: "/marketplace", label: "Marketplace" },
-        { href: "/trust-and-safety", label: "Trust and safety" },
-        { href: "/pricing", label: "Fees" },
-      ];
+    : homeGuest
+      ? [
+          { href: "/marketplace", label: "Marketplace" },
+          { href: "/#how-it-works", label: "How it works" },
+          { href: "/pricing", label: "Fees" },
+        ]
+      : [
+          { href: "/marketplace", label: "Marketplace" },
+          { href: "/trust-and-safety", label: "Trust and safety" },
+          { href: "/pricing", label: "Fees" },
+        ];
 
   // Close on a click outside, and on Escape (returning focus to the button).
   useEffect(() => {
@@ -137,7 +154,10 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
 
   const toggle = (panel: Exclude<Panel, null>) => setOpen((current) => (current === panel ? null : panel));
   const go = (href: string) => {
-    setOpen(null);
+    // An <a> removed during its own click doesn't follow its href, so a jump
+    // within the page closes the menu just after the click instead.
+    if (isAnchor(href)) window.setTimeout(() => setOpen(null), 0);
+    else setOpen(null);
     onNavigate?.(href);
   };
 
@@ -196,27 +216,33 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
             {/* 1024px and up: the links in a row. */}
             <nav aria-label="Main" className="ml-6 hidden lg:block">
               <ul className="flex items-center gap-1">
-                {navLinks.map((link) => (
-                  <li key={link.href}>
-                    <Link
-                      href={link.href}
-                      onClick={() => go(link.href)}
-                      aria-current={isActive(link.href) ? "page" : undefined}
-                      className={cn(
-                        "inline-flex h-11 items-center rounded-control px-4 font-secondary text-sm font-medium transition-colors duration-200",
-                        linkFocus,
-                        isActive(link.href) ? "bg-ink/[0.06] text-ink" : "text-ink-medium hover:bg-ink/5 hover:text-ink",
-                      )}
-                    >
-                      {link.label}
-                    </Link>
-                  </li>
-                ))}
+                {navLinks.map((link) => {
+                  const Anchor = isAnchor(link.href) ? "a" : Link;
+                  return (
+                    <li key={link.href}>
+                      <Anchor
+                        href={link.href}
+                        onClick={() => go(link.href)}
+                        aria-current={isActive(link.href) ? "page" : undefined}
+                        className={cn(
+                          "inline-flex h-11 items-center rounded-control px-4 font-secondary text-sm font-medium transition-colors duration-200",
+                          linkFocus,
+                          isActive(link.href) ? "bg-ink/[0.06] text-ink" : "text-ink-medium hover:bg-ink/5 hover:text-ink",
+                        )}
+                      >
+                        {link.label}
+                      </Anchor>
+                    </li>
+                  );
+                })}
               </ul>
             </nav>
 
-            {/* 768–1023px: the links in a menu. */}
-            <div className="relative hidden md:block lg:hidden">
+            {/* 768–1023px: the links in a menu. On the home page, signed out,
+                the menu is the whole nav below 1024px: on phones it sits on the
+                right and also holds "Sign in" and "Sell a gadget", and its panel
+                spans the header (static wrapper, so it hangs off the sticky header). */}
+            <div className={cn(homeGuest ? "ml-auto sm:relative sm:ml-0 lg:hidden" : "relative hidden md:block lg:hidden")}>
               <Button
                 ref={menuButton}
                 variant="ghost"
@@ -229,7 +255,14 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                 Menu
               </Button>
               {open === "menu" && (
-                <nav id="nav-menu" aria-label="Main" className="absolute left-0 top-full mt-2 w-60 rounded-card border border-ink-faint bg-surface p-2 shadow-soft-lg">
+                <nav
+                  id="nav-menu"
+                  aria-label="Main"
+                  className={cn(
+                    "absolute top-full mt-2 rounded-card border border-ink-faint bg-surface p-2 shadow-soft-lg",
+                    homeGuest ? "inset-x-4 sm:inset-x-auto sm:left-0 sm:w-60" : "left-0 w-60",
+                  )}
+                >
                   <ul>
                     {navLinks.map((link) => (
                       <li key={link.href}>
@@ -238,6 +271,20 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                         </MenuLink>
                       </li>
                     ))}
+                    {homeGuest && (
+                      <>
+                        <li className="sm:hidden">
+                          <MenuLink href="/login" onClick={() => go("/login")}>
+                            Sign in
+                          </MenuLink>
+                        </li>
+                        <li className="mt-1 border-t border-ink-faint pt-1 sm:hidden">
+                          <MenuLink href="/seller/post-gadget" onClick={() => go("/seller/post-gadget")} icon={Plus}>
+                            Sell a gadget
+                          </MenuLink>
+                        </li>
+                      </>
+                    )}
                   </ul>
                 </nav>
               )}
@@ -245,7 +292,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
           </>
         )}
 
-        <div className="ml-auto flex items-center gap-2 sm:gap-3">
+        <div className={cn("ml-auto items-center gap-2 sm:gap-3", homeGuest ? "hidden sm:flex" : "flex")}>
           {!signedIn ? (
             prelaunchGuest ? (
               <>
@@ -253,6 +300,11 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                   Join the waitlist
                 </Link>
                 <ButtonLink href="/login" variant="primary">Sign in</ButtonLink>
+              </>
+            ) : homeGuest ? (
+              <>
+                <ButtonLink href="/login" variant="ghost">Sign in</ButtonLink>
+                <ButtonLink href="/seller/post-gadget" variant="primary">Sell a gadget</ButtonLink>
               </>
             ) : (
               <>
@@ -456,8 +508,9 @@ function MenuLink({
   className?: string;
   children: React.ReactNode;
 }) {
+  const Anchor = isAnchor(href) ? "a" : Link;
   return (
-    <Link
+    <Anchor
       href={href}
       onClick={onClick}
       aria-current={current ? "page" : undefined}
@@ -471,7 +524,7 @@ function MenuLink({
       {Icon && <Icon className="size-4 text-ink/70" aria-hidden="true" />}
       <span className="flex-1">{children}</span>
       {meta && <span className="text-sm text-ink-medium">{meta}</span>}
-    </Link>
+    </Anchor>
   );
 }
 

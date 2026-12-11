@@ -1,0 +1,24 @@
+/* Fig 3, "Where's your money?": tokens the figure adds to the kit's light theme. */
+.mf .iso-state[data-state="buyer"] { fill: var(--color-ink); }
+.mf .mf-glass { fill: var(--anatomy-shade-1); stroke: none; }
+.mf .mf-stripe { fill: var(--color-ink); stroke: none; opacity: 0.75; }
+.mf .mf-pool { fill: var(--color-accent-orange); stroke: none; mix-blend-mode: multiply; }
+
+/* The money: brass coins, the figure's one lit part. Edges are a dark bronze (about 8:1 on white). */
+.mf .mf-coins {
+  --anatomy-lit-top: #f3c64f;
+  --anatomy-lit-shade: #d9a52e;
+  --anatomy-face: #e6b53c;
+  --anatomy-lit: #5c3f08;
+  --anatomy-hi: #5c3f08;
+  --anatomy-mid: #8a6214;
+  --anatomy-lo: #a77a22;
+}
+
+/* Lamp glows: only while the pointer (or focus) is on the figure, and only for the lamp that is lit. */
+.mf .mf-glow { stroke: none; opacity: 0; filter: blur(3px); transition: opacity 0.4s var(--anatomy-ease); }
+.mf .mf-glow[data-glow="buyer"] { fill: var(--color-ink); }
+.mf .mf-glow[data-glow="vault"], .mf .mf-glow[data-glow="review"] { fill: var(--color-accent-orange); }
+.mf .mf-glow[data-glow="seller"] { fill: var(--color-trust); }
+.mf[data-pointer] .mf-glow[data-on] { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) { .mf .mf-glow { transition: none; } }

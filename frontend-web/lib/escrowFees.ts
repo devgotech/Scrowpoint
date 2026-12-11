@@ -4,11 +4,20 @@
  * marketing pages; checkout always shows the server's own quote.
  */
 
+/**
+ * The escrow fee bands, lowest first: the rate applies to item prices up to
+ * and including `upTo` naira (the last band has no limit).
+ */
+export const ESCROW_FEE_BANDS: readonly { upTo: number | null; rate: number }[] = [
+  { upTo: 150_000, rate: 0.05 },
+  { upTo: 750_000, rate: 0.025 },
+  { upTo: null, rate: 0.015 },
+];
+
 /** The escrow fee rate for an item price in naira: 5% up to ₦150,000, 2.5% up to ₦750,000, 1.5% above. */
 export function escrowFeeRate(priceNaira: number): number {
-  if (priceNaira <= 150_000) return 0.05;
-  if (priceNaira <= 750_000) return 0.025;
-  return 0.015;
+  const band = ESCROW_FEE_BANDS.find((b) => b.upTo === null || priceNaira <= b.upTo);
+  return band ? band.rate : ESCROW_FEE_BANDS[ESCROW_FEE_BANDS.length - 1].rate;
 }
 
 /**
