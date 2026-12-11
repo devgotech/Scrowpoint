@@ -444,6 +444,23 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	adminTriggered bool,
 	notes string,
 ) (*db.Order, error) {
+	return s.releaseFunds(ctx, orderID, adminTriggered, false, notes)
+}
+
+// AutoReleaseFundsToSeller is the release the worker makes when the buyer's
+// inspection time ran out. It is the same release, and its event says it was
+// automatic so the notices can say why.
+func (s *EscrowService) AutoReleaseFundsToSeller(ctx context.Context, orderID uuid.UUID, notes string) (*db.Order, error) {
+	return s.releaseFunds(ctx, orderID, false, true, notes)
+}
+
+func (s *EscrowService) releaseFunds(
+	ctx context.Context,
+	orderID uuid.UUID,
+	adminTriggered bool,
+	automatic bool,
+	notes string,
+) (*db.Order, error) {
 	targetState := db.EscrowStateCompleted
 	if adminTriggered {
 		targetState = db.EscrowStateReleasedManual
@@ -498,6 +515,7 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	order.UpdatedAt = now
 	s.orderService.listingService.markSold(order.ListingID, now)
 	released := orderEvent(EventOrderReleased, order)
+	released.Automatic = automatic
 	orderCopy := *order
 	s.orderService.Mu.Unlock()
 	s.events.emit(released)

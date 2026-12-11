@@ -55,6 +55,12 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		returnCostNotices(ev, add)
 		return out
+	case services.EventAccountSuspended:
+		add(ev.UserID, "Your account is suspended", withReason("You can't buy or sell until it's reinstated.", ev.Reason), "/notifications")
+		return out
+	case services.EventAccountReinstated:
+		add(ev.UserID, "Your account is back", "Your account has been reinstated. You can buy and sell again.", "/notifications")
+		return out
 	case services.EventReportReviewed:
 		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
 		return out
@@ -117,10 +123,14 @@ func inAppNotices(ev services.Event) []inAppNotice {
 				"Your time to check "+item+" ends "+emails.When(*order.InspectionExpiresAt)+". After that, the payment goes to the seller automatically.", room)
 		}
 	case services.EventOrderReleased:
-		add(seller, "Your funds are released",
-			"The payment for "+item+" is released to you. We send it to your payout bank account automatically.", "/seller/wallet")
-		add(buyer, "How did the trade go?",
-			"Rate the seller of "+item+" to help other buyers. You can leave a review in the escrow room for 60 days.", room)
+		sellerMsg := "The payment for " + item + " is released to you. We send it to your payout bank account automatically."
+		buyerMsg := "Rate the seller of " + item + " to help other buyers. You can leave a review in the escrow room for 60 days."
+		if ev.Automatic {
+			sellerMsg = "The buyer's time to check " + item + " ended with no problem reported, so the payment is released to you. We send it to your payout bank account automatically."
+			buyerMsg = "Your time to check " + item + " ended, so the payment went to the seller. " + buyerMsg
+		}
+		add(seller, "Your funds are released", sellerMsg, "/seller/wallet")
+		add(buyer, "How did the trade go?", buyerMsg, room)
 	case services.EventReviewPosted:
 		stars := int(ev.Amount)
 		title := "New review: " + strings.Repeat("★", stars) + strings.Repeat("☆", 5-stars)
