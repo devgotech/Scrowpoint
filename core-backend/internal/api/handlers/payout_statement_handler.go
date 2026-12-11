@@ -98,14 +98,17 @@ func (h *PaymentHandler) DownloadStatement(w http.ResponseWriter, r *http.Reques
 	}
 	var data []byte
 	contentType := "text/csv; charset=utf-8"
+	// A fixed word for the log, never the query value itself.
+	logFormat := "csv"
 	if format == "pdf" {
+		logFormat = "pdf"
 		data, err = st.PDF()
 		contentType = "application/pdf"
 	} else {
 		data, err = st.CSV()
 	}
 	if err != nil {
-		log.Printf("[PAYOUTS] statement %s for %s: %v", format, sellerID, err)
+		log.Printf("[PAYOUTS] statement %s for %s: %v", logFormat, sellerID, err)
 		JSONError(w, http.StatusInternalServerError, "We couldn't make your statement. Please try again.")
 		return
 	}
