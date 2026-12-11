@@ -307,8 +307,16 @@ func TestNotificationStreamCapsOpenStreamsPerUser(t *testing.T) {
 	}
 
 	// Closing a tab frees a place.
+	// Wait for that stream's handler to unsubscribe (the refused request's
+	// handler also returned, so a "some handler returned" signal isn't enough).
 	open[0].cancel()
-	f.expectHandlerReturned(t)
+	deadline := time.Now().Add(2 * time.Second)
+	for f.notes.Hub().Streams(f.userID) >= services.MaxNotificationStreamsPerUser {
+		if time.Now().After(deadline) {
+			t.Fatalf("closed stream still counted: %d open", f.notes.Hub().Streams(f.userID))
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	again := f.open(t, f.token)
 	if again.resp.StatusCode != http.StatusOK {
 		t.Fatalf("after closing one, status = %d, want 200", again.resp.StatusCode)
