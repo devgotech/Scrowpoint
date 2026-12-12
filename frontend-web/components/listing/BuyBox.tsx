@@ -111,7 +111,13 @@ function Row({ label, value, was }: { label: string; value: string; was?: string
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-ink-medium">{label}</dt>
       <dd className="tabular-nums">
-        {was && <s className="me-1.5 text-ink-medium">{was}</s>}
+        {was && (
+          <>
+            <span className="sr-only">was </span>
+            <s className="me-1.5 text-ink-medium">{was}</s>
+            <span className="sr-only">, now </span>
+          </>
+        )}
         {value}
       </dd>
     </div>

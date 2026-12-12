@@ -194,7 +194,7 @@
   }
 }
 
-/* Variation 7 Classes & Typography Utilities */
+/* Typography utilities */
 .label {
   font-family: var(--font-mono);
   font-size: var(--text-label);

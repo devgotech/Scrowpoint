@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Clock, Lock } from "lucide-react";
+import React, { useId, useState } from "react";
+import { AlertCircle, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { disputesApi } from "@/lib/api";
 import { type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
@@ -11,15 +11,12 @@ import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 
 /**
- * EvidenceUploadForm Component (Phase 3 §3)
- *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Sub-modal / Action drawer inside the Escrow Room.
- * - Sub-case types: Not As Described (NAD), Dead on Arrival (DOA), Transit Damage, Counterfeit.
- * - Photos and/or videos of the problem (at least one; none for "not received"),
- *   uploaded privately and attached to the dispute before it's submitted.
- * - Triggers state change in Postgres (DISPUTED), locks funds, pushes to Admin Dispute Queue.
- * - Token Compliance: 8px modal radius, 4px controls, Warning Amber (#ecc94b) and Destructive (#f56565).
+ * The buyer's "Report a problem" (or "It hasn't arrived") dialog in the
+ * escrow room. A problem needs a description and at least one photo or
+ * video; "not received" needs only the description. Submit stays enabled:
+ * pressing it with something missing marks each field that needs it and
+ * moves focus to the first. Sending opens the dispute, attaches the
+ * uploads and submits it, with the button saying which step it's on.
  */
 
 export interface EvidenceUploadFormProps {
@@ -58,7 +55,14 @@ export function EvidenceUploadForm({
   const [linkedEvidenceKeys, setLinkedEvidenceKeys] = useState<string[]>([]);
   const [isEvidenceUploading, setIsEvidenceUploading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [sendingStep, setSendingStep] = useState<"opening" | "attaching" | "sending">("opening");
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Field errors show once Submit has been pressed, then update as the buyer fixes them.
+  const [triedSubmit, setTriedSubmit] = useState(false);
+  const ids = useId();
+  const descriptionId = `${ids}-description`;
+  const evidenceErrorId = `${ids}-evidence-error`;
+  const photoButtonId = `${ids}-add-photo`;
 
   const categories = [
     { id: "not_as_described", label: "It's not as described", desc: "Different model, storage or colour, or worse condition than the listing said." },
@@ -68,16 +72,36 @@ export function EvidenceUploadForm({
     { id: "counterfeit", label: "It's fake or locked", desc: "Signed in to someone else's account, a blocked IMEI, or a copy." },
   ];
 
+  const evidenceCount = photos.length + videos.length;
+  const descriptionError =
+    triedSubmit && !description.trim()
+      ? notReceived
+        ? "Say what happened, so the seller and a mediator know."
+        : "Describe the problem, so the seller and a mediator know what to look for."
+      : undefined;
+  const evidenceError =
+    triedSubmit && !notReceived && evidenceCount === 0 ? "Add at least one photo or a video of the problem." : undefined;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!description.trim() || isEvidenceUploading) return;
-    if (!notReceived && photos.length + videos.length === 0) {
-      setSubmitError("Add at least one photo or video of the problem first.");
+    if (isSubmitting) return;
+    setTriedSubmit(true);
+    setSubmitError(null);
+    if (isEvidenceUploading) {
+      setSubmitError("Wait for the upload to finish, then press Submit.");
+      return;
+    }
+    const missingDescription = !description.trim();
+    const missingEvidence = !notReceived && evidenceCount === 0;
+    if (missingDescription || missingEvidence) {
+      // Focus the first field that needs something once its error has rendered, so the error is read with it.
+      const first = missingDescription ? descriptionId : photoButtonId;
+      window.setTimeout(() => document.getElementById(first)?.focus(), 0);
       return;
     }
 
     setIsSubmitting(true);
-    setSubmitError(null);
+    setSendingStep("opening");
     try {
       let disputeId = pendingDisputeId;
       if (!disputeId) {
@@ -93,6 +117,7 @@ export function EvidenceUploadForm({
         setPendingDisputeId(disputeId);
       }
 
+      setSendingStep("attaching");
       const linkedKeys = new Set(linkedEvidenceKeys);
       const items = [
         ...photos.map((photo) => ({ mediaUrl: photo.key, evidenceType: "photo" as const })),
@@ -102,7 +127,7 @@ export function EvidenceUploadForm({
         if (linkedKeys.has(item.mediaUrl)) continue;
         const added = await disputesApi.addEvidence(disputeId, {
           ...item,
-          description: `${category}: ${description.trim()}`,
+          description: description.trim(),
         });
         if (!added.ok) {
           throw new Error(
@@ -114,6 +139,7 @@ export function EvidenceUploadForm({
         setLinkedEvidenceKeys(Array.from(linkedKeys));
       }
 
+      setSendingStep("sending");
       const finalized = await disputesApi.finalizeEvidence(disputeId);
       if (!finalized.ok) {
         throw new Error(
@@ -138,8 +164,14 @@ export function EvidenceUploadForm({
   };
 
   const naira = `₦${Math.round(orderAmount).toLocaleString("en-NG")}`;
-  const evidenceCount = photos.length + videos.length;
-  const canSubmit = !isSubmitting && !isEvidenceUploading && description.trim().length > 0 && (notReceived || evidenceCount > 0);
+  const sendingLabel =
+    sendingStep === "opening"
+      ? "Opening your dispute…"
+      : sendingStep === "attaching" && evidenceCount > 0
+        ? evidenceCount === 1
+          ? "Adding your photo or video…"
+          : `Adding your ${evidenceCount} photos and videos…`
+        : "Sending to the seller…";
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && !isSubmitting && onClose()}>
@@ -150,33 +182,25 @@ export function EvidenceUploadForm({
           </DialogTitle>
           <DialogDescription className="text-base text-ink-medium">
             {notReceived
-              ? "Tell us what's happened. The seller then has 24 hours to show it was delivered, and a mediator decides."
-              : "Tell us what's wrong and add photos or a short video of it. The seller can respond, and a mediator decides if you don't agree."}
+              ? "Tell us what happened and press Submit; no photos needed. The seller then has 24 hours to show it was delivered, and a mediator decides."
+              : "Tell us what's wrong, add at least one photo or a video of it, and press Submit. The seller can respond, and a mediator decides if you don't agree."}
           </DialogDescription>
         </div>
 
-        <div className="flex items-start gap-2.5 rounded-ui border border-state-warning/50 bg-state-warning/10 px-4 py-3 text-sm text-ink">
-          <Clock className="mt-0.5 size-4 shrink-0 text-state-warning-strong" aria-hidden="true" />
-          {notReceived ? (
-            <p>
-              <span className="font-semibold">No photos needed.</span> Tell us what happened and press Submit. The seller
-              then has 24 hours to show it was delivered.
-            </p>
-          ) : (
-            <p>
-              <span className="font-semibold">Add photos or a video, then press Submit.</span> Once a dispute is open you
-              have 24 hours to send them. If you add nothing, the dispute closes and the seller is paid.
-            </p>
-          )}
-        </div>
-
-        <p className="flex items-start gap-2.5 rounded-ui bg-paper px-4 py-3 text-sm text-ink">
+        <div className="flex items-start gap-2.5 rounded-ui bg-paper px-4 py-3 text-sm text-ink">
           <Lock className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
-          <span>
-            Your {naira} stays held while this is sorted out. The 48-hour timer stops, and nothing is paid to the seller
-            until it&apos;s decided.
-          </span>
-        </p>
+          <div className="space-y-1.5">
+            <p>
+              Your {naira} stays held while this is sorted out. The 48-hour timer stops, and nothing is paid to the
+              seller until it&apos;s decided.
+            </p>
+            <p>
+              {notReceived
+                ? "If the seller agrees it never arrived, you get back everything you paid. If a mediator refunds you, you get the item price and delivery back; the escrow and processing fees are refunded only if the mediator decides so."
+                : "If this ends in a refund, you get the item price and delivery back. The escrow and processing fees are refunded only if the mediator decides so."}
+            </p>
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-6" noValidate>
           {!notReceived && (
@@ -202,6 +226,8 @@ export function EvidenceUploadForm({
                 ? "For example: the tracking hasn't moved since Monday, and the courier has no record of it."
                 : "For example: the battery health is 78%, not the 97% on the listing."
             }
+            error={descriptionError}
+            id={descriptionId}
             required
           >
             <Textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -220,8 +246,16 @@ export function EvidenceUploadForm({
                 onBusyChange={setIsEvidenceUploading}
                 onError={setSubmitError}
                 photoLabel="Photos or screenshots"
-                photoHint="At least one photo or a video. Only the seller and a mediator see them."
+                photoHint="Only the seller and a mediator see them."
+                errorId={evidenceError ? evidenceErrorId : undefined}
+                photoButtonId={photoButtonId}
               />
+              {evidenceError && (
+                <p id={evidenceErrorId} className="flex items-start gap-1.5 text-sm text-state-error-strong">
+                  <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{evidenceError}</span>
+                </p>
+              )}
             </fieldset>
           )}
 
@@ -235,10 +269,13 @@ export function EvidenceUploadForm({
             <Button type="button" variant="secondary" onClick={onClose} disabled={isSubmitting}>
               Go back
             </Button>
-            <Button type="submit" variant="danger" loading={isSubmitting} disabled={!canSubmit}>
-              {isSubmitting ? "Sending" : isEvidenceUploading ? "Waiting for the upload…" : "Submit"}
+            <Button type="submit" variant="danger" loading={isSubmitting}>
+              {isSubmitting ? sendingLabel : isEvidenceUploading ? "Waiting for the upload…" : "Submit"}
             </Button>
           </div>
+          <p className="sr-only" role="status" aria-live="polite">
+            {isSubmitting ? sendingLabel : ""}
+          </p>
         </form>
       </DialogContent>
     </Dialog>

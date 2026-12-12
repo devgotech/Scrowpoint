@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
  * - Government ID upload (NIN Slip, International Passport, Driver's License, Voter's Card).
  * - Document number validation.
  * - Front and Back image upload dropzones.
- * - Token Compliance: 8px container radius, 4px controls, 200ms ease-out transitions.
  */
 
 export type DocumentType = "nin" | "passport" | "drivers_license" | "voters_card";

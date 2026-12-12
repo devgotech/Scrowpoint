@@ -31,7 +31,8 @@ export function InboxToolbar({
             key={f.value}
             type="button"
             onClick={() => onFilter(f.value)}
-            className={cn(pill, filter === f.value ? "bg-ink text-white" : "border border-ink/15 text-ink")}
+            aria-pressed={filter === f.value}
+            className={cn(pill, filter === f.value ? "bg-ink text-surface" : "border border-ink/15 text-ink")}
           >
             {f.label}
           </button>
@@ -51,7 +52,8 @@ export function InboxToolbar({
             key={o.value}
             type="button"
             onClick={() => onOwner(o.value)}
-            className={cn(pill, "h-7 px-3", owner === o.value ? "bg-trust-strong text-white" : "border border-ink/15 text-ink")}
+            aria-pressed={owner === o.value}
+            className={cn(pill, "h-7 px-3", owner === o.value ? "bg-ink text-surface" : "border border-ink/15 text-ink")}
           >
             {o.label}
           </button>

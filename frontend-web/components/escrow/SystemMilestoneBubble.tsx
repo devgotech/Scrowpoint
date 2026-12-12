@@ -15,10 +15,6 @@ import { cn } from "@/lib/utils";
  * SystemMilestoneBubble Component (Phase 3 §2)
  *
  * Friendly, human-centered Escrow Milestone card inside the Trade Conversation.
- * Adheres strictly to Design Variation 7 (4_ui_system.md):
- * - Sharp 0px architectural geometry (border-ink-faint)
- * - WCAG-compliant trust green (#15803d) on light surfaces
- * - Space Grotesk headings & monospace timestamps, Plus Jakarta Sans body
  */
 
 export type MilestoneType =

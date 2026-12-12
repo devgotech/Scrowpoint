@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
  * - Primary authorization button initiating Paystack/Flutterwave escrow session.
  * - Displays exact amount to lock, padlock icon, and trust guarantee.
  * - Loading and processing state simulation.
- * - Token Compliance: 4px control radius, 200ms ease-out transitions, brand primary fill.
  */
 
 export interface SecureCheckoutButtonProps {

@@ -52,7 +52,7 @@ export function BuyerEvidenceForm({
     for (const item of items) {
       if (attached.current.has(item.mediaUrl)) continue;
       attached.current.add(item.mediaUrl);
-      const res = await disputesApi.addEvidence(disputeId, { ...item, description: `${issueType}: added after opening` });
+      const res = await disputesApi.addEvidence(disputeId, { ...item, description: "Added after the dispute opened" });
       if (!res.ok) {
         attached.current.delete(item.mediaUrl);
         setError(res.error || `That ${item.evidenceType} didn't attach. Please add it again.`);

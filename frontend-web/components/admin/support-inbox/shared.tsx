@@ -22,7 +22,8 @@ export const FILTERS: { value: Filter; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
-export const pill = "h-9 px-4 rounded-full text-xs font-mono uppercase tracking-wider font-bold disabled:opacity-40";
+/** Filter tabs and action buttons: sentence case in the normal font. */
+export const pill = "h-9 px-4 rounded-full font-secondary text-sm font-medium disabled:opacity-40";
 
 export function fmtWait(seconds: number): string {
   if (seconds < 60) return "just now";

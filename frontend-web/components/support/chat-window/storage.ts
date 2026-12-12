@@ -97,7 +97,7 @@ export function toChatMessage(m: SupportMessageDTO): ChatMessage {
 export const WELCOME: ChatMessage = {
   id: "welcome",
   sender: "agent",
-  senderName: "Scrowpoint Support",
-  text: "Hi! Tell us what you need help with. Our support team reads every message and replies here.",
+  senderName: "Scrowpoint support",
+  text: "Tell us what you need help with. Our support team reads every message and replies here.",
   time: "",
 };

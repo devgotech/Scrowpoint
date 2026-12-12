@@ -198,45 +198,49 @@ export function CredentialsStep({
           />
         </Field>
 
-        <Field
-          label="Password"
-          hint={isRegister ? "8+ characters" : undefined}
-          error={errors.password}
-          labelAside={
-            !isRegister && (
-              <Link
-                href="/forgot-password"
-                onClick={() => carryEmail(values.email)}
-                className="-my-2 rounded-ui py-2 font-secondary text-sm font-medium text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
-              >
-                Forgot password?
-              </Link>
-            )
-          }
-        >
-          <PasswordInput
-            ref={passwordRef}
-            autoComplete={isRegister ? "new-password" : "current-password"}
-            value={values.password}
-            onChange={(e) => edit("password", e.target.value)}
-          />
-        </Field>
+        {/*
+          From the password field to the end of the form. The "Forgot password?"
+          link comes last in the DOM, so Tab goes Email, Password, Show password,
+          Sign in, Forgot password; it is placed back on the label row visually.
+          44px tall: 16px reach into the gap above, text on the label line, and
+          its bottom ends where the input starts, so nothing overlaps.
+        */}
+        <div className="relative flex flex-col gap-5">
+          <Field label="Password" hint={isRegister ? "8+ characters" : undefined} error={errors.password}>
+            <PasswordInput
+              ref={passwordRef}
+              autoComplete={isRegister ? "new-password" : "current-password"}
+              value={values.password}
+              onChange={(e) => edit("password", e.target.value)}
+            />
+          </Field>
 
-        {isRegister && <FriendCodeField value={values.friendCode} onChange={(friendCode) => onChange({ friendCode })} />}
+          {isRegister && <FriendCodeField value={values.friendCode} onChange={(friendCode) => onChange({ friendCode })} />}
 
-        <div>
-          {lastUsed === "email" && <LastUsedBadge id="last-used-email" />}
-          <Button
-            type="submit"
-            size="lg"
-            block
-            loading={submitting}
-            disabled={busy}
-            aria-describedby={lastUsed === "email" ? "last-used-email" : undefined}
-            trailingIcon={<ArrowRight />}
-          >
-            {submitting ? (isRegister ? "Creating account…" : "Signing in…") : isRegister ? "Create account" : "Sign in"}
-          </Button>
+          <div>
+            {lastUsed === "email" && <LastUsedBadge id="last-used-email" />}
+            <Button
+              type="submit"
+              size="lg"
+              block
+              loading={submitting}
+              disabled={busy}
+              aria-describedby={lastUsed === "email" ? "last-used-email" : undefined}
+              trailingIcon={<ArrowRight />}
+            >
+              {submitting ? (isRegister ? "Creating account…" : "Signing in…") : isRegister ? "Create account" : "Sign in"}
+            </Button>
+          </div>
+
+          {!isRegister && (
+            <Link
+              href="/forgot-password"
+              onClick={() => carryEmail(values.email)}
+              className="absolute -top-4 right-0 inline-flex min-h-11 items-end rounded-ui pb-2 font-secondary text-sm font-medium text-ink underline decoration-ink/30 underline-offset-4 hover:decoration-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            >
+              Forgot password?
+            </Link>
+          )}
         </div>
       </form>
 

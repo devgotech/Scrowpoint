@@ -2,14 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Alert Component adhering to 4_ui_system.md:
- * - Radius: --radius-card (8px -> rounded-ui)
- * - Colors:
- *   - destructive: Verification Failed (#f56565 border & tint)
- *   - warning: Dispute Open / Action Required (#ecc94b border & tint)
- *   - trust: Escrow Signal (#22c55e border, #15803d text contrast on light)
- * - Typography: font-primary for Title, font-secondary for Description
- * - Motion: duration-200 ease-out
+ * Alert: a titled message box in the default, destructive, warning or trust style.
  */
 export interface AlertProps extends React.HTMLAttributes<HTMLDivElement> {
   variant?: "default" | "destructive" | "warning" | "trust";

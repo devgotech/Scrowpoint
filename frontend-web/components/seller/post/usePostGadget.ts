@@ -13,8 +13,8 @@ import {
   type ListingDraftInput,
   type ListingMediaDTO,
 } from "@/lib/api";
-import { prepareListingPhoto, ListingPhotoError } from "@/lib/listingPhotos";
-import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
+import { uploadPhoto } from "@/components/upload/uploadCore";
 import { listingVideo } from "@/lib/listingVideo";
 import type { DeviceCondition } from "@/components/GadgetListingCard";
 import {
@@ -705,12 +705,9 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
         removeFromState(replacing);
         oldRemoved = true;
       }
-      const prepared = await prepareListingPhoto(file);
-      const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
-        purpose: "listing_photo",
-        onProgress: (progress) =>
-          setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
-      });
+      const { result: uploaded } = await uploadPhoto(file, "listing-draft", "listing_photo", (progress) =>
+        setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item)))
+      );
       if (!uploaded.fileUrl) throw new Error("The photo was stored but has no address.");
       const attached = await listingsApi.addDraftPhoto(uploaded.fileUrl);
       if (!attached.ok || !attached.data) {
@@ -740,12 +737,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
         });
       }
     } catch (error) {
-      const message =
-        error instanceof ListingPhotoError
-          ? error.message
-          : error instanceof Error
-          ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The photo couldn't be uploaded.";
+      const message = uploadErrorText(error, "photo", "The photo couldn't be uploaded.");
       setPhotoFailures((current) => [
         ...current,
         { id: uploadId, file, message, slot, replacing: oldRemoved ? undefined : replacing },
@@ -763,24 +755,16 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     const uploadId = crypto.randomUUID();
     setPhotoUploads((current) => [...current, { id: uploadId, name: file.name, progress: 0, slot }]);
     try {
-      const prepared = await prepareListingPhoto(file);
-      const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
-        purpose: "imei_photo",
-        onProgress: (progress) =>
-          setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
-      });
+      const { result: uploaded } = await uploadPhoto(file, "listing-draft", "imei_photo", (progress) =>
+        setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item)))
+      );
       const attached = await listingsApi.setDraftImeiPhoto(uploaded.s3Key);
       if (!attached.ok || !attached.data) {
         throw new Error(attached.error || "The photo couldn't be added to your listing.");
       }
       setImeiPhoto({ id: IMEI_PHOTO_ID, url: attached.data.imeiPhotoUrl ?? "" });
     } catch (error) {
-      const message =
-        error instanceof ListingPhotoError
-          ? error.message
-          : error instanceof Error
-          ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The photo couldn't be uploaded.";
+      const message = uploadErrorText(error, "photo", "The photo couldn't be uploaded.");
       setPhotoFailures((current) => [...current, { id: uploadId, file, message, slot }]);
     } finally {
       setPhotoUploads((current) => current.filter((item) => item.id !== uploadId));
@@ -791,7 +775,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const roomLeft = MAX_PHOTOS - photos.length - photoUploads.filter((upload) => upload.slot !== privateSlot).length;
 
   /** Extra photos: several at once, one upload at a time. */
-  const handleExtraFiles = async (fileList: FileList | null) => {
+  const handleExtraFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
     setPhotoError(null);
     const files = Array.from(fileList).slice(0, Math.max(0, roomLeft));
@@ -845,23 +829,25 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const dismissFailure = (failureId: string) =>
     setPhotoFailures((current) => current.filter((item) => item.id !== failureId));
 
-  const handleRemovePhoto = async (photoId: string) => {
+  /** Takes a photo off the draft. Returns whether it went (so focus can move only then). */
+  const handleRemovePhoto = async (photoId: string): Promise<boolean> => {
     setPhotoError(null);
     if (photoId === IMEI_PHOTO_ID) {
       const removed = await listingsApi.removeDraftImeiPhoto();
       if (!removed.ok && removed.status !== 404) {
         setPhotoError(removed.error || "The photo couldn't be removed.");
-        return;
+        return false;
       }
       setImeiPhoto(null);
-      return;
+      return true;
     }
     const removed = await listingsApi.removeDraftMedia(photoId);
     if (!removed.ok) {
       setPhotoError(removed.error || "The photo couldn't be removed.");
-      return;
+      return false;
     }
     removeFromState(photoId);
+    return true;
   };
 
   /* ---------------------------- publish ---------------------------- */
@@ -1053,6 +1039,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     retryPhoto,
     dismissFailure,
     handleRemovePhoto,
+    setPhotoError,
     video,
     setVideo,
     // step 4

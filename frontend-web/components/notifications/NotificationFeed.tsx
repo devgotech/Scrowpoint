@@ -10,7 +10,6 @@ import { StateFigure } from "@/components/empty-states/StateFigure";
  *
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Renders real-time escrow milestone alerts, shipping tracking updates, and dispute notices.
- * - Token Compliance: 8px container radius, 4px badges, Geist Mono timestamps.
  */
 
 export interface NotificationItem {

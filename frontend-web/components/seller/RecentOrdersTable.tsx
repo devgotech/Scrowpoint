@@ -11,7 +11,6 @@ import { StateFigure } from "@/components/empty-states/StateFigure";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Displays seller's recent transactions with active escrow states.
  * - Responsive: Full table on desktop (>= md), stacked cards on mobile (< md).
- * - Token Compliance: 8px container radius, 4px controls, Geist Mono currency and order IDs.
  */
 
 export interface SellerOrderRecord {

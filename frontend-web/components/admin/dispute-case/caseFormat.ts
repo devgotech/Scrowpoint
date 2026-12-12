@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { AdminDisputeCaseDTO } from "@/lib/api";
+import type { AdminDisputeCaseDTO, DisputeTimelineItemDTO } from "@/lib/api";
 import { formatMoney, formatWhen } from "@/components/admin/list/format";
 
 /** Wording, formatting and small hooks shared by the dispute case screen. */
@@ -61,6 +61,46 @@ export const TIMELINE_LABELS: Record<string, string> = {
   PARTIAL_REFUND_DECLINED: "The offer was declined, so a mediator decides.",
   PARTIAL_REFUND_EXPIRED: "Nobody settled the offer in 48 hours, so a mediator decides.",
 };
+
+const EVIDENCE_NOUNS: Record<string, [string, string]> = {
+  photo: ["photo", "photos"],
+  video: ["video", "videos"],
+  tracking: ["tracking proof", "tracking proofs"],
+};
+
+/**
+ * One case-history line: an evidence upload in plain words ("The buyer added
+ * 2 photos."), else the label above, else the server's text. The server's
+ * evidence line ("Uploaded photo evidence: <type>: <what they wrote>") is
+ * never shown: the reason has its own label and the description is shown
+ * with what each side said.
+ */
+export function timelineText(item: DisputeTimelineItemDTO, count = 1): string {
+  if (item.action === "EVIDENCE_SUBMITTED") {
+    const type = /^Uploaded (\w+) evidence/.exec(item.description)?.[1] ?? "";
+    const [one, many] = EVIDENCE_NOUNS[type] ?? ["file", "files"];
+    const who = item.actor === "buyer" || item.actor === "seller" ? `The ${item.actor}` : "Someone";
+    return `${who} added ${count === 1 ? `a ${one}` : `${count} ${many}`}.`;
+  }
+  return TIMELINE_LABELS[item.action] ?? item.description;
+}
+
+/**
+ * The case history with back-to-back uploads of the same kind by the same
+ * side folded into one line, each with how many it covers.
+ */
+export function foldTimeline(timeline: DisputeTimelineItemDTO[]): { item: DisputeTimelineItemDTO; count: number }[] {
+  const out: { item: DisputeTimelineItemDTO; count: number }[] = [];
+  const kind = (t: DisputeTimelineItemDTO) =>
+    t.action === "EVIDENCE_SUBMITTED" ? `${t.actor}:${/^Uploaded (\w+) evidence/.exec(t.description)?.[1] ?? ""}` : null;
+  for (const item of timeline) {
+    const last = out[out.length - 1];
+    const k = kind(item);
+    if (last && k !== null && kind(last.item) === k) last.count += 1;
+    else out.push({ item, count: 1 });
+  }
+  return out;
+}
 
 /** ₦862,500 */
 export const formatNaira = (val: number) => formatMoney(val);

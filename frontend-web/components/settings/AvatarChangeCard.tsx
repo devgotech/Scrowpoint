@@ -1,14 +1,16 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Camera, Check, ChevronDown, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/components/providers/AuthContext";
 import { authApi } from "@/lib/api";
-import { ListingPhotoError, prepareProfilePhoto } from "@/lib/listingPhotos";
-import { uploadToPresignedUrl } from "@/lib/s3";
+import { prepareProfilePhoto } from "@/lib/listingPhotos";
+import { uploadErrorText } from "@/lib/uploadErrors";
 import { cn } from "@/lib/utils";
+import { uploadPhoto } from "@/components/upload/uploadCore";
+import { useAddButton, useUploadQueue } from "@/components/upload/useUpload";
 
 /**
  * Preset avatars: gadget icons in brand colours (public/avatars). No faces,
@@ -33,10 +35,9 @@ export function AvatarChangeCard({
   onAvatarUpdated,
 }: AvatarChangeCardProps) {
   const { user, setUser, isKYCVerified } = useAuth();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const [isUploading, setIsUploading] = useState(false);
-  const [progress, setProgress] = useState<number | null>(null);
+  // Saving to the account (after an upload, or picking an icon or removing).
+  const [isSaving, setIsSaving] = useState(false);
+  const errorId = useId();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // Icons are a secondary option: collapsed unless one is already in use.
@@ -73,52 +74,49 @@ export function AvatarChangeCard({
   };
 
   // A photo from the camera or gallery: cropped square, cleaned of location
-  // data, uploaded, then saved.
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    // Reset so choosing the same file again still triggers onChange.
-    e.target.value = "";
-    if (!file || !user) return;
-
-    setIsUploading(true);
-    setProgress(0);
-    setErrorMessage(null);
-    try {
-      const prepared = await prepareProfilePhoto(file);
-      const uploaded = await uploadToPresignedUrl(prepared, user.id, {
-        purpose: "profile_photo",
-        onProgress: setProgress,
-      });
-      if (!uploaded.fileUrl) {
-        throw new Error("The photo was uploaded but couldn't be shown. Please try again.");
+  // data and uploaded (shared upload core), then saved.
+  const photoQueue = useUploadQueue({
+    upload: (file, onProgress) => uploadPhoto(file, user?.id ?? "", "profile_photo", onProgress, prepareProfilePhoto),
+    onUploaded: ({ result }) => {
+      if (!result.fileUrl) {
+        setErrorMessage("The photo was uploaded but couldn't be shown. Please try again.");
+        return;
       }
-      await saveAvatar(uploaded.fileUrl, "Your photo is saved.");
-    } catch (err) {
-      setErrorMessage(
-        err instanceof ListingPhotoError
-          ? err.message
-          : err instanceof Error
-          ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The photo couldn't be uploaded. Please try again."
-      );
-    } finally {
-      setIsUploading(false);
-      setProgress(null);
-    }
-  };
+      setIsSaving(true);
+      void saveAvatar(result.fileUrl, "Your photo is saved.").finally(() => setIsSaving(false));
+    },
+    onFailed: (_file, err) => {
+      setErrorMessage(uploadErrorText(err, "photo", "The photo couldn't be uploaded. Please try again."));
+    },
+  });
+  const progress = photoQueue.items.length > 0 ? photoQueue.items[0].progress : null;
+  const isUploading = isSaving || progress !== null;
+
+  const addPhoto = useAddButton({
+    onFiles: (files) => {
+      if (!user) return;
+      setErrorMessage(null);
+      void photoQueue.add(files.slice(0, 1));
+    },
+    onRefused: (refused) => setErrorMessage(`"${refused[0].name}" isn't a photo. Use a JPEG or PNG photo.`),
+    accept: "image/png,image/jpeg,image/webp,image/heic,image/heif",
+    multiple: false,
+    disabledReason: isUploading ? (progress !== null ? "Uploading your photo…" : "Saving…") : undefined,
+    describedBy: [errorMessage && errorId],
+  });
 
   const handleSelectPreset = async (presetUrl: string) => {
     if (isUploading) return;
-    setIsUploading(true);
+    setIsSaving(true);
     await saveAvatar(presetUrl, "Icon saved.");
-    setIsUploading(false);
+    setIsSaving(false);
   };
 
   const handleRemovePhoto = async () => {
     if (isUploading) return;
-    setIsUploading(true);
+    setIsSaving(true);
     await saveAvatar("", "Picture removed. Your initials show instead.");
-    setIsUploading(false);
+    setIsSaving(false);
   };
 
   return (
@@ -165,11 +163,13 @@ export function AvatarChangeCard({
             />
 
             {/* Quick Upload Action Button floating on bottom-right of avatar */}
+            {/* A shortcut to the same picker as "Upload new photo" (kept out of the tab order: that button is the one). */}
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Upload new avatar photo"
-              title="Upload new avatar"
+              tabIndex={-1}
+              aria-hidden="true"
+              onClick={() => addPhoto.buttonProps.onClick()}
+              title="Upload new photo"
               disabled={isUploading}
               className="absolute bottom-1 right-1 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-ink text-white shadow-md hover:bg-accent-orange transition-colors duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-2 cursor-pointer"
             >
@@ -182,14 +182,7 @@ export function AvatarChangeCard({
           </div>
 
           {/* Hidden File Input */}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/heic,image/heif"
-            onChange={(e) => void handleFileChange(e)}
-            className="hidden"
-            id="avatar-file-upload-input"
-          />
+          <input {...addPhoto.inputProps} id="avatar-file-upload-input" />
         </div>
 
         {/* Text & Primary Actions */}
@@ -207,12 +200,10 @@ export function AvatarChangeCard({
           {/* Action Buttons: Responsive Grid / Wrap */}
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5 pt-1">
             <Button
-              type="button"
+              {...addPhoto.buttonProps}
               variant="default"
               size="sm"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={isUploading}
-              className="gap-2 text-sm font-semibold h-11 px-5 rounded-full"
+              className="gap-2 text-sm font-semibold h-11 px-5 rounded-full aria-disabled:opacity-60 aria-disabled:cursor-not-allowed"
             >
               <Upload className="h-3.5 w-3.5" />
               <span>
@@ -243,8 +234,10 @@ export function AvatarChangeCard({
             </div>
           )}
 
+          <div className="sr-only">{addPhoto.notes}</div>
+
           {errorMessage && (
-            <div className="flex items-center gap-2 p-2.5 bg-state-error/10 border border-state-error/20 text-state-error-strong text-sm animate-in fade-in duration-200">
+            <div id={errorId} role="alert" className="flex items-center gap-2 p-2.5 bg-state-error/10 border border-state-error/20 text-state-error-strong text-sm animate-in fade-in duration-200">
               <span>{errorMessage}</span>
             </div>
           )}

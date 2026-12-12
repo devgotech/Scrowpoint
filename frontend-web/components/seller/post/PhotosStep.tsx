@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useId, useRef } from "react";
 import { Activity, AlertCircle, Hash, Info, Lock, Plus, RotateCcw, Sun, Tag, Trash2, Usb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ListingVideoField from "@/components/listing/ListingVideoField";
+import { uploadFocusRing, useAddButton } from "@/components/upload/useUpload";
 import { listingsApi } from "@/lib/api";
 import { videoCodeFor } from "@/lib/listingVideo";
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ const SLOT_ICONS: Record<Exclude<PhotoSlotKind, "front">, React.ComponentType<{ 
   strap: Activity,
 };
 
-const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2";
+const focusRing = uploadFocusRing;
 
 /** The line under a slot that says who sees it (the private IMEI photo). */
 function SlotHint({ text }: { text?: string }) {
@@ -59,6 +60,7 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
     retryPhoto,
     dismissFailure,
     handleRemovePhoto,
+    setPhotoError,
     draftLoaded,
     draftId,
     video,
@@ -66,8 +68,28 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
   } = form;
 
   const slotInputRef = useRef<HTMLInputElement>(null);
-  const extraInputRef = useRef<HTMLInputElement>(null);
+  // Each empty slot's add button, so focus can land there after its photo is removed.
+  const slotAddRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const photoErrorId = useId();
+  // The extra-photos tile is the shared add button (components/upload); the
+  // guided slots, cover and replace logic stay here and in usePostGadget.
+  const addExtra = useAddButton({
+    onFiles: (files) => void handleExtraFiles(files),
+    onRefused: (refused) => setPhotoError(`${refused[0].name} isn't a photo. Use a JPEG, PNG, WebP or HEIC photo.`),
+    accept: ACCEPT,
+    full: roomLeft <= 0,
+    fullNote: `A listing can have up to ${MAX_PHOTOS} photos. Remove one to add another.`,
+    disabledReason: draftLoaded ? undefined : "Getting your listing ready…",
+    describedBy: [photoError && photoErrorId],
+  });
   const pendingSlot = useRef<number | null>(null);
+
+  /** Removes a slot's photo; once it's gone, focus moves to that slot's add button. */
+  const removeSlotPhoto = async (slot: number, photoId: string) => {
+    if (await handleRemovePhoto(photoId)) {
+      requestAnimationFrame(() => slotAddRefs.current[slot]?.focus());
+    }
+  };
 
   const pickForSlot = (slot: number) => {
     pendingSlot.current = slot;
@@ -182,7 +204,7 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleRemovePhoto(photo.id)}
+                        onClick={() => void removeSlotPhoto(idx, photo.id)}
                         aria-label={`Remove ${slot.label} photo`}
                         className="min-h-11 text-sm font-medium text-state-error-strong hover:bg-state-error-strong/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
                       >
@@ -198,6 +220,9 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
             return (
               <li key={slot.kind + idx}>
                 <button
+                  ref={(node) => {
+                    slotAddRefs.current[idx] = node;
+                  }}
                   type="button"
                   id={targetId}
                   onClick={() => pickForSlot(idx)}
@@ -238,19 +263,7 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
           <p className="text-sm text-ink-medium">Up to {MAX_PHOTOS} photos in all</p>
         </div>
 
-        <input
-          ref={extraInputRef}
-          type="file"
-          accept={ACCEPT}
-          multiple
-          className="sr-only"
-          aria-label="Choose extra photos"
-          tabIndex={-1}
-          onChange={(event) => {
-            void handleExtraFiles(event.target.files);
-            event.target.value = "";
-          }}
-        />
+        <input {...addExtra.inputProps} />
 
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {extraPhotos.map((photo, idx) => (
@@ -264,7 +277,10 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
               )}
               <button
                 type="button"
-                onClick={() => void handleRemovePhoto(photo.id)}
+                onClick={async () => {
+                  // The remove button goes away with its photo: once it's gone, focus the add tile.
+                  if (await handleRemovePhoto(photo.id)) requestAnimationFrame(() => addExtra.focus());
+                }}
                 className="group absolute right-0 top-0 flex size-11 items-center justify-center rounded-full focus-visible:outline-none"
                 aria-label={`Remove extra photo ${idx + 1}`}
               >
@@ -291,27 +307,27 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
             </li>
           ))}
 
-          {roomLeft > 0 && (
-            <li>
-              <button
-                type="button"
-                onClick={() => extraInputRef.current?.click()}
-                disabled={!draftLoaded}
-                className={cn(
-                  "flex aspect-4/3 min-h-24 w-full flex-col items-center justify-center gap-1 rounded-card border border-dashed border-ink/35 bg-paper p-3 text-center transition-colors hover:border-ink motion-reduce:transition-none disabled:opacity-45",
-                  focusRing,
-                )}
-              >
-                <Plus className="size-5 text-ink-medium" aria-hidden="true" />
-                <span className="text-sm font-medium">Add extra photos</span>
-                <span className="text-xs text-ink-medium">the box, marks, accessories</span>
-              </button>
-            </li>
-          )}
+          <li>
+            {/* Stays focusable when the listing is full (aria-disabled), with a note saying why. */}
+            <button
+              {...addExtra.buttonProps}
+              className={cn(
+                "flex aspect-4/3 min-h-24 w-full flex-col items-center justify-center gap-1 rounded-card border border-dashed bg-paper p-3 text-center transition-colors motion-reduce:transition-none aria-disabled:cursor-not-allowed aria-disabled:opacity-45",
+                addExtra.isDragOver ? "border-ink" : "border-ink/35 [&:not([aria-disabled])]:hover:border-ink",
+                focusRing,
+              )}
+            >
+              <Plus className="size-5 text-ink-medium" aria-hidden="true" />
+              <span className="text-sm font-medium">Add extra photos</span>
+              <span className="text-xs text-ink-medium">the box, marks, accessories</span>
+            </button>
+          </li>
         </ul>
 
+        {addExtra.notes}
+
         {photoError && (
-          <p role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
+          <p id={photoErrorId} role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{photoError}</span>
           </p>

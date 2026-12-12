@@ -150,6 +150,8 @@ export function DetailsStep({ form }: { form: PostGadgetForm }) {
                   setImeiVerificationResult(null);
                 }}
                 inputMode={cat.needsImei ? "numeric" : "text"}
+                error={imeiVerificationResult?.valid === false}
+                aria-describedby={imeiVerificationResult ? "sell-number-check" : undefined}
                 autoComplete="off"
                 autoCapitalize="characters"
                 spellCheck={false}
@@ -170,6 +172,7 @@ export function DetailsStep({ form }: { form: PostGadgetForm }) {
         <div aria-live="polite">
           {imeiVerificationResult && (
             <p
+              id="sell-number-check"
               className={cn(
                 "flex items-start gap-1.5 text-sm",
                 imeiVerificationResult.valid ? "text-trust-strong" : "text-state-error-strong",

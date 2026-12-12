@@ -1,11 +1,15 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { homeHref } from "@/lib/launch-mode";
 
-/** Top bar for the sign-in pages: the logo, linking home (the waitlist before launch). */
-export function AuthHeader() {
+/**
+ * Top bar for the sign-in pages: the logo, linking home (the waitlist before
+ * launch). `end` sits on the right: the account menu on the ID check.
+ */
+export function AuthHeader({ end }: { end?: ReactNode }) {
   return (
     <header className="w-full px-5 sm:px-8">
-      <div className="mx-auto flex h-16 max-w-6xl items-center">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4">
         <Link
           href={homeHref()}
           aria-label="Scrowpoint home"
@@ -13,6 +17,7 @@ export function AuthHeader() {
         >
           SCROWPOINT<span className="text-accent-orange">.</span>
         </Link>
+        {end}
       </div>
     </header>
   );

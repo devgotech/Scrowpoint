@@ -134,7 +134,7 @@ export function Conversation({
                   type="button"
                   disabled={busy || !reply.trim()}
                   onClick={() => void sendReply(false)}
-                  className={cn(pill, "bg-ink text-white hover:bg-accent-orange")}
+                  className={cn(pill, "bg-ink text-surface hover:bg-ink/85")}
                 >
                   Send reply
                 </button>
@@ -144,7 +144,7 @@ export function Conversation({
 
           {ticket.activity && ticket.activity.length > 0 && (
             <details className="px-4 pb-4 text-xs">
-              <summary className="cursor-pointer font-mono text-micro uppercase tracking-wider text-ink/60">
+              <summary className="cursor-pointer font-secondary text-xs font-medium text-ink-medium">
                 Activity ({ticket.activity.length})
               </summary>
               <ul className="mt-2 space-y-1 text-ink/70">
