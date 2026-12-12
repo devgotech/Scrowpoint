@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Home, ShieldAlert } from "lucide-react";
-import { StateFigure } from "@/components/empty-states/StateFigure";
+import { LazyStateFigure as StateFigure } from "@/components/empty-states/LazyStateFigure";
 
 /**
  * Root error boundary: what a page shows when it fails to render.

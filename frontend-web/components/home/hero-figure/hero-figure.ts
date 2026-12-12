@@ -15,87 +15,9 @@
  * motion, no script) the figure stands finished.
  */
 import * as k from "@/components/iso/iso-kit";
+import { compactPaths } from "@/components/iso/compact-paths";
 import type { Plan, Plane, Point3, SolidStyle, LineStyle } from "@/components/iso/iso-kit";
-
-export const WIDTH = 640;
-export const HEIGHT = 420;
-
-const PLATE: Plan = { x: -124, y: -54, w: 248, d: 108, r: 8 };
-const PLATE_H = 10;
-const FOOT_H = 5;
-
-// The money side: a plinth, the cage on it, the dial and the lamp.
-const PLINTH: Plan = { x: -112, y: -46, w: 98, d: 90, r: 4 };
-const PLINTH_H = 6;
-const CAGE: Plane = [-72, -12];
-const BASE_R = 28;
-const BASE_TOP = PLINTH_H + 4;
-const BAR_R = 23.5;
-const BARS = 18;
-const BAR_TOP = BASE_TOP + 40;
-const HOOP_Z = BASE_TOP + 22;
-const HOOP_R = BAR_R + 1.6;
-const LID_R = 28;
-const LID_H = 3.6;
-const LID_TOP = BAR_TOP + LID_H;
-const CRADLE_R = 14;
-const COIN_R = 10.5;
-const COIN_H = 2.4;
-const COINS = 7;
-const COIN_BASE = BASE_TOP + 2.6;
-const COIN_TOP = COIN_BASE + COIN_H * COINS;
-/** The bolt and its tabs stand at this angle round the cage, toward the dial. */
-const BOLT_ANGLE = (22 * Math.PI) / 180;
-const BOLT_AT = 31.5;
-const BOLT_R = 1.6;
-
-/** How far the lid and the bolt start raised, for the entrance. */
-const LID_LIFT = 15;
-const BOLT_LIFT = 11;
-
-const DIAL: Plane = [-34, 25];
-const DIAL_BASE_TOP = PLINTH_H + 6;
-const DIAL_Z = PLINTH_H + 13;
-const DIAL_TOP = DIAL_Z + 7;
-const DIAL_R = 13;
-const DIAL_FROM = -0.75 * Math.PI;
-const DIAL_SPAN = 1.5 * Math.PI;
-
-const LAMP: Plane = [-63, 34];
-const LAMP_POST_TOP = PLINTH_H + 11;
-
-// The checking side: the mat, the phone, the gantry and the magnifier.
-const MAT: Plan = { x: -2, y: -40, w: 110, d: 78, r: 4 };
-const MAT_TOP = 2.5;
-const PHONE: Plan = { x: 18, y: -13, w: 72, d: 35, r: 5 };
-const PHONE_H = 3.4;
-const PHONE_TOP = MAT_TOP + PHONE_H;
-const POSTS: Plane[] = [
-  [10, -32],
-  [98, -32],
-];
-const RAIL_Z = 40;
-const RAIL_TOP = RAIL_Z + 4;
-/** The magnifier's resting x (over the middle of the phone) and its travel. */
-export const LOUPE_X = 54;
-export const LOUPE_MIN = 30;
-export const LOUPE_MAX = 78;
-/** Where the magnifier glides in from, for the entrance. */
-const LOUPE_FROM = 84;
-const LENS: Plane = [0, 7];
-const LENS_R = 11;
-const LENS_Z = 13;
-
-export const P = k.fitProjection(
-  [
-    ...k.boxCorners(PLATE, -PLATE_H - FOOT_H, 0),
-    ...k.boxCorners({ x: CAGE[0] - LID_R, y: CAGE[1] - LID_R, w: LID_R * 2, d: LID_R * 2, r: 0 }, 0, LID_TOP + 7),
-    ...k.boxCorners({ x: 6, y: -36, w: 96, d: 8, r: 0 }, 0, RAIL_TOP + 4),
-  ],
-  WIDTH,
-  HEIGHT,
-  { pad: 14, azimuth: 55 },
-);
+import { WIDTH, HEIGHT, PLATE, PLATE_H, FOOT_H, PLINTH, PLINTH_H, CAGE, BASE_R, BASE_TOP, BAR_R, BARS, BAR_TOP, HOOP_Z, HOOP_R, LID_R, LID_H, LID_TOP, CRADLE_R, COIN_R, COIN_H, COINS, COIN_BASE, COIN_TOP, BOLT_ANGLE, BOLT_AT, BOLT_R, LID_LIFT, BOLT_LIFT, DIAL, DIAL_BASE_TOP, DIAL_Z, DIAL_TOP, DIAL_R, DIAL_FROM, DIAL_SPAN, LAMP, LAMP_POST_TOP, MAT, MAT_TOP, PHONE, PHONE_H, PHONE_TOP, POSTS, RAIL_Z, RAIL_TOP, LOUPE_X, LOUPE_MIN, LOUPE_MAX, LOUPE_FROM, LENS, LENS_R, LENS_Z, P } from "./hero-pose";
 
 const at = (point: Point3) => k.iso(point, P);
 const S = (paths: k.SolidPaths, style?: SolidStyle) => k.solidSvg(paths, style);
@@ -111,8 +33,6 @@ function cssShift(by: Point3) {
   return `translate(${Math.round(x * 100) / 100}px, ${Math.round(y * 100) / 100}px)`;
 }
 
-/** The SVG transform that moves the magnifier from its resting x to `x`. */
-export const loupeAt = (x: number) => k.translateAlong(P, [x - LOUPE_X, 0, 0]);
 
 // The angle that faces the viewer, for splitting round parts into back and front halves.
 const [VX, VY] = k.towardViewer(P);
@@ -441,7 +361,7 @@ function loupe() {
 
 const loupeBody = loupe();
 
-export const HERO_FIGURE_SVG = (label: string) =>
+const drawing = (label: string) =>
   k.figureSvg({
     width: WIDTH,
     height: HEIGHT,
@@ -462,3 +382,6 @@ export const HERO_FIGURE_SVG = (label: string) =>
       `<g data-part="loupe"><g class="hf-enter hf-enter-loupe" style="--hf-from:${cssShift([LOUPE_FROM - LOUPE_X, 0, 0])}">${k.groupSvg(loupeBody, { transform: k.translateAlong(P, [LOUPE_X, 0, 0]) })}</g></g>`,
     ],
   });
+
+/** The figure, with its path data made shorter (compact-paths.ts); it draws the same. */
+export const HERO_FIGURE_SVG = (label: string) => compactPaths(drawing(label));

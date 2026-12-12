@@ -1,5 +1,7 @@
 "use client";
 
+import { Suspense } from "react";
+import RouteLoading from "@/components/RouteLoading";
 import { AuthFrame } from "@/components/auth/AuthFrame";
 
 /**
@@ -7,5 +9,10 @@ import { AuthFrame } from "@/components/auth/AuthFrame";
  * (R3): the logo, one card in the middle, and the site footer.
  */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return <AuthFrame>{children}</AuthFrame>;
+  // The boundary the root loading.tsx used to give (see components/RouteLoading.tsx).
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      <AuthFrame>{children}</AuthFrame>
+    </Suspense>
+  );
 }

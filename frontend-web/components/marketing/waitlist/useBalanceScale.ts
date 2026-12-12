@@ -47,7 +47,8 @@ function planAt<Line>(t: number, lines: BalanceLines<Line>) {
   return { target, props, line };
 }
 
-export function useBalanceScale<Line>(stageRef: RefObject<HTMLElement | null>, lines: BalanceLines<Line>): Line {
+/** `drawing` is the stage's markup when it can change after mounting (useStaticArt), so the loop starts once the parts exist. */
+export function useBalanceScale<Line>(stageRef: RefObject<HTMLElement | null>, lines: BalanceLines<Line>, drawing?: string): Line {
   const linesRef = useRef(lines);
   const [line, setLine] = useState<Line>(() => planAt(0, lines).line);
 
@@ -164,7 +165,7 @@ export function useBalanceScale<Line>(stageRef: RefObject<HTMLElement | null>, l
       stage.removeEventListener("pointerleave", onLeave);
       still.removeEventListener("change", onMotion);
     };
-  }, [stageRef]);
+  }, [stageRef, drawing]);
 
   return line;
 }

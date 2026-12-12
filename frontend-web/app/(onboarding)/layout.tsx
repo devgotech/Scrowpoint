@@ -1,5 +1,7 @@
 "use client";
 
+import { Suspense } from "react";
+import RouteLoading from "@/components/RouteLoading";
 import { AuthFrame } from "@/components/auth/AuthFrame";
 import { OnboardingAccountMenu } from "@/components/auth/OnboardingAccountMenu";
 
@@ -12,5 +14,10 @@ import { OnboardingAccountMenu } from "@/components/auth/OnboardingAccountMenu";
  * account menu (orders, settings, sign out): the page says you can leave it.
  */
 export default function OnboardingLayout({ children }: { children: React.ReactNode }) {
-  return <AuthFrame headerEnd={<OnboardingAccountMenu />}>{children}</AuthFrame>;
+  // The boundary the root loading.tsx used to give (see components/RouteLoading.tsx).
+  return (
+    <Suspense fallback={<RouteLoading />}>
+      <AuthFrame headerEnd={<OnboardingAccountMenu />}>{children}</AuthFrame>
+    </Suspense>
+  );
 }

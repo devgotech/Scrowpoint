@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { HERO_FIGURE } from "./homeContent";
-import { HERO_FIGURE_SVG, LOUPE_MAX, LOUPE_MIN, LOUPE_X, loupeAt } from "./hero-figure/hero-figure";
+import { useStaticArt } from "@/components/iso/useStaticArt";
+import { LOUPE_MAX, LOUPE_MIN, LOUPE_X, loupeAt } from "./hero-figure/hero-pose";
 import "./hero-figure/hero-figure.css";
 import "./figure-ground.css";
 
@@ -18,11 +19,23 @@ import "./figure-ground.css";
  * pointer leaves. Under reduced motion it jumps instead of gliding.
  */
 
-const SVG = HERO_FIGURE_SVG(HERO_FIGURE.label);
+/** The drawing, built on the server only (see useStaticArt), once per server process; hero-figure.ts never reaches the client bundle. */
+let heroSvg: string | undefined;
+const serverArt =
+  typeof window === "undefined"
+    ? () => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const art = require("./hero-figure/hero-figure") as typeof import("./hero-figure/hero-figure");
+        return (heroSvg ??= art.HERO_FIGURE_SVG(HERO_FIGURE.label));
+      }
+    : undefined;
+/** After a client-side navigation: the drawing code, in its own chunk. */
+const loadArt = () => import("./hero-figure/hero-figure").then((m) => m.HERO_FIGURE_SVG(HERO_FIGURE.label));
 const TAU = 0.22;
 
 export function HeroFigure({ className }: { className?: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
+  const art = useStaticArt(serverArt, loadArt);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -75,12 +88,12 @@ export function HeroFigure({ className }: { className?: string }) {
       stage.removeEventListener("pointermove", onMove);
       stage.removeEventListener("pointerleave", onLeave);
     };
-  }, []);
+  }, [art.svg]);
 
   return (
     // No card: the drawing stands on the page (figure-ground.css), with its one status line close under it.
     <figure className={cn("iso hf fig-ground", className)} data-theme="light">
-      <div ref={stageRef} className="mx-auto px-2 sm:px-4 [touch-action:pan-y]" dangerouslySetInnerHTML={{ __html: SVG }} />
+      <div ref={stageRef} id={art.id} className="mx-auto px-2 sm:px-4 [touch-action:pan-y]" style={art.svg ? undefined : { aspectRatio: "640 / 420" }} dangerouslySetInnerHTML={{ __html: art.svg }} />
       <figcaption className="mt-3 px-4 text-center text-sm leading-snug text-ink-medium sm:text-base">
         <span aria-hidden="true" className="mr-2 inline-block size-2 rounded-full bg-accent-orange align-middle" />
         {HERO_FIGURE.readout}

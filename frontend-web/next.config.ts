@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // The footer's copyright year, fixed at build time so pages can be prerendered (components/footers/CopyrightYear.tsx).
+  env: { NEXT_PUBLIC_BUILD_YEAR: String(new Date().getFullYear()) },
   partialPrefetching: true,
   // Dev server only: let Cloudflare quick tunnels load dev assets, so phones
   // can open the app (e.g. the KYC "Use your phone" QR link) during testing.

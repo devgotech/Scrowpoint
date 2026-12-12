@@ -16,100 +16,10 @@
  * step the reader is on.
  */
 import * as k from "@/components/iso/iso-kit";
+import { compactPaths } from "@/components/iso/compact-paths";
 import type { Plan, Plane, Point3, SolidStyle, LineStyle } from "@/components/iso/iso-kit";
-import { MONEY_FLOW, type MoneyHolder } from "../homeContent";
-
-export const WIDTH = 800;
-export const HEIGHT = 450;
-
-const PLATE: Plan = { x: -170, y: -58, w: 340, d: 186, r: 8 };
-const PLATE_H = 10;
-const FOOT_H = 5;
-
-// Money rail (back).
-const MONEY_Y = -18;
-const RAIL_X0 = -152;
-const RAIL_X1 = 152;
-const RAIL_H = 3;
-const BUYER_X = -120;
-const SELLER_X = 120;
-
-// Shuttle and coins, built at x = 0 and moved along x.
-const SHUTTLE: Plan = { x: -17, y: MONEY_Y - 12, w: 34, d: 24, r: 3 };
-const SHUTTLE_TOP = 8;
-const COIN_R = 9.5;
-const COIN_H = 2.3;
-const COINS = 4;
-const COIN_TOP = SHUTTLE_TOP + COIN_H * COINS;
-
-// Vault on four legs; the money rail runs underneath it.
-const VAULT: Plan = { x: -34, y: -46, w: 68, d: 52, r: 3 };
-const VAULT_FRONT = VAULT.y + VAULT.d;
-const VAULT_RIGHT = VAULT.x + VAULT.w;
-const VAULT_Z = 38;
-const VAULT_H = 44;
-const VAULT_TOP = VAULT_Z + VAULT_H;
-const LEGS = k.corners(VAULT, 5);
-
-// Lock pin: drawn down (resting on the coins), lifted by PIN_LIFT.
-const PIN_R = 3.2;
-const PIN_FOOT = COIN_TOP + 0.3;
-const PIN_LIFT = 11;
-
-// Holder lamps on posts behind each station.
-const POST_Y = -44;
-const POST_TOP = 24;
-
-// Goods rail (front), the turntable where the phone arrives, and the spur.
-const GOODS_Y = 44;
-const GOODS_X0 = -110;
-const GOODS_X1 = 152;
-const CHECK_X = -78;
-const TABLE_R = 24;
-const SPUR_Y0 = GOODS_Y + TABLE_R + 1;
-const SPUR_Y1 = 118;
-const REVIEW_Y = 98;
-const SELLER_PARCEL_X = 116;
-
-// The carrier and the phone, built at (0, 0) and moved in x and y.
-const CARRIER: Plan = { x: -24, y: -15, w: 48, d: 30, r: 3 };
-const CARRIER_TOP = RAIL_H + 5;
-const PHONE: Plan = { x: -19, y: -12.5, w: 36, d: 18, r: 3 };
-const PHONE_Z = CARRIER_TOP + 1.2;
-const PHONE_TOP = PHONE_Z + 2.4;
-const TAG: Plan = { x: 2, y: 7.5, w: 18, d: 6.5, r: 1 };
-
-// The buyer's 48-hour dial, beside where the phone arrives.
-const DIAL: Plane = [-146, GOODS_Y];
-const DIAL_R = 14;
-const DIAL_Z = 14;
-const DIAL_TOP = DIAL_Z + 8;
-const DIAL_FROM = -0.75 * Math.PI;
-const DIAL_SPAN = 1.5 * Math.PI;
-export const WINDOW_HOURS = 48;
-/** Where the needle rests while the buyer is checking (the still for "check"). */
-export const CHECK_HOURS = 20;
-
-// The mediator's lamp: a post behind the spur's end and an arm over it.
-const STAND: Plan = { x: -142, y: REVIEW_Y - 12, w: 26, d: 24, r: 3 };
-const STAND_POST: Plane = [-129, REVIEW_Y];
-const ARM_Z = 36;
-const HEAD_R = 8;
-const HEAD_Z = ARM_Z - 13;
-
-const LAMP: Plane = [22, -34];
-const LAMP_TOP = VAULT_TOP + 5.5;
-
-export const P = k.fitProjection(
-  [
-    ...k.boxCorners(PLATE, -PLATE_H - FOOT_H, 0),
-    ...k.boxCorners(VAULT, VAULT_Z, LAMP_TOP + 2),
-    ...k.boxCorners({ x: -142, y: REVIEW_Y - 4, w: 70, d: 8, r: 0 }, 0, ARM_Z + 6),
-  ],
-  WIDTH,
-  HEIGHT,
-  { pad: 18, azimuth: 57 },
-);
+import { MONEY_FLOW } from "../homeContent";
+import { WIDTH, HEIGHT, PLATE, PLATE_H, FOOT_H, MONEY_Y, RAIL_X0, RAIL_X1, RAIL_H, BUYER_X, SELLER_X, SHUTTLE, SHUTTLE_TOP, COIN_R, COIN_H, COINS, COIN_TOP, VAULT, VAULT_FRONT, VAULT_RIGHT, VAULT_Z, VAULT_H, VAULT_TOP, LEGS, PIN_R, PIN_FOOT, PIN_LIFT, POST_Y, POST_TOP, GOODS_Y, GOODS_X0, GOODS_X1, CHECK_X, TABLE_R, SPUR_Y0, SPUR_Y1, REVIEW_Y, SELLER_PARCEL_X, CARRIER, CARRIER_TOP, PHONE, PHONE_Z, PHONE_TOP, TAG, DIAL, DIAL_R, DIAL_Z, DIAL_TOP, DIAL_FROM, DIAL_SPAN, WINDOW_HOURS, STAND, STAND_POST, ARM_Z, HEAD_R, HEAD_Z, LAMP, LAMP_TOP, P, needleAt } from "./money-flow-pose";
 
 const at = (point: Point3) => k.iso(point, P);
 const S = (paths: k.SolidPaths, style?: SolidStyle) => k.solidSvg(paths, style);
@@ -378,15 +288,6 @@ function dial() {
   return out.join("");
 }
 
-/** The needle for a number of hours left in the 48-hour window. */
-export function needleAt(hoursLeft: number) {
-  const angle = DIAL_FROM + DIAL_SPAN * Math.max(0, Math.min(1, hoursLeft / WINDOW_HOURS));
-  const [x, y] = DIAL;
-  const sx = Math.sin(angle);
-  const sy = -Math.cos(angle);
-  return k.lineOnTop([x - sx * 3, y - sy * 3], [x + sx * (DIAL_R - 3.6), y + sy * (DIAL_R - 3.6)], DIAL_TOP + 0.2, P);
-}
-
 /** The carrier with the phone and its price tag, at (0, 0). */
 function carrier() {
   const out = [`<path class="iso-halo" d="${k.haloOf(k.insetPlan(CARRIER, 3), RAIL_H, 0.1, P)}" style="filter:blur(4px)"/>`];
@@ -460,7 +361,7 @@ function pool() {
 const backLegs = LEGS.filter(([, y]) => y < MONEY_Y);
 const frontLegs = LEGS.filter(([, y]) => y > MONEY_Y);
 
-export const MONEY_FLOW_SVG = k.figureSvg({
+const DRAWING = k.figureSvg({
   width: WIDTH,
   height: HEIGHT,
   label: MONEY_FLOW.label,
@@ -493,88 +394,5 @@ export const MONEY_FLOW_SVG = k.figureSvg({
   ],
 });
 
-// ---------------------------------------------------------------------------
-// The pose: where every moving part is for a value of u (0 to 5).
-
-type Holder = MoneyHolder;
-
-export interface Pose {
-  shuttleX: number;
-  pinLift: number;
-  carrier: Plane;
-  hours: number;
-  review: number;
-  /** 0 to 1: how far the stage has dimmed to paper, for the scene cut into the branch. */
-  dim: number;
-  holder: Holder;
-  /** The vault lamp is lit only while the pin is down on the coins. */
-  locked: boolean;
-}
-
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-const ease = (v: number) => {
-  const t = clamp01(v);
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-};
-/** Eased 0..1 as f runs from `from` to `to`. */
-const span = (f: number, from: number, to: number) => ease((f - from) / (to - from));
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
-const SELLER_STOP: Plane = [SELLER_PARCEL_X, GOODS_Y];
-const CHECK_STOP: Plane = [CHECK_X, GOODS_Y];
-const REVIEW_STOP: Plane = [CHECK_X, REVIEW_Y];
-
-export const LAST_STEP = 5;
-/** Where, between "released" and the branch, the scene cuts (the stage is fully dimmed). */
-const CUT = 0.3;
-
-export function poseAt(u: number): Pose {
-  const v = Math.max(0, Math.min(LAST_STEP, u));
-  const i = Math.min(LAST_STEP - 1, Math.floor(v));
-  const f = v - i;
-  let shuttleX = 0;
-  let pinLift = 0;
-  let carrier: Plane = CHECK_STOP;
-  let hours = WINDOW_HOURS;
-  let review = 0;
-  let dim = 0;
-
-  if (i === 0) {
-    // The buyer pays: the coins ride under the vault and the pin drops on them.
-    shuttleX = lerp(BUYER_X, 0, span(f, 0, 0.7));
-    pinLift = PIN_LIFT * (1 - span(f, 0.7, 1));
-    carrier = SELLER_STOP;
-  } else if (i === 1) {
-    // Held: the seller sends the phone along the front rail.
-    carrier = [lerp(SELLER_STOP[0], CHECK_STOP[0], span(f, 0, 1)), GOODS_Y];
-  } else if (i === 2) {
-    // Delivered: the 48 hours start running.
-    hours = lerp(WINDOW_HOURS, CHECK_HOURS, span(f, 0, 1));
-  } else if (i === 3) {
-    // Accepted or the window ends: the pin lifts and the coins go to the seller.
-    hours = lerp(CHECK_HOURS, 0, span(f, 0, 0.35));
-    pinLift = PIN_LIFT * span(f, 0.35, 0.55);
-    shuttleX = lerp(0, SELLER_X, span(f, 0.55, 1));
-  } else if (f < CUT) {
-    // The branch is a different story, not what happens after payment: the
-    // stage dims to paper on the "released" pose. Nothing moves meanwhile, so
-    // no coin is ever seen leaving the seller.
-    shuttleX = SELLER_X;
-    pinLift = PIN_LIFT;
-    hours = 0;
-    dim = span(f, 0, CUT);
-  } else {
-    // ...and comes back on the "check" pose: coins locked in the vault, the
-    // needle where the problem was reported. Then the phone rides the spur
-    // to the mediator's lamp.
-    hours = CHECK_HOURS;
-    dim = 1 - span(f, CUT, 0.5);
-    carrier = [CHECK_X, lerp(GOODS_Y, REVIEW_STOP[1], span(f, 0.5, 0.85))];
-    review = span(f, 0.8, 1);
-  }
-
-  const holder: Holder = shuttleX < -60 ? "buyer" : shuttleX > 60 ? "seller" : "scrowpoint";
-  return { shuttleX, pinLift, carrier, hours, review, dim, holder, locked: pinLift < PIN_LIFT * 0.4 };
-}
-
-export const translate = (by: Point3) => k.translateAlong(P, by);
+/** The figure, with its path data made shorter (compact-paths.ts); it draws the same. */
+export const MONEY_FLOW_SVG = compactPaths(DRAWING);

@@ -1,7 +1,12 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * Root Loading State for Scrowpoint App Router.
+ * The route skeleton (was app/loading.tsx). Not on the marketing pages: a
+ * Suspense boundary over a large page makes React send the page hidden
+ * behind this fallback, so visitors without JavaScript saw only the skeleton.
+ * Used by the loading.tsx of (protected), (public), pages and sandbox, and by
+ * the layouts of admin, (auth) and (onboarding), which read the URL and so
+ * need a boundary above them.
  *
  * Requirements (UI Context Spec 3, §2 & UI Context Spec 4, §9):
  * - Rule of Parity: Exactly mirrors the global shell, active escrow bar, and 6-card listing grid to eliminate Cumulative Layout Shift (CLS).
@@ -45,8 +50,9 @@ export default function GlobalLoading() {
         </div>
       </header>
 
-      {/* 3. Main Viewport Content Skeleton */}
-      <main className="flex-1 mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+      {/* 3. Main Viewport Content Skeleton (a div, not <main>: the page that streams in brings its own <main>) */}
+      <div role="status" aria-busy="true" className="flex-1 mx-auto w-full max-w-7xl p-4 sm:p-6 lg:p-8 pb-24 md:pb-8">
+        <span className="sr-only">Loading</span>
         {/* Filter Chips Skeleton Bar */}
         <div className="mb-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 overflow-hidden">
@@ -90,7 +96,7 @@ export default function GlobalLoading() {
             </div>
           ))}
         </div>
-      </main>
+      </div>
 
       {/* 4. Mobile Bottom Navigation Skeleton */}
       <div className="fixed bottom-0 left-0 right-0 z-40 flex h-16 w-full items-center justify-around border-t border-border bg-background/95 backdrop-blur-md md:hidden px-4">
