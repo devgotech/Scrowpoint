@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PayoutAccountDTO, SellerEarningsSummaryDTO } from "@/lib/api";
 import { Amount } from "./Amount";
+import { useBanks } from "./useBanks";
 import { accountLabel, payoutAccount, type Loadable } from "./walletUtils";
 
 /**
@@ -44,6 +45,7 @@ function NextPayoutLine({
   canAddAccount: boolean;
   onAddAccount: () => void;
 }) {
+  const { banks } = useBanks();
   if (earnings.state === "loading" || accounts.state === "loading") {
     return (
       <div role="status" aria-busy="true" className="space-y-2">
@@ -59,7 +61,7 @@ function NextPayoutLine({
   const list = accounts.state === "ready" ? accounts.data : null;
   const target = list ? payoutAccount(list) : null;
   // The accounts list failed: name no bank rather than claim there is none.
-  const where = target ? accountLabel(target) : "your bank account";
+  const where = target ? accountLabel(target, banks) : "your bank account";
 
   if (list && !target) {
     const waiting = list.some((a) => a.nameMatchStatus === "review");

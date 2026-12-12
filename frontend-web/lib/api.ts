@@ -2991,6 +2991,13 @@ export interface PayoutAccountDTO {
 
 export type PayoutAccountType = "personal" | "business";
 
+/** A bank a seller can be paid into, from GET /api/banks (Paystack's Nigerian list). */
+export interface BankDTO {
+  code: string;
+  name: string;
+  slug?: string;
+}
+
 /** CAC business types: business name, limited company, incorporated trustees. */
 export type BusinessType = "bn" | "co" | "it";
 
@@ -3013,6 +3020,8 @@ export interface BusinessVerificationDTO {
 }
 
 export const payoutAccountsApi = {
+  /** Every bank Paystack can pay into, sorted by name. Signed in. */
+  banks: () => apiFetch<{ banks: BankDTO[] }>("/api/banks"),
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
   add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean; accountType?: PayoutAccountType }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {

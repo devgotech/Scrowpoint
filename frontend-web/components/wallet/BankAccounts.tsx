@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { payoutAccountsApi, type BusinessVerificationDTO, type PayoutAccountDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SectionError } from "./SectionError";
+import { useBanks } from "./useBanks";
 import {
   accountLabel,
   businessPrefix,
@@ -49,6 +50,7 @@ export function BankAccounts({
   payoutHoldUntil: Date | null;
   business: BusinessVerificationDTO | null;
 }) {
+  const { banks } = useBanks();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<{ account: PayoutAccountDTO; description: string } | null>(null);
@@ -198,7 +200,7 @@ export function BankAccounts({
               return (
                 <li key={a.id} className={cn("rounded-ui border p-4", a.isDefault ? "border-ink/40" : "border-ink/10")}>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-base font-semibold text-ink">{accountLabel(a)}</span>
+                    <span className="text-base font-semibold text-ink">{accountLabel(a, banks)}</span>
                     {a.isDefault && (
                       <span className="rounded-full bg-ink px-2.5 py-0.5 text-xs font-semibold text-surface">Default</span>
                     )}
@@ -226,7 +228,7 @@ export function BankAccounts({
                         variant="ghost"
                         onClick={() => askRemove(a)}
                         disabled={busyId !== null}
-                        aria-label={`Remove ${accountLabel(a)}`}
+                        aria-label={`Remove ${accountLabel(a, banks)}`}
                       >
                         Remove
                       </Button>
@@ -249,7 +251,7 @@ export function BankAccounts({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={removing ? `Remove ${accountLabel(removing.account)}?` : "Remove this account?"}
+        title={removing ? `Remove ${accountLabel(removing.account, banks)}?` : "Remove this account?"}
         description={removing?.description}
         confirmLabel="Remove account"
         tone={removing?.account.isDefault ? "danger" : "default"}
