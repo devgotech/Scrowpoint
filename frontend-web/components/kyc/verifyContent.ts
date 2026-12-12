@@ -141,6 +141,9 @@ export const VERIFY_COPY = {
   errors: {
     notLoaded: "We couldn't open the ID check. Check your connection and try again.",
     cantStart: "We couldn't start the ID check right now. Try again in a few minutes, or upload your ID instead.",
+    // No ID type we accept is switched on with our ID check provider, so
+    // trying again won't help: the upload is the way through.
+    autoCheckOff: "The automatic ID check isn't available at the moment, so please upload your ID and a selfie instead.",
     declined: "You chose not to share your details, so we couldn't check your ID.",
     stopped: "The ID check stopped before it finished. Try again, or upload your ID instead.",
   },

@@ -140,6 +140,9 @@ export default function VerifyIdentityPage() {
   // their ID for a check by our team instead; showManual opens that form.
   const [smileUnavailable, setSmileUnavailable] = useState(false);
   const [showManual, setShowManual] = useState(false);
+  // Smile ID is up but none of the ID types we accept is switched on for our
+  // account, so retrying can't work: say so and send people to the upload.
+  const [autoCheckOff, setAutoCheckOff] = useState(false);
   // Smile ID sandbox only: the test identity chosen.
   const [sandboxOutcome, setSandboxOutcome] = useState("clear");
 
@@ -257,9 +260,12 @@ export default function VerifyIdentityPage() {
         return;
       }
       if (enabledIdTypes(response.data).length === 0) {
-        // None of the ID types we accept is switched on in Smile ID.
+        // None of the ID types we accept is switched on in Smile ID. Trying
+        // again won't change that, so open the upload form straight away.
+        byUser();
         setSmileUnavailable(true);
-        setErrorMessage(VERIFY_COPY.errors.cantStart);
+        setAutoCheckOff(true);
+        setShowManual(true);
         return;
       }
       byUser();
@@ -388,6 +394,7 @@ export default function VerifyIdentityPage() {
           submitting={isSubmitting}
           error={errorMessage}
           canUpload={smileUnavailable}
+          notice={autoCheckOff ? VERIFY_COPY.errors.autoCheckOff : null}
           step={stepNode}
           testOutcomes={sandboxOutcomes}
           testOutcome={sandboxOutcome}

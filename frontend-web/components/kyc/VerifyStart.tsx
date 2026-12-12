@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { AuthCard, AuthHeading, FormAlert } from "@/components/auth/AuthCard";
+import { AuthCard, AuthHeading, FormAlert, FormNotice } from "@/components/auth/AuthCard";
 import { Button } from "@/components/ui/button";
 import { ContinueOnPhonePanel } from "@/components/kyc/ContinueOnPhonePanel";
 import { VERIFY_COPY } from "@/components/kyc/verifyContent";
@@ -14,6 +14,8 @@ export interface VerifyStartProps {
   error: string | null;
   /** The check couldn't start or stopped: offer the manual upload. */
   canUpload: boolean;
+  /** A calm note shown above the intro or the open step (e.g. the automatic check is off). */
+  notice?: string | null;
   /** An open step (ID details, or the manual upload) replaces the intro. */
   step: ReactNode | null;
   /** Staging only: test results the check can be told to return. */
@@ -31,6 +33,7 @@ export function VerifyStart({
   submitting,
   error,
   canUpload,
+  notice,
   step,
   testOutcomes,
   testOutcome,
@@ -45,6 +48,7 @@ export function VerifyStart({
     return (
       <AuthCard>
         <AuthHeading title={COPY.title} />
+        {notice && <FormNotice>{notice}</FormNotice>}
         {step}
       </AuthCard>
     );
@@ -74,6 +78,7 @@ export function VerifyStart({
         </label>
       )}
 
+      {notice && <FormNotice>{notice}</FormNotice>}
       {error && <FormAlert>{error}</FormAlert>}
 
       <div className="flex flex-col gap-3">
