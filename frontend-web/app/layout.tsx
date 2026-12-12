@@ -23,9 +23,18 @@ const spaceMono = Space_Grotesk({
   variable: "--font-mono",
 });
 
+/**
+ * The fallback tab title and description, for pages that don't set their own.
+ * A page that sets a plain title gets " | Scrowpoint" added by the template;
+ * pages that set { absolute } (home, pricing, legal...) are left as they are.
+ */
 export const metadata: Metadata = {
-  title: "Scrowpoint | Premium Gadget Escrow",
-  description: "Secure, high-trust P2P escrow marketplace for secondhand gadgets.",
+  title: {
+    default: "Buy and sell used phones and laptops in Nigeria | Scrowpoint",
+    template: "%s | Scrowpoint",
+  },
+  description:
+    "Buy and sell used phones and laptops in Nigeria. We hold the payment until the buyer has checked the device.",
 };
 
 export default function RootLayout({

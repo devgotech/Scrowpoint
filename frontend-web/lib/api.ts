@@ -976,6 +976,26 @@ export interface CourierOrderViewDTO {
   events: CourierEventDTO[];
 }
 
+/** One row of GET /api/admin/couriers: a courier problem the system can't settle itself. Amounts in naira. */
+export interface AdminCourierIssueDTO {
+  orderId: string;
+  escrowState: string;
+  courier: string;
+  shipmentId?: string;
+  bookingStatus: string;
+  /** The problem, as one sentence. */
+  alert: string;
+  alertAt?: string;
+  deliveryFee: number;
+  courierCost: number;
+}
+
+/** GET /api/admin/couriers. */
+export interface AdminCourierIssuesDTO {
+  enabled: boolean;
+  items: AdminCourierIssueDTO[] | null;
+}
+
 /** Courier via Scrowpoint (D6). Everything answers 404 while it's switched off. */
 export const couriersApi = {
   status: () => apiFetch<{ enabled: boolean; provider: string }>("/api/couriers/status", { cache: "no-store" }),
@@ -2706,6 +2726,16 @@ export const adminApi = {
       `/api/admin/${kind}/${encodeURIComponent(id)}/retry`,
       { method: "POST" }
     ),
+
+  /**
+   * Admin only: courier problems staff must deal with, newest first. Answers
+   * 404 while courier delivery isn't set up; `items` may be null.
+   */
+  listCouriers: () => apiFetch<AdminCourierIssuesDTO>("/api/admin/couriers", { cache: "no-store" }),
+
+  /** Admin only: mark an order's courier problem as dealt with. 404 if it has none open. */
+  resolveCourier: (orderId: string) =>
+    apiFetch<{ resolved: boolean }>(`/api/admin/couriers/${encodeURIComponent(orderId)}/resolve`, { method: "POST" }),
 
   /** Admin only: customer accounts (no staff), newest first. */
   listUsers: (params: { q?: string; status?: "active" | "suspended"; role?: "buyer" | "seller"; page?: number; limit?: number } = {}) => {

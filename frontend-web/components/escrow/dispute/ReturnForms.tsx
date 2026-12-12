@@ -147,7 +147,7 @@ export function ReturnShipForm({
       <ErrorText error={error} />
       <button type="submit" disabled={busy || uploading} className={primaryButton}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PackageCheck className="h-4 w-4 text-accent-orange" />}
-        <span>{busy ? "Saving…" : "I've Sent It Back"}</span>
+        <span>{busy ? "Saving…" : "I've sent it back"}</span>
       </button>
     </form>
   );
@@ -365,7 +365,7 @@ export function CheckReturnForm({
       <button type="submit" disabled={busy || uploading} className={primaryButton}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4 text-accent-orange" />}
         <span>
-          {busy ? "Saving…" : notArrived ? "Report Not Arrived" : problem ? "Report a problem" : "Confirm & Refund Buyer"}
+          {busy ? "Saving…" : notArrived ? "It hasn't arrived" : problem ? "Report a problem" : "Confirm and refund the buyer"}
         </span>
       </button>
     </form>

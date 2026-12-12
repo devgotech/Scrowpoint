@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { SOCIAL_LINKS } from "@/lib/social-links";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
+import { LEGAL_TITLES } from "@/lib/legal-slugs";
 
 export interface SiteFooterProps {
   className?: string;
@@ -27,8 +28,9 @@ export function SiteFooter({ className, showHome = true, compact = false }: Site
           { href: "/trust-and-safety", label: "Trust and safety" },
         ]),
     { href: "/support", label: "Help" },
-    { href: "/legal/terms", label: "Terms" },
-    { href: "/legal/privacy", label: "Privacy and cookies" },
+    // The documents' own titles, so the link reads like the page it opens.
+    { href: "/legal/terms", label: LEGAL_TITLES.terms },
+    { href: "/legal/privacy", label: LEGAL_TITLES.privacy },
     ...(showHome && !compact ? [{ href: homeHref(), label: "Home" }] : []),
   ];
 

@@ -1,61 +1,60 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { Home, Search, ShieldCheck } from "lucide-react";
 import { StateFigure } from "@/components/empty-states/StateFigure";
+import { ButtonLink } from "@/components/ui/button";
+import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
+
+/** Becomes "Page not found | Scrowpoint" through the root layout's title template. */
+export const metadata: Metadata = {
+  title: "Page not found",
+};
 
 /**
- * 404 Not Found Page for Scrowpoint.
- *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - 0px sharp architectural cards (border-ink-faint) paired with 999px pill primary CTAs
+ * The site's 404 page: unknown addresses, unknown legal slugs, listings and
+ * trades that no longer exist. One heading, one line of copy, the shared
+ * buttons. Before launch the marketplace only leads back to the waitlist, so
+ * the page offers just the way home.
  */
 export default function NotFound() {
-  return (
-    <div className="flex min-h-[80vh] w-full items-center justify-center bg-paper p-4 sm:p-6 lg:p-8 text-ink font-secondary">
-      <div className="w-full max-w-lg border border-ink/15 bg-surface text-center overflow-hidden rounded-card">
-        <div className="h-1.5 w-full bg-ink" />
+  const prelaunch = isWaitlistMode();
 
-        <div className="p-8 space-y-6">
+  return (
+    <main className="flex min-h-[80vh] w-full items-center justify-center bg-paper p-4 font-secondary text-ink sm:p-6 lg:p-8">
+      <div className="w-full max-w-lg overflow-hidden rounded-card border border-ink/15 bg-surface text-center">
+        <div className="space-y-6 p-8">
           <StateFigure kind="not-found" className="mx-auto" />
 
           <div className="space-y-2">
-            <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink uppercase">
-              Page or Gadget Not Found<span className="text-accent-orange">.</span>
+            <h1 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
+              We can&apos;t find that page
             </h1>
-
-            <p className="font-secondary text-xs sm:text-sm text-ink/70 max-w-sm mx-auto leading-relaxed">
-              The gadget listing, escrow room, or destination you requested may
-              have been settled, removed, or does not exist at this URL.
+            <p className="mx-auto max-w-sm text-sm leading-relaxed text-ink-medium">
+              The link may be old or mistyped, or the listing may have sold or been taken down.
             </p>
           </div>
 
-          <div className="border border-trust-strong/30 bg-trust/10 p-3.5 text-xs text-trust-strong font-secondary flex items-center justify-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-trust-strong shrink-0" />
-            <span>
-              Payments held for your trades aren&apos;t affected. Find them in
-              your escrow trades.
-            </span>
-          </div>
+          <p className="flex items-center justify-center gap-2 rounded-ui border border-trust-strong/30 bg-trust/10 p-3.5 text-sm text-trust-strong">
+            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Money held for your trades isn&apos;t affected.</span>
+          </p>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <Link
-              href="/marketplace"
-              className="btn-primary w-full sm:w-auto h-11 px-6 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2"
-            >
-              <Search className="h-4 w-4" />
-              <span>Browse Marketplace</span>
-            </Link>
-
-            <Link
-              href="/"
-              className="w-full sm:w-auto h-11 px-6 border border-ink/15 bg-surface hover:border-ink text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2 rounded-ui"
-            >
-              <Home className="h-4 w-4" />
-              <span>Back to Home</span>
-            </Link>
+          <div className="flex flex-col items-center justify-center gap-3 pt-2 sm:flex-row">
+            <ButtonLink href={homeHref()} leadingIcon={<Home aria-hidden="true" />} className="w-full sm:w-auto">
+              Go to the home page
+            </ButtonLink>
+            {!prelaunch && (
+              <ButtonLink
+                href="/marketplace"
+                variant="secondary"
+                leadingIcon={<Search aria-hidden="true" />}
+                className="w-full sm:w-auto"
+              >
+                Browse the marketplace
+              </ButtonLink>
+            )}
           </div>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

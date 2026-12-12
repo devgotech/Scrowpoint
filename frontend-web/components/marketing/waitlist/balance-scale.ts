@@ -111,7 +111,16 @@ export function beamSvg(theta: number) {
   const eyes: string[] = [];
   for (const side of [-1, 1] as const) {
     const eye = eyeAt(theta, side);
-    eyes.push(k.pathOf([c(side * HANG, 0, -BEAM_T), at(eye)]));
+    // Each hanger starts where its line, as drawn, meets the bottom edge of
+    // the front face (front[3] to front[2]), so it hangs from that edge and
+    // doesn't start partway up the face.
+    const e = at(eye);
+    const up = c(side * HANG, 0, -BEAM_T);
+    const a = front[3]!;
+    const b = front[2]!;
+    const dx = up[0] - e[0], dy = up[1] - e[1], ex = b[0] - a[0], ey = b[1] - a[1];
+    const t = ((a[0] - e[0]) * ey - (a[1] - e[1]) * ex) / (dx * ey - dy * ex);
+    eyes.push(k.pathOf([[e[0] + t * dx, e[1] + t * dy], e]));
     eyes.push(k.sideRing(eye, 1.6, "y", P, 14));
   }
   out.push(L(eyes.join(""), { tone: "mid" }));
