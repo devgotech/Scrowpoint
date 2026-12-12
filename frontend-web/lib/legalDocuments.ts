@@ -1,5 +1,10 @@
 /**
- * The text of the Trust & Legal pages (/legal/[slug]).
+ * The text of the legal pages (/legal/[slug]), and the one list of their
+ * titles: the page, its sidebar and phone menu all read LEGAL_SLUGS and the
+ * titles here, in that order. The slugs live in lib/legal-slugs.ts.
+ *
+ * Email addresses in the text become mailto links when the page renders
+ * (components/legal/LegalDocumentView.tsx), so write them out plainly.
  *
  * Everything here must match what the product actually does. When a rule
  * changes in code (fees, deadlines, what we store, who we share it with),
@@ -9,6 +14,10 @@
  * These are drafts written from the product, not legal advice: have a Nigerian
  * lawyer review them before launch.
  */
+
+import { isLegalSlug, LEGAL_SLUGS, type LegalSlug } from "./legal-slugs";
+
+export { LEGAL_SLUGS, isLegalSlug, type LegalSlug };
 
 export interface LegalClause {
   title: string;
@@ -20,23 +29,20 @@ export interface LegalClause {
 }
 
 export interface LegalDocument {
+  /** Sentence case; also the sidebar label and the page title. */
   title: string;
-  docId: string;
+  /** Shown as "Last updated <date>". */
   effectiveDate: string;
-  jurisdiction: string;
   summary: string;
   clauses: LegalClause[];
 }
 
 const EFFECTIVE = "8 December 2026";
-const NIGERIA = "Federal Republic of Nigeria";
 
-export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
+export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   "buyer-protection": {
-    title: "Buyer Protection",
-    docId: "SPP-POL-2026-001",
+    title: "Buyer protection",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "When you buy on Scrowpoint, your payment is held until you've received the gadget and had 48 hours to check it. The seller is only paid once you release it, or once the 48 hours pass without you reporting a problem.",
     clauses: [
@@ -72,10 +78,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "seller-guarantee": {
-    title: "Getting Paid as a Seller",
-    docId: "SPP-POL-2026-002",
+    title: "Getting paid as a seller",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "The buyer pays before you send anything, so you never ship to someone who hasn't paid. You receive your full asking price (and any delivery fee the buyer paid at checkout) once the trade completes. We don't charge sellers a fee.",
     clauses: [
@@ -110,10 +114,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "dispute-resolution": {
-    title: "Dispute Rules",
-    docId: "SPP-POL-2026-003",
+    title: "Dispute rules",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "When a buyer reports a problem, the payment stays held while both sides show their evidence. A Scrowpoint mediator decides based on that evidence.",
     clauses: [
@@ -165,10 +167,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "escrow-agreement": {
-    title: "How Payments Are Held",
-    docId: "SPP-AGR-2026-004",
+    title: "How payments are held",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "Scrowpoint holds the buyer's payment for each order until the trade ends, then pays the seller or refunds the buyer. Payments, payouts and refunds go through Paystack.",
     clauses: [
@@ -197,10 +197,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "escrow-rules": {
-    title: "Checking Your Gadget in 48 Hours",
-    docId: "SPP-POL-2026-005",
+    title: "Checking your gadget in 48 hours",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary: "A checklist for the 48 hours you have to check a used gadget before the payment is released.",
     clauses: [
       {
@@ -228,10 +226,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "kyc-policy": {
-    title: "Identity Verification",
-    docId: "SPP-POL-2026-006",
+    title: "Identity verification",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "Sellers must verify their identity before they can list a gadget or receive a payout. Verification is done by our partner Smile ID.",
     clauses: [
@@ -257,10 +253,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "prohibited-items": {
-    title: "What You Can't Sell",
-    docId: "SPP-POL-2026-007",
+    title: "What you can't sell",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary: "Only list gadgets you own and have the right to sell, described honestly.",
     clauses: [
       {
@@ -286,10 +280,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   privacy: {
-    title: "Privacy Policy",
-    docId: "SPP-POL-2026-008",
+    title: "Privacy policy",
     effectiveDate: EFFECTIVE,
-    jurisdiction: "Nigeria Data Protection Act 2023",
     summary:
       "This explains what personal data Scrowpoint collects, why, who we share it with, how long we keep it, and your rights under the Nigeria Data Protection Act 2023.",
     clauses: [
@@ -398,10 +390,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   terms: {
-    title: "Terms of Service",
-    docId: "SPP-TOS-2026-009",
+    title: "Terms of service",
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "These terms are the agreement between you and Scrowpoint when you use scrowpoint.com. By creating an account you agree to them, and to the policies they link to.",
     clauses: [
@@ -495,3 +485,11 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
     ],
   },
 };
+
+/** The document for a slug, or null for an address that isn't one (the page 404s). */
+export function getLegalDocument(slug: string): LegalDocument | null {
+  return isLegalSlug(slug) ? LEGAL_DOCUMENTS_CONTENT[slug] : null;
+}
+
+/** The sidebar and phone menu list: slug and title, in LEGAL_SLUGS order. */
+export const LEGAL_NAV = LEGAL_SLUGS.map((slug) => ({ slug, title: LEGAL_DOCUMENTS_CONTENT[slug].title }));

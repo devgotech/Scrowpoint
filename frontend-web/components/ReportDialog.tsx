@@ -184,7 +184,7 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
             ) : (
               <p className="text-xs text-ink/65">
                 The seller won&apos;t see who reported them. If you&apos;ve already paid for an order and something&apos;s
-                wrong with it, open a dispute from your escrow room instead: that keeps your money held.
+                wrong with it, open the order and choose Report a problem instead: that keeps your money held.
               </p>
             )}
 

@@ -28,7 +28,7 @@ import { ToastProvider } from "@/components/Toast";
 
 // Marketing & Trust Components (Phase 1)
 import { InstitutionalHero } from "@/components/marketing/InstitutionalHero";
-import { LegalSidebarNav } from "@/components/marketing/LegalSidebarNav";
+import { LegalSidebar } from "@/components/legal/LegalSidebar";
 
 // Auth & Onboarding Components (Phase 1 & Phase 2)
 import { AuthForm } from "@/components/auth/AuthForm";
@@ -356,14 +356,14 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
   },
   {
     id: "marketing-legal-sidebar-nav",
-    title: "LegalSidebarNav (Phase 1 §3)",
+    title: "LegalSidebar (R8)",
     category: "Marketing & Trust",
     tierLabel: "Phase 1: Marketing",
-    description: "Compliance document navigation sidebar linking all 9 statutory escrow agreements and SLA policies.",
+    description: "The list of the nine legal documents beside the open one (lg and up), the current one marked with aria-current.",
     tags: ["Legal Docs", "Compliance", "Sidebar"],
     render: () => (
       <div className="max-w-xs">
-        <LegalSidebarNav activeSlug="buyer-protection" />
+        <LegalSidebar activeSlug="buyer-protection" />
       </div>
     ),
   },
