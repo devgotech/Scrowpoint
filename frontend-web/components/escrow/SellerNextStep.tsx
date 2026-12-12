@@ -19,6 +19,7 @@ import { ShipOrderForm } from "@/components/escrow/ShipOrderForm";
 import { SellerCancelOrder } from "@/components/escrow/SellerCancelOrder";
 import { CancelRequestPanel } from "@/components/escrow/CancelRequestPanel";
 import { DisputeSteps } from "@/components/escrow/dispute/DisputeSteps";
+import { DeliveryAddress } from "@/components/escrow/DeliveryAddress";
 
 export interface SellerNextStepProps {
   orderId: string;
@@ -44,6 +45,8 @@ export interface SellerNextStepProps {
   shipCancel?: ShipCancelDTO;
   /** A ship-by step changed the order. */
   onOrder: (order: BackendOrderDTO) => void;
+  /** The seller books the courier themselves: show where to send it. */
+  sellerCourier?: boolean;
 }
 
 /** The seller's actions for each stage, under the Next step title. */
@@ -54,6 +57,13 @@ export function SellerNextStep(props: SellerNextStepProps) {
       const beforeDeadline = Boolean(props.shipBy && Date.parse(props.shipBy) > now);
       return (
         <div className="space-y-6">
+          {props.sellerCourier && (
+            <DeliveryAddress
+              orderId={props.orderId}
+              title="Send it to"
+              note="Use this address and phone number only for this order. They disappear from here 14 days after the order ends."
+            />
+          )}
           <ShipOrderForm orderId={props.orderId} method={props.method} listingImeiLast4={props.imeiLast4} onShipped={props.onShipped} />
           {(props.shipExtension || beforeDeadline) && (
             <SellerShipExtension

@@ -552,7 +552,7 @@ func TestOrderHandlerCreateReadAndChat(t *testing.T) {
 
 	recorder = httptest.NewRecorder()
 	handler.CreateOrder(recorder, httptest.NewRequest(http.MethodPost, "/api/orders",
-		strings.NewReader(`{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping"}`)), buyer.ID)
+		strings.NewReader(`{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping",`+shipToJSON+`}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	var created struct {
 		Data db.Order `json:"data"`
@@ -605,7 +605,7 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	listing := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 200000, Currency: "NGN"}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -634,7 +634,7 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	// Exercise funding on a separate order in its initial state.
 	listing2 := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 50000, Currency: "NGN"}
 	listings.ListingsByID[listing2.ID] = listing2
-	order2, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing2.ID})
+	order2, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing2.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder second: %v", err)
 	}
@@ -681,7 +681,7 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -1315,7 +1315,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}

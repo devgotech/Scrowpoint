@@ -42,7 +42,7 @@ func newShipFixture(t *testing.T) *shipFixture {
 	listing := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 150000, Currency: "NGN", Brand: "Apple", Model: "iPhone 13"}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestMarkShippedRefusesUnpaidOrders(t *testing.T) {
 	listings := services.NewListingService(f.auth)
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, f.auth)
-	unpaid, err := orders.CreateOrder(ctx, f.buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	unpaid, err := orders.CreateOrder(ctx, f.buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatal(err)
 	}

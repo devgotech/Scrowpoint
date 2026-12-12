@@ -369,7 +369,7 @@ func TestThirdStrikeIn90DaysPausesListingsUntilStaffRemoveOne(t *testing.T) {
 	if onMarket() {
 		t.Fatal("a paused seller's listing is still on the marketplace")
 	}
-	if _, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: other.ID}); !errors.Is(err, ErrSellerSuspended) {
+	if _, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: other.ID, DeliveryAddress: testShipTo()}); !errors.Is(err, ErrSellerSuspended) {
 		t.Fatalf("ordering from a paused seller: %v, want ErrSellerSuspended", err)
 	}
 	f.listings.Mu.Lock()

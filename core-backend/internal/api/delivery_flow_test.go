@@ -84,7 +84,7 @@ func TestDeliveryFlowThroughRouter(t *testing.T) {
 		}
 	}
 
-	code, body := call(http.MethodPost, "/api/orders", buyerToken, `{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping"}`)
+	code, body := call(http.MethodPost, "/api/orders", buyerToken, `{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping","deliveryAddress":{"name":"Ada Obi","phone":"08031234567","street":"12 Allen Avenue","city":"Ikeja","state":"Lagos"}}`)
 	expect("create order", code, body, http.StatusCreated)
 	var created struct {
 		Data struct {

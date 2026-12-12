@@ -27,6 +27,11 @@ type CreateOrderInput struct {
 	// read from the stored quote, never from the request.
 	CourierQuoteID string `json:"courierQuoteId,omitempty"`
 	CourierRateID  string `json:"courierRateId,omitempty"`
+	// DeliveryAddress is where the seller sends it, required when the seller
+	// arranges the courier themselves (SellerSendsByCourier). Its state is
+	// the state the delivery fee is priced for. Kept apart from the order
+	// (ship_to.go) and shown to the seller only once the buyer has paid.
+	DeliveryAddress *db.CourierAddress `json:"deliveryAddress,omitempty"`
 }
 
 // DeliveryChoice is how the buyer wants the order delivered: the method and
@@ -195,6 +200,10 @@ type OrderService struct {
 	// couriers prices and books courier delivery through Scrowpoint (D6);
 	// nil when it's off.
 	couriers *CourierService
+	// shipTo is the buyer's full delivery address for courier delivery the
+	// seller arranges, by order (ship_to.go). Kept off the order so no order
+	// response carries it; guarded by Mu and saved with the orders.
+	shipTo map[uuid.UUID]*db.CourierAddress
 }
 
 // FeePricer adjusts an escrow quote for the buyer's rewards
@@ -287,6 +296,7 @@ func NewOrderService(listingService *ListingService, authService *AuthService) *
 		MessagesByOrder: make(map[string][]*db.OrderChatMessage),
 		Reviews:         make(map[uuid.UUID]*db.Review),
 		Strikes:         make(map[uuid.UUID][]*db.SellerStrike),
+		shipTo:          make(map[uuid.UUID]*db.CourierAddress),
 		listingService:  listingService,
 		authService:     authService,
 	}
@@ -488,6 +498,20 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		return nil, ErrSellerSuspended
 	}
 
+	// The seller's own courier needs the buyer's full address; its state
+	// prices the delivery, so it replaces any state sent on its own.
+	var shipTo *db.CourierAddress
+	chosenMethod := in.FulfillmentMethod
+	if chosenMethod == "" {
+		chosenMethod = listing.Methods()[0]
+	}
+	if listing.Accepts(chosenMethod) && SellerSendsByCourier(chosenMethod, listing.DeliveryFeeMode) {
+		if shipTo, err = cleanShipTo(in.DeliveryAddress); err != nil {
+			return nil, err
+		}
+		in.DeliveryState = shipTo.State
+	}
+
 	method, deliveryState, deliveryFee, courierShipment, courierAddress, err := s.resolveDeliveryChoice(listing, DeliveryChoice{
 		Method: in.FulfillmentMethod, State: in.DeliveryState, CourierQuote: in.CourierQuoteID, CourierRate: in.CourierRateID, Buyer: buyerID,
 	}, true, time.Now())
@@ -504,6 +528,12 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 			(courierShipment == nil || existing.Courier.CourierName == courierShipment.CourierName)
 		if existing.FulfillmentMethod != method || db.RoundToKobo(existing.DeliveryFee) != db.RoundToKobo(deliveryFee) || !sameCourier {
 			return nil, &ErrDeliveryChoice{"you already started paying for this phone with a different delivery choice; cancel that order from your escrow room first, or pay with the same choice"}
+		}
+		if shipTo != nil {
+			// Still unpaid, so the buyer may correct where it goes.
+			s.Mu.Lock()
+			s.setShipToLocked(existing.ID, shipTo)
+			s.Mu.Unlock()
 		}
 		return existing, nil
 	}
@@ -566,6 +596,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		UpdatedAt:         now,
 	}
 	s.couriers.rememberDeliveryAddress(order.ID, courierAddress)
+	s.setShipToLocked(order.ID, shipTo)
 
 	s.OrdersByID[order.ID] = order
 	s.OrdersByBuyer[buyerID] = append(s.OrdersByBuyer[buyerID], order.ID)

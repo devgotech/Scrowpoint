@@ -26,7 +26,7 @@ func TestStaffCannotBuy(t *testing.T) {
 		listing := &db.Listing{ID: uuid.New(), SellerID: f.seller.ID, Brand: "Apple", Model: "iPhone",
 			Price: 100000, Currency: "NGN", Status: db.ListingLive}
 		f.listings.ListingsByID[listing.ID] = listing
-		_, err := f.orders.CreateOrder(f.ctx, staff.ID, CreateOrderInput{ListingID: listing.ID})
+		_, err := f.orders.CreateOrder(f.ctx, staff.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 		if !errors.Is(err, ErrStaffCannotTrade) {
 			t.Fatalf("%s CreateOrder err = %v, want ErrStaffCannotTrade", role, err)
 		}

@@ -693,6 +693,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.couriers.Quote(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "courier":
 			rt.couriers.OrderCourier(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "delivery-address":
+			rt.orderHandler.GetDeliveryAddress(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":

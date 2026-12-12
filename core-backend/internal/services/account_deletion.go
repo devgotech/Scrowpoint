@@ -236,6 +236,10 @@ func (d *AccountDeletion) Confirm(ctx context.Context, userID uuid.UUID, code, t
 	gone := d.eraseAccount(userID)
 	d.takeDownListings(userID)
 	d.forgetPaymentDetails(userID)
+	if d.orders != nil {
+		// Every order is settled by now; the seller no longer needs them.
+		d.orders.ForgetShipToOf(userID)
+	}
 	return gone, nil
 }
 

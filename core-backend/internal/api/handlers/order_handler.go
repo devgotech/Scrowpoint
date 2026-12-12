@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -184,6 +185,40 @@ func (h *OrderHandler) GetOrderTracking(w http.ResponseWriter, r *http.Request, 
 	}
 
 	JSONSuccess(w, http.StatusOK, tracking)
+}
+
+// GetDeliveryAddress answers GET /api/orders/{id}/delivery-address: the
+// buyer's delivery address when the seller arranges the courier. The buyer,
+// the seller once it's paid, and admins only (services.ShipToFor).
+func (h *OrderHandler) GetDeliveryAddress(w http.ResponseWriter, r *http.Request, userID uuid.UUID, rawOrderID string) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	orderID, err := uuid.Parse(rawOrderID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order UUID")
+		return
+	}
+	view, err := h.orderService.ShipToFor(r.Context(), orderID, userID, time.Now())
+	switch {
+	case err == nil:
+	case errors.Is(err, services.ErrShipToNotYet):
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	case errors.Is(err, services.ErrNoShipTo):
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	case strings.HasPrefix(err.Error(), "forbidden"):
+		JSONError(w, http.StatusForbidden, "You can only see the delivery address of your own orders.")
+		return
+	default:
+		JSONError(w, http.StatusNotFound, "Order not found")
+		return
+	}
+	// Personal data: never cached by the browser or a proxy.
+	w.Header().Set("Cache-Control", "no-store")
+	JSONSuccess(w, http.StatusOK, view)
 }
 
 func (h *OrderHandler) ConfirmReceipt(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID) {

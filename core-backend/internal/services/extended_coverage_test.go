@@ -56,7 +56,7 @@ func newCoverageFixture(t *testing.T) coverageFixture {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	orders := NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("create order: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		Brand: "Samsung", Model: "Phone", Price: 100000, Currency: "NGN",
 	}
 	fixture.listings.ListingsByID[listing.ID] = listing
-	order, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("CreateOrder for dispute: %v", err)
 	}

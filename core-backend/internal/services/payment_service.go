@@ -233,6 +233,10 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 	if OrderCheckoutExpired(*order, time.Now()) {
 		return nil, ErrCheckoutExpired
 	}
+	// The seller's own courier can't send it without the buyer's address.
+	if orderNeedsShipTo(order) && !s.orderService.hasShipTo(order.ID) {
+		return nil, ErrShipToMissing
+	}
 
 	if s.paystackSecret == "" {
 		return nil, errors.New("Paystack is not configured")

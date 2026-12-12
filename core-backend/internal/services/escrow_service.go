@@ -217,7 +217,12 @@ func (s *EscrowService) FundEscrow(
 	storedOrder.UpdatedAt = paidAt
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
-	s.events.emit(orderEvent(EventOrderFunded, &orderCopy))
+	funded := orderEvent(EventOrderFunded, &orderCopy)
+	if orderNeedsShipTo(&orderCopy) {
+		// Paid now, so the seller may see where to send it.
+		funded.ShipTo = s.orderService.shipToCopy(orderID)
+	}
+	s.events.emit(funded)
 
 	return &orderCopy, nil
 }

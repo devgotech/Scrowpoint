@@ -43,6 +43,8 @@ func Samples() []Email {
 		OrderPlaced{BuyerName: "Ada Obi", Order: order},
 		OrderFundsHeld{BuyerName: "Ada Obi", Order: order},
 		OrderShipNow{SellerName: "Tunde Bakare", Order: order, ShipBy: at.Add(72 * time.Hour)},
+		OrderShipNow{SellerName: "Tunde Bakare", Order: order, ShipBy: at.Add(72 * time.Hour),
+			ShipTo: &Address{Name: "Ada Obi", Phone: "08031234567", Street: "12 Allen Avenue", City: "Ikeja", State: "Lagos"}},
 		OrderShipByReminder{SellerName: "Tunde Bakare", Order: order, ShipBy: at.Add(24 * time.Hour), Hours: 24, CanExtend: true},
 		OrderShipByReminder{SellerName: "Tunde Bakare", Order: order, ShipBy: at.Add(6 * time.Hour), Hours: 6},
 		ShipExtensionRequested{BuyerName: "Ada Obi", Order: order, Reason: "a public holiday", ShipBy: at.Add(24 * time.Hour), NewShipBy: at.Add(72 * time.Hour), AnswerBy: at.Add(12 * time.Hour)},

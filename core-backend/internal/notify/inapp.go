@@ -106,8 +106,13 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventOrderFunded:
 		add(buyer, "Your payment is held in escrow",
 			"We're holding your payment for "+item+" until you've checked it. The seller has been told to send it.", room)
-		add(seller, "Payment held. Time to ship.",
-			"The buyer paid for "+item+" and the money is held in escrow. Send it and add the tracking in the escrow room.", room)
+		sellerMsg := "The buyer paid for " + item + " and the money is held in escrow. Send it and add the tracking in the escrow room."
+		if ev.ShipTo != nil {
+			// The address itself stays out of the notice: notices are kept
+			// after the order ends, the address isn't.
+			sellerMsg = "The buyer paid for " + item + " and the money is held in escrow. Their delivery address is in the escrow room. Send it and add the tracking there."
+		}
+		add(seller, "Payment held. Time to ship.", sellerMsg, room)
 	case services.EventOrderShipped:
 		message := "The seller has sent " + item + "."
 		if order.FulfillmentMethod == db.FulfillmentLocalHandoff {

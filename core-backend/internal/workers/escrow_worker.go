@@ -89,6 +89,7 @@ func (w *EscrowWorker) Start(ctx context.Context) {
 				w.ProcessDisputeDeadlines(ctx)
 				w.ProcessShipDeadlines(ctx)
 				w.ProcessCouriers(ctx)
+				w.ProcessDeliveryAddresses(time.Now())
 				w.mu.Lock()
 				persist := w.persistenceHook
 				w.mu.Unlock()
@@ -203,6 +204,22 @@ func (w *EscrowWorker) ProcessCouriers(ctx context.Context) services.CourierSwee
 		log.Printf("[CRON-COURIER] Booked %d, failed %d, settled %d interrupted, cancelled %d labels of refunded orders", run.Booked, run.Failed, run.Resolved, run.Cancelled)
 	}
 	return run
+}
+
+// ProcessDeliveryAddresses deletes buyers' delivery addresses (the seller's
+// own courier) once their order has been over for
+// services.ShipToKeepAfterEnd, keeping any with a dispute or appeal still
+// open. Only the count is logged, never an order or an address.
+func (w *EscrowWorker) ProcessDeliveryAddresses(now time.Time) int {
+	var caseOpen func(uuid.UUID) bool
+	if w.disputeService != nil {
+		caseOpen = w.disputeService.OrderCaseOpen
+	}
+	n := w.orderService.SweepShipTo(now, caseOpen)
+	if n > 0 {
+		log.Printf("[CRON-PRIVACY] Deleted %d delivery addresses of ended orders", n)
+	}
+	return n
 }
 
 // ProcessShipDeadlines runs the ship-by timers (reminders, extensions not

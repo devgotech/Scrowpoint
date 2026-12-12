@@ -430,6 +430,14 @@ components:
         courierRateId:
           type: string
           description: The rateId the buyer chose from that quote.
+        deliveryAddress:
+          allOf:
+          - $ref: '#/components/schemas/CourierAddress'
+          description: Required when the order goes by courier and the seller books it themselves (fulfillmentMethod
+            shipping on a listing whose deliveryFeeMode isn't courier); a missing or invalid address is refused (400)
+            with a plain message. Its state is the state the delivery fee is priced for, replacing deliveryState. Kept
+            apart from the order (never in an order response) and shown by GET /api/orders/{orderId}/delivery-address.
+            Ignored for other delivery methods.
       required:
       - listingId
     CourierAddress:
@@ -1787,6 +1795,52 @@ paths:
           description: Courier view
         '404':
           description: Not found, not yours, or the order doesn't use a courier booked through Scrowpoint
+  /api/orders/{orderId}/delivery-address:
+    get:
+      tags:
+      - Orders
+      summary: Where the seller sends it (the seller's own courier)
+      description: The buyer's delivery address for an order sent by courier that the seller books themselves. Same
+        access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only
+        once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later
+        while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).
+      operationId: orderDeliveryAddress
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The address, and who is asking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deliveryAddress:
+                        $ref: '#/components/schemas/CourierAddress'
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not an order id
+        '403':
+          description: Not your order, or you're the seller and the buyer hasn't paid yet
+        '404':
+          description: No such order, another delivery method, courier through Scrowpoint, or deleted after the order
+            ended
   /api/orders:
     get:
       tags:
@@ -2743,6 +2797,9 @@ paths:
       responses:
         '200':
           description: authorizationUrl, accessCode, reference
+        '400':
+          description: Can't be paid as it is, e.g. the seller books the courier and the order has no delivery address
+            (cancel it and check out again with one)
   /api/payments/initialize:
     post:
       tags:
@@ -6158,7 +6215,7 @@ paths:
       tags:
       - Admin
       summary: Mark a courier problem dealt with
-      description: Admin only. Optional body {"note": "..."} (at most 500 characters). The order keeps what the
+      description: Admin only. Optional body with a note (at most 500 characters). The order keeps what the
         problem said, who resolved it, when and the note (shown to staff in GET /api/orders/{id}/courier as
         staff.resolvedAlert, resolvedBy, resolvedAt, resolvedNote), and the audit log records courier.problem_resolved.
       operationId: adminResolveCourierIssue

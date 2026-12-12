@@ -101,6 +101,11 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
   const [courierRateId, setCourierRateId] = useState<string | null>(null);
   const [courierLoading, setCourierLoading] = useState(false);
   const [courierError, setCourierError] = useState<string | null>(null);
+  // The seller's own courier: where the seller sends it. Starts with the
+  // name and phone on the buyer's account until they type.
+  const [shipToDraft, setShipToDraft] = useState<CourierAddressDTO | null>(null);
+  const [showShipToErrors, setShowShipToErrors] = useState(false);
+  const shipTo: CourierAddressDTO = shipToDraft ?? { ...EMPTY_COURIER_ADDRESS, name: user?.name ?? "", phone: user?.phone ?? "" };
 
   const current = load?.id === listingId ? load : null;
   const gadget = current?.gadget ?? null;
@@ -111,9 +116,13 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     delivery && method !== "local_handoff" && delivery.feeMode === "checkout" && delivery.feeSameStateKobo !== delivery.feeOtherStateKobo,
   );
   const courierMode = delivery?.feeMode === "courier" && method === "shipping";
+  // The seller books the courier themselves, so they need the full address.
+  const sellerCourier = Boolean(delivery) && method === "shipping" && !courierMode;
+  // For the seller's own courier, the address's state also prices delivery.
+  const pricingState = sellerCourier ? shipTo.state : buyerState;
   const chosenRate = courierMode && courierQuote ? courierQuote.rates.find((r) => r.rateId === courierRateId) ?? null : null;
   const courierKey = chosenRate && courierQuote ? `${courierQuote.quoteId}:${chosenRate.rateId}` : "";
-  const quoteKey = `${listingId}|${method}|${needsState ? buyerState : ""}|${courierKey}|${quoteAttempt}`;
+  const quoteKey = `${listingId}|${method}|${needsState ? pricingState : ""}|${courierKey}|${quoteAttempt}`;
 
   useEffect(() => {
     let active = true;
@@ -139,18 +148,18 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
   useEffect(() => {
     if (!live) return;
     let active = true;
-    const key = `${listingId}|${method}|${needsState ? buyerState : ""}|${courierKey}|${quoteAttempt}`;
-    if (needsState && !buyerState) return;
+    const key = `${listingId}|${method}|${needsState ? pricingState : ""}|${courierKey}|${quoteAttempt}`;
+    if (needsState && !pricingState) return;
     if (courierMode && !courierKey) return;
     const [courierQuoteId, courierRate] = courierKey ? courierKey.split(":") : [undefined, undefined];
     ordersApi
-      .quote(listingId, { method, state: needsState ? buyerState : undefined, courierQuote: courierQuoteId, courierRate })
+      .quote(listingId, { method, state: needsState ? pricingState : undefined, courierQuote: courierQuoteId, courierRate })
       .then((res) => active && setQuote({ key, data: res.ok && res.data ? res.data : null }))
       .catch(() => active && setQuote({ key, data: null }));
     return () => {
       active = false;
     };
-  }, [live, listingId, method, needsState, buyerState, courierMode, courierKey, quoteAttempt]);
+  }, [live, listingId, method, needsState, pricingState, courierMode, courierKey, quoteAttempt]);
 
   // Paystack used to send buyers back here. It now returns them to the escrow
   // room, which checks the payment; send anyone on an old link there too.
@@ -246,7 +255,8 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     );
   }
 
-  const stateMissing = (needsState && !buyerState) || (courierMode && !chosenRate);
+  const stateMissing = (needsState && !pricingState) || (courierMode && !chosenRate);
+  const shipToErrors = sellerCourier ? courierAddressErrors(shipTo) : {};
   const priced = !stateMissing && quote?.key === quoteKey ? quote.data : null;
   const quoteLoading = !stateMissing && quote?.key !== quoteKey;
   const quoteFailed = !stateMissing && quote?.key === quoteKey && !quote.data;
@@ -291,14 +301,20 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
       setCourierRateId(null);
       return;
     }
+    if (sellerCourier && Object.keys(shipToErrors).length > 0) {
+      setShowShipToErrors(true);
+      setPayError("Add your delivery address under Delivery, then pay.");
+      return;
+    }
     setPaying(true);
     setPayError(null);
     try {
       const created = await ordersApi.create({
         listingId: gadget.id,
         fulfillmentMethod: method,
-        ...(needsState ? { deliveryState: buyerState } : {}),
+        ...(needsState ? { deliveryState: pricingState } : {}),
         ...(courierMode && courierQuote && chosenRate ? { courierQuoteId: courierQuote.quoteId, courierRateId: chosenRate.rateId } : {}),
+        ...(sellerCourier ? { deliveryAddress: shipTo } : {}),
       });
       if (!created.ok || !created.data?.id) throw new Error(created.error || "We couldn't start your order.");
       const started = await paymentsApi.initializePaystack({ order_id: created.data.id });
@@ -429,7 +445,25 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
                 </div>
               )}
 
-              {needsState && (
+              {sellerCourier && (
+                <div className="space-y-4">
+                  <CourierAddressFields
+                    idPrefix="ship-to"
+                    value={shipTo}
+                    nameLabel="Name for the delivery"
+                    onChange={(next) => {
+                      setShipToDraft(next);
+                      setPayError(null);
+                    }}
+                    errors={showShipToErrors ? shipToErrors : {}}
+                  />
+                  <p className="text-sm text-ink-medium">
+                    The seller sees this only once you&apos;ve paid, to send it to you. We delete it 14 days after the order ends.
+                  </p>
+                </div>
+              )}
+
+              {needsState && !sellerCourier && (
                 <Field label="Your state" id="buyer-state" hint="Delivery costs differ by state." required>
                   <Select
                     value={buyerState}
@@ -464,6 +498,8 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
             <p role="status" className="text-sm text-ink-medium">
               {courierMode
                 ? "Enter your address and choose a courier under Delivery to see your total."
+                : sellerCourier
+                ? "Choose your state in the delivery address to see your total."
                 : "Choose your state under Delivery to see your total."}
             </p>
           ) : quoteFailed ? (

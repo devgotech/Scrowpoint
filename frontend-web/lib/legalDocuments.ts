@@ -299,7 +299,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
           "Waitlist: your name, email, phone, city, role, the gadgets you're interested in, and referral details.",
           "Identity verification (sellers): see Identity Verification. We keep your verified name, date of birth, ID type, the last 4 digits of the ID number and a hashed copy; the full number and selfie stay with Smile ID. Photos for a manual review are kept in private storage.",
           "Bank account (sellers): bank name, the last 4 digits of the account number, and the account name the bank returns. The full number is sent to Paystack to set up payouts and isn't stored by us.",
-          "Trades: listings (including the device's IMEI or serial), orders, prices and fees, delivery details (courier and tracking, or the parks and the driver's name and phone number), photos taken when packing and returning a device, disputes and their evidence, and your trade chat.",
+          "Trades: listings (including the device's IMEI or serial), orders, prices and fees, delivery details (courier and tracking, the delivery address you enter at checkout, or the parks and the driver's name and phone number), photos taken when packing and returning a device, disputes and their evidence, and your trade chat.",
           "Trade chat: we hide phone numbers, email addresses, links and bank account numbers in messages before saving them, to protect you from scams. Only the hidden version is kept.",
           "Support: your messages and ratings when you contact support, and reports you make about other users.",
           "Security: the device and browser you sign in from, your IP address, and when you signed in, so you can see and end your sessions and we can stop misuse.",
@@ -317,7 +317,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
       {
         title: "4. What other users see",
         body: [
-          "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see only the buyer's first name. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email, phone number or bank details.",
+          "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see the buyer's first name, and the delivery details below when they send it with their own courier. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email or bank details, or the phone number on their account.",
+          "When the seller sends it with their own courier, the name, phone number and delivery address you enter at checkout are shared with that seller only for that order, once you've paid: in the escrow room and in the email telling them to send it. We delete it 14 days after the order ends (later if a dispute is still open), and the seller stops seeing it then; we can't delete the seller's copy of that email.",
           "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
           "A listing's inspection video is public, with its sound. It's recorded in your browser, which doesn't add your location; don't show your face, your address or the IMEI, or say personal details, while recording.",
         ],
@@ -346,6 +347,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
           "Account details: while your account is open.",
           "Reviews: while the seller's account is open. If you close your account, reviews you wrote stay but show \"A Scrowpoint buyer\" instead of your name.",
           "Trades, payments and payouts: as long as the law requires us to keep financial and transaction records, even after you close your account.",
+          "Your delivery address for a seller's own courier: until 14 days after the order ends (longer while a dispute about it is open), or until you close your account.",
           "Backups: we keep hourly copies of our data for 7 days.",
           "When we no longer need data, we delete it or remove what identifies you.",
         ],
