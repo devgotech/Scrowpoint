@@ -869,8 +869,9 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 var (
 	// Phone numbers and account numbers on their own, not digits inside a
 	// longer code such as a tracking number. RE2 has no lookarounds, so the
-	// characters either side are matched too and put back.
-	tradeChatPhoneRegex = regexp.MustCompile(`(^|[^0-9A-Za-z+-])((?:\+?234|0)[789][01]\d{8})($|[^0-9A-Za-z-])`)
+	// characters either side are matched too and put back. A phone number may
+	// have single spaces, dots or dashes between digits ("0803 123 4567").
+	tradeChatPhoneRegex = regexp.MustCompile(`(^|[^0-9A-Za-z+-])((?:\+?234|0)[\s.-]?[789][01](?:[\s.-]?\d){8})($|[^0-9A-Za-z-])`)
 	tradeChatEmailRegex = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
 	tradeChatLinkRegex  = regexp.MustCompile(`(?i)(?:https?://|www\.|wa\.me/|whatsapp\.com/|t\.me/)[^\s]+`)
 	tradeChatNubanRegex = regexp.MustCompile(`(^|[^0-9A-Za-z-])(\d{10})($|[^0-9A-Za-z-])`)
