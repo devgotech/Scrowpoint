@@ -257,6 +257,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           ? "checking"
           : "done"
       }
+      deliveryMethod={method}
       heldAmountLabel={order?.totalAmount ? `₦${order.totalAmount.toLocaleString("en-NG")}` : undefined}
       onOpenEvidenceModal={
         viewer === "buyer" && state === "inspection_period"

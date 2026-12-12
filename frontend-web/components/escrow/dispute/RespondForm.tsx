@@ -22,7 +22,6 @@ import {
   labelClass,
   primaryButton,
   secondaryButton,
-  when,
 } from "@/components/escrow/dispute/parts";
 
 /** Seller: make another offer while a mediator has the case. */
@@ -45,14 +44,12 @@ export function OfferAgain({ disputeId, itemPrice, onDone }: { disputeId: string
 export function RespondForm({
   orderId,
   disputeId,
-  deadline,
   notReceived,
   offerItemPrice,
   onDone,
 }: {
   orderId: string;
   disputeId: string;
-  deadline?: string;
   notReceived: boolean;
   /** Set when the seller may offer part of the price back instead (D5). */
   offerItemPrice?: number;
@@ -112,16 +109,6 @@ export function RespondForm({
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-ink/80 leading-relaxed">
-        {deadline ? (
-          <>
-            Respond by <span className="font-bold text-ink">{when(deadline)}</span>. If you
-            don&apos;t, a mediator decides without your side.
-          </>
-        ) : (
-          "Respond so a mediator doesn't decide without your side."
-        )}
-      </p>
       <ul className="text-sm text-ink/80 leading-relaxed list-disc pl-4 space-y-1">
         {notReceived ? (
           <li>
@@ -143,8 +130,7 @@ export function RespondForm({
         ) : null}
         <li>
           <span className="font-bold text-ink">{notReceived ? "I delivered it:" : "Contest the claim:"}</span>{" "}
-          {notReceived ? "show your proof of delivery and a mediator decides." : "a mediator looks at both sides and decides."}{" "}
-          The money stays held until then.
+          {notReceived ? "show your proof of delivery and a mediator decides." : "a mediator looks at both sides and decides."}
         </li>
       </ul>
       <div className="space-y-1.5">
@@ -190,7 +176,7 @@ export function RespondForm({
             ? "A chat with the courier, or the parcel when you handed it over."
             : "The device working before you sent it, its IMEI or *#06# screen, the box."
         }
-        videoLabel={notReceived ? "A video (optional)" : "A video (optional): the device working before you sent it"}
+        videoLabel="Add a video (optional)"
       />
       <ErrorText error={error} />
       {confirming ? (

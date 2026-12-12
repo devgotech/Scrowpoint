@@ -1,59 +1,51 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { AlertCircle, Camera, CheckCircle2, FileText, Film, Loader2, Trash2, Upload, UploadCloud } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import React, { useId, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
 import { uploadToPresignedUrl, type UploadResult } from "@/lib/s3";
 import { cn } from "@/lib/utils";
 
 /**
- * FileUploader Component for Scrowpoint.
- *
- * Requirements (4_ui_system.md & UI Context Spec 2 Tier 2, Spec 5 §4):
- * - Desktop: Drag-and-drop dropzone with file picker fallback.
- * - Mobile (<768px): Record a video or select an existing clip.
- * - Corner Radius: --radius-card (8px -> rounded-ui) for dropzone & queue cards; --radius-control (4px -> rounded-ui) for buttons and controls.
- * - Loading States:
- *   - "Requesting secure upload authorization..." (presigned URL request from Go backend)
- *   - Direct-to-storage video upload with transfer progress.
- * - Error Handling: Surface friendly validation messages (size limit, file type) in --color-state-error (#f56565).
- * - Transitions: strict duration-200 ease-out transitions. Zero bouncy scaling animations.
- * - Typography: font-primary for headings, font-secondary for body, font-mono for file sizes and S3 keys.
+ * One video field: a single button (also a drop target) and a single file
+ * input. On a phone the system picker offers to record or choose a clip, so
+ * there's no separate camera input. Each video is checked here (type, size,
+ * length) and then uploaded straight to private storage.
  */
 
 export interface UploadedFileState {
+  id: string;
   file: File;
-  previewUrl: string;
   result?: UploadResult;
-  status: "idle" | "presigning" | "uploading" | "success" | "error";
+  status: "uploading" | "success" | "error";
   error?: string;
   progress?: number;
 }
 
 export interface FileUploaderProps {
-  /** Identifier for upload context (e.g. Dispute ID, Listing SKU, KYC Job ID) */
+  /** Used as the upload's reference (e.g. the order ID). */
   referenceId?: string;
-  /** Accepted MIME types (e.g., "image/*,video/mp4") */
+  /** Accepted MIME types. */
   accept?: string;
-  /** Maximum direct-to-storage video size, in MB. */
+  /** Largest video, in MB. */
   maxVideoSizeMB?: number;
-  /** Maximum video duration, in seconds. */
+  /** Longest video, in seconds. */
   maxVideoDurationSeconds?: number;
-  /** Allow multiple file selection. Default true */
+  /** Allow picking several at once. Default true. */
   multiple?: boolean;
-  /** Maximum number of files. Default 5 */
+  /** Most videos in the field. Default 5. */
   maxFiles?: number;
-  /** Heading prompt */
+  /** The button's text, e.g. "Add a video". */
   title?: string;
-  /** Subtitle instruction */
+  /** One line under it: formats and limits. */
   description?: string;
-  /** Callback fired when all files are successfully uploaded */
+  /** Id of an error shown for this field elsewhere in the form. */
+  errorId?: string;
+  /** Called with the videos that uploaded, once a batch finishes. */
   onUploadComplete?: (results: UploadResult[]) => void;
-  /** Callback fired when transfer begins or all selected uploads finish. */
+  /** Called when uploading starts and when it ends. */
   onUploadStateChange?: (uploading: boolean) => void;
-  /** Callback fired on error */
   onError?: (err: Error) => void;
-  /** Told when an uploaded file is removed from the list, so its key can be dropped too. */
+  /** Told when an uploaded video is removed, so its key can be dropped too. */
   onRemove?: (result: UploadResult) => void;
   className?: string;
 }
@@ -118,379 +110,217 @@ export function FileUploader({
   maxVideoDurationSeconds = 60,
   multiple = true,
   maxFiles = 5,
-  title = "Upload Device Video Evidence",
-  description = "Upload a short device walkthrough. Show the device condition and important details clearly.",
+  title = "Add a video",
+  description = "MP4, MOV or WebM, up to 60 seconds.",
+  errorId,
   onUploadComplete,
   onUploadStateChange,
   onError,
   onRemove,
   className,
 }: FileUploaderProps) {
+  const descriptionId = useId();
+  const problemId = useId();
+  const fullNoteId = useId();
   const [files, setFiles] = useState<UploadedFileState[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [globalError, setGlobalError] = useState<string | null>(null);
-
-  // File input refs
-  const galleryInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
 
   const maxVideoSizeBytes = maxVideoSizeMB * 1024 * 1024;
+  const full = files.length >= maxFiles;
 
-  // Process selected files and trigger direct presigned S3 upload
-  const handleFilesSelected = async (newRawFiles: FileList | File[]) => {
-    setGlobalError(null);
-    const fileArray = Array.from(newRawFiles);
+  const update = (id: string, patch: Partial<UploadedFileState>) =>
+    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
+
+  const handleFilesSelected = async (picked: FileList | File[]) => {
+    setProblem(null);
+    const fileArray = Array.from(picked);
 
     if (files.length + fileArray.length > maxFiles) {
-      setGlobalError(`You can only upload a maximum of ${maxFiles} files.`);
+      setProblem(maxFiles === 1 ? "You can add one video." : `You can add up to ${maxFiles} videos.`);
       return;
     }
 
-    const validatedNewFiles: UploadedFileState[] = [];
-
+    const accepted: UploadedFileState[] = [];
     for (const file of fileArray) {
-      const isVideo = file.type.startsWith("video/");
-      if (!isVideo || file.size > maxVideoSizeBytes) {
-        setGlobalError(
-          !isVideo
-            ? `File "${file.name}" is not a supported video. Upload images through the image uploader.`
-            : `File "${file.name}" exceeds the ${maxVideoSizeMB}MB video limit.`
-        );
+      if (!file.type.startsWith("video/")) {
+        setProblem(`${file.name} isn't a video. Add photos and screenshots in the photo box.`);
         continue;
       }
-
-      if (isVideo) {
-        try {
-          const duration = await readVideoDuration(file);
-          if (duration > maxVideoDurationSeconds) {
-            setGlobalError(
-              `"${file.name}" is ${Math.ceil(duration)} seconds long. Videos must be ${maxVideoDurationSeconds} seconds or shorter.`
-            );
-            continue;
-          }
-        } catch {
-          setGlobalError(`Could not read the duration of "${file.name}". Try an MP4 or MOV video.`);
+      if (file.size > maxVideoSizeBytes) {
+        setProblem(`${file.name} is bigger than ${maxVideoSizeMB} MB. Record a shorter clip and try again.`);
+        continue;
+      }
+      try {
+        const duration = await readVideoDuration(file);
+        if (duration > maxVideoDurationSeconds) {
+          setProblem(
+            `${file.name} is ${Math.ceil(duration)} seconds long. Videos can be ${maxVideoDurationSeconds} seconds at most.`
+          );
           continue;
         }
+      } catch {
+        setProblem(`We couldn't read ${file.name}. Try an MP4 or MOV video.`);
+        continue;
       }
-
-      validatedNewFiles.push({
+      accepted.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         file,
-        previewUrl: "",
-        status: "idle",
+        status: "uploading",
+        progress: 0,
       });
     }
 
-    if (validatedNewFiles.length === 0) return;
+    if (accepted.length === 0) return;
+    setFiles((prev) => [...prev, ...accepted]);
 
-    setFiles((prev) => [...prev, ...validatedNewFiles]);
-
-    // Begin upload lifecycle for each newly added file
-    const completedResults: UploadResult[] = [];
+    const completed: UploadResult[] = [];
     onUploadStateChange?.(true);
     try {
-      for (const item of validatedNewFiles) {
-        updateFileStatus(item.file.name, "presigning");
-
+      // One at a time: on mobile data, parallel uploads only slow each other down.
+      for (const item of accepted) {
         try {
-          updateFileStatus(item.file.name, "uploading");
           const result = await uploadToPresignedUrl(item.file, referenceId, {
-            onProgress: (progress) => updateFileProgress(item.file.name, progress),
+            onProgress: (progress) => update(item.id, { progress }),
           });
-
-          updateFileSuccess(item.file.name, result);
-          completedResults.push(result);
+          update(item.id, { status: "success", result });
+          completed.push(result);
         } catch (err: unknown) {
-          const errorMsg =
-            err instanceof Error ? err.message : "Failed to upload file.";
-          updateFileError(item.file.name, errorMsg);
-          onError?.(err instanceof Error ? err : new Error(errorMsg));
+          const message = err instanceof Error ? err.message : "The video couldn't be uploaded.";
+          update(item.id, { status: "error", error: "Didn't upload" });
+          onError?.(err instanceof Error ? err : new Error(message));
         }
       }
-
-      if (completedResults.length > 0) {
-        onUploadComplete?.(completedResults);
-      }
+      if (completed.length > 0) onUploadComplete?.(completed);
     } finally {
       onUploadStateChange?.(false);
     }
   };
 
-  const updateFileStatus = (
-    fileName: string,
-    status: UploadedFileState["status"]
-  ) => {
-    setFiles((prev) =>
-      prev.map((f) => (f.file.name === fileName ? { ...f, status } : f))
-    );
-  };
-
-  const updateFileSuccess = (fileName: string, result: UploadResult) => {
-    setFiles((prev) =>
-      prev.map((f) =>
-        f.file.name === fileName
-          ? { ...f, status: "success", result }
-          : f
-      )
-    );
-  };
-
-  const updateFileError = (fileName: string, error: string) => {
-    setFiles((prev) =>
-      prev.map((f) =>
-        f.file.name === fileName
-          ? { ...f, status: "error", error }
-          : f
-      )
-    );
-  };
-
-  const updateFileProgress = (fileName: string, progress: number) => {
-    setFiles((prev) =>
-      prev.map((f) => (f.file.name === fileName ? { ...f, progress } : f))
-    );
-  };
-
-  const removeFile = (fileName: string) => {
-    const removed = files.find((f) => f.file.name === fileName)?.result;
+  const removeFile = (id: string) => {
+    const removed = files.find((f) => f.id === id)?.result;
     if (removed) onRemove?.(removed);
-    setFiles((prev) => {
-      const filtered = prev.filter((f) => {
-        if (f.file.name === fileName && f.previewUrl) {
-          URL.revokeObjectURL(f.previewUrl);
-        }
-        return f.file.name !== fileName;
-      });
-      return filtered;
-    });
+    setFiles((prev) => prev.filter((f) => f.id !== id));
+    // The remove button goes away with its row; put focus back on the add button.
+    addRef.current?.focus();
   };
 
-  // Drag and drop event handlers
-  const handleDragOver = (e: React.DragEvent) => {
+  const stop = (e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-  };
-
-  const handleDrop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      handleFilesSelected(e.dataTransfer.files);
-    }
   };
 
   return (
-    <div className={cn("w-full space-y-4", className)}>
-      {/* Hidden Native File Inputs */}
+    <div className={cn("w-full space-y-2", className)}>
       <input
-        ref={galleryInputRef}
+        ref={inputRef}
         type="file"
         accept={accept}
         multiple={multiple}
+        tabIndex={-1}
+        aria-hidden="true"
         className="hidden"
         onChange={(e) => {
-          if (e.target.files) handleFilesSelected(e.target.files);
+          if (e.target.files) void handleFilesSelected(e.target.files);
           e.target.value = "";
         }}
       />
 
-      {/* Dedicated Mobile Camera Capture Input */}
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="video/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files) handleFilesSelected(e.target.files);
-          e.target.value = "";
+      {/* Stays rendered and focusable when full (aria-disabled, not disabled), so keyboard focus isn't dropped to the page. */}
+      <button
+        ref={addRef}
+        type="button"
+        aria-disabled={full || undefined}
+        onClick={() => {
+          if (!full) inputRef.current?.click();
         }}
-      />
-
-      {/* ====================================================================
-          1. DESKTOP DRAG & DROP DROPZONE (md:flex)
-          ==================================================================== */}
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={() => galleryInputRef.current?.click()}
+        onDragOver={(e) => {
+          stop(e);
+          setIsDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          stop(e);
+          setIsDragOver(false);
+        }}
+        onDrop={(e) => {
+          stop(e);
+          setIsDragOver(false);
+          if (!full && e.dataTransfer.files?.length) void handleFilesSelected(e.dataTransfer.files);
+        }}
+        // A button has no aria-invalid (jsx-a11y role-supports-aria-props); the error is linked instead.
+        aria-describedby={[descriptionId, full ? fullNoteId : null, problem ? problemId : null, errorId].filter(Boolean).join(" ")}
         className={cn(
-          "group relative flex flex-col items-center justify-center p-8 border-2 border-dashed transition-all duration-200 ease-out cursor-pointer text-center select-none",
-          isDragOver
-            ? "border-ink bg-ink/5"
-            : "border-ink/20 bg-surface hover:border-ink/45 hover:bg-paper"
+          "flex min-h-14 w-full items-center gap-3 rounded-ui border border-dashed px-4 py-3 text-left transition-colors duration-200 ease-out aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
+          isDragOver ? "border-ink bg-paper" : "border-ink/40 bg-surface [&:not([aria-disabled])]:hover:border-ink [&:not([aria-disabled])]:hover:bg-paper"
         )}
       >
-        <div className="flex h-12 w-12 items-center justify-center bg-surface-muted text-ink/65 group-hover:text-ink group-hover:bg-ink/10 transition-colors duration-200 ease-out">
-          <UploadCloud className="h-6 w-6" />
-        </div>
-
-        <h4 className="mt-3 font-primary text-sm font-bold tracking-[-0.03em] text-ink">
-          {title}
-        </h4>
-
-        <p className="mt-1 max-w-sm font-secondary text-xs text-ink/65 leading-relaxed">
-          {description}
-        </p>
-
-        {/* Desktop Quick Triggers */}
-        <div className="mt-4 flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              galleryInputRef.current?.click();
-            }}
-            className="text-xs h-8 gap-1.5"
-          >
-            <Upload className="h-3.5 w-3.5" />
-            <span>Select Files</span>
-          </Button>
-          <span className="text-meta font-mono text-ink/60">
-            Videos up to {maxVideoSizeMB}MB / {maxVideoDurationSeconds}s
+        <Film className="size-5 shrink-0 text-ink-medium" aria-hidden="true" />
+        <span className="flex flex-col">
+          <span className="text-sm font-medium text-ink">{title}</span>
+          <span id={descriptionId} className="text-sm text-ink-medium">
+            {description}
           </span>
-        </div>
-      </div>
+        </span>
+      </button>
 
-      {/* ====================================================================
-          2. MOBILE CAMERA & GALLERY BUTTONS (md:hidden)
-          ==================================================================== */}
-      <div className="grid grid-cols-2 gap-3 md:hidden">
-        <Button
-          type="button"
-          variant="default"
-          size="default"
-          onClick={() => cameraInputRef.current?.click()}
-          className="h-11 gap-2 text-xs font-medium"
-        >
-          <Camera className="h-4 w-4" />
-          <span>Record Video</span>
-        </Button>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="default"
-          onClick={() => galleryInputRef.current?.click()}
-          className="h-11 gap-2 text-xs font-medium"
-        >
-          <Film className="h-4 w-4" />
-          <span>Choose Video</span>
-        </Button>
-      </div>
-
-      {/* Global Error Banner */}
-      {globalError && (
-        <div className="flex items-center gap-2 bg-state-error/10 border border-state-error/30 p-3 text-xs text-state-error-strong">
-          <AlertCircle className="h-4 w-4 shrink-0 text-state-error" />
-          <span>{globalError}</span>
-        </div>
+      {full && (
+        <p id={fullNoteId} className="text-sm text-ink-medium">
+          You&apos;ve added the most videos you can. Remove one to add another.
+        </p>
       )}
 
-      {/* ====================================================================
-          3. UPLOADED FILE QUEUE & PRESIGNED STATUS LIST
-          ==================================================================== */}
+      {problem && (
+        <p id={problemId} role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <span>{problem}</span>
+        </p>
+      )}
+
       {files.length > 0 && (
-        <div className="space-y-2 pt-2">
-          <div className="flex items-center justify-between text-xs text-ink/65">
-            <span className="font-primary font-bold text-ink">
-              Uploaded Files ({files.length}/{maxFiles})
-            </span>
-            <span className="label">S3 Presigned Direct</span>
-          </div>
-
-          <div className="space-y-2">
-            {files.map((item) => {
-              const isVideo = item.file.type.startsWith("video/");
-              const fileSizeMB = (item.file.size / (1024 * 1024)).toFixed(2);
-
-              return (
-                <div
-                  key={item.file.name}
-                  className="flex items-center justify-between gap-3 p-3 border border-ink-faint bg-surface rounded-card"
-                >
-                  {/* File Thumbnail or Icon */}
-                  <div className="flex items-center gap-3 overflow-hidden flex-1">
-                    <div className="relative flex h-10 w-10 shrink-0 items-center justify-center bg-surface-muted overflow-hidden border border-ink-faint rounded-ui">
-                      {item.previewUrl ? (
-                        <img
-                          src={item.previewUrl}
-                          alt={item.file.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : isVideo ? (
-                        <Film className="h-5 w-5 text-ink/60" />
-                      ) : (
-                        <FileText className="h-5 w-5 text-ink/60" />
-                      )}
-                    </div>
-
-                    {/* Metadata & Status */}
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="font-primary text-xs font-medium text-ink truncate">
-                        {item.file.name}
-                      </p>
-
-                      <div className="flex items-center gap-2 text-meta font-mono text-ink/60">
-                        <span>{fileSizeMB} MB</span>
-                        <span>•</span>
-                        {/* Dynamic Status Badges */}
-                        {item.status === "presigning" && (
-                          <span className="flex items-center gap-1 text-state-warning-strong">
-                            <Loader2 className="h-3 w-3 animate-spin text-state-warning" />
-                            <span>Authorizing presigned URL...</span>
-                          </span>
-                        )}
-
-                        {item.status === "uploading" && (
-                          <span className="flex items-center gap-1 text-ink">
-                            <Loader2 className="h-3 w-3 animate-spin text-ink" />
-                            <span>Uploading {item.progress ?? 0}%...</span>
-                          </span>
-                        )}
-
-                        {item.status === "success" && (
-                          <span className="flex items-center gap-1 text-trust-strong font-semibold">
-                            <CheckCircle2 className="h-3 w-3 text-trust" />
-                            <span>Uploaded</span>
-                          </span>
-                        )}
-
-                        {item.status === "error" && (
-                          <span className="flex items-center gap-1 text-state-error-strong font-semibold">
-                            <AlertCircle className="h-3 w-3 text-state-error" />
-                            <span>{item.error || "Upload failed"}</span>
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Remove File Button */}
-                  <button
-                    type="button"
-                    onClick={() => removeFile(item.file.name)}
-                    aria-label={`Remove ${item.file.name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center text-ink/60 hover:text-state-error-strong hover:bg-state-error/10 transition-colors duration-200 ease-out"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+        <ul className="space-y-2" aria-label="Your videos">
+          {files.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-center justify-between gap-3 rounded-ui border border-ink-faint bg-surface p-3"
+            >
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Film className="size-5 shrink-0 text-ink-medium" aria-hidden="true" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-ink">{item.file.name}</p>
+                  <p className="flex items-center gap-1.5 text-sm text-ink-medium tabular-nums" aria-live="polite">
+                    {item.status === "uploading" && (
+                      <>
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                        <span>Uploading {item.progress ?? 0}%</span>
+                      </>
+                    )}
+                    {item.status === "success" && (
+                      <>
+                        <CheckCircle2 className="size-3.5 text-trust-strong" aria-hidden="true" />
+                        <span>Uploaded · {(item.file.size / (1024 * 1024)).toFixed(1)} MB</span>
+                      </>
+                    )}
+                    {item.status === "error" && (
+                      <span className="text-state-error-strong">{item.error ?? "Didn't upload"}</span>
+                    )}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+              </div>
+              {item.status !== "uploading" && (
+                <button
+                  type="button"
+                  onClick={() => removeFile(item.id)}
+                  aria-label={`Remove ${item.file.name}`}
+                  className="flex size-11 shrink-0 items-center justify-center rounded-ui text-ink-medium transition-colors duration-200 ease-out hover:bg-state-error/10 hover:text-state-error-strong"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

@@ -1,13 +1,29 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useAuth } from "@/components/providers/AuthContext";
+import { reviewsApi } from "@/lib/api";
 import { GadgetListingCard, type DeviceCondition } from "@/components/GadgetListingCard";
 import type { PostGadgetForm } from "./usePostGadget";
 
 /** "How buyers will see it": the real marketplace card, plus how payment works. */
 export function ListingPreview({ form }: { form: PostGadgetForm }) {
   const { user } = useAuth();
+  // The seller's real rating, so the card shows what buyers see (not "New seller" for someone with reviews).
+  const [rating, setRating] = useState<{ sellerId: string; avg: number; count: number } | null>(null);
+  const sellerId = user?.id;
+  useEffect(() => {
+    if (!sellerId) return;
+    let live = true;
+    void reviewsApi.forSeller(sellerId).then((res) => {
+      if (live && res.ok && res.data) setRating({ sellerId, avg: res.data.ratingAvg, count: res.data.ratingCount });
+    });
+    return () => {
+      live = false;
+    };
+  }, [sellerId]);
+  const own = rating && rating.sellerId === sellerId ? rating : null;
   const { title, cat, brand, model, category, askingPriceKobo, condition, orderedPhotos, pickupCity, stateRegion, batteryNumber, storage } =
     form;
 
@@ -30,6 +46,8 @@ export function ListingPreview({ form }: { form: PostGadgetForm }) {
             batteryHealth: batteryNumber,
             storage: storage || undefined,
             sellerName: user?.name?.trim().split(/\s+/)[0],
+            sellerRating: own?.avg,
+            sellerRatingCount: own?.count,
           }}
         />
       </div>

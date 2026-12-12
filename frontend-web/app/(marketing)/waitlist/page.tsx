@@ -252,10 +252,10 @@ export default function WaitlistPage() {
         {/* 1. Hero */}
         <section className="px-5 pb-24 pt-16 sm:px-8 sm:pb-32 sm:pt-24">
           <div className="mx-auto max-w-3xl text-center">
-            <p className="font-mono text-caption uppercase tracking-[0.14em] text-ink/55">Founding waitlist · Nigeria</p>
+            <p className="font-secondary text-sm font-medium text-ink-medium">Founding waitlist · Nigeria</p>
             <h1 className="mt-6 font-primary text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.045em] sm:text-7xl">
-              Buy and sell gadgets
-              <span className="block text-ink/35">without the risk.</span>
+              Buy and sell gadgets{" "}
+              <span className="block text-ink-medium">without the risk.</span>
             </h1>
             <p className="mx-auto mt-7 max-w-xl text-base leading-relaxed text-ink-medium sm:text-lg">
               The money waits in escrow until the buyer has checked the device.
@@ -335,8 +335,8 @@ export default function WaitlistPage() {
           <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1fr_1.15fr] lg:gap-20">
             <div>
               <h2 className="font-primary text-4xl font-semibold leading-[1.05] tracking-[-0.04em] sm:text-5xl lg:text-[2.7rem]">
-                Someone has to go first.
-                <span className="block text-ink/35">That&apos;s where it goes wrong.</span>
+                Someone has to go first.{" "}
+                <span className="block text-ink-medium">That&apos;s where it goes wrong.</span>
               </h2>
               <ul className="mt-12 space-y-7">
                 {PROBLEMS.map((item, index) => (
@@ -391,8 +391,8 @@ export default function WaitlistPage() {
         {/* 4. Call to action */}
         <section className="border-t border-ink-faint px-5 py-28 text-center sm:px-8 sm:py-40">
           <h2 className="font-primary text-5xl font-semibold leading-[1.02] tracking-[-0.045em] sm:text-7xl">
-            Be first in line.
-            <span className="block text-ink/35">{place ? "You're in." : slotsLine.charAt(0).toUpperCase() + slotsLine.slice(1) + "."}</span>
+            Be first in line.{" "}
+            <span className="block text-ink-medium">{place ? "You're in." : slotsLine.charAt(0).toUpperCase() + slotsLine.slice(1) + "."}</span>
           </h2>
           <div className="mt-12">
             {place ? (

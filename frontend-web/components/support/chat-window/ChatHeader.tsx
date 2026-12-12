@@ -6,6 +6,10 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { useSupportChat } from "./useSupportChat";
 
+/** The header's icon buttons: 44px on phones, smaller from sm up. */
+const ICON_BUTTON =
+  "inline-flex size-11 items-center justify-center rounded-ui transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-paper sm:size-8";
+
 /** The dark header bar (title, ticket, actions) and the "End this chat?" bar under it. */
 export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSupportChat>; onClose: () => void }) {
   const { ticket, ticketNumber, ended, chatList, setChatList, openChatList, resetToNewChat, confirming, setConfirming, busy, endChat } =
@@ -14,15 +18,15 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
   return (
     <>
       {/* Header */}
-      <div className="bg-ink text-white p-3.5 flex items-center justify-between shrink-0">
+      <div className="bg-ink text-paper p-3.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5">
           {/* Neutral, not trust green: green is kept for held money and verified states. */}
           <div className="flex h-8 w-8 items-center justify-center bg-surface text-ink">
             <LifeBuoy className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
-            <h4 className="font-primary text-xs font-bold leading-tight tracking-[-0.02em]">Scrowpoint Support</h4>
-            <span className="font-mono text-caption text-white/70">
+            <h4 className="font-primary text-sm font-semibold leading-tight tracking-[-0.02em]">Scrowpoint support</h4>
+            <span className="block font-secondary text-xs text-paper/75">
               {ticketNumber
                 ? ended
                   ? `Ticket ${ticketNumber} · chat ended`
@@ -36,7 +40,7 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
             <button
               type="button"
               onClick={() => setConfirming("end")}
-              className="font-mono text-micro text-white/70 hover:text-white border border-white/25 hover:border-white/60 px-2 py-1 rounded-ui transition-colors cursor-pointer"
+              className="inline-flex min-h-11 items-center rounded-ui border border-paper/30 px-2.5 font-secondary text-xs font-medium text-paper/85 transition-colors hover:border-paper/70 hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-paper sm:min-h-8 cursor-pointer"
             >
               End chat
             </button>
@@ -44,7 +48,7 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
           <button
             type="button"
             onClick={() => (chatList ? setChatList(null) : void openChatList())}
-            className={cn("p-1 transition-colors cursor-pointer", chatList ? "text-white" : "text-white/70 hover:text-white")}
+            className={cn(ICON_BUTTON, chatList ? "text-paper" : "text-paper/75 hover:text-paper")}
             aria-label="Your chats"
             aria-pressed={Boolean(chatList)}
             title="Your chats"
@@ -55,7 +59,7 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
             <button
               type="button"
               onClick={resetToNewChat}
-              className="text-white/70 hover:text-white p-1 transition-colors cursor-pointer"
+              className={cn(ICON_BUTTON, "text-paper/75 hover:text-paper")}
               aria-label="Start a new chat"
               title="Start a new chat (this one stays in Your chats)"
             >
@@ -65,7 +69,7 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
           <button
             type="button"
             onClick={onClose}
-            className="text-white/60 hover:text-white p-1 transition-colors cursor-pointer"
+            className={cn(ICON_BUTTON, "text-paper/75 hover:text-paper")}
             aria-label="Minimise support chat"
             title="Minimise (your chat stays open)"
           >

@@ -55,7 +55,7 @@ export function evidenceHint(issueType: string): string {
 }
 
 /**
- * Photos and videos for a dispute, side by side. Photos are re-saved in the
+ * Photos and one video field for a dispute. Photos are re-saved in the
  * browser (which removes their location) and uploaded privately as
  * "shipping_proof"; videos go up as "dispute_evidence". The parent holds the
  * uploaded keys and decides when to send them.
@@ -70,9 +70,11 @@ export function EvidenceInputs({
   onError,
   photoLabel = "Photos",
   photoHint,
-  videoLabel = "Video",
+  videoLabel = "Add a video",
   maxVideos = MAX_EVIDENCE_VIDEOS,
   maxPhotos = MAX_PROOF_PHOTOS,
+  errorId,
+  photoButtonId,
 }: {
   referenceId: string;
   photos: ProofPhoto[];
@@ -87,6 +89,10 @@ export function EvidenceInputs({
   maxVideos?: number;
   /** At most this many photos in the box at once (a step takes 6). */
   maxPhotos?: number;
+  /** Id of an error for the whole evidence box (e.g. "add at least one"); linked to both fields. */
+  errorId?: string;
+  /** Id for the photo Add button, so a form can move focus to it. */
+  photoButtonId?: string;
 }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
@@ -105,31 +111,28 @@ export function EvidenceInputs({
         label={photoLabel}
         hint={photoHint ?? "Clear photos or screenshots, up to 6. Only the other side and a mediator see them."}
         max={maxPhotos}
+        errorId={errorId}
+        buttonId={photoButtonId}
       />
       {maxVideos > 0 && (
-        <div className="space-y-2">
-          <div>
-            <p className="text-sm font-medium text-ink">{videoLabel}</p>
-            <p className="mt-0.5 text-sm text-ink/65">
-              Up to {maxVideos} {maxVideos === 1 ? "video" : "videos"}, each 60 seconds and 100 MB at most.
-            </p>
-          </div>
-          <FileUploader
-            referenceId={referenceId}
-            accept="video/mp4,video/quicktime,video/webm"
-            maxFiles={maxVideos}
-            multiple
-            title="Add a video"
-            description="MP4, MOV or WebM, up to 60 seconds."
-            onUploadStateChange={(busy) => {
-              setVideoBusy(busy);
-              report(photoBusy, busy);
-            }}
-            onUploadComplete={(results) => onVideoUploaded(results.map((result) => result.s3Key))}
-            onRemove={(result) => onVideoRemoved?.(result.s3Key)}
-            onError={(error) => onError?.(uploadErrorText(error, "The video couldn't be uploaded."))}
-          />
-        </div>
+        <FileUploader
+          referenceId={referenceId}
+          accept="video/mp4,video/quicktime,video/webm"
+          maxVideoSizeMB={100}
+          maxVideoDurationSeconds={60}
+          maxFiles={maxVideos}
+          multiple={maxVideos > 1}
+          title={videoLabel}
+          description={`MP4, MOV or WebM, up to 60 seconds and 100 MB${maxVideos > 1 ? ` each. You can add ${maxVideos}.` : "."}`}
+          errorId={errorId}
+          onUploadStateChange={(busy) => {
+            setVideoBusy(busy);
+            report(photoBusy, busy);
+          }}
+          onUploadComplete={(results) => onVideoUploaded(results.map((result) => result.s3Key))}
+          onRemove={(result) => onVideoRemoved?.(result.s3Key)}
+          onError={(error) => onError?.(uploadErrorText(error, "The video couldn't be uploaded."))}
+        />
       )}
     </div>
   );

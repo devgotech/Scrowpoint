@@ -59,6 +59,11 @@ export interface VerdictActionGroupProps {
   title?: string;
   /** The line about when the money moves. */
   intro?: string;
+  /**
+   * The ruling takes effect with no appeal (an appeal decision). Otherwise
+   * either side can appeal it for 24 hours, and the confirm dialog says so.
+   */
+  final?: boolean;
   className?: string;
 }
 
@@ -93,6 +98,7 @@ export function VerdictActionGroup({
   returnNeeded = true,
   title = "Your ruling",
   intro = "Money moves 24 hours after your ruling, unless someone appeals; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
+  final = false,
   className,
 }: VerdictActionGroupProps) {
   const uid = useId();
@@ -267,7 +273,7 @@ export function VerdictActionGroup({
                       ? ", and keeps the item"
                       : ", once the item is back with the seller"
                     : ""}
-                  . This can&apos;t be undone.
+                  . {final ? "This is final and can't be undone." : "Either side can appeal it for 24 hours."}
                 </>
               }
               confirmLabel="Confirm ruling"

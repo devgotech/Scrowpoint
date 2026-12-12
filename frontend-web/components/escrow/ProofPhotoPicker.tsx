@@ -26,6 +26,10 @@ export interface ProofPhotoPickerProps {
   label: string;
   hint?: string;
   max?: number;
+  /** Id of an error shown for this picker; marks it invalid and links the message. */
+  errorId?: string;
+  /** Id for the Add button, so a form can move focus to it. */
+  buttonId?: string;
 }
 
 /**
@@ -42,6 +46,8 @@ export function ProofPhotoPicker({
   label,
   hint,
   max = MAX_PROOF_PHOTOS,
+  errorId,
+  buttonId,
 }: ProofPhotoPickerProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -145,8 +151,10 @@ export function ProofPhotoPicker({
         ))}
         {!full && (
           <button
+            id={buttonId}
             type="button"
             onClick={() => inputRef.current?.click()}
+            aria-describedby={errorId}
             className="flex h-20 w-20 flex-col items-center justify-center gap-1 border border-dashed border-ink/40 rounded-ui bg-surface hover:border-ink hover:bg-paper text-ink/70 transition-colors"
           >
             <Camera className="h-5 w-5" />
@@ -161,6 +169,8 @@ export function ProofPhotoPicker({
         type="file"
         accept="image/*"
         multiple
+        aria-invalid={errorId ? true : undefined}
+        aria-describedby={errorId}
         className="sr-only"
         onChange={(event) => {
           void handleFiles(event.target.files);

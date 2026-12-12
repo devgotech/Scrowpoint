@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronUp, Copy, CreditCard, Lock, RotateCcw, Truck } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { MediaPhoto } from "@/components/ui/MediaPhoto";
@@ -86,6 +86,7 @@ export interface OrderSummaryCardProps {
 
 export function OrderSummaryCard({ order, className, defaultExpanded = false }: OrderSummaryCardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
+  const breakdownId = useId();
   const [copied, setCopied] = useState(false);
 
   const handleCopyOrderId = () => {
@@ -250,25 +251,27 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
         </div>
       )}
 
-      {/* Expandable Financial Breakdown */}
+      {/* The payment breakdown, folded away */}
       <div className="pt-1">
         <button
           type="button"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="w-full flex items-center justify-between py-1 text-xs font-mono text-ink/65 hover:text-ink"
+          aria-expanded={isExpanded}
+          aria-controls={breakdownId}
+          className="flex min-h-11 w-full items-center justify-between text-sm text-ink-medium hover:text-ink"
         >
-          <span>{isExpanded ? "Hide Escrow Ledger" : "View Escrow Ledger Breakdown"}</span>
-          {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          <span>{isExpanded ? "Hide the breakdown" : "Show the payment breakdown"}</span>
+          {isExpanded ? <ChevronUp className="size-4" aria-hidden="true" /> : <ChevronDown className="size-4" aria-hidden="true" />}
         </button>
 
         {isExpanded && (
-          <div className="mt-3 pt-3 border-t border-ink-faint space-y-2 text-xs font-secondary">
+          <div id={breakdownId} className="mt-3 pt-3 border-t border-ink-faint space-y-2 text-xs font-secondary">
             <div className="flex justify-between text-ink/65">
-              <span>Agreed Item Price</span>
+              <span>Item price</span>
               <span className="font-mono text-ink">₦{(order.amount).toLocaleString()}</span>
             </div>
             <div className="flex justify-between text-ink/65">
-              <span>Escrow Fee (Protected)</span>
+              <span>Escrow fee</span>
               <span className="font-mono text-ink">
                 ₦{(order.feeBeforeDiscount ?? order.escrowFee).toLocaleString()}
               </span>
@@ -298,11 +301,11 @@ export function OrderSummaryCard({ order, className, defaultExpanded = false }: 
               </div>
             )}
             <div className="flex justify-between pt-2 border-t border-ink-faint font-bold text-ink">
-              <span>Buyer Total Deposit</span>
+              <span>{order.viewerRole === "buyer" ? "You paid" : "The buyer paid"}</span>
               <span className="font-mono">₦{(order.totalDeposit).toLocaleString()}</span>
             </div>
             <div className="flex justify-between text-meta font-mono text-trust-strong">
-              <span>Seller Net Payout</span>
+              <span>{order.viewerRole === "seller" ? "You get" : "The seller gets"}</span>
               <span>₦{(order.amount).toLocaleString()}</span>
             </div>
           </div>

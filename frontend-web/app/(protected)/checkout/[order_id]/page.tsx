@@ -557,7 +557,11 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
             </li>
             <li className="flex items-start gap-2.5">
               <RotateCcw className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
-              <span>If you&apos;re refunded, it goes back to the card or account you paid with.</span>
+              <span>
+                If the order is cancelled, you get back everything you paid. If a dispute ends in a refund, you get the
+                item price and delivery back; the escrow and processing fees are refunded only if the mediator decides
+                so. Refunds go to the card or account you paid with.
+              </span>
             </li>
           </ul>
 
@@ -585,7 +589,13 @@ function Row({ label, value, was }: { label: string; value: string; was?: string
     <div className="flex items-baseline justify-between gap-3">
       <dt className="text-ink-medium">{label}</dt>
       <dd className="text-right tabular-nums">
-        {was && <s className="me-1.5 text-ink-medium">{was}</s>}
+        {was && (
+          <>
+            <span className="sr-only">was </span>
+            <s className="me-1.5 text-ink-medium">{was}</s>
+            <span className="sr-only">, now </span>
+          </>
+        )}
         {value}
       </dd>
     </div>

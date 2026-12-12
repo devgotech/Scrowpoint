@@ -126,6 +126,7 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
           <div className="border-t border-ink-faint pt-4">
             <VerdictActionGroup
               title="Or change the ruling"
+              final
               intro="Replaces the ruling. Final: the money moves as soon as you confirm (a full refund that needs the item back starts its 72-hour return instead)."
               itemPrice={itemPrice}
               deliveryFee={deliveryFee}

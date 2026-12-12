@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useId, useRef, useState } from "react";
-import { CLIENT_HEADERS } from "@/lib/api";
+import { CLIENT_HEADERS, type DeliveryMethod } from "@/lib/api";
 import { StateFigure } from "@/components/empty-states/StateFigure";
 import { ArrowUp, CheckCheck, EyeOff, ImagePlus, Loader2, Lock, ShieldAlert, X } from "lucide-react";
 import { prepareListingPhoto } from "@/lib/listingPhotos";
@@ -86,6 +86,8 @@ export interface ChatMessageListProps {
   viewerId?: string | null;
   /** Where the order is, so the suggested replies fit. */
   stage?: ChatStage;
+  /** How it's delivered: a park or a meet-up has no tracking number to ask about. */
+  deliveryMethod?: DeliveryMethod;
   /** Full height with a close button, for the phone sheet. */
   sheet?: boolean;
   onClose?: () => void;
@@ -116,6 +118,18 @@ const SUGGESTIONS: Record<"buyer" | "seller", Record<ChatStage, string[]>> = {
     on_the_way: ["It's on its way. The tracking is on this page.", "Let me know when it arrives."],
     checking: ["Let me know if you have any questions.", "Hope you enjoy it!"],
     done: ["Thanks for buying!"],
+  },
+};
+
+/** While it's on the way by park bus or to a meet-up, there's no tracking: the driver's details are on the page. */
+const ON_THE_WAY_WITHOUT_TRACKING: Record<"park" | "local_handoff", Record<"buyer" | "seller", string[]>> = {
+  park: {
+    buyer: ["I've collected it, checking it now.", "Thanks, I'll let you know when I've collected it."],
+    seller: ["It's with the driver. Their details are on this page.", "Let me know when you've collected it."],
+  },
+  local_handoff: {
+    buyer: ["I'm on my way to meet you.", "I've got it, checking it now."],
+    seller: ["I'm on my way to meet you.", "Let me know when you're there."],
   },
 };
 
@@ -173,6 +187,7 @@ export function ChatMessageList({
   viewerId,
   heldAmountLabel,
   stage = "paid",
+  deliveryMethod,
   sheet = false,
   onClose,
   className,
@@ -439,7 +454,12 @@ export function ChatMessageList({
       ? Boolean(viewerId) && lastSpoken.senderId === viewerId
       : lastSpoken.sender === viewerRole
     : false;
-  const suggestions = viewerRole === "staff" ? [] : SUGGESTIONS[viewerRole][stage];
+  const suggestions =
+    viewerRole === "staff"
+      ? []
+      : stage === "on_the_way" && (deliveryMethod === "park" || deliveryMethod === "local_handoff")
+        ? ON_THE_WAY_WITHOUT_TRACKING[deliveryMethod][viewerRole]
+        : SUGGESTIONS[viewerRole][stage];
   const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
 
   const handleSendMessage = (e?: React.FormEvent) => {

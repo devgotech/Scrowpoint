@@ -34,7 +34,7 @@ export function TicketDetails({
         </span>
         <div className={cn("flex flex-wrap gap-2", ownTicket && "hidden")}>
           {ticket.status !== "closed" && !ticket.assignedTo && (
-            <button type="button" disabled={busy} onClick={() => onAssign("claim")} className={cn(pill, "bg-ink text-white")}>
+            <button type="button" disabled={busy} onClick={() => onAssign("claim")} className={cn(pill, "bg-ink text-surface")}>
               Assign to me
             </button>
           )}
