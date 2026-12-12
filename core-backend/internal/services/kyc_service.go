@@ -1506,10 +1506,20 @@ func (c *SmileIDClient) VerificationStatus(ctx context.Context, smileJobID strin
 	return &SmileIDVerificationStatus{Complete: complete, Status: result.Status, Message: result.Message, Reason: result.Reason}, nil
 }
 
+// smileIDSupportedIDTypes lists, per country, the Biometric KYC ID types our
+// verify page can collect. Nigeria's come from Smile ID's coverage page
+// (docs.usesmileid.com/id-coverage/verify-with-id-number/nigeria). BVN_MFA is
+// not here: Smile ID doesn't support it in the v3 biometric flow.
+var smileIDSupportedIDTypes = map[string]map[string]bool{
+	"NG": {"NIN_V2": true, "BVN": true, "NIN_SLIP": true, "V_NIN": true},
+}
+
 // BiometricKYCIDTypes returns the ID types enabled for Biometric KYC in a
-// country on our Smile ID account, as the v12 widget sees them. BVN_MFA is
-// left out: Smile ID doesn't support it in the v3 biometric flow. Returns nil
-// if the lookup fails, so the page can say verification isn't available.
+// country on our Smile ID account, as the v12 widget sees them, keeping only
+// the ones in smileIDSupportedIDTypes. Anything else the account reports is
+// dropped with a warning, since Smile ID would reject it. Returns nil if the
+// lookup fails or nothing usable is enabled, so the page can send the user to
+// the manual upload instead.
 func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country string) []string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.apiBaseURL+"/v3/services/config?product=biometric_kyc&country="+url.QueryEscape(country), nil)
@@ -1536,11 +1546,25 @@ func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country 
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&config); err != nil {
 		return nil
 	}
-	var types []string
+	supported := smileIDSupportedIDTypes[country]
+	var types, dropped []string
 	for _, idType := range config.IDSelection["biometric_kyc"][country] {
-		if idType != "BVN_MFA" {
+		switch {
+		case supported[idType]:
 			types = append(types, idType)
+		case idType == "BVN_MFA":
+			// Expected on many accounts; never usable in v3, so not worth a warning.
+		default:
+			dropped = append(dropped, idType)
 		}
+	}
+	if len(dropped) > 0 {
+		log.Printf("[KYC] WARNING: Smile ID account has unsupported Biometric KYC ID types for %s: %s (ignored)",
+			country, strings.Join(dropped, ", "))
+	}
+	if len(types) == 0 {
+		log.Printf("[KYC] WARNING: no supported Biometric KYC ID type is enabled for %s on the Smile ID account; "+
+			"automatic ID checks can't start until one is enabled in the Smile ID dashboard", country)
 	}
 	return types
 }
