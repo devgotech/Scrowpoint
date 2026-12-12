@@ -154,7 +154,7 @@ export function RulingPanel({
                 rows={4}
                 className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink focus:outline-none focus:border-ink rounded-ui"
               />
-              <span className="text-sm text-ink/55">At least 20 characters ({trimmed.length}/2000).</span>
+              <span className="text-sm text-ink-medium">At least 20 characters ({trimmed.length}/2000).</span>
             </label>
             <ProofPhotoPicker
               referenceId={orderId}

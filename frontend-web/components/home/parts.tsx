@@ -18,7 +18,7 @@ export const FOCUS_RING =
  * reduced motion the ink line appears without travelling.
  */
 const LINE =
-  "bg-[linear-gradient(currentColor,currentColor),linear-gradient(rgb(17_17_19/0.3),rgb(17_17_19/0.3))] bg-no-repeat bg-[length:0%_1px,100%_1px] bg-[position:100%_100%,0_100%] pb-px transition-[background-size] duration-[120ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none";
+  "bg-[linear-gradient(currentColor,currentColor),linear-gradient(color-mix(in_srgb,var(--color-ink)_30%,transparent),color-mix(in_srgb,var(--color-ink)_30%,transparent))] bg-no-repeat bg-[length:0%_1px,100%_1px] bg-[position:100%_100%,0_100%] pb-px transition-[background-size] duration-[120ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none";
 const DRAWN_ON_HOVER =
   "hover:bg-[length:100%_1px,100%_1px] hover:bg-[position:0_100%,0_100%] hover:duration-150 focus-visible:bg-[length:100%_1px,100%_1px] focus-visible:bg-[position:0_100%,0_100%]";
 const DRAWN_ON_GROUP_HOVER =

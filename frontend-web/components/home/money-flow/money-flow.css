@@ -2,7 +2,7 @@
 .mf .iso-state[data-state="buyer"] { fill: var(--color-ink); }
 .mf .mf-glass { fill: var(--anatomy-shade-1); stroke: none; }
 .mf .mf-stripe { fill: var(--color-ink); stroke: none; opacity: 0.75; }
-.mf .mf-pool { fill: var(--color-accent-orange); stroke: none; mix-blend-mode: multiply; }
+.mf .mf-pool { fill: var(--color-accent-orange); stroke: none; mix-blend-mode: var(--fig-blend); }
 
 /* The money: brass coins, the figure's one lit part. Edges are a dark bronze (about 8:1 on white). */
 .mf .mf-coins {

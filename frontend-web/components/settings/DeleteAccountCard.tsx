@@ -99,7 +99,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
         <button
           type="button"
           onClick={() => window.location.replace("/")}
-          className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold"
+          className="h-11 px-5 rounded-full bg-ink hover:bg-ink/85 text-surface text-sm font-semibold"
         >
           Go to the homepage
         </button>
@@ -119,7 +119,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
           <button
             type="button"
             onClick={() => setStep("review")}
-            className="inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-full border border-state-error-strong px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error-strong hover:text-white"
+            className="inline-flex h-11 shrink-0 items-center gap-2 self-start rounded-full border border-state-error-strong px-5 text-sm font-semibold text-state-error-strong hover:bg-state-error-strong hover:text-surface"
           >
             Delete account
           </button>
@@ -171,7 +171,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
                 type="button"
                 onClick={sendCode}
                 disabled={busy}
-                className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-sm font-semibold"
+                className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-surface text-sm font-semibold"
               >
                 {busy ? "Sending..." : "Email me a code"}
               </button>
@@ -211,7 +211,7 @@ export function DeleteAccountCard({ className }: { className?: string }) {
             <button
               type="submit"
               disabled={busy || code.length !== 6 || (sent.twoFactorRequired && twoFactorCode.length < 6)}
-              className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-white text-sm font-semibold"
+              className="h-11 px-5 rounded-full bg-state-error-strong hover:opacity-90 disabled:opacity-50 text-surface text-sm font-semibold"
             >
               {busy ? "Deleting..." : "Delete my account"}
             </button>

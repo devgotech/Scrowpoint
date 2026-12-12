@@ -85,7 +85,7 @@ export function ListingSnapshot({
                   loading="lazy"
                   className="size-full object-cover transition-transform duration-300 group-hover/photo:scale-[1.03] motion-reduce:transition-none"
                 />
-                <span className="absolute bottom-1.5 end-1.5 flex size-7 items-center justify-center rounded-full bg-ink/70 text-white opacity-0 transition-opacity group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100">
+                <span className="absolute bottom-1.5 end-1.5 flex size-7 items-center justify-center rounded-full bg-ink/70 text-surface opacity-0 transition-opacity group-hover/photo:opacity-100 group-focus-visible/photo:opacity-100">
                   <ZoomIn className="size-4" aria-hidden="true" />
                 </span>
               </button>

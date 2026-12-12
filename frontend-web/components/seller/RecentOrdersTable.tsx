@@ -243,7 +243,7 @@ export function RecentOrdersTable({
                   <button
                     type="button"
                     onClick={() => onSelectOrder?.(ord.id)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange font-mono text-xs font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-ink text-surface hover:bg-ink/85 font-mono text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <span>Open Room</span>
                     <ArrowRight className="h-3 w-3" />
@@ -284,7 +284,7 @@ export function RecentOrdersTable({
               <button
                 type="button"
                 onClick={() => onSelectOrder?.(ord.id)}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange text-xs font-mono font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-surface hover:bg-ink/85 text-xs font-mono font-semibold transition-colors cursor-pointer"
               >
                 <span>Escrow Room</span>
                 <ArrowRight className="h-3 w-3" />

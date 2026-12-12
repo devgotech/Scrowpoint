@@ -171,7 +171,7 @@ export function AvatarChangeCard({
               onClick={() => addPhoto.buttonProps.onClick()}
               title="Upload new photo"
               disabled={isUploading}
-              className="absolute bottom-1 right-1 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-ink text-white shadow-md hover:bg-accent-orange transition-colors duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-2 cursor-pointer"
+              className="absolute bottom-1 right-1 flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-ink text-surface shadow-md hover:bg-ink/85 transition-colors duration-200 ease-out focus:outline-none focus:ring-2 focus:ring-ink focus:ring-offset-2 cursor-pointer"
             >
               {isUploading ? (
                 <RefreshCw className="h-4 w-4 animate-spin" />
@@ -283,8 +283,9 @@ export function AvatarChangeCard({
                   loading="lazy"
                 />
 
+                {/* Over a photo: a dark scrim and a white tick in both themes. */}
                 {isSelected && (
-                  <div className="absolute inset-0 bg-ink/40 flex items-center justify-center text-white">
+                  <div className="absolute inset-0 bg-scrim/40 flex items-center justify-center text-white">
                     <Check className="h-5 w-5 drop-shadow-md stroke-[3]" />
                   </div>
                 )}

@@ -66,10 +66,19 @@ export function ProofPhotoPicker({
     const previews = previewsRef.current;
     return () => previews.forEach((url) => URL.revokeObjectURL(url));
   }, []);
+  // An upload can finish after the picker has gone; its preview would never be freed.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const queue = useUploadQueue({
     upload: (file, onProgress) => uploadPhoto(file, referenceId, "shipping_proof", onProgress),
     onUploaded: ({ prepared, result }) => {
+      if (!mountedRef.current) return;
       const previewUrl = URL.createObjectURL(prepared);
       previewsRef.current.push(previewUrl);
       const next = [...photosRef.current, { key: result.s3Key, previewUrl }];

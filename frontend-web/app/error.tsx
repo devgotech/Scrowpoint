@@ -47,7 +47,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
           <button
             type="button"
             onClick={() => reset()}
-            className="btn-primary w-full sm:w-auto h-11 px-6 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2"
+            className="btn-primary w-full sm:w-auto h-11 px-6 rounded-full bg-ink hover:bg-ink/85 text-surface text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2"
           >
             <RefreshCw className="h-4 w-4" />
             <span>Try Again</span>

@@ -71,7 +71,7 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
       role="dialog"
       aria-modal="true"
       aria-labelledby="report-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-scrim/60 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -118,7 +118,7 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
               <button
                 type="button"
                 onClick={onClose}
-                className="h-10 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold hover:bg-accent-orange"
+                className="h-10 px-5 rounded-full bg-ink text-surface text-xs font-mono uppercase tracking-wider font-bold hover:bg-ink/85"
               >
                 Done
               </button>
@@ -205,7 +205,7 @@ export function ReportDialog({ targetType, targetId, targetName, onClose }: Repo
               <button
                 type="submit"
                 disabled={!canSend}
-                className="h-10 px-5 rounded-full bg-ink text-white text-xs font-mono uppercase tracking-wider font-bold hover:bg-accent-orange disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                className="h-10 px-5 rounded-full bg-ink text-surface text-xs font-mono uppercase tracking-wider font-bold hover:bg-ink/85 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
               >
                 {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 Send report

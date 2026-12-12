@@ -9,6 +9,7 @@ import MobileBottomNav from "@/components/MobileBottomNav";
 import { LiveChatWidget } from "@/components/support/LiveChatWidget";
 import { ReferralCapture } from "@/components/referrals/ReferralCapture";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThemeHead } from "@/components/theme/ThemeHead";
 
 const spaceGrotesk = Space_Grotesk({
   subsets: ["latin"],
@@ -43,7 +44,16 @@ export default function RootLayout({
   children: ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${spaceGrotesk.variable} ${plusJakartaSans.variable} ${spaceMono.variable}`}>
+    // suppressHydrationWarning: ThemeHead's script may add data-theme to <html>
+    // before React hydrates (light / dark chosen in Settings or the footer).
+    <html
+      lang="en"
+      className={`${spaceGrotesk.variable} ${plusJakartaSans.variable} ${spaceMono.variable}`}
+      suppressHydrationWarning
+    >
+      <head>
+        <ThemeHead />
+      </head>
       {/* flex flex-col min-h-screen ensures the footer always pushes to the bottom */}
       <body className="antialiased flex flex-col min-h-screen">
         

@@ -38,7 +38,7 @@ export function MobileDecisionBar({
         </div>
       </div>
       <DialogPrimitive.Portal keepMounted>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-ink/40 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim/40 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Popup className="fixed inset-x-0 bottom-0 z-50 flex h-dvh flex-col bg-surface font-secondary text-ink shadow-soft-lg outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:slide-in-from-bottom-8 data-open:fade-in-0 data-closed:animate-out data-closed:slide-out-to-bottom-8 data-closed:fade-out-0 md:left-auto md:w-[28rem] md:border-l md:border-ink-faint">
           <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-ink-faint pl-4 pr-2">
             <div className="min-w-0">

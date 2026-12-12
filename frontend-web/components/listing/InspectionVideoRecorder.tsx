@@ -129,6 +129,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         // Bottom centre: the listing page's player controls sit in the corners.
         const x = Math.round((width - boxWidth) / 2);
         const y = height - boxHeight - pad * 2;
+        // Burned into the video itself, so fixed colours: the same in every theme.
         ctx.fillStyle = "rgba(10, 10, 10, 0.72)";
         ctx.fillRect(x, y, boxWidth, boxHeight);
         ctx.fillStyle = "#FF5A1F";
@@ -239,12 +240,13 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
   const canFinish = elapsed >= MIN_VIDEO_SECONDS;
   const live = phase === "ready" || phase === "recording" || phase === "starting";
 
+  // A camera screen: black in both themes (it frames a live camera), so its text and controls stay white.
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Record an inspection video"
-      className="fixed inset-0 z-[80] bg-ink text-white flex flex-col"
+      className="fixed inset-0 z-[80] bg-scrim text-white flex flex-col"
     >
       <div className="flex items-center justify-between px-4 h-14 shrink-0 border-b border-white/10">
         <div className="min-w-0">
@@ -265,7 +267,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         </button>
       </div>
 
-      <div className="relative flex-1 min-h-0 flex items-center justify-center bg-black">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center bg-scrim">
         {/* The camera feeds the canvas; only the canvas is shown and recorded. */}
         <video ref={cameraRef} playsInline muted className="hidden" />
         {live && <canvas ref={canvasRef} className="max-h-full max-w-full" />}
@@ -282,7 +284,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
             <button
               type="button"
               onClick={recordAgain}
-              className="h-10 px-5 rounded-full bg-white text-ink font-primary text-sm font-bold"
+              className="h-10 px-5 rounded-full bg-white text-black font-primary text-sm font-bold"
             >
               Try again
             </button>
@@ -290,7 +292,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         )}
 
         {phase === "recording" && (
-          <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/70 px-3 py-1.5 rounded-full font-mono text-xs">
+          <div className="absolute top-3 left-3 flex items-center gap-2 bg-scrim/70 px-3 py-1.5 rounded-full font-mono text-xs">
             <span className="h-2.5 w-2.5 rounded-full bg-state-error animate-pulse" />
             <span className="tabular-nums">
               {formatVideoTime(elapsed)} / {formatVideoTime(MAX_VIDEO_SECONDS)}
@@ -301,7 +303,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
           <button
             type="button"
             onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
-            className="absolute top-3 right-3 h-10 px-3 rounded-full bg-black/70 hover:bg-black/85 flex items-center gap-2 font-mono text-micro uppercase tracking-wider"
+            className="absolute top-3 right-3 h-10 px-3 rounded-full bg-scrim/70 hover:bg-scrim/85 flex items-center gap-2 font-mono text-micro uppercase tracking-wider"
           >
             <SwitchCamera className="h-4 w-4" />
             Switch camera
@@ -311,7 +313,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
 
       {/* Prompts: what to show next. Not part of the video. */}
       {(phase === "ready" || phase === "recording") && (
-        <div className="shrink-0 px-4 pt-3 pb-2 border-t border-white/10 bg-ink">
+        <div className="shrink-0 px-4 pt-3 pb-2 border-t border-white/10 bg-scrim">
           {phase === "ready" ? (
             <p className="text-xs text-white/75 leading-relaxed max-w-2xl">
               Film the phone you&apos;re selling with another phone or a laptop camera, in good light. Record{" "}
@@ -360,7 +362,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
               disabled={!canFinish}
               className={cn(
                 "h-12 px-6 rounded-full font-primary font-bold text-sm flex items-center gap-2 transition-colors",
-                canFinish ? "bg-white text-ink hover:bg-white/90" : "bg-white/15 text-white/60"
+                canFinish ? "bg-white text-black hover:bg-white/90" : "bg-white/15 text-white/60"
               )}
             >
               <Square className="h-4 w-4 fill-current" />

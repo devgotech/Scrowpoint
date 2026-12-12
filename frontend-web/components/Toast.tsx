@@ -230,7 +230,7 @@ export function ToastItem({
           <button
             type="button"
             onClick={toast.action.onClick}
-            className="mt-2 text-xs font-secondary font-semibold text-ink hover:text-accent-orange underline underline-offset-2 transition-colors"
+            className="mt-2 text-xs font-secondary font-semibold text-ink hover:text-accent-orange-strong underline underline-offset-2 transition-colors"
           >
             {toast.action.label}
           </button>

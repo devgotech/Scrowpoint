@@ -80,12 +80,12 @@ export function SystemMilestoneBubble({
           className={cn(
             "flex h-9 w-9 items-center justify-center shrink-0 mt-0.5",
             isDispute
-              ? "bg-state-error-strong text-white"
+              ? "bg-state-error-strong text-surface"
               : isSettled
-              ? "bg-trust-strong text-white"
+              ? "bg-trust-strong text-surface"
               : isInspection
-              ? "bg-state-warning text-ink"
-              : "bg-ink text-white"
+              ? "bg-state-warning-strong text-surface"
+              : "bg-ink text-surface"
           )}
         >
           {isDispute ? (
@@ -117,7 +117,7 @@ export function SystemMilestoneBubble({
             >
               {stepBadgeLabel}
             </span>
-            <span className="font-mono text-caption text-ink/55">
+            <span className="font-mono text-caption text-ink-medium">
               {milestone.timestamp}
             </span>
           </div>

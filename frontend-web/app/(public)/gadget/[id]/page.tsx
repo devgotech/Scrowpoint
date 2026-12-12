@@ -176,7 +176,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
                 variant="ghost"
                 onClick={() => void saved.toggle(gadgetId)}
                 aria-pressed={isSaved}
-                leadingIcon={<Heart className={cn(isSaved && "fill-accent-orange text-accent-orange")} aria-hidden="true" />}
+                leadingIcon={<Heart className={cn(isSaved && "fill-accent-orange-strong text-accent-orange-strong")} aria-hidden="true" />}
               >
                 {isSaved ? "Saved" : "Save"}
               </Button>

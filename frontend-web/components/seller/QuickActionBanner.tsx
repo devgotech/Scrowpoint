@@ -26,7 +26,7 @@ export function QuickActionBanner({
   return (
     <div
       className={cn(
-        "border border-ink bg-ink text-white p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden",
+        "border border-ink bg-ink text-surface p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 relative overflow-hidden",
         className
       )}
     >
@@ -35,10 +35,10 @@ export function QuickActionBanner({
           <Sparkles className="h-3.5 w-3.5" />
           <span>SELLERS PAY NO FEE</span>
         </div>
-        <h3 className="font-primary text-xl font-bold tracking-[-0.04em] text-white">
+        <h3 className="font-primary text-xl font-bold tracking-[-0.04em] text-surface">
           List Another Verified Gadget in Seconds
         </h3>
-        <p className="font-secondary text-xs sm:text-sm text-white/75 leading-relaxed">
+        <p className="font-secondary text-xs sm:text-sm text-surface/75 leading-relaxed">
           Add photos, the IMEI and your price and delivery. The buyer pays before you send it, and you get your full asking price.
         </p>
       </div>
@@ -49,9 +49,9 @@ export function QuickActionBanner({
           variant="default"
           size="lg"
           onClick={onNewListing}
-          className="w-full sm:w-auto h-11 px-6 rounded-full bg-accent-orange hover:bg-accent-orange/90 text-white font-primary font-bold text-xs gap-2 transition-colors"
+          className="w-full sm:w-auto h-11 px-6 rounded-full bg-surface hover:bg-surface/90 text-ink font-primary font-bold text-xs gap-2 transition-colors"
         >
-          <Plus className="h-4 w-4 text-white" />
+          <Plus className="h-4 w-4 text-ink" />
           <span>Post New Gadget</span>
         </Button>
 
@@ -60,9 +60,9 @@ export function QuickActionBanner({
           variant="outline"
           size="lg"
           onClick={onOpenWallet}
-          className="w-full sm:w-auto h-11 px-6 rounded-full border-white/25 bg-white/5 hover:bg-white/15 text-white font-primary font-semibold text-xs gap-2 transition-colors"
+          className="w-full sm:w-auto h-11 px-6 rounded-full border-surface/25 bg-surface/5 hover:bg-surface/15 text-surface font-primary font-semibold text-xs gap-2 transition-colors"
         >
-          <Wallet className="h-4 w-4 text-white/80" />
+          <Wallet className="h-4 w-4 text-surface/80" />
           <span>Wallet & Payouts</span>
         </Button>
       </div>

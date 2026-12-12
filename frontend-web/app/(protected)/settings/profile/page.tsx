@@ -9,6 +9,7 @@ import { ProfileDetailsForm } from "@/components/settings/ProfileDetailsForm";
 import { ReferralCard } from "@/components/settings/ReferralCard";
 import { SecuritySettings } from "@/components/settings/SecuritySettings";
 import { DeleteAccountCard } from "@/components/settings/DeleteAccountCard";
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 import { PageHeading } from "@/components/ui/page-heading";
 import { CopyButton } from "@/components/ui/copy-button";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 /**
  * Route: /settings/profile (R14, context_docs/17_ui_redesign.md).
  *
- * One page in five sections, with a menu that jumps between them: down the
+ * One page in six sections, with a menu that jumps between them: down the
  * side on desktop, a scrolling row of pills on phones. Each section has an id,
  * so a link can open it directly (/settings/profile#security).
  */
@@ -32,6 +33,7 @@ const SECTIONS = [
   { id: "profile", label: "Profile" },
   { id: "verification", label: "Verification" },
   { id: "security", label: "Sign-in & security" },
+  { id: "appearance", label: "Appearance" },
   { id: "invite", label: "Invite friends" },
   { id: "delete", label: "Delete account" },
 ] as const;
@@ -148,6 +150,16 @@ export default function SettingsProfilePage(_props: SettingsProfilePageProps) {
               <section id="security" aria-labelledby="security-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
                 <SectionTitle id="security-title">Sign-in &amp; security</SectionTitle>
                 <SecuritySettings />
+              </section>
+
+              <section id="appearance" aria-labelledby="appearance-title" className="scroll-mt-36 space-y-4 lg:scroll-mt-24">
+                <SectionTitle id="appearance-title">Appearance</SectionTitle>
+                <div className="rounded-card border border-ink-faint bg-surface p-5 sm:p-6">
+                  <ThemeSwitch
+                    variant="full"
+                    hint="Match device follows the light or dark setting on your phone or computer. Saved on this device only."
+                  />
+                </div>
               </section>
 
               {!isStaff && (

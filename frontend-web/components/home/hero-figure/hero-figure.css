@@ -1,6 +1,6 @@
 /* Fig 1, the hero figure: tokens it adds to the kit's light theme, and its entrance. */
 .hf .hf-screen { fill: var(--anatomy-shade-1); stroke: none; }
-.hf .hf-glass { fill: #eef4f6; stroke: none; opacity: 0.5; mix-blend-mode: multiply; }
+.hf .hf-glass { fill: var(--fig-glass); stroke: none; opacity: 0.5; mix-blend-mode: var(--fig-blend); }
 .hf .hf-rim { fill: var(--anatomy-shade-2); stroke: none; }
 .hf .hf-hoop { fill: var(--anatomy-shade-3); stroke: none; }
 .hf .hf-hoop-in { fill: var(--anatomy-shade-1); stroke: none; }

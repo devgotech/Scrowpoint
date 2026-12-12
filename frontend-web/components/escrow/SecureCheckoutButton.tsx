@@ -47,10 +47,10 @@ export function SecureCheckoutButton({
         size="lg"
         disabled={disabled || isProcessing}
         onClick={onPay}
-        className="w-full h-12 px-6 rounded-full bg-ink hover:bg-accent-orange text-white font-primary font-bold text-sm flex items-center justify-between gap-3 transition-all duration-200 ease-out"
+        className="w-full h-12 px-6 rounded-full bg-ink hover:bg-ink/85 text-surface font-primary font-bold text-sm flex items-center justify-between gap-3 transition-all duration-200 ease-out"
       >
         <div className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-trust text-ink">
+          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-trust-strong text-surface">
             <Lock className="h-3.5 w-3.5 fill-current" />
           </div>
           <span>{isProcessing ? "Opening Paystack..." : "Pay into Escrow"}</span>

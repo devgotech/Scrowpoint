@@ -241,7 +241,7 @@ export function ChangePasswordForm({
                   type="button"
                   disabled={busy}
                   onClick={() => void sendCode()}
-                  className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
+                  className="h-11 px-5 rounded-full bg-ink hover:bg-ink/85 disabled:opacity-50 text-surface text-sm font-semibold inline-flex items-center gap-2"
                 >
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Email me a code
@@ -318,7 +318,7 @@ export function ChangePasswordForm({
             <button
               type="submit"
               disabled={busy}
-              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center gap-2"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-ink/85 disabled:opacity-50 text-surface text-sm font-semibold inline-flex items-center gap-2"
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {method === "code" ? "Save password" : "Change password"}

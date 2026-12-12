@@ -32,7 +32,7 @@ export function StoryCaption({ line, className }: { line: StoryLine; className?:
         className="animate-in fade-in slide-in-from-bottom-1 font-primary text-base font-medium leading-snug tracking-[-0.02em] text-ink duration-500 sm:text-xl"
       >
         {line.lead}
-        {line.detail && <span className="text-ink/40 tabular-nums"> · {line.detail}</span>}
+        {line.detail && <span className="text-ink-medium tabular-nums"> · {line.detail}</span>}
       </p>
     </div>
   );

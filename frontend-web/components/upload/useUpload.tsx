@@ -207,25 +207,40 @@ export function useUploadQueue<R>({
     if (pendingRef.current === 0) onBusyChange?.(false);
   };
 
+  // A throwing caller callback must not turn a finished upload into a failed
+  // one, stop the rest of the batch or leave the queue busy: log it and go on.
+  const safely = <T,>(callback: () => T): T | undefined => {
+    try {
+      return callback();
+    } catch (err: unknown) {
+      console.error("Upload callback failed", err);
+      return undefined;
+    }
+  };
+
   const runBatch = async (batch: QueuedUpload<R>[]) => {
     const done: R[] = [];
     for (const item of batch) {
       try {
-        const result = await upload(item.file, (progress) => update(item.id, { progress }));
+        let result: R;
+        try {
+          result = await upload(item.file, (progress) => update(item.id, { progress }));
+        } catch (err: unknown) {
+          if (keepFinished) update(item.id, { status: "error" });
+          else drop(item.id);
+          const message = safely(() => onFailed?.(item.file, err));
+          if (message) setProblem(message);
+          continue;
+        }
         if (keepFinished) update(item.id, { status: "success", result });
         else drop(item.id);
         done.push(result);
-        onUploaded?.(result);
-      } catch (err: unknown) {
-        if (keepFinished) update(item.id, { status: "error" });
-        else drop(item.id);
-        const message = onFailed?.(item.file, err);
-        if (message) setProblem(message);
+        safely(() => onUploaded?.(result));
       } finally {
         settleOne();
       }
     }
-    if (done.length > 0) onBatchDone?.(done);
+    if (done.length > 0) safely(() => onBatchDone?.(done));
   };
 
   /** Checks and queues files the caller has already allowed (room is the caller's call). */

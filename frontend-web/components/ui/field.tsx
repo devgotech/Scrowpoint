@@ -131,7 +131,7 @@ export function ChoiceGroup({
     <fieldset className={cn("flex flex-col gap-2", className)} aria-describedby={errorId ?? hintId}>
       <legend className="mb-2 font-secondary text-sm font-medium text-ink">
         {legend}
-        {optional && <span className="font-normal text-ink/50"> (optional)</span>}
+        {optional && <span className="font-normal text-ink-medium"> (optional)</span>}
       </legend>
       {children}
       {error ? (

@@ -158,13 +158,13 @@ export function GadgetListingCard({
               )}
             />
           ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-2 text-ink/45">
+            <div className="flex size-full flex-col items-center justify-center gap-2 text-ink-medium">
               <Smartphone className="size-10 stroke-[1.4]" aria-hidden="true" />
               <span className="text-sm">No photo yet</span>
             </div>
           )}
           {unavailable && (
-            <span className="absolute inset-0 flex items-center justify-center bg-ink/25">
+            <span className="absolute inset-0 flex items-center justify-center bg-scrim/25">
               <span className="rounded-full bg-ink px-3.5 py-1.5 text-sm font-semibold text-surface shadow-soft-sm">{unavailable}</span>
             </span>
           )}
@@ -214,7 +214,7 @@ export function GadgetListingCard({
           <span
             className={cn(
               "flex size-9 items-center justify-center rounded-full bg-surface/90 shadow-soft-sm backdrop-blur-sm transition-transform duration-200 active:scale-90 motion-reduce:transition-none",
-              isSaved ? "text-accent-orange" : "text-ink",
+              isSaved ? "text-accent-orange-strong" : "text-ink",
             )}
           >
             <Heart className={cn("size-[18px]", isSaved && "fill-current")} aria-hidden="true" />

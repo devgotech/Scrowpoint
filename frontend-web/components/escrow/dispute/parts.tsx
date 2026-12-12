@@ -30,7 +30,7 @@ export const secondaryButton =
   "inline-flex h-11 w-full items-center justify-center gap-2 rounded-full border border-ink/45 bg-surface px-5 text-sm font-semibold text-ink transition-colors hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 disabled:opacity-45";
 
 export function Ending({ last4 }: { last4?: string }) {
-  if (!last4) return <span className="text-ink/55">not recorded</span>;
+  if (!last4) return <span className="text-ink-medium">not recorded</span>;
   return (
     <span className="font-mono font-bold text-ink tracking-wider">
       ••••&thinsp;{last4}
@@ -59,7 +59,7 @@ export function ProofPhotos({ photos, label }: { photos: ProofPhotoDTO[]; label:
         ) : (
           <div
             key={photo.key}
-            className="flex h-16 w-16 items-center justify-center border border-dashed border-ink-faint rounded-ui bg-paper font-mono text-caption text-ink/50 text-center px-1"
+            className="flex h-16 w-16 items-center justify-center border border-dashed border-ink-faint rounded-ui bg-paper font-mono text-caption text-ink-medium text-center px-1"
           >
             Photo {index + 1}
           </div>

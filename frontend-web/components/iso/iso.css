@@ -105,14 +105,20 @@
 @media (max-width:560px){.iso-plate{padding:48px 12px 70px}.iso-plate-corner[data-corner="hint"]{bottom:18px}}
 @media (prefers-reduced-motion:reduce){.iso-line[data-flow],.iso-dots circle[data-pulse]{animation:none}}
 
-/* Scrowpoint: the light theme warmed to the paper and ink tokens. */
+/*
+ * Scrowpoint: the site's figures carry data-theme="light" (the kit's light
+ * rules: lit = ink, red/green/blue for paper), and every tone comes from the
+ * --fig-* tokens in app/globals.css. Those switch with the page theme
+ * (light, dark or match device) in the same rule as the rest of the site, so
+ * a figure is never a frame behind the page and needs no script or prop.
+ */
 .iso[data-theme="light"]{
-  --anatomy-page:var(--color-paper);--anatomy-card:#ffffff;--anatomy-text:var(--color-ink-medium);--anatomy-strong:var(--color-ink);--anatomy-muted:#8b8a85;
-  --anatomy-paper:#ffffff;--anatomy-face:#ffffff;--anatomy-top:#ffffff;
-  --anatomy-shade-0:#dcdad3;--anatomy-shade-1:#e6e4dd;--anatomy-shade-2:#eeece6;--anatomy-shade-3:#f6f5f1;
-  --anatomy-lit-top:#ffffff;--anatomy-lit-shade:#f1efe9;
-  --anatomy-hi:#1d1d20;--anatomy-mid:#8a8984;--anatomy-lo:#b7b5ae;--anatomy-faint:#d9d7d0;--anatomy-lit:#111113;
-  --anatomy-halo:#8a8576;--anatomy-halo-opacity:.28;--anatomy-dot:#3a3a3e;
+  --anatomy-page:var(--color-paper);--anatomy-card:var(--fig-card);--anatomy-text:var(--color-ink-medium);--anatomy-strong:var(--color-ink);--anatomy-muted:var(--fig-muted);
+  --anatomy-paper:var(--fig-card);--anatomy-face:var(--fig-face);--anatomy-top:var(--fig-top);
+  --anatomy-shade-0:var(--fig-shade-0);--anatomy-shade-1:var(--fig-shade-1);--anatomy-shade-2:var(--fig-shade-2);--anatomy-shade-3:var(--fig-shade-3);
+  --anatomy-lit-top:var(--fig-lit-top);--anatomy-lit-shade:var(--fig-lit-shade);
+  --anatomy-hi:var(--fig-hi);--anatomy-mid:var(--fig-mid);--anatomy-lo:var(--fig-lo);--anatomy-faint:var(--fig-faint);--anatomy-lit:var(--fig-lit);
+  --anatomy-halo:var(--fig-halo);--anatomy-halo-opacity:var(--fig-halo-opacity);--anatomy-dot:var(--fig-dot);
 }
 .iso-state{fill:var(--anatomy-top);transition:fill .45s var(--anatomy-ease)}
 .iso-state[data-state="held"]{fill:var(--color-accent-orange)}

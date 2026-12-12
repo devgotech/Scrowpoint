@@ -208,24 +208,25 @@ export function Thumb({ label, url }: { label: string; url?: string }) {
             <Search className="size-4" aria-hidden="true" />
           </span>
         </DialogPrimitive.Trigger>
+        {/* The photo viewer sits on a dark scrim in both themes, so its controls stay white. */}
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-ink/70 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
-          <DialogPrimitive.Popup className="fixed inset-0 z-50 flex flex-col bg-ink/0 p-3 font-secondary outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 sm:p-6">
-            <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 pb-3 text-surface">
+          <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim/70 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+          <DialogPrimitive.Popup className="fixed inset-0 z-50 flex flex-col p-3 font-secondary outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 sm:p-6">
+            <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 pb-3 text-white">
               <DialogPrimitive.Title className="font-primary text-lg font-semibold">{label}</DialogPrimitive.Title>
               <div className="flex items-center gap-1">
                 <a
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-control px-4 text-sm font-semibold text-surface transition-colors hover:bg-surface/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-control px-4 text-sm font-semibold text-white transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   <ExternalLink className="size-4" aria-hidden="true" />
                   Open in a new tab
                 </a>
                 <DialogPrimitive.Close
                   aria-label="Close the photo"
-                  className="flex size-11 items-center justify-center rounded-full text-surface transition-colors hover:bg-surface/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface"
+                  className="flex size-11 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                 >
                   <X className="size-5" aria-hidden="true" />
                 </DialogPrimitive.Close>

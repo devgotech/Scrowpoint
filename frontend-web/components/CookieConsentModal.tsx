@@ -146,7 +146,7 @@ function CookieConsentDialog({
 
   return (
     // z-[60] keeps the dialog above the live-chat bubble and mobile bottom nav (both z-50).
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/50 p-4 text-left">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-scrim/50 p-4 text-left">
       <div
         role="dialog"
         aria-modal="true"
@@ -231,7 +231,7 @@ function CookieConsentDialog({
 
         <Link
           href="/legal/privacy"
-          className="inline-flex items-center gap-1.5 self-start font-secondary text-xs font-semibold text-ink underline underline-offset-4 hover:text-accent-orange"
+          className="inline-flex items-center gap-1.5 self-start font-secondary text-xs font-semibold text-ink underline underline-offset-4 hover:text-accent-orange-strong"
         >
           <ShieldCheck className="h-3.5 w-3.5 text-trust" aria-hidden="true" />
           <span>Read our Data Masking &amp; Privacy Policy</span>

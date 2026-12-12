@@ -331,6 +331,7 @@ function AppInner() {
 
   return (
     <ToastProvider>
+      {/* Internal screen gallery: its slate chrome stays dark in both themes, so text-white is fixed. */}
       <div className="min-h-screen bg-slate-900 text-slate-50 font-secondary flex flex-col relative">
           {/* =================================================================
               TOP MASTER SCREEN FLOW & RESPONSIVE ARCHITECTURE CONTROLLER

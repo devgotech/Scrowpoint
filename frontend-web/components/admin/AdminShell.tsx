@@ -288,7 +288,7 @@ function RailNav({ pathname, counts }: { pathname: string; counts: AdminCounts }
   return (
     // The 64px slot keeps the page where it is; the menu itself is fixed so it can widen over the page.
     <div className="hidden w-16 shrink-0 md:block xl:hidden">
-      {wide && <div aria-hidden="true" className="fixed inset-0 top-16 z-20 bg-ink/10" onClick={() => change(false)} />}
+      {wide && <div aria-hidden="true" className="fixed inset-0 top-16 z-20 bg-scrim/10" onClick={() => change(false)} />}
       <nav
         id={panelId}
         aria-label="Staff"
@@ -334,7 +334,7 @@ function RailNav({ pathname, counts }: { pathname: string; counts: AdminCounts }
                           {count ? (
                             <span
                               aria-hidden="true"
-                              className="absolute -right-1 -top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-state-warning px-1 text-caption font-bold leading-none text-ink ring-2 ring-paper tabular-nums"
+                              className="absolute -right-1 -top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-state-warning-strong px-1 text-caption font-bold leading-none text-surface ring-2 ring-paper tabular-nums"
                             >
                               {count > 9 ? "9+" : count}
                             </span>
@@ -384,7 +384,7 @@ function MenuBar({ pathname, counts }: { pathname: string; counts: AdminCounts }
           Menu
         </DialogPrimitive.Trigger>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-ink/40 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+          <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim/40 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
           <DialogPrimitive.Popup className="fixed inset-y-0 left-0 z-50 flex h-dvh w-[min(22rem,100vw)] flex-col bg-paper font-secondary text-ink shadow-soft-lg outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:slide-in-from-left data-closed:animate-out data-closed:slide-out-to-left">
             <div className="flex h-16 shrink-0 items-center justify-between border-b border-ink-faint pl-5 pr-2">
               <DialogPrimitive.Title className="font-primary text-lg font-semibold tracking-[-0.02em] text-ink">Staff menu</DialogPrimitive.Title>

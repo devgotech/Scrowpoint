@@ -64,7 +64,7 @@ export function TicketDetails({
           )}
         </div>
       </div>
-      <div className={cn("font-mono text-micro", heldByMe ? "text-trust-strong" : heldByOther ? "text-accent-orange" : "text-ink/60")}>
+      <div className={cn("font-mono text-micro", heldByMe ? "text-trust-strong" : heldByOther ? "text-accent-orange-strong" : "text-ink/60")}>
         {heldByMe
           ? "Assigned to you"
           : heldByOther
@@ -87,7 +87,7 @@ export function TicketDetails({
         <span>{ticket.userEmail || "No email: replies only appear in their chat"}</span>
       </div>
       {ticket.orderId && <div className="text-ink/70">Order: {ticket.orderId}</div>}
-      <div className="text-ink/50">
+      <div className="text-ink-medium">
         Opened {fmtDate(ticket.createdAt)}
         {ticket.status === "closed" && ticket.closedAt
           ? ` · ${ticket.closedBy === "customer" ? "ended by the customer" : "closed by the team"} ${fmtDate(ticket.closedAt)}`
