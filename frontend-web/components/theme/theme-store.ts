@@ -90,4 +90,8 @@ export function setTheme(choice: ThemeChoice) {
  * the chosen theme. Kept tiny and dependency-free; any error leaves "match
  * device", which the CSS handles on its own.
  */
-export const THEME_SCRIPT = `(function(){try{var t=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()`;
+// The key is written out, not built from a value: this string becomes inline
+// script code, and code made from data is what CodeQL flags (alert 29). It
+// must match THEME_STORAGE_KEY above.
+export const THEME_SCRIPT =
+  '(function(){try{var t=localStorage.getItem("scrowpoint-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}})()';
