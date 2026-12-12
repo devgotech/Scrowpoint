@@ -157,6 +157,10 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				if order.ShipBy != nil {
 					e.ShipBy = *order.ShipBy
 				}
+				// The buyer's address goes to the seller only, now that it's paid.
+				if a := ev.ShipTo; a != nil {
+					e.ShipTo = &emails.Address{Name: a.Name, Phone: a.Phone, Street: a.Street, City: a.City, State: a.State}
+				}
 				return e
 			})
 		case services.EventOrderShipByDue, services.EventOrderShipExtensionAsked, services.EventOrderShipExtensionAnswered,

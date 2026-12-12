@@ -1391,11 +1391,24 @@ export const ordersApi = {
     /** Courier via Scrowpoint: the quote and the courier the buyer picked. */
     courierQuoteId?: string;
     courierRateId?: string;
+    /** The seller's own courier: where to send it. Its state prices the delivery. */
+    deliveryAddress?: CourierAddressDTO;
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /**
+   * The buyer's delivery address when the seller sends it with their own
+   * courier: for the buyer, the seller once it's paid (403 before), and
+   * admins. 404 for other delivery methods and after the order has ended.
+   */
+  deliveryAddress: (id: string) =>
+    apiFetch<{ deliveryAddress: CourierAddressDTO; viewer: "buyer" | "seller" | "staff" }>(
+      `/api/orders/${encodeURIComponent(id)}/delivery-address`,
+      { cache: "no-store" }
+    ),
 
   /** GET /api/orders: one page of the user's orders, newest first. */
   list: (role?: "buyer" | "seller", limit = 50) =>

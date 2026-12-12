@@ -198,6 +198,25 @@ type OrderShipNow struct {
 	SellerName string
 	Order      Order
 	ShipBy     time.Time
+	// ShipTo is the buyer's delivery address, when the seller books the
+	// courier themselves. Nil for other delivery methods.
+	ShipTo *Address
+}
+
+// Address is where a parcel goes: the recipient, their phone and the address.
+type Address struct {
+	Name, Phone, Street, City, State string
+}
+
+// nonEmpty is the values that aren't blank, trimmed.
+func nonEmpty(values ...string) []string {
+	var out []string
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func (OrderShipNow) Name() string { return "order_ship_now" }
@@ -205,6 +224,14 @@ func (OrderShipNow) Name() string { return "order_ship_now" }
 func (e OrderShipNow) Build(links Links) (string, Content) {
 	rows := e.Order.details()
 	paras := []string{"The buyer has paid and the money is held in escrow for you. Ship the gadget now."}
+	if a := e.ShipTo; a != nil {
+		rows = append(rows,
+			Detail{Label: "Send it to", Value: a.Name},
+			Detail{Label: "Phone", Value: a.Phone},
+			Detail{Label: "Address", Value: strings.Join(nonEmpty(a.Street, a.City, a.State), ", ")},
+		)
+		paras = append(paras, "Send it to the buyer's address below. It's also in the escrow room until the order ends. Use it only for this order.")
+	}
 	if !e.ShipBy.IsZero() {
 		rows = append(rows, Detail{Label: "Ship by", Value: When(e.ShipBy)})
 		paras = append(paras, "Send it by "+When(e.ShipBy)+". If it isn't sent by then, the buyer can cancel and get everything back, and you get a strike. Need more time? You can ask the buyer once for 2 more days before then.")

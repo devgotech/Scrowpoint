@@ -63,7 +63,7 @@ func TestBuyerCancelsAnUnpaidOrder(t *testing.T) {
 	// Someone else can buy it now, and the buyer's new checkout is a new order.
 	other := &db.User{ID: uuid.New(), Email: "other@example.com", Name: "Other"}
 	fixture.auth.UsersByID[other.ID] = other
-	if _, err := fixture.orders.CreateOrder(ctx, other.ID, CreateOrderInput{ListingID: fixture.listing.ID}); err != nil {
+	if _, err := fixture.orders.CreateOrder(ctx, other.ID, CreateOrderInput{ListingID: fixture.listing.ID, DeliveryAddress: testShipTo()}); err != nil {
 		t.Fatalf("another buyer ordering the released listing: %v", err)
 	}
 }

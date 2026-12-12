@@ -73,7 +73,7 @@ func (f *rewardFixture) buy(buyer *db.User, price float64) *db.Order {
 	listing := &db.Listing{ID: uuid.New(), SellerID: f.seller.ID, Brand: "Apple", Model: "iPhone",
 		Price: price, Currency: "NGN", Status: db.ListingLive}
 	f.listings.ListingsByID[listing.ID] = listing
-	order, err := f.orders.CreateOrder(f.ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := f.orders.CreateOrder(f.ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		f.t.Fatalf("CreateOrder: %v", err)
 	}
@@ -415,7 +415,7 @@ func TestTwoCheckoutsAtOnceGetOneFirstPurchaseDiscountAndNoDoubleSpend(t *testin
 		wg.Add(1)
 		go func(i int, id uuid.UUID) {
 			defer wg.Done()
-			o, err := f.orders.CreateOrder(f.ctx, friend.ID, CreateOrderInput{ListingID: id})
+			o, err := f.orders.CreateOrder(f.ctx, friend.ID, CreateOrderInput{ListingID: id, DeliveryAddress: testShipTo()})
 			if err != nil {
 				t.Errorf("CreateOrder: %v", err)
 				return

@@ -181,13 +181,13 @@ func TestStartingCheckoutAgainReusesTheUnpaidOrder(t *testing.T) {
 	}
 	fixture.listings.ListingsByID[listing.ID] = listing
 
-	first, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	first, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("first checkout: %v", err)
 	}
 	// The listing is now locked for this buyer's order; pressing Pay again
 	// carries on with it rather than failing on that lock.
-	again, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	again, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("second checkout: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestStartingCheckoutAgainReusesTheUnpaidOrder(t *testing.T) {
 	// Anyone else still finds the listing taken.
 	other := &db.User{ID: uuid.New(), Email: "other@example.com", Name: "Other"}
 	fixture.auth.UsersByID[other.ID] = other
-	if _, err := fixture.orders.CreateOrder(ctx, other.ID, CreateOrderInput{ListingID: listing.ID}); err == nil {
+	if _, err := fixture.orders.CreateOrder(ctx, other.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()}); err == nil {
 		t.Fatal("another buyer ordered a listing locked for someone else's checkout")
 	}
 }

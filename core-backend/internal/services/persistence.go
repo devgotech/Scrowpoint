@@ -74,6 +74,9 @@ type orderState struct {
 	Strikes map[uuid.UUID][]*db.SellerStrike `json:",omitempty"`
 	// CancelRequests are mutual cancel requests, by order (mutual_cancel.go).
 	CancelRequests map[uuid.UUID][]*db.CancelRequest `json:",omitempty"`
+	// ShipTo is the buyer's delivery address for the seller's own courier,
+	// by order (ship_to.go); deleted after the order ends.
+	ShipTo map[uuid.UUID]*db.CourierAddress `json:",omitempty"`
 }
 
 type paymentState struct {
@@ -176,7 +179,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyOrder.Buyer = nil
 		orderCopies[id] = &copyOrder
 	}
-	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews, s.Orders.Strikes, s.Orders.CancelRequests})
+	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews, s.Orders.Strikes, s.Orders.CancelRequests, s.Orders.shipTo})
 	s.Orders.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -380,6 +383,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if orders.CancelRequests != nil {
 		s.Orders.CancelRequests = orders.CancelRequests
+	}
+	if orders.ShipTo != nil {
+		s.Orders.shipTo = orders.ShipTo
 	}
 	// Ratings come from reviews: accounts saved before reviews existed showed
 	// 5.00 from none.

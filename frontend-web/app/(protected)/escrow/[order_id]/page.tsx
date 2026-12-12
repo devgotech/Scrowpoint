@@ -17,6 +17,7 @@ import { NextStepCard } from "@/components/escrow/NextStepCard";
 import { BuyerNextStep } from "@/components/escrow/BuyerNextStep";
 import { SellerNextStep } from "@/components/escrow/SellerNextStep";
 import { CourierPanel } from "@/components/escrow/CourierPanel";
+import { DeliveryAddress } from "@/components/escrow/DeliveryAddress";
 import { StaffOrderCard } from "@/components/escrow/StaffOrderCard";
 import { nextAction } from "@/components/escrow/nextAction";
 import { statusBarStateOf, useDeviceCheck, useEscrowOrder, useNow } from "@/components/escrow/useEscrowOrder";
@@ -77,6 +78,9 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
 
   const listing = order?.listing;
   const method: DeliveryMethod = order?.fulfillmentMethod ?? "shipping";
+  // The seller books the courier themselves (not courier via Scrowpoint), so
+  // the buyer gave a delivery address for them.
+  const sellerCourier = Boolean(order) && method === "shipping" && order?.deliveryFeeMode !== "courier";
   const shortId = orderId.slice(0, 8).toUpperCase();
   const itemName =
     [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") || order?.listing_title || (isStaff ? "The gadget" : "Your gadget");
@@ -358,6 +362,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         shipExtension={order.shipExtension}
                         shipCancel={order.shipCancel}
                         onOrder={shipStepDone}
+                        sellerCourier={sellerCourier}
                       />
                     ) : (
                       <BuyerNextStep
@@ -393,6 +398,19 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
 
                   <OrderReviewPanel orderId={orderId} isSeller={isSeller} refreshKey={state} />
                   </>
+                  )}
+
+                  {sellerCourier && !isSeller && (
+                    <DeliveryAddress
+                      orderId={orderId}
+                      refreshKey={state}
+                      title={isStaff ? "The buyer's delivery address" : "Your delivery address"}
+                      note={
+                        isStaff
+                          ? "Read only. The seller sees it once the order is paid."
+                          : "The seller of this order sees it once you've paid, to send it; so can Scrowpoint staff. We delete it 14 days after the order ends."
+                      }
+                    />
                   )}
 
                   {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} staff={isStaff} />}

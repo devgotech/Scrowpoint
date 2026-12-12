@@ -202,7 +202,7 @@ func TestRiskyCasesAreFlagged(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		listing := &db.Listing{ID: uuid.New(), SellerID: f.stranger.ID, Status: db.ListingLive, Price: 1000, Currency: "NGN"}
 		f.orders.listingService.ListingsByID[listing.ID] = listing
-		order, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+		order, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 		if err != nil {
 			t.Fatal(err)
 		}

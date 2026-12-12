@@ -60,7 +60,7 @@ func newReturnFixture(t *testing.T) *returnFixture {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	f.orders = NewOrderService(listings, auth)
-	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}

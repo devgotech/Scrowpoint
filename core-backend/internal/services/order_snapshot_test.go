@@ -43,7 +43,7 @@ func TestOrderKeepsASnapshotOfTheListing(t *testing.T) {
 	ctx := context.Background()
 	f, payments := snapshotFixture(t)
 
-	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID})
+	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestOrderKeepsASnapshotOfTheListing(t *testing.T) {
 func TestListingSnapshotSurvivesSaveAndLoad(t *testing.T) {
 	ctx := context.Background()
 	f, _ := snapshotFixture(t)
-	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID})
+	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatal(err)
 	}

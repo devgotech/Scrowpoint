@@ -169,6 +169,10 @@ type Event struct {
 	// EventSellerStrikeRemoved: the strike removal put the seller's listings
 	// live again (Strikes is what they have left).
 	Unpaused bool
+	// EventOrderFunded: where the seller sends it, when they arrange the
+	// courier themselves. For the seller's email only; never stored with
+	// the event or put in an in-app notice.
+	ShipTo *db.CourierAddress
 }
 
 // IsIdentity reports whether ev is about an identity check.
