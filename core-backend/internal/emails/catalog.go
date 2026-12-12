@@ -28,6 +28,10 @@ func Samples() []Email {
 		TwoFactorChanged{Enabled: false, At: at},
 		PasswordChanged{At: at},
 		PasswordChangeAttemptsAlert{Failures: 3, At: at},
+		PayoutAccountChanged{UserName: "Tunde Bakare", Change: PayoutAccountAdded, Account: "GTBank •••• 4821", At: at, HoldUntil: timePtr(at.Add(24 * time.Hour))},
+		PayoutAccountChanged{UserName: "Tunde Bakare", Change: PayoutAccountRemoved, Account: "GTBank •••• 4821", At: at},
+		PayoutAccountChanged{UserName: "Tunde Bakare", Change: PayoutAccountDefault, Automatic: true, Account: "Access Bank •••• 1180", At: at},
+		PayoutAccountConfirmCode{Code: "318604", Account: "GTBank •••• 4821"},
 		AccountSuspended{UserName: "Tunde Bakare", Reason: "Three buyers reported phones that didn't match the listing photos."},
 		AccountReinstated{UserName: "Tunde Bakare"},
 		AccountDeletionCode{Code: "550271"},
@@ -153,3 +157,5 @@ func Samples() []Email {
 		WebhookFailedAlert{Provider: "Paystack", Event: "transfer.success", Error: "order SP-48213 not found", At: at},
 	}
 }
+
+func timePtr(t time.Time) *time.Time { return &t }

@@ -579,7 +579,9 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/email/change/confirm":
 			rt.authHandler.ConfirmEmailChange(w, r, userID)
 		case path == "/api/users/me/payout-accounts":
+			w, recordAudit := rt.auditRequest(w, r, parts, userID, claims.Role)
 			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+			recordAudit()
 		case path == "/api/users/me/business":
 			rt.paymentHandler.Business(w, r, userID)
 		case path == "/api/auth/link/google":
@@ -616,7 +618,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/users/me/payment-methods":
 			rt.paymentHandler.HandlePaymentMethods(w, r, userID)
 		case len(parts) >= 5 && parts[1] == "users" && parts[2] == "me" && parts[3] == "payment-methods":
+			// Payout account changes go in the audit log (payoutAccountAuditSpec).
+			w, recordAudit := rt.auditRequest(w, r, parts, userID, claims.Role)
 			rt.paymentHandler.HandleSinglePaymentMethod(w, r, userID)
+			recordAudit()
 
 		case path == services.NotificationStreamPath && r.Method == http.MethodGet:
 			// Live bell (Server-Sent Events). Bypasses the save-after-request

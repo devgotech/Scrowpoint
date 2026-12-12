@@ -3109,6 +3109,13 @@ export interface PayoutAccountDTO {
   /** personal (in the seller's own name) or business (their verified business). */
   accountType?: PayoutAccountType;
   isDefault: boolean;
+  /**
+   * When the account became trusted: paid before, confirmed with an emailed
+   * code, or the seller's first bank account. Trusted accounts are never held.
+   */
+  trustedAt?: string;
+  /** Payouts to this untrusted account start at this time (in the past: the hold has ended). */
+  payoutHoldUntil?: string;
   createdAt: string;
 }
 
@@ -3160,6 +3167,18 @@ export const payoutAccountsApi = {
   remove: (id: string) =>
     apiFetch<{ message: string }>(`/api/users/me/payment-methods/${encodeURIComponent(id)}`, {
       method: "DELETE",
+    }),
+  /** Email a code that confirms a held account, so payouts to it start now. */
+  sendConfirmCode: (id: string) =>
+    apiFetch<{ message: string; codePreview?: string }>(
+      `/api/users/me/payment-methods/${encodeURIComponent(id)}/confirm-code`,
+      { method: "POST" }
+    ),
+  /** Confirm a held account with the emailed code; it's trusted and its hold ends. */
+  confirm: (id: string, code: string) =>
+    apiFetch<PayoutAccountDTO>(`/api/users/me/payment-methods/${encodeURIComponent(id)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   /** Preview the bank's account name and whether it matches the seller (or their business). */
   resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>

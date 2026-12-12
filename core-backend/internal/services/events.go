@@ -61,6 +61,15 @@ const (
 	EventPayoutAccountHeld         EventKind = "payout_account_held"     // a new account waits for review
 	EventPayoutAccountApproved     EventKind = "payout_account_approved" // an admin approved a held account
 	EventPayoutAccountRejected     EventKind = "payout_account_rejected" // an admin rejected a held account
+	// Security alerts about the seller's own payout accounts, sent at once
+	// (payout_account_hold.go). Account is the account (bank name and last 4
+	// digits only are shown), Account.UpdatedAt when it happened, and
+	// Account.PayoutHoldUntil when payouts to it may start, if held. For
+	// Default, Automatic means it became the default because the seller
+	// removed their default account.
+	EventPayoutAccountAdded   EventKind = "payout_account_added"
+	EventPayoutAccountRemoved EventKind = "payout_account_removed"
+	EventPayoutAccountDefault EventKind = "payout_account_default"
 
 	// Identity checks. Each is sent once, when the user's status changes.
 	EventIdentitySubmitted EventKind = "identity_submitted" // selfie and ID sent (Smile ID or manual upload)

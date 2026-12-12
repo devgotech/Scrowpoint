@@ -512,6 +512,8 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		add(account.UserID, func(name string) emails.Email {
 			return emails.PayoutAccountRejected{UserName: name, Account: accountName(account), Reason: ev.Reason}
 		})
+	case services.EventPayoutAccountAdded, services.EventPayoutAccountRemoved, services.EventPayoutAccountDefault:
+		add(account.UserID, func(name string) emails.Email { return payoutAccountChanged(ev, name) })
 	}
 	return out
 }
@@ -782,4 +784,32 @@ func RulingSummary(outcome string, amount float64, currency string, toBuyer bool
 		return Money(amount, currency) + " back to the buyer, who keeps the device; you get the rest"
 	}
 	return outcome
+}
+
+// payoutAccountChanged is the security alert for a payout account change.
+func payoutAccountChanged(ev services.Event, name string) emails.PayoutAccountChanged {
+	account := ev.Account
+	e := emails.PayoutAccountChanged{UserName: name, Account: accountName(account), At: account.UpdatedAt,
+		Default: account.IsDefault, Automatic: ev.Automatic, HoldUntil: payoutHoldUntil(account)}
+	switch ev.Kind {
+	case services.EventPayoutAccountRemoved:
+		e.Change = emails.PayoutAccountRemoved
+		if account.DeletedAt != nil {
+			e.At = *account.DeletedAt
+		}
+	case services.EventPayoutAccountDefault:
+		e.Change = emails.PayoutAccountDefault
+	default:
+		e.Change = emails.PayoutAccountAdded
+	}
+	return e
+}
+
+// payoutHoldUntil is when payouts to an untrusted account start, or nil.
+func payoutHoldUntil(m *db.SavedPaymentMethod) *time.Time {
+	if m.TrustedAt != nil || m.PayoutHoldUntil == nil || !m.PayoutHoldUntil.After(m.UpdatedAt) {
+		return nil
+	}
+	until := *m.PayoutHoldUntil
+	return &until
 }

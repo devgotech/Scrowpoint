@@ -393,3 +393,92 @@ func (e PasswordChanged) Build(Links) (string, Content) {
 		Note:       "If you didn't do this, reset your password from the sign-in page and reply to this email straight away.",
 	}
 }
+
+// Payout account changes, for PayoutAccountChanged.
+const (
+	PayoutAccountAdded   = "added"
+	PayoutAccountRemoved = "removed"
+	PayoutAccountDefault = "default"
+)
+
+// securityPage is Settings > Security, where a seller signs other devices
+// out and changes their password.
+const securityPage = "/settings/profile#security"
+
+// PayoutAccountChanged tells the seller at once that a payout bank account
+// was added, removed or made the default, because swapping in their own
+// account is the first thing someone does after taking over a login. Account
+// is the bank name and last 4 digits only ("GTBank •••• 4821").
+type PayoutAccountChanged struct {
+	security
+	UserName string
+	Change   string // PayoutAccountAdded, PayoutAccountRemoved or PayoutAccountDefault
+	Account  string
+	At       time.Time
+	// Default: an added account is now the default for payouts.
+	Default bool
+	// Automatic: it became the default because the default was removed.
+	Automatic bool
+	// HoldUntil: payouts to it start then (a new or newly default account).
+	HoldUntil *time.Time
+}
+
+func (PayoutAccountChanged) Name() string { return "payout_account_changed" }
+
+func (e PayoutAccountChanged) Build(links Links) (string, Content) {
+	subject, heading, para := "A payout account was added to your Scrowpoint account", "Payout account added",
+		e.Account+" was added as a payout bank account on your Scrowpoint account."
+	switch e.Change {
+	case PayoutAccountRemoved:
+		subject, heading = "A payout account was removed from your Scrowpoint account", "Payout account removed"
+		para = e.Account + " was removed from your Scrowpoint account. Payouts won't go to it any more."
+	case PayoutAccountDefault:
+		subject, heading = "Your payouts now go to a different bank account", "Default payout account changed"
+		para = e.Account + " is now the default bank account for your payouts."
+		if e.Automatic {
+			para = "Your default payout account was removed, so " + e.Account + " is now the default bank account for your payouts."
+		}
+	default:
+		if e.Default {
+			para = e.Account + " was added to your Scrowpoint account and is now the default bank account for your payouts."
+		}
+	}
+	paragraphs := []string{para}
+	rows := []Detail{{Label: "Account", Value: e.Account}, {Label: "When", Value: When(e.At)}}
+	if e.HoldUntil != nil && e.Change != PayoutAccountRemoved {
+		paragraphs = append(paragraphs, "For your safety, payouts to it start at "+When(*e.HoldUntil)+". If this was you, you can start them sooner by confirming the account with a code from your wallet.")
+		rows = append(rows, Detail{Label: "Payouts start", Value: When(*e.HoldUntil)})
+	}
+	return subject, Content{
+		Preheader:  "Was this you? " + heading + ".",
+		Heading:    heading,
+		Greeting:   greet(e.UserName),
+		Paragraphs: paragraphs,
+		Details:    rows,
+		After:      []string{"If this was you, there's nothing to do. Wasn't you? Secure your account now: change your password, sign out other devices and remove any account you don't recognise."},
+		Action:     &Action{Label: "Secure your account", URL: links.URL(securityPage)},
+		Note:       notYou,
+	}
+}
+
+// PayoutAccountConfirmCode is the code that confirms a new payout account,
+// so payouts to it start without waiting 24 hours.
+type PayoutAccountConfirmCode struct {
+	security
+	Code    string
+	Account string
+}
+
+func (PayoutAccountConfirmCode) Name() string { return "payout_account_confirm_code" }
+
+func (e PayoutAccountConfirmCode) Build(links Links) (string, Content) {
+	return "Your code to confirm a payout account", Content{
+		Preheader:  "Enter this code in your wallet to confirm " + e.Account + ".",
+		Heading:    "Confirm your payout account",
+		Paragraphs: []string{"Someone asked to confirm " + e.Account + " as a payout account on your Scrowpoint account. If it was you, enter this code in your wallet and payouts to it can start straight away."},
+		Code:       e.Code,
+		CodeNote:   "It expires in 10 minutes.",
+		Note:       "If it wasn't you, don't share this code with anyone, and secure your account in Settings, under Security: someone may be signed in to your account.",
+		Action:     &Action{Label: "Secure your account", URL: links.URL(securityPage)},
+	}
+}

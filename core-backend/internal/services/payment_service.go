@@ -159,6 +159,11 @@ type PaymentService struct {
 	disputes *DisputeService
 	// couriers books the courier label once a payment is confirmed (D6).
 	couriers *CourierService
+	// payoutConfirms are emailed codes that confirm a held payout account,
+	// by account ID (payout_account_hold.go; not saved).
+	payoutConfirms map[uuid.UUID]*pendingPayoutConfirm
+	// now is the clock for payout account holds; nil is time.Now (tests set it).
+	now func() time.Time
 }
 
 // SetCouriers books courier labels for courier orders as their payment is
@@ -775,10 +780,13 @@ var ErrDefaultNeedsConfirmedName = errors.New("only an account whose name has be
 
 // SetDefaultPaymentMethod makes one of the user's saved methods the default.
 // A bank account must have a confirmed name, and bank accounts can't be
-// changed during the payout hold after an account recovery.
+// changed during the payout hold after an account recovery. An untrusted
+// bank account made the default is held for 24 hours (unless it already is),
+// and the owner is told at once.
 func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
 	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
 	hold := s.authService.PayoutRecoveryHold(userID)
+	now := s.clock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -801,7 +809,9 @@ func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, me
 			return ErrDefaultNeedsConfirmedName
 		}
 	}
-	now := time.Now()
+	if target.IsDefault {
+		return nil // nothing changes, so nothing to tell
+	}
 	for _, m := range methods {
 		if m.DeletedAt != nil {
 			continue
@@ -812,6 +822,10 @@ func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, me
 			m.UpdatedAt = now
 		}
 	}
+	if target.Type == db.PaymentMethodTypeBank {
+		holdUntrustedLocked(target, now)
+		s.events.emit(accountEvent(EventPayoutAccountDefault, target))
+	}
 	return nil
 }
 
@@ -819,8 +833,18 @@ func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, me
 // the default bank account, the most recently added bank account with a
 // confirmed name becomes the default instead (if there is one).
 func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
+	_, err := s.RemovePaymentMethod(ctx, userID, methodID)
+	return err
+}
+
+// RemovePaymentMethod is DeletePaymentMethod, also returning the account that
+// became the default in its place (nil if none). The owner is told about
+// both at once; an untrusted account made the default is held for 24 hours
+// (unless it already is).
+func (s *PaymentService) RemovePaymentMethod(ctx context.Context, userID, methodID uuid.UUID) (*db.SavedPaymentMethod, error) {
 	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
 	hold := s.authService.PayoutRecoveryHold(userID)
+	now := s.clock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -833,18 +857,22 @@ func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, method
 		}
 	}
 	if target == nil {
-		return errors.New("payment method not found")
+		return nil, errors.New("payment method not found")
 	}
 	if target.Type == db.PaymentMethodTypeBank && hold != nil {
-		return ErrPayoutRecoveryHold
+		return nil, ErrPayoutRecoveryHold
 	}
-	now := time.Now()
 	wasDefault := target.IsDefault
 	target.DeletedAt = &now
 	target.IsDefault = false
 	target.UpdatedAt = now
-	if !wasDefault || target.Type != db.PaymentMethodTypeBank {
-		return nil
+	delete(s.payoutConfirms, target.ID)
+	if target.Type != db.PaymentMethodTypeBank {
+		return nil, nil
+	}
+	s.events.emit(accountEvent(EventPayoutAccountRemoved, target))
+	if !wasDefault {
+		return nil, nil
 	}
 	var next *db.SavedPaymentMethod
 	for _, m := range methods {
@@ -855,11 +883,17 @@ func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, method
 			next = m
 		}
 	}
-	if next != nil {
-		next.IsDefault = true
-		next.UpdatedAt = now
+	if next == nil {
+		return nil, nil
 	}
-	return nil
+	next.IsDefault = true
+	next.UpdatedAt = now
+	holdUntrustedLocked(next, now)
+	ev := accountEvent(EventPayoutAccountDefault, next)
+	ev.Automatic = true
+	s.events.emit(ev)
+	promoted := *next
+	return &promoted, nil
 }
 
 // calculateEarningsSummaryLocked: PendingBalance is escrow money on its way

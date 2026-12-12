@@ -49,7 +49,8 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventPayoutSent, services.EventPayoutHeld, services.EventPayoutFailed:
 		payoutNotices(ev, add)
 		return out
-	case services.EventPayoutAccountHeld, services.EventPayoutAccountApproved, services.EventPayoutAccountRejected:
+	case services.EventPayoutAccountHeld, services.EventPayoutAccountApproved, services.EventPayoutAccountRejected,
+		services.EventPayoutAccountAdded, services.EventPayoutAccountRemoved, services.EventPayoutAccountDefault:
 		payoutAccountNotices(ev, add)
 		return out
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
@@ -424,6 +425,25 @@ func payoutAccountNotices(ev services.Event, add addNotice) {
 		add(account.UserID, "Your payout account is approved", name+" can now receive payouts.", "/seller/wallet")
 	case services.EventPayoutAccountRejected:
 		add(account.UserID, "We couldn't approve your payout account", withReason("Payouts can't go to "+name+".", ev.Reason), "/seller/wallet")
+	case services.EventPayoutAccountAdded, services.EventPayoutAccountRemoved, services.EventPayoutAccountDefault:
+		// Security alerts: they link to Settings > Security, not the wallet.
+		e := payoutAccountChanged(ev, "")
+		message := name + " was added as a payout account."
+		title := "Payout account added"
+		switch ev.Kind {
+		case services.EventPayoutAccountRemoved:
+			title, message = "Payout account removed", name+" was removed from your payout accounts."
+		case services.EventPayoutAccountDefault:
+			title, message = "Default payout account changed", "Payouts now go to "+name+"."
+			if ev.Automatic {
+				message = "Your default payout account was removed, so payouts now go to " + name + "."
+			}
+		}
+		message += " (" + emails.When(e.At) + ")"
+		if e.HoldUntil != nil && ev.Kind != services.EventPayoutAccountRemoved {
+			message += " For your safety, payouts to it start at " + emails.When(*e.HoldUntil) + "."
+		}
+		add(account.UserID, title, message+" Wasn't you? Secure your account.", "/settings/profile#security")
 	}
 }
 

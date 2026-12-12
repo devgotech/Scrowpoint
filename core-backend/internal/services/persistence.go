@@ -420,6 +420,7 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		s.Payments.payments = payments.Payments
 	}
 	if payments.PaymentMethods != nil {
+		trustExistingPayoutAccounts(payments.PaymentMethods)
 		s.Payments.paymentMethods = payments.PaymentMethods
 	}
 	if payments.Refunds != nil {

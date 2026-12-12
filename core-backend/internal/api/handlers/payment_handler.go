@@ -230,8 +230,18 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if r.Method == http.MethodDelete {
-		if err := h.paymentService.DeletePaymentMethod(r.Context(), userID, methodID); err != nil {
+	if r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "confirm-code" {
+		h.SendPayoutAccountCode(w, r, userID, methodID)
+		return
+	}
+	if r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "confirm" {
+		h.ConfirmPayoutAccount(w, r, userID, methodID)
+		return
+	}
+
+	if r.Method == http.MethodDelete && len(parts) == 5 {
+		promoted, err := h.paymentService.RemovePaymentMethod(r.Context(), userID, methodID)
+		if err != nil {
 			if errors.Is(err, services.ErrPayoutRecoveryHold) {
 				JSONError(w, http.StatusForbidden, err.Error())
 				return
@@ -239,7 +249,12 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Payment method removed"})
+		response := map[string]string{"message": "Payment method removed"}
+		if promoted != nil {
+			// The account that became the default in its place.
+			response["promotedDefaultId"] = promoted.ID.String()
+		}
+		JSONSuccess(w, http.StatusOK, response)
 		return
 	}
 
