@@ -36,7 +36,7 @@ type TabId = "kyc" | "recoveries" | "businesses" | "payoutAccounts";
 const TABS: { id: TabId; label: string; what: string }[] = [
   { id: "kyc", label: "ID checks", what: "the ID checks" },
   { id: "recoveries", label: "Account recoveries", what: "the account recoveries" },
-  { id: "businesses", label: "Businesses", what: "the businesses" },
+  { id: "businesses", label: "Business verification", what: "the business verifications" },
   { id: "payoutAccounts", label: "Payout accounts", what: "the payout accounts" },
 ];
 
@@ -140,6 +140,9 @@ export function IdentityDesk() {
   const [lists, setLists] = useState<Lists>({ kyc: null, recoveries: null, businesses: null, payoutAccounts: null });
   const [failed, setFailed] = useState<Record<TabId, boolean>>({ kyc: false, recoveries: false, businesses: false, payoutAccounts: false });
   const [tab, setTab] = useState<TabId>("kyc");
+  // Set once someone picks a tab (or the address names one), so the desk
+  // stops choosing for them.
+  const chosen = useRef(false);
   const [picked, setPicked] = useState<Partial<Record<TabId, string>>>({});
   // Phones only: whether the picked item is open over the list.
   const [reading, setReading] = useState(false);
@@ -169,10 +172,41 @@ export function IdentityDesk() {
 
   useEffect(() => {
     const t = window.setTimeout(() => {
+      // /admin/identity?tab=businesses opens that queue.
+      const named = new URLSearchParams(window.location.search).get("tab");
+      // Take the id from our own list, never the address itself, so a crafted
+      // ?tab= can't become a property name (CodeQL js/remote-property-injection).
+      const found = TABS.find((entry) => entry.id === named);
+      if (found) {
+        chosen.current = true;
+        setTab(found.id);
+      }
       for (const { id } of TABS) void load(id);
     }, 0);
     return () => window.clearTimeout(t);
   }, [load]);
+
+  // With nothing chosen and no ID checks waiting, open the first queue that
+  // has something in it, so a waiting business or payout account isn't
+  // hidden behind an empty first tab.
+  useEffect(() => {
+    if (chosen.current || TABS.some(({ id }) => lists[id] === null && !failed[id])) return;
+    chosen.current = true;
+    if ((lists.kyc?.length ?? 0) > 0) return;
+    const first = TABS.find(({ id }) => (lists[id]?.length ?? 0) > 0);
+    if (first) {
+      const t = window.setTimeout(() => setTab(first.id), 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [lists, failed]);
+
+  // On a phone the tab strip scrolls sideways: keep the open tab in view.
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsRef.current
+      ?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab]);
 
   const { changes, paused, accept, resync } = useQueueWatch(true);
   const updates = describeChanges(changes, WATCHED);
@@ -363,7 +397,7 @@ export function IdentityDesk() {
     <div className="space-y-6">
       <AdminPageHeading
         title="Identity"
-        description="ID checks, account recoveries, businesses and payout accounts waiting for a person."
+        description="ID checks, account recoveries, business verifications and payout accounts waiting for a person."
         actions={
           <>
             <LiveBadge paused={paused} />
@@ -391,12 +425,17 @@ export function IdentityDesk() {
       <Tabs.Root
         value={tab}
         onValueChange={(value) => {
+          chosen.current = true;
           setTab(value as TabId);
           setReading(false);
+          const url = new URL(window.location.href);
+          url.searchParams.set("tab", value as string);
+          window.history.replaceState(window.history.state, "", url);
         }}
         className="space-y-4"
       >
         <Tabs.List
+          ref={tabsRef}
           activateOnFocus
           aria-label="Identity queues"
           className="-mx-4 flex gap-1 overflow-x-auto border-b border-ink-faint px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"

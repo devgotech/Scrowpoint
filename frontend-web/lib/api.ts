@@ -1006,6 +1006,8 @@ export interface AdminCourierIssueDTO {
   alertAt?: string;
   deliveryFee: number;
   courierCost: number;
+  trackingNumber?: string;
+  trackingUrl?: string;
 }
 
 /** GET /api/admin/couriers. */
@@ -2751,9 +2753,18 @@ export const adminApi = {
    */
   listCouriers: () => apiFetch<AdminCourierIssuesDTO>("/api/admin/couriers", { cache: "no-store" }),
 
-  /** Admin only: mark an order's courier problem as dealt with. 404 if it has none open. */
-  resolveCourier: (orderId: string) =>
-    apiFetch<{ resolved: boolean }>(`/api/admin/couriers/${encodeURIComponent(orderId)}/resolve`, { method: "POST" }),
+  /**
+   * Admin only: mark an order's courier problem as dealt with, with an
+   * optional note for the record (at most 500 characters, else 400). 404 if
+   * it has none open. The body is sent only when there is a note.
+   */
+  resolveCourier: (orderId: string, note?: string) => {
+    const trimmed = note?.trim();
+    return apiFetch<{ resolved: boolean }>(`/api/admin/couriers/${encodeURIComponent(orderId)}/resolve`, {
+      method: "POST",
+      ...(trimmed ? { body: JSON.stringify({ note: trimmed }) } : {}),
+    });
+  },
 
   /** Admin only: customer accounts (no staff), newest first. */
   listUsers: (params: { q?: string; status?: "active" | "suspended"; role?: "buyer" | "seller"; page?: number; limit?: number } = {}) => {
