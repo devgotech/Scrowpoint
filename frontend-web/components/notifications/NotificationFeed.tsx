@@ -134,7 +134,7 @@ export function NotificationFeed({
             Notification Activity
           </h3>
           {!loading && unreadCount > 0 && (
-            <span className="font-mono text-caption font-bold text-white bg-accent-orange px-1.5 py-0.5 rounded-ui">
+            <span className="font-mono text-caption font-bold text-ink bg-accent-orange/15 px-1.5 py-0.5 rounded-ui">
               {unreadCount} unread
             </span>
           )}
@@ -147,7 +147,7 @@ export function NotificationFeed({
               onClick={() => setFilter("all")}
               className={cn(
                 "px-2.5 py-0.5 cursor-pointer",
-                filter === "all" ? "bg-ink text-white font-bold" : "text-ink/60"
+                filter === "all" ? "bg-ink text-surface font-bold" : "text-ink/60"
               )}
             >
               All
@@ -157,7 +157,7 @@ export function NotificationFeed({
               onClick={() => setFilter("unread")}
               className={cn(
                 "px-2.5 py-0.5 cursor-pointer",
-                filter === "unread" ? "bg-ink text-white font-bold" : "text-ink/60"
+                filter === "unread" ? "bg-ink text-surface font-bold" : "text-ink/60"
               )}
             >
               Unread
@@ -168,7 +168,7 @@ export function NotificationFeed({
             type="button"
             onClick={markAllRead}
             disabled={loading || unreadCount === 0}
-            className="text-meta font-mono text-ink/60 hover:text-accent-orange disabled:opacity-40 disabled:hover:text-ink/60 disabled:cursor-default transition-colors cursor-pointer"
+            className="text-meta font-mono text-ink/60 hover:text-accent-orange-strong disabled:opacity-40 disabled:hover:text-ink/60 disabled:cursor-default transition-colors cursor-pointer"
           >
             Mark all read
           </button>

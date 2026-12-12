@@ -228,7 +228,7 @@ export default function WaitlistPage() {
   const slotsLine = claimed >= SHOW_COUNT_FROM ? `${remaining} of ${totalSlots} founding places left` : `${totalSlots} founding places`;
 
   return (
-    <div className="min-h-screen bg-paper font-secondary text-ink antialiased selection:bg-accent-orange selection:text-paper">
+    <div className="min-h-screen bg-paper font-secondary text-ink antialiased selection:bg-accent-orange selection:text-on-accent">
       {/* Header */}
       <header className="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-5 sm:px-8">
@@ -313,11 +313,11 @@ export default function WaitlistPage() {
                   </div>
                   <div aria-live="polite" className="mt-4 min-h-5 text-center text-sm">
                     {submitError ? (
-                      <span className="text-state-error">{submitError}</span>
+                      <span className="text-state-error-strong">{submitError}</span>
                     ) : alreadyJoined ? (
                       <span className="text-ink">You&apos;re already on the list. Check your inbox for your place and invite link.</span>
                     ) : (
-                      <span className="font-mono text-caption text-ink/50">Free to join · {slotsLine}</span>
+                      <span className="font-mono text-caption text-ink-medium">Free to join · {slotsLine}</span>
                     )}
                   </div>
                 </form>
@@ -341,7 +341,7 @@ export default function WaitlistPage() {
               <ul className="mt-12 space-y-7">
                 {PROBLEMS.map((item, index) => (
                   <li key={item.title} className="flex gap-5">
-                    <span className="pt-0.5 font-mono text-caption tabular-nums text-ink/40">0{index + 1}</span>
+                    <span className="pt-0.5 font-mono text-caption tabular-nums text-ink-medium">0{index + 1}</span>
                     <div>
                       <p className="font-primary text-lg font-semibold tracking-[-0.02em]">{item.title}</p>
                       <p className="mt-1 text-ink-medium">{item.body}</p>
@@ -448,7 +448,7 @@ function Field({
           error ? "border-state-error" : "border-ink-faint",
         )}
       />
-      {error && <span className="mt-1.5 block pl-5 text-sm text-state-error">{error}</span>}
+      {error && <span className="mt-1.5 block pl-5 text-sm text-state-error-strong">{error}</span>}
     </label>
   );
 }
@@ -490,7 +490,7 @@ function JoinedCard({
       <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-sm font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
         Share on WhatsApp
       </a>
-      <p className="mt-6 border-t border-ink-faint pt-5 text-sm text-ink/50">
+      <p className="mt-6 border-t border-ink-faint pt-5 text-sm text-ink-medium">
         {place.firstName ? `Not ${place.firstName}?` : "Someone else?"}{" "}
         <button type="button" onClick={onJoinAnother} className="font-medium text-ink underline decoration-ink/25 underline-offset-4 hover:decoration-ink">
           Join with another email

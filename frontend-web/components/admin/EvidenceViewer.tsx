@@ -92,8 +92,8 @@ export function EvidenceViewer({
         </span>
       </div>
 
-      {/* Main Preview Area */}
-      <div className="flex-1 bg-ink relative flex items-center justify-center p-4 overflow-hidden">
+      {/* Main preview: a black media stage in both themes (like a video player), so its text stays white. */}
+      <div className="flex-1 bg-scrim relative flex items-center justify-center p-4 overflow-hidden">
         {isLoading ? (
           <p role="status" className="text-sm text-white/75">Loading private evidence...</p>
         ) : error ? (
@@ -125,7 +125,7 @@ export function EvidenceViewer({
         )}
 
         {activeAsset && !isLoading && !error && (
-          <div className="absolute bottom-3 inset-x-3 bg-ink/85 backdrop-blur-xs text-white p-2.5 text-xs font-secondary flex items-center justify-between gap-2">
+          <div className="absolute bottom-3 inset-x-3 bg-scrim/85 backdrop-blur-xs text-white p-2.5 text-xs font-secondary flex items-center justify-between gap-2">
             <div>
               <span className="font-primary font-bold text-xs block">
                 {activeAsset.title}
@@ -171,7 +171,7 @@ export function EvidenceViewer({
                   <FileWarning className="h-5 w-5" aria-label="File unavailable" />
                 </div>
               ) : item.type === "video" ? (
-                <div className="h-full w-full flex items-center justify-center bg-ink text-white relative">
+                <div className="h-full w-full flex items-center justify-center bg-scrim text-white relative">
                   {item.poster && (
                     <img src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />
                   )}
@@ -180,7 +180,7 @@ export function EvidenceViewer({
               ) : (
                 <img src={item.url} alt={item.title} className="h-full w-full object-cover" />
               )}
-              <span className="absolute bottom-0 inset-x-0 bg-ink/75 text-[8px] font-mono text-white text-center py-0.5 uppercase">
+              <span className="absolute bottom-0 inset-x-0 bg-scrim/75 text-[8px] font-mono text-white text-center py-0.5 uppercase">
                 {item.source}
               </span>
             </button>

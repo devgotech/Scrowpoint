@@ -93,11 +93,11 @@ export function ReviewItem({ review, onReport }: { review: PublicReviewDTO; onRe
         <Stars value={review.rating} />
         <span className="font-secondary text-xs font-semibold text-ink">{review.buyerName}</span>
         <span className="font-secondary text-xs font-medium text-trust-strong">Verified purchase</span>
-        <span className="font-secondary text-xs text-ink/55">{shortDate(review.createdAt)}</span>
+        <span className="font-secondary text-xs text-ink-medium">{shortDate(review.createdAt)}</span>
       </div>
       {review.item && <p className="font-secondary text-xs text-ink/60">Bought: {review.item}</p>}
       {review.hidden ? (
-        <p className="font-secondary text-xs italic text-ink/55">
+        <p className="font-secondary text-xs italic text-ink-medium">
           This review&apos;s comment was removed for breaking our rules. Its rating still counts.
         </p>
       ) : (
@@ -118,7 +118,7 @@ export function ReviewItem({ review, onReport }: { review: PublicReviewDTO; onRe
         <button
           type="button"
           onClick={onReport}
-          className="inline-flex items-center gap-1 font-secondary text-xs text-ink/50 underline-offset-2 hover:text-state-error hover:underline"
+          className="inline-flex items-center gap-1 font-secondary text-xs text-ink-medium underline-offset-2 hover:text-state-error-strong hover:underline"
         >
           <Flag className="h-3 w-3" aria-hidden="true" />
           Report this review
@@ -227,7 +227,7 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
                 placeholder="Thank the buyer, or explain what happened. Everyone who reads the review sees your answer."
                 className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
               />
-              <p className="font-secondary text-xs text-ink/55">
+              <p className="font-secondary text-xs text-ink-medium">
                 You can answer once and can&apos;t change it. If the review is abusive, report it instead.
               </p>
               {error && (
@@ -267,7 +267,7 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
               placeholder="Was the gadget as described? How was delivery and talking to the seller?"
               className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
             />
-            <p className="font-secondary text-xs text-ink/55">
+            <p className="font-secondary text-xs text-ink-medium">
               Don&apos;t include phone numbers, addresses or anyone&apos;s private details.
             </p>
           </div>
@@ -364,7 +364,7 @@ export function SellerReviews({ sellerId }: { sellerId: string }) {
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="-mx-1 inline-flex min-h-11 items-center px-1 font-secondary text-sm font-semibold text-ink underline underline-offset-4 hover:text-accent-orange focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            className="-mx-1 inline-flex min-h-11 items-center px-1 font-secondary text-sm font-semibold text-ink underline underline-offset-4 hover:text-accent-orange-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           >
             {open ? "Hide reviews" : `Read ${data.ratingCount === 1 ? "the review" : `the ${data.ratingCount} reviews`}`}
           </button>

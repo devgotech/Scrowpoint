@@ -34,19 +34,19 @@ export function MessageList({
             className={cn("flex flex-col max-w-[85%]", isUser ? "ml-auto items-end" : "mr-auto items-start")}
           >
             {!isUser && msg.senderName && (
-              <span className="font-mono text-micro text-ink/55 mb-0.5 px-1">{msg.senderName}</span>
+              <span className="font-mono text-micro text-ink-medium mb-0.5 px-1">{msg.senderName}</span>
             )}
             <div
               className={cn(
                 "p-3 text-xs font-secondary leading-relaxed whitespace-pre-wrap break-words",
-                isUser ? "bg-ink text-white" : "bg-surface text-ink border border-ink-faint rounded-card",
+                isUser ? "bg-ink text-surface" : "bg-surface text-ink border border-ink-faint rounded-card",
                 msg.failed && "opacity-60"
               )}
             >
               {msg.text}
             </div>
             {msg.time && (
-              <span className={cn("font-mono text-micro mt-0.5 px-1", msg.failed ? "text-state-error" : "text-ink/55")}>
+              <span className={cn("font-mono text-micro mt-0.5 px-1", msg.failed ? "text-state-error-strong" : "text-ink-medium")}>
                 {msg.time}
               </span>
             )}
@@ -54,7 +54,7 @@ export function MessageList({
         );
       })}
       {ended && (
-        <p className="text-center font-mono text-micro text-ink/55 pt-1">
+        <p className="text-center font-mono text-micro text-ink-medium pt-1">
           {ticket?.closedBy === "customer" ? "You ended this chat" : "Our team closed this chat"}
           {ticketNumber ? ` · ${ticketNumber}` : ""}
         </p>

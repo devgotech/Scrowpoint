@@ -86,7 +86,7 @@ export function OfferForm({
                 aria-pressed={on}
                 onClick={() => setAmount(String(v))}
                 className={`min-h-11 rounded-full border px-4 text-sm font-medium transition-colors ${
-                  on ? "bg-ink text-white border-ink" : "border-ink/20 text-ink/75 hover:border-ink"
+                  on ? "bg-ink text-surface border-ink" : "border-ink/20 text-ink/75 hover:border-ink"
                 }`}
               >
                 {share}% · {naira(v)}

@@ -63,7 +63,7 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white shadow-xl hover:bg-accent-orange transition-all duration-200 ease-out hover:scale-105 active:scale-95 border border-white/15 cursor-pointer"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-surface shadow-xl hover:bg-ink/85 transition-all duration-200 ease-out hover:scale-105 active:scale-95 border border-surface/15 cursor-pointer"
           title="Live Escrow Support Chat"
           aria-label="Open Escrow Support Chat"
         >

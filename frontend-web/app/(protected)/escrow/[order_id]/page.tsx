@@ -461,7 +461,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           <button
             type="button"
             onClick={() => setChatOpen(true)}
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-white shadow-soft-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6"
+            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-surface shadow-soft-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6"
           >
             <MessagesSquare className="size-5" aria-hidden="true" />
             {isStaff ? "Read the messages" : `Message ${counterpart}`}

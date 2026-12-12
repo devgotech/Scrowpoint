@@ -344,7 +344,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                 >
                   <Bell className="!size-5" />
                   {unread > 0 && (
-                    <span aria-hidden="true" className="absolute right-2 top-2 flex min-w-4 items-center justify-center rounded-full bg-accent-orange px-1 font-mono text-[10px] font-bold leading-4 text-ink">
+                    <span aria-hidden="true" className="absolute right-2 top-2 flex min-w-4 items-center justify-center rounded-full bg-accent-orange px-1 font-mono text-[10px] font-bold leading-4 text-on-accent">
                       {unread > 9 ? "9+" : unread}
                     </span>
                   )}

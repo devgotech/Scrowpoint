@@ -79,13 +79,13 @@ export function Conversation({
               const fromCustomer = m.sender === "user";
               return (
                 <div key={m.id} className={cn("flex flex-col max-w-[85%]", fromCustomer ? "mr-auto items-start" : "ml-auto items-end")}>
-                  <span className="font-mono text-micro text-ink/55 mb-0.5 px-1">
+                  <span className="font-mono text-micro text-ink-medium mb-0.5 px-1">
                     {fromCustomer ? ticket.userName || "Customer" : m.senderName} · {fmtDate(m.createdAt)}
                   </span>
                   <div
                     className={cn(
                       "p-3 text-xs leading-relaxed whitespace-pre-wrap break-words",
-                      fromCustomer ? "bg-surface border border-ink-faint rounded-card" : "bg-ink text-white"
+                      fromCustomer ? "bg-surface border border-ink-faint rounded-card" : "bg-ink text-surface"
                     )}
                   >
                     {m.text}
@@ -118,7 +118,7 @@ export function Conversation({
                 placeholder="Write a reply. It appears in the customer's chat and is emailed to them."
                 className="w-full p-3 border border-ink/15 bg-surface text-xs text-ink outline-none focus:border-ink rounded-ui"
               />
-              <p className="text-micro text-ink/55">
+              <p className="text-micro text-ink-medium">
                 Never ask for passwords, codes or full card numbers. Check identity before discussing an account with a guest.
               </p>
               <div className="flex flex-wrap justify-end gap-2">
@@ -151,7 +151,7 @@ export function Conversation({
                 {[...ticket.activity].reverse().map((event, i) => (
                   <li key={`${event.at}-${i}`}>
                     <span className="font-semibold text-ink">{event.staffName}</span> {event.action} ·{" "}
-                    <span className="font-mono text-micro text-ink/55">{fmtDate(event.at)}</span>
+                    <span className="font-mono text-micro text-ink-medium">{fmtDate(event.at)}</span>
                   </li>
                 ))}
               </ul>

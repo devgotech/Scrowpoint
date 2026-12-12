@@ -21,7 +21,7 @@ export function TicketList({
 }) {
   return (
     <ul className={cn("border-b lg:border-b-0 lg:border-r border-ink-faint lg:max-h-[640px] lg:overflow-y-auto", selected && "max-lg:hidden")}>
-      {listError && <li className="p-4 text-xs text-state-error">{listError}</li>}
+      {listError && <li className="p-4 text-xs text-state-error-strong">{listError}</li>}
       {!listError && tickets.length === 0 && (
         <li className="p-6 text-xs text-ink/60">No tickets here.</li>
       )}
@@ -39,9 +39,9 @@ export function TicketList({
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-xs font-bold">{t.ticketNumber}</span>
               {t.status === "open" && (
-                <span className="font-mono text-micro text-accent-orange">waiting {fmtWait(t.customerWaitingSec)}</span>
+                <span className="font-mono text-micro text-accent-orange-strong">waiting {fmtWait(t.customerWaitingSec)}</span>
               )}
-              {t.status !== "open" && <span className="font-mono text-micro text-ink/50">{t.status}</span>}
+              {t.status !== "open" && <span className="font-mono text-micro text-ink-medium">{t.status}</span>}
             </div>
             <div className="mt-1 text-xs font-semibold truncate">
               {t.userName || t.userEmail || "Guest"}
@@ -52,7 +52,7 @@ export function TicketList({
               {t.lastMessage}
             </div>
             <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-micro">
-              <span className={t.assignedTo ? (t.assignedTo === myId ? "text-trust-strong" : "text-ink/60") : "text-accent-orange"}>
+              <span className={t.assignedTo ? (t.assignedTo === myId ? "text-trust-strong" : "text-ink/60") : "text-accent-orange-strong"}>
                 {t.assignedTo ? (t.assignedTo === myId ? "Assigned to you" : `With ${t.assignedName || "another agent"}`) : "Unassigned"}
               </span>
               {t.rating ? <Stars value={t.rating} /> : null}

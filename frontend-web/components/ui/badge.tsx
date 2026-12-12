@@ -41,7 +41,7 @@ function Badge({
     trust:
       "border border-trust/30 bg-trust/15 text-trust-strong font-semibold",
     "trust-solid":
-      "border-transparent bg-trust text-white font-semibold",
+      "border-transparent bg-trust-strong text-surface font-semibold",
     // Escrow funded
     success:
       "border border-state-success/30 bg-state-success/15 text-state-success font-semibold",
@@ -53,10 +53,10 @@ function Badge({
       "border border-state-error/40 bg-state-error/15 text-state-error-strong font-semibold",
     // With the courier
     transit:
-      "border border-ink/20 bg-ink text-white font-semibold",
+      "border border-ink/20 bg-ink text-surface font-semibold",
     // Default / secondary / outline
     default:
-      "border-transparent bg-ink text-white",
+      "border-transparent bg-ink text-surface",
     secondary:
       "border border-ink-faint bg-surface-muted text-ink/75 rounded-card",
     outline:

@@ -57,50 +57,50 @@ const LOOK: Record<EscrowDisplayState, Look> = {
     detail: "The order is held for the buyer while they pay. Nothing has been charged yet.",
     timerLabel: "Pay within",
     icon: Clock,
-    accent: "text-amber-300",
+    accent: "text-amber-300 dark:text-amber-800",
   },
   FUNDS_HELD: {
     label: "Paid · waiting to ship",
     detail: "Scrowpoint is holding the payment. The seller packs and ships the gadget next.",
     icon: Lock,
-    accent: "text-sky-300",
+    accent: "text-sky-300 dark:text-sky-800",
   },
   IN_TRANSIT: {
     label: "On its way",
     detail: "The seller has sent it. The buyer's 48-hour check starts when they confirm it arrived.",
     icon: Truck,
-    accent: "text-violet-300",
+    accent: "text-violet-300 dark:text-violet-800",
   },
   INSPECTION_PERIOD: {
     label: "48-hour check",
     detail: "The buyer is checking the gadget. If no problem is reported, the seller is paid when the time runs out.",
     timerLabel: "Seller is paid in",
     icon: Search,
-    accent: "text-emerald-300",
+    accent: "text-emerald-300 dark:text-emerald-800",
   },
   DISPUTED: {
     label: "Problem reported",
     detail: "The payment stays held while a mediator looks at what both sides send.",
     icon: AlertTriangle,
-    accent: "text-red-300",
+    accent: "text-red-300 dark:text-red-800",
   },
   COMPLETED: {
     label: "Completed · seller paid",
     detail: "The buyer has the gadget and the seller has been paid. This order is closed.",
     icon: CheckCircle2,
-    accent: "text-emerald-300",
+    accent: "text-emerald-300 dark:text-emerald-800",
   },
   REFUNDED: {
     label: "Refunded",
     detail: "The buyer's money was returned. This order is closed.",
     icon: Undo2,
-    accent: "text-white/70",
+    accent: "text-surface/70",
   },
   CANCELLED: {
     label: "Cancelled",
     detail: "The order was cancelled before payment. Nobody was charged.",
     icon: XCircle,
-    accent: "text-white/70",
+    accent: "text-surface/70",
   },
 };
 
@@ -156,7 +156,7 @@ export function EscrowStatusBar({
 
   const look = LOOK[state] ?? LOOK.PENDING_PAYMENT;
   const urgent = showTimer && state === "INSPECTION_PERIOD" && seconds > 0 && seconds < URGENT_SECONDS;
-  const accent = urgent ? "text-amber-300" : look.accent;
+  const accent = urgent ? "text-amber-300 dark:text-amber-800" : look.accent;
   const label = urgent ? "Check ends soon" : look.label;
   const Icon = urgent ? AlertTriangle : look.icon;
   const ring = state === "INSPECTION_PERIOD" && showTimer ? Math.min(1, seconds / INSPECTION_SECONDS) : null;
@@ -193,7 +193,7 @@ export function EscrowStatusBar({
             <StatusIcon icon={Icon} accent={accent} ring={ring} pulse={urgent} />
             <span className="whitespace-nowrap font-primary text-sm font-semibold sm:text-base">{label}</span>
             {showTimer && seconds > 0 && (
-              <span className={cn("whitespace-nowrap font-primary text-sm tabular-nums sm:text-base", urgent ? "text-amber-300" : "text-surface/70")}>
+              <span className={cn("whitespace-nowrap font-primary text-sm tabular-nums sm:text-base", urgent ? "text-amber-300 dark:text-amber-800" : "text-surface/70")}>
                 <span className="sr-only">, </span>
                 {short(seconds)}
                 <span className="sr-only"> left</span>
@@ -219,7 +219,7 @@ export function EscrowStatusBar({
               <div className="mt-4 flex items-baseline justify-between gap-3 rounded-2xl bg-surface/[0.07] px-4 py-3">
                 <span className="text-sm text-surface/70">{look.timerLabel ?? "Time left"}</span>
                 <span className="text-right">
-                  <span className={cn("block font-primary text-lg font-semibold tabular-nums", urgent && "text-amber-300")}>{long(seconds)}</span>
+                  <span className={cn("block font-primary text-lg font-semibold tabular-nums", urgent && "text-amber-300 dark:text-amber-800")}>{long(seconds)}</span>
                   <span className="block text-xs text-surface/60">
                     {endsAt.toLocaleString("en-NG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
                   </span>

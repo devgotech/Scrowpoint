@@ -150,7 +150,7 @@ export function RespondForm({
           }
           className="w-full border border-ink-faint bg-paper p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
         />
-        <p className="font-mono text-caption text-ink/50 text-right">{notes.length}/1000</p>
+        <p className="font-mono text-caption text-ink-medium text-right">{notes.length}/1000</p>
       </div>
       {notReceived && (
         <ProofPhotoPicker

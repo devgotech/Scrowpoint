@@ -82,7 +82,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
   return (
     <div className="border border-ink/15 bg-surface-muted p-5 sm:p-6 rounded-card space-y-4">
       <div className="flex items-start gap-3">
-        <div className="h-9 w-9 shrink-0 bg-ink text-white flex items-center justify-center">
+        <div className="h-9 w-9 shrink-0 bg-ink text-surface flex items-center justify-center">
           <Video className="h-4 w-4 text-accent-orange" />
         </div>
         <div className="min-w-0">
@@ -121,7 +121,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
           <div className="h-1.5 bg-ink/10">
             <div className="h-full bg-accent-orange transition-all" style={{ width: `${progress}%` }} />
           </div>
-          <p className="text-xs text-ink/55">Keep this page open until it finishes.</p>
+          <p className="text-xs text-ink-medium">Keep this page open until it finishes.</p>
         </div>
       )}
 

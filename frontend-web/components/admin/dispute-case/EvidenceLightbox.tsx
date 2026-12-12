@@ -24,8 +24,9 @@ export interface LightboxItem {
   unavailableReason?: string;
 }
 
+// The viewer sits on the scrim (black behind videos) in both themes, so its controls stay white.
 const roundButton =
-  "flex size-11 shrink-0 items-center justify-center rounded-full text-surface transition-colors hover:bg-surface/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface disabled:opacity-35 motion-reduce:transition-none";
+  "flex size-11 shrink-0 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-35 motion-reduce:transition-none";
 
 /**
  * The full-screen viewer: one photo or video at a time, with who sent it and
@@ -66,17 +67,17 @@ export function EvidenceLightbox({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-ink/90 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+        <DialogPrimitive.Backdrop className="fixed inset-0 z-50 bg-scrim/90 duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Popup
           onKeyDown={onKeyDown}
-          className="fixed inset-0 z-50 flex flex-col p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] font-secondary text-surface outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 sm:p-6"
+          className="fixed inset-0 z-50 flex flex-col p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] font-secondary text-white outline-none duration-200 ease-out motion-reduce:animate-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 sm:p-6"
         >
           {item && (
             <>
               <div className="mx-auto flex w-full max-w-5xl items-start justify-between gap-3 pb-3">
                 <div className="min-w-0">
                   <DialogPrimitive.Title className="font-primary text-lg font-semibold leading-snug">{item.title}</DialogPrimitive.Title>
-                  <p className="text-sm text-surface/80" aria-live="polite">
+                  <p className="text-sm text-white/80" aria-live="polite">
                     {many ? `${at + 1} of ${items.length}` : ""}
                     {many && item.when ? " · " : ""}
                     {item.when ? `Sent ${item.when}` : ""}
@@ -98,7 +99,7 @@ export function EvidenceLightbox({
                     <div className="flex max-w-sm flex-col items-center gap-2 text-center">
                       <FileWarning className="size-7" aria-hidden="true" />
                       <p className="text-base font-semibold">File unavailable</p>
-                      <p className="text-sm text-surface/80">{item.unavailableReason || "This file couldn't be opened."}</p>
+                      <p className="text-sm text-white/80">{item.unavailableReason || "This file couldn't be opened."}</p>
                     </div>
                   ) : item.kind === "video" ? (
                     <video
@@ -109,7 +110,7 @@ export function EvidenceLightbox({
                       playsInline
                       preload="metadata"
                       aria-label={item.title}
-                      className="max-h-full max-w-full rounded-ui bg-ink"
+                      className="max-h-full max-w-full rounded-ui bg-scrim"
                     />
                   ) : (
                     // Short-lived private link; next/image can't optimise it.
@@ -125,13 +126,13 @@ export function EvidenceLightbox({
               </div>
 
               <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-3">
-                <p className="min-w-0 flex-1 text-sm leading-relaxed text-surface/85">{item.note ?? ""}</p>
+                <p className="min-w-0 flex-1 text-sm leading-relaxed text-white/85">{item.note ?? ""}</p>
                 {(item.originalUrl || (item.url && !item.unavailableReason)) && (
                   <a
                     href={item.originalUrl || item.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-surface underline decoration-surface/40 underline-offset-4 hover:decoration-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-surface"
+                    className="inline-flex min-h-11 items-center gap-2 rounded-control px-3 text-sm font-semibold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                   >
                     <ExternalLink className="size-4" aria-hidden="true" />
                     {item.originalUrl ? "Open the original file" : "Open in a new tab"}

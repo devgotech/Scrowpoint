@@ -38,7 +38,7 @@ export function PageHeading({
             {back.label}
           </Link>
         )}
-        {eyebrow && <p className="mb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink/55">{eyebrow}</p>}
+        {eyebrow && <p className="mb-2 font-mono text-caption uppercase tracking-[0.14em] text-ink-medium">{eyebrow}</p>}
         <h1 className="font-primary text-3xl font-semibold leading-[1.1] tracking-[-0.035em] text-ink sm:text-4xl">{title}</h1>
         {description && <p className="mt-2 max-w-xl font-secondary text-base text-ink-medium">{description}</p>}
       </div>

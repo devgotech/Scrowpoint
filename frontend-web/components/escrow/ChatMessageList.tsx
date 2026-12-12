@@ -150,7 +150,7 @@ function MessageText({ text, mine }: { text: string; mine: boolean }) {
             key={i}
             className={cn(
               "mx-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 align-baseline text-xs font-medium",
-              mine ? "bg-white/15 text-white" : "bg-ink/[0.07] text-ink-medium"
+              mine ? "bg-surface/15 text-surface" : "bg-ink/[0.07] text-ink-medium"
             )}
           >
             <EyeOff className="size-3" aria-hidden="true" />
@@ -482,8 +482,8 @@ export function ChatMessageList({
         <span
           aria-hidden="true"
           className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white",
-            viewerRole === "seller" ? "bg-accent-orange" : "bg-ink"
+            "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+            viewerRole === "seller" ? "bg-accent-orange/20 text-ink" : "bg-ink text-surface"
           )}
         >
           {initialsOf(counterpartName)}
@@ -569,8 +569,8 @@ export function ChatMessageList({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white",
-                    msg.sender === "seller" ? "bg-ink" : msg.sender === "admin" ? "bg-violet-600" : "bg-accent-orange",
+                    "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                    msg.sender === "seller" ? "bg-ink text-surface" : msg.sender === "admin" ? "bg-violet-600 text-white" : "bg-accent-orange/20 text-ink",
                     !lastOfRun && "invisible"
                   )}
                 >
@@ -585,7 +585,7 @@ export function ChatMessageList({
                 <div
                   className={cn(
                     "rounded-[1.25rem] px-3.5 py-2.5 text-[0.9375rem] leading-snug",
-                    isMe ? "bg-ink text-white" : "border border-ink/10 bg-surface text-ink",
+                    isMe ? "bg-ink text-surface" : "border border-ink/10 bg-surface text-ink",
                     lastOfRun && (isMe ? "rounded-br-md" : "rounded-bl-md"),
                     msg.status === "sending" && "opacity-70"
                   )}
@@ -593,7 +593,7 @@ export function ChatMessageList({
                   <span className="sr-only">{isMe ? "You" : msg.senderName}: </span>
                   {msg.text && <MessageText text={msg.text} mine={isMe} />}
                   {msg.attachmentKey && !msg.attachmentUrl && (
-                    <span className={cn("block text-sm italic", isMe ? "text-white/80" : "text-ink-medium", msg.text && "mt-1")}>
+                    <span className={cn("block text-sm italic", isMe ? "text-surface/80" : "text-ink-medium", msg.text && "mt-1")}>
                       Photo unavailable right now
                     </span>
                   )}
@@ -625,7 +625,7 @@ export function ChatMessageList({
                         </a>
                       )}
                       {msg.attachmentCaption && (
-                        <span className={cn("block px-1 pt-1.5 text-sm", isMe ? "text-white/80" : "text-ink-medium")}>
+                        <span className={cn("block px-1 pt-1.5 text-sm", isMe ? "text-surface/80" : "text-ink-medium")}>
                           {msg.attachmentCaption}
                         </span>
                       )}
@@ -791,7 +791,7 @@ export function ChatMessageList({
                   type="submit"
                   disabled={!canSend}
                   aria-label="Send"
-                  className="absolute end-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-ink text-white transition-[opacity,transform] hover:bg-ink/80 active:scale-95 disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
+                  className="absolute end-1.5 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full bg-ink text-surface transition-[opacity,transform] hover:bg-ink/80 active:scale-95 disabled:opacity-25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2"
                 >
                   <ArrowUp className="size-4.5" aria-hidden="true" />
                 </button>

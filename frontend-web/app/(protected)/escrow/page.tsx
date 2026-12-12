@@ -90,7 +90,7 @@ export default function EscrowTradesPage() {
                       onClick={() => setSide(s.id)}
                       className={cn(
                         "min-h-11 rounded-full border px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2",
-                        side === s.id ? "border-ink bg-ink font-semibold text-white" : "border-ink/20 bg-surface hover:border-ink"
+                        side === s.id ? "border-ink bg-ink font-semibold text-surface" : "border-ink/20 bg-surface hover:border-ink"
                       )}
                     >
                       {s.label}

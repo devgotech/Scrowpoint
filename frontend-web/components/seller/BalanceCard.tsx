@@ -39,7 +39,7 @@ export function BalanceCard({
     <div className={cn("border border-ink-faint bg-surface p-6 space-y-6 rounded-card", className)}>
       <div className="flex items-center justify-between pb-4 border-b border-ink-faint">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center bg-ink text-white">
+          <div className="flex h-8 w-8 items-center justify-center bg-ink text-surface">
             <Wallet className="h-4 w-4" />
           </div>
           <div>

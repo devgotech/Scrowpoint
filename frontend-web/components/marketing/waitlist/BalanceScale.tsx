@@ -21,7 +21,7 @@ export function BalanceScale({ className }: { className?: string }) {
   return (
     <figure className={cn("iso", className)} data-theme="light">
       <div className="relative border border-ink-faint bg-surface">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-4 font-mono text-micro uppercase tracking-[0.12em] text-ink/45 sm:inset-x-8 sm:top-5">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-4 font-mono text-micro uppercase tracking-[0.12em] text-ink-medium sm:inset-x-8 sm:top-5">
           Who goes first
         </div>
         <div

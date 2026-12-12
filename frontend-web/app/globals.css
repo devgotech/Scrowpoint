@@ -23,10 +23,22 @@
 
   /* ---------- Colour: brand ---------- */
   --color-accent-orange: #FF5A25;
+  /* Orange for text and small icons: the brand orange is a fill (2.9:1 on
+     paper). ≥4.5:1 on paper, surface, both muted surfaces and /10–/15 tints. */
+  --color-accent-orange-strong: #B43C0A;
+  /* Text and icons on a bright fill (orange, warning yellow, trust green):
+     stays dark in both themes, because those fills stay bright. */
+  --color-on-accent: #111113;
+
+  /* ---------- Colour: overlays ---------- */
+  /* Behind dialogs, image viewers and the camera: the same near-black in both
+     themes. Opaque; each use picks its strength (dialogs bg-scrim/40, image
+     stages bg-scrim, captions on video bg-scrim/85). */
+  --color-scrim: #0A0A09;
 
   /* ---------- Colour: trust (escrow-protected / released) ---------- */
   --color-trust: #22c55e;
-  --color-trust-strong: #15803d;
+  --color-trust-strong: #166534; /* text: 5.7–7.1:1 on surfaces, muted surfaces and /10–/25 tints */
 
   /* ---------- Colour: semantic states ---------- */
   --color-state-success: #088235;
@@ -38,7 +50,7 @@
 
   --color-state-error: #f56565;
   --color-state-error-hover: #e53e3e;
-  --color-state-error-strong: #c53030;
+  --color-state-error-strong: #b91c1c; /* text: ≥4.9:1 on surfaces, muted surfaces and /10–/25 tints */
   --color-state-error-dark: #9b2c2c;
   --color-state-error-deep: #7f1d1d;
 
@@ -100,7 +112,7 @@
   --color-secondary: var(--color-surface-muted);
   --color-secondary-foreground: var(--color-ink);
   --color-muted: var(--color-surface-muted);
-  --color-muted-foreground: rgba(17, 17, 19, 0.6);
+  --color-muted-foreground: var(--muted-foreground); /* set per theme in :root below */
   --color-accent: var(--color-surface-muted);
   --color-accent-foreground: var(--color-ink);
   --color-destructive: var(--color-state-error);
@@ -162,6 +174,33 @@
     --input: var(--color-ink-faint);
     --ring: var(--color-ink);
 
+    /* The isometric figures' light palette (components/iso/iso.css reads
+       these; the dark values are in the dark theme block at the end). */
+    --fig-card: var(--color-surface);
+    --fig-face: #FFFFFF;
+    --fig-top: #FFFFFF;
+    --fig-shade-0: #DCDAD3;
+    --fig-shade-1: #E6E4DD;
+    --fig-shade-2: #EEECE6;
+    --fig-shade-3: #F6F5F1;
+    --fig-ground-shade-2: #E9E7E0; /* on the home page's paper, one step down */
+    --fig-ground-shade-3: #F1EFE9;
+    --fig-lit-top: #FFFFFF;
+    --fig-lit-shade: #F1EFE9;
+    --fig-hi: #1D1D20;
+    --fig-mid: #8A8984;
+    --fig-lo: #B7B5AE;
+    --fig-faint: #D9D7D0;
+    --fig-lit: var(--color-ink);
+    --fig-muted: #8B8A85;
+    --fig-halo: #8A8576;
+    --fig-halo-opacity: 0.28;
+    --fig-ground-halo: #6F6A5C;
+    --fig-ground-halo-opacity: 0.3;
+    --fig-dot: #3A3A3E;
+    --fig-glass: #EEF4F6;  /* the hero phone's screen glass */
+    --fig-blend: multiply; /* glows and glass: multiply on paper, screen on near-black */
+
     /* Spacing */
     --space-xs: 4px;
     --space-sm: 8px;
@@ -175,7 +214,7 @@
 
   ::selection {
     background: var(--color-accent-orange);
-    color: var(--color-paper);
+    color: var(--color-on-accent);
   }
 
   body {
@@ -335,7 +374,7 @@
   animation: track-grow 0.9s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 .animate-track-travel {
-  background-image: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.85), transparent);
+  background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-surface) 85%, transparent), transparent);
   background-size: 4rem 100%;
   background-repeat: no-repeat;
   background-position: -4rem 0;
@@ -358,4 +397,102 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-pane-in { animation: none; }
+}
+
+/* ---------- Dark theme (R23) ----------
+   One switch for the whole site. <html data-theme="dark"> is an explicit
+   choice, data-theme="light" the other one, and no attribute means "match
+   device" (prefers-color-scheme). The inline script in app/layout.tsx sets
+   the attribute before the first paint; components/theme keeps it in sync.
+
+   `dark:` utilities and the dark token values below use the same variant, so
+   they can't disagree: dark when the page chose dark, or when nothing was
+   chosen and the device is dark. Each value was measured (WCAG AA, 4.5:1 for
+   text on paper, surface and both muted surfaces, and on the /10–/25 tints). */
+@custom-variant dark {
+  &:where(:root[data-theme="dark"], :root[data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root {
+  @variant dark {
+    color-scheme: dark;
+
+    /* Neutrals: warm near-black (owner's values) */
+    --color-ink: #F2F1EC;
+    --color-ink-faint: rgba(242, 241, 236, 0.14);
+    --color-ink-medium: rgba(242, 241, 236, 0.68);
+    --color-paper: #121211;
+    --color-surface: #1C1B19;
+    --color-surface-muted: #262521;
+    --color-surface-muted-alt: #2F2E29;
+
+    /* Brand: on-accent stays dark (6.6:1 on the orange) */
+    --color-accent-orange: #FF6A3A;
+    --color-accent-orange-strong: #FF8A5C;
+
+    /* Trust and states: the "strong" tones are text, so they get lighter */
+    --color-trust: #22c55e;
+    --color-trust-strong: #4ade80;
+    --color-state-success: #4ade80;
+    --color-state-success-bright: #22c55e;
+    --color-state-success-strong: #86efac;
+    --color-state-warning: #ecc94b;
+    --color-state-warning-strong: #fbbf24;
+    --color-state-error: #f87171;
+    --color-state-error-hover: #fca5a5;
+    --color-state-error-strong: #fca5a5;
+    --color-state-error-dark: #fecaca;
+    --color-state-error-deep: #fee2e2;
+
+    /* shadcn's muted text (text-muted-foreground) */
+    --muted-foreground: rgba(242, 241, 236, 0.6);
+
+    /* Darker shadows: a soft black shadow barely shows on near-black */
+    --shadow-soft-sm: 0 2px 4px rgba(0, 0, 0, 0.4);
+    --shadow-soft-md: 0 4px 8px rgba(0, 0, 0, 0.45);
+    --shadow-soft-lg: 0 6px 16px rgba(0, 0, 0, 0.5);
+    --shadow-sharp-sm: 0 2px 2px rgba(0, 0, 0, 0.5);
+    --shadow-sharp-md: 0 4px 4px rgba(0, 0, 0, 0.5);
+    --shadow-sharp-lg: 0 6px 6px rgba(0, 0, 0, 0.5);
+
+    /* The isometric figures (components/iso/iso.css reads these) */
+    --fig-card: var(--color-surface);
+    --fig-face: #262521;
+    --fig-top: #2B2A26;
+    --fig-shade-0: #141412;
+    --fig-shade-1: #181715;
+    --fig-shade-2: #1C1B18;
+    --fig-shade-3: #211F1C;
+    --fig-ground-shade-2: #1E1D1A;
+    --fig-ground-shade-3: #23221E;
+    --fig-lit-top: #34332E;
+    --fig-lit-shade: #2A2925;
+    --fig-hi: #E9E7E0;
+    --fig-mid: #8C8A83;
+    --fig-lo: #5A5852;
+    --fig-faint: #3A3934;
+    --fig-lit: #F2F1EC;
+    --fig-muted: #8C8A83;
+    --fig-halo: #000000;
+    --fig-halo-opacity: 0.7;
+    --fig-ground-halo: #000000;
+    --fig-ground-halo-opacity: 0.55;
+    --fig-dot: #E9E7E0;
+    --fig-glass: #9fb4bb;
+    --fig-blend: screen;
+  }
 }

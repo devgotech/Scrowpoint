@@ -357,7 +357,7 @@ function ReviewRow({
               size="sm"
               disabled={saving !== null || item.isOwn}
               onClick={() => submit(true)}
-              className="h-9 px-3.5 rounded-full text-xs font-mono font-bold bg-trust-strong hover:bg-state-success-strong text-white gap-1"
+              className="h-9 px-3.5 rounded-full text-xs font-mono font-bold bg-trust-strong hover:bg-state-success-strong text-surface gap-1"
             >
               <Check className="h-3.5 w-3.5" />
               <span>{saving === "approve" ? "Approving..." : "Approve"}</span>

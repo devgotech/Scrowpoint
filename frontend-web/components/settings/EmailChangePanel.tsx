@@ -86,7 +86,7 @@ export function EmailChangePanel({
             <button
               type="submit"
               disabled={busy || !newEmail.includes("@")}
-              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-ink/85 disabled:opacity-50 text-surface text-sm font-semibold"
             >
               {busy ? "Sending..." : "Send codes"}
             </button>
@@ -124,7 +124,7 @@ export function EmailChangePanel({
             <button
               type="submit"
               disabled={busy || currentCode.length !== 6 || newCode.length !== 6 || (sent.twoFactorRequired && twoFactorCode.length < 6)}
-              className="h-11 px-5 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-sm font-semibold"
+              className="h-11 px-5 rounded-full bg-ink hover:bg-ink/85 disabled:opacity-50 text-surface text-sm font-semibold"
             >
               {busy ? "Changing..." : "Change email"}
             </button>

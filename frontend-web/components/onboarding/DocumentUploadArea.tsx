@@ -56,7 +56,7 @@ export function DocumentUploadArea({ onComplete, className }: DocumentUploadArea
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-ink-faint">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center bg-ink text-white">
+          <div className="flex h-7 w-7 items-center justify-center bg-ink text-surface">
             <IdCard className="h-3.5 w-3.5" />
           </div>
           <span className="font-primary text-xs font-bold text-ink tracking-[-0.02em]">
@@ -85,7 +85,7 @@ export function DocumentUploadArea({ onComplete, className }: DocumentUploadArea
               className={cn(
                 "p-2.5 border text-center text-xs font-medium transition-all duration-200 ease-out cursor-pointer",
                 docType === opt.id
-                  ? "bg-ink text-white border-ink"
+                  ? "bg-ink text-surface border-ink"
                   : "bg-surface border-ink/15 text-ink hover:bg-paper"
               )}
             >
@@ -128,7 +128,7 @@ export function DocumentUploadArea({ onComplete, className }: DocumentUploadArea
         {frontFile ? (
           <div className="relative border border-trust/40 bg-trust/10 p-3 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center bg-trust text-white">
+              <div className="flex h-10 w-10 items-center justify-center bg-trust-strong text-surface">
                 <FileCheck className="h-5 w-5" />
               </div>
               <div>
@@ -144,7 +144,7 @@ export function DocumentUploadArea({ onComplete, className }: DocumentUploadArea
             <button
               type="button"
               onClick={() => setFrontFile(null)}
-              className="p-1 hover:bg-black/10 text-ink/60"
+              className="p-1 hover:bg-ink/10 text-ink/60"
             >
               <X className="h-4 w-4" />
             </button>

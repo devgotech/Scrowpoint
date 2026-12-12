@@ -12,7 +12,7 @@ export function RatingPanel({ chat }: { chat: ReturnType<typeof useSupportChat> 
 
   return (
     <div className="p-3 bg-surface border-t border-ink-faint space-y-2.5 shrink-0">
-      {error && <p className="text-micro font-secondary text-state-error">{error}</p>}
+      {error && <p className="text-micro font-secondary text-state-error-strong">{error}</p>}
       <div>
         <p className="text-xs font-secondary font-semibold text-ink">
           {ratingSaved ? "Thanks for your feedback" : "How did we do?"}
@@ -28,7 +28,7 @@ export function RatingPanel({ chat }: { chat: ReturnType<typeof useSupportChat> 
               onClick={() => pickRating(value)}
               className="p-0.5 cursor-pointer"
             >
-              <Star className={cn("h-5 w-5", value <= rating ? "fill-accent-orange text-accent-orange" : "text-ink/30")} />
+              <Star className={cn("h-5 w-5", value <= rating ? "fill-accent-orange text-accent-orange" : "text-ink-medium")} />
             </button>
           ))}
         </div>

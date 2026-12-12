@@ -97,7 +97,7 @@ export function DeliverySettingsFields({
                       isSelected ? "border-accent-orange bg-accent-orange" : "border-ink/30"
                     )}
                   >
-                    {isSelected && <Check className="h-3 w-3 text-ink" aria-hidden="true" />}
+                    {isSelected && <Check className="h-3 w-3 text-on-accent" aria-hidden="true" />}
                   </span>
                   {DELIVERY_METHOD_LABELS[item.id]}
                 </div>

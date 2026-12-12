@@ -6,18 +6,19 @@ import { cn } from "@/lib/utils";
  *
  * A tinted fill, a stronger border and an icon in a tinted square. Each
  * colour pair passes WCAG AA for text (4.5:1) and the border passes 3:1.
- * Colour is never the only signal: the words always say the state.
+ * Colour is never the only signal: the words always say the state. In dark a
+ * tinted outline with a light label replaces the pale fill (dark: variants).
  */
 export type ChipTone = "amber" | "blue" | "violet" | "cyan" | "green" | "red" | "slate";
 
 const TONE: Record<ChipTone, { chip: string; icon: string }> = {
-  amber: { chip: "border-amber-600 bg-amber-50 text-amber-800", icon: "bg-amber-200/70 text-amber-800" },
-  blue: { chip: "border-blue-600 bg-blue-50 text-blue-800", icon: "bg-blue-200/70 text-blue-800" },
-  violet: { chip: "border-violet-600 bg-violet-50 text-violet-800", icon: "bg-violet-200/70 text-violet-800" },
-  cyan: { chip: "border-cyan-700 bg-cyan-50 text-cyan-800", icon: "bg-cyan-200/70 text-cyan-800" },
-  green: { chip: "border-emerald-600 bg-emerald-50 text-emerald-800", icon: "bg-emerald-200/70 text-emerald-800" },
-  red: { chip: "border-red-600 bg-red-50 text-red-800", icon: "bg-red-200/70 text-red-800" },
-  slate: { chip: "border-slate-500 bg-slate-50 text-slate-700", icon: "bg-slate-200/70 text-slate-700" },
+  amber: { chip: "border-amber-600 bg-amber-50 text-amber-800 dark:border-amber-400 dark:bg-amber-400/10 dark:text-amber-200", icon: "bg-amber-200/70 text-amber-800 dark:bg-amber-400/20 dark:text-amber-200" },
+  blue: { chip: "border-blue-600 bg-blue-50 text-blue-800 dark:border-blue-400 dark:bg-blue-400/10 dark:text-blue-200", icon: "bg-blue-200/70 text-blue-800 dark:bg-blue-400/20 dark:text-blue-200" },
+  violet: { chip: "border-violet-600 bg-violet-50 text-violet-800 dark:border-violet-400 dark:bg-violet-400/10 dark:text-violet-200", icon: "bg-violet-200/70 text-violet-800 dark:bg-violet-400/20 dark:text-violet-200" },
+  cyan: { chip: "border-cyan-700 bg-cyan-50 text-cyan-800 dark:border-cyan-400 dark:bg-cyan-400/10 dark:text-cyan-200", icon: "bg-cyan-200/70 text-cyan-800 dark:bg-cyan-400/20 dark:text-cyan-200" },
+  green: { chip: "border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-400/10 dark:text-emerald-200", icon: "bg-emerald-200/70 text-emerald-800 dark:bg-emerald-400/20 dark:text-emerald-200" },
+  red: { chip: "border-red-600 bg-red-50 text-red-800 dark:border-red-400 dark:bg-red-400/10 dark:text-red-200", icon: "bg-red-200/70 text-red-800 dark:bg-red-400/20 dark:text-red-200" },
+  slate: { chip: "border-slate-500 bg-slate-50 text-slate-700 dark:border-slate-400 dark:bg-slate-400/10 dark:text-slate-200", icon: "bg-slate-200/70 text-slate-700 dark:bg-slate-400/20 dark:text-slate-200" },
 };
 
 export function StatusChip({

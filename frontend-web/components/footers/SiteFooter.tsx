@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { SOCIAL_LINKS } from "@/lib/social-links";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 import { LEGAL_TITLES } from "@/lib/legal-slugs";
+import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
 
 export interface SiteFooterProps {
   className?: string;
@@ -71,6 +72,8 @@ export function SiteFooter({ className, showHome = true, compact = false }: Site
             ))}
           </ul>
         </nav>
+        {/* Light, dark or match the device (R23); the same choice as in Settings. */}
+        <ThemeSwitch className="order-4" />
       </div>
     </footer>
   );

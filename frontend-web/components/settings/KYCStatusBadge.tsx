@@ -35,7 +35,7 @@ function VerifyLink({ label }: { label: string }) {
   return (
     <Link
       href={href}
-      className="shrink-0 inline-flex items-center gap-1.5 h-11 px-5 rounded-full bg-ink hover:bg-ink/85 text-white text-sm font-semibold transition-colors"
+      className="shrink-0 inline-flex items-center gap-1.5 h-11 px-5 rounded-full bg-ink hover:bg-ink/85 text-surface text-sm font-semibold transition-colors"
     >
       {label}
       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -88,7 +88,7 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, className }: KYCSt
   if (status === "pending") {
     return (
       <div className={cn("border border-state-warning/40 bg-state-warning/15 p-4 flex items-center gap-3", className)}>
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-state-warning text-ink">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-state-warning-strong text-surface">
           <Clock className="h-5 w-5" aria-hidden="true" />
         </div>
         <div>

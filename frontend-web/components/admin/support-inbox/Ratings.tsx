@@ -29,7 +29,7 @@ export function Ratings({ ratings }: { ratings: { agents: SupportAgentRatingDTO[
                 .slice(0, 2)
                 .map((r) => (
                   <p key={r.ticketNumber} className="text-ink/70">
-                    “{r.comment}” <span className="font-mono text-micro text-ink/50">{r.ticketNumber}</span>
+                    “{r.comment}” <span className="font-mono text-micro text-ink-medium">{r.ticketNumber}</span>
                   </p>
                 ))}
             </li>

@@ -308,7 +308,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <h1 id="market-title" className="font-primary text-3xl font-semibold leading-[1.05] tracking-[-0.04em] sm:text-5xl">
                 Used gadgets,
-                <span className="text-ink/40"> checked before you pay.</span>
+                <span className="text-ink-medium"> checked before you pay.</span>
               </h1>
               <p className="flex max-w-md items-start gap-2 text-base text-ink-medium lg:pb-1.5">
                 <ShieldCheck className="mt-0.5 size-5 shrink-0 text-trust-strong" aria-hidden="true" />

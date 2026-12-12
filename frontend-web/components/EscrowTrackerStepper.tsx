@@ -56,15 +56,15 @@ export interface EscrowTrackerStepperProps {
 
 type Icon = React.ComponentType<{ className?: string }>;
 
-/** Colours per tone: the node when current, its soft halo and the chip. */
+/** Colours per tone: the node when current (a fixed fill, so its icon stays white), its soft halo and the chip. */
 const TONE: Record<ChipTone, { node: string; halo: string; text: string }> = {
-  amber: { node: "bg-amber-500 text-white", halo: "bg-amber-400/30", text: "text-amber-800" },
-  blue: { node: "bg-blue-600 text-white", halo: "bg-blue-500/25", text: "text-blue-800" },
-  violet: { node: "bg-violet-600 text-white", halo: "bg-violet-500/25", text: "text-violet-800" },
-  cyan: { node: "bg-cyan-700 text-white", halo: "bg-cyan-600/25", text: "text-cyan-800" },
-  green: { node: "bg-emerald-600 text-white", halo: "bg-emerald-500/25", text: "text-emerald-800" },
-  red: { node: "bg-red-600 text-white", halo: "bg-red-500/25", text: "text-red-800" },
-  slate: { node: "bg-slate-600 text-white", halo: "bg-slate-500/20", text: "text-slate-700" },
+  amber: { node: "bg-amber-500 text-white", halo: "bg-amber-400/30", text: "text-amber-800 dark:text-amber-300" },
+  blue: { node: "bg-blue-600 text-white", halo: "bg-blue-500/25", text: "text-blue-800 dark:text-blue-300" },
+  violet: { node: "bg-violet-600 text-white", halo: "bg-violet-500/25", text: "text-violet-800 dark:text-violet-300" },
+  cyan: { node: "bg-cyan-700 text-white", halo: "bg-cyan-600/25", text: "text-cyan-800 dark:text-cyan-300" },
+  green: { node: "bg-emerald-600 text-white", halo: "bg-emerald-500/25", text: "text-emerald-800 dark:text-emerald-300" },
+  red: { node: "bg-red-600 text-white", halo: "bg-red-500/25", text: "text-red-800 dark:text-red-300" },
+  slate: { node: "bg-slate-600 text-white", halo: "bg-slate-500/20", text: "text-slate-700 dark:text-slate-300" },
 };
 
 /** The headline for each state: what's happening and who it's waiting on. */
@@ -260,7 +260,7 @@ export function EscrowTrackerStepper({
             {steps.map((step) => (
               <li key={step.id} aria-current={step.isCurrent ? "step" : undefined} className="flex flex-col items-center px-2 text-center">
                 <Node step={step} />
-                <p className={cn("mt-3 font-primary text-base font-semibold leading-tight", !step.isCompleted && !step.isCurrent && "text-ink/55")}>
+                <p className={cn("mt-3 font-primary text-base font-semibold leading-tight", !step.isCompleted && !step.isCurrent && "text-ink-medium")}>
                   {step.title}
                 </p>
                 <p className={cn("mt-1 text-sm tabular-nums", step.isCurrent ? cn("font-medium", TONE[step.tone].text) : "text-ink-medium")}>
@@ -295,7 +295,7 @@ export function EscrowTrackerStepper({
               <Node step={step} small />
               <div className={cn("min-w-0 flex-1 pt-1.5", step.isCurrent && "rounded-2xl")}>
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className={cn("font-primary text-base font-semibold", !step.isCompleted && !step.isCurrent && "text-ink/55")}>{step.title}</p>
+                  <p className={cn("font-primary text-base font-semibold", !step.isCompleted && !step.isCurrent && "text-ink-medium")}>{step.title}</p>
                   <p className={cn("shrink-0 text-sm tabular-nums", step.isCurrent ? cn("font-medium", TONE[step.tone].text) : "text-ink-medium")}>
                     {step.isCurrent ? "Now" : step.timestamp ?? (step.isCompleted ? "Done" : "")}
                   </p>
@@ -303,7 +303,7 @@ export function EscrowTrackerStepper({
                 {(step.isCurrent || step.isCompleted) && step !== current && (
                   <p className="mt-0.5 text-sm leading-relaxed text-ink-medium">{step.description}</p>
                 )}
-                {!step.isCurrent && !step.isCompleted && <p className="mt-0.5 text-sm leading-relaxed text-ink/55">{step.description}</p>}
+                {!step.isCurrent && !step.isCompleted && <p className="mt-0.5 text-sm leading-relaxed text-ink-medium">{step.description}</p>}
                 <span className="sr-only">{step.isCompleted ? ", done" : step.isCurrent ? ", happening now" : ", not yet"}</span>
               </div>
             </li>

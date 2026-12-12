@@ -20,12 +20,14 @@ export const cardClass = "rounded-xl border border-ink-faint bg-surface";
  * and red keep their meaning). It passes the dataviz palette checks on the
  * white card (lightness band, chroma floor, 4.1:1 against the surface). The
  * stronger shade is the same series under the pointer, not a second series.
+ * In dark, light-dark() swaps in a lighter pair (6.2:1 and 8.4:1 on the dark
+ * card). Grid and axis are ink at low strength, so they follow the theme.
  */
 export const chartVars = {
-  "--chart-series": "#257de0",
-  "--chart-series-strong": "#1b64be",
-  "--chart-grid": "rgba(17, 17, 19, 0.08)",
-  "--chart-axis": "rgba(17, 17, 19, 0.22)",
+  "--chart-series": "light-dark(#257de0, #5b9cf0)",
+  "--chart-series-strong": "light-dark(#1b64be, #8ab8f5)",
+  "--chart-grid": "color-mix(in srgb, var(--color-ink) 8%, transparent)",
+  "--chart-axis": "color-mix(in srgb, var(--color-ink) 22%, transparent)",
 } as React.CSSProperties;
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {

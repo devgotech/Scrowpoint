@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { authApi } from "@/lib/api";
+import { useResolvedTheme } from "@/components/theme/useResolvedTheme";
 
 /**
  * Real "Sign in with Google" button (Google Identity Services).
@@ -97,6 +98,9 @@ export function GoogleSignInButton({
 }: GoogleSignInButtonProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<Status>("loading");
+  // Google draws the button itself, so its style can't follow the CSS: redraw
+  // it in Google's dark style whenever the page turns dark (and back).
+  const dark = useResolvedTheme() === "dark";
   useEffect(() => {
     if (status !== "loading") onAvailabilityChange?.(status === "ready");
   }, [status, onAvailabilityChange]);
@@ -144,7 +148,7 @@ export function GoogleSignInButton({
       containerRef.current.innerHTML = "";
       gsi.renderButton(containerRef.current, {
         type: "standard",
-        theme: "outline",
+        theme: dark ? "filled_black" : "outline",
         size: "large",
         text: mode === "login" ? "signin_with" : mode === "link" ? "continue_with" : "signup_with",
         shape: "rectangular",
@@ -157,7 +161,7 @@ export function GoogleSignInButton({
     return () => {
       cancelled = true;
     };
-  }, [mode]);
+  }, [mode, dark]);
 
   if (status === "unavailable") return <>{fallback}</>;
 

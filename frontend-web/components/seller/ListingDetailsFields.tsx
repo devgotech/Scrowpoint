@@ -162,7 +162,7 @@ function SpecQuestion({ def, ...props }: CommonProps & { def: SpecDef }) {
               className={q.unit ? "pr-16" : undefined}
             />
             {q.unit && (
-              <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
+              <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink-medium" aria-hidden="true">
                 {q.unit}
               </span>
             )}
@@ -257,7 +257,7 @@ function BatteryField(props: CommonProps & { battery: string; onBatteryChange: (
             }}
             className="pr-10"
           />
-          <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink/55" aria-hidden="true">
+          <span className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-ink-medium" aria-hidden="true">
             %
           </span>
         </div>

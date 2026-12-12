@@ -33,7 +33,7 @@ export function ChatList({
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
         <span className="text-xs font-semibold text-ink">Your chats</span>
-        <button type="button" onClick={onNewChat} className="text-xs font-semibold text-ink hover:text-accent-orange">
+        <button type="button" onClick={onNewChat} className="text-xs font-semibold text-ink hover:text-accent-orange-strong">
           New chat
         </button>
       </div>
@@ -62,19 +62,19 @@ export function ChatList({
                       <span
                         className={cn(
                           "px-1.5 py-0.5 font-mono text-micro rounded-ui",
-                          chat.status === "closed" ? "bg-ink/5 text-ink/50" : chat.status === "answered" ? "bg-trust/15 text-trust-strong" : "bg-accent-orange/10 text-accent-orange"
+                          chat.status === "closed" ? "bg-ink/5 text-ink-medium" : chat.status === "answered" ? "bg-trust/15 text-trust-strong" : "bg-accent-orange/10 text-ink"
                         )}
                       >
                         {chatStatusLabel(chat.status)}
                       </span>
-                      <span className="font-mono text-micro text-ink/45">{shortDate(chat.updatedAt)}</span>
+                      <span className="font-mono text-micro text-ink-medium">{shortDate(chat.updatedAt)}</span>
                     </span>
                   </span>
                   <span className="mt-1 block text-xs text-ink line-clamp-2">
                     {chat.lastSender === "agent" ? "Support: " : "You: "}
                     {chat.lastMessage || "…"}
                   </span>
-                  {draft && <span className="mt-0.5 block text-micro text-accent-orange truncate">Unsent: {draft}</span>}
+                  {draft && <span className="mt-0.5 block text-micro text-accent-orange-strong truncate">Unsent: {draft}</span>}
                 </button>
               </li>
             );

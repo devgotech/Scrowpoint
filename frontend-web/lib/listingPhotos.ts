@@ -156,6 +156,7 @@ export async function prepareProfilePhoto(file: File): Promise<File> {
     if ("close" in source) source.close();
     throw new ListingPhotoError("This browser can't process photos. Try another browser.");
   }
+  // Photo data, not UI: JPEG has no transparency, so paint white behind it.
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, side, side);
   context.imageSmoothingQuality = "high";

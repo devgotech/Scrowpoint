@@ -169,12 +169,12 @@ export default function MyListingsPage() {
                       className={cn(
                         "inline-flex min-h-11 items-center gap-1.5 rounded-full border px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2",
                         filter === f.id
-                          ? "border-ink bg-ink font-semibold text-white"
+                          ? "border-ink bg-ink font-semibold text-surface"
                           : "border-ink/20 bg-surface text-ink hover:border-ink"
                       )}
                     >
                       {f.label}
-                      <span className={cn("tabular-nums", filter === f.id ? "text-white/70" : "text-ink-medium")}>{countOf(f.id)}</span>
+                      <span className={cn("tabular-nums", filter === f.id ? "text-surface/70" : "text-ink-medium")}>{countOf(f.id)}</span>
                     </button>
                   ))}
                 </div>

@@ -209,6 +209,7 @@ export function SecuritySettings({ className }: SecuritySettingsProps) {
                   Open in authenticator app
                 </a>
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                  {/* A QR code needs a white quiet zone to scan, so this stays white in both themes. */}
                   {/* eslint-disable-next-line @next/next/no-img-element -- generated data: URL */}
                   <img
                     src={step.qr}

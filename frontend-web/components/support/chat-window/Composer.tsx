@@ -14,7 +14,7 @@ export function Composer({ chat }: { chat: ReturnType<typeof useSupportChat> }) 
 
   return (
     <div className="p-3 bg-surface border-t border-ink-faint space-y-2 shrink-0">
-      {error && <p className="text-micro font-secondary text-state-error">{error}</p>}
+      {error && <p className="text-micro font-secondary text-state-error-strong">{error}</p>}
       {needsEmail && (
         <input
           type="email"
@@ -56,7 +56,7 @@ export function Composer({ chat }: { chat: ReturnType<typeof useSupportChat> }) 
           <Send className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <p className="text-micro font-secondary text-ink/50">
+      <p className="text-micro font-secondary text-ink-medium">
         Prefer email? Write to <a className="underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> ·{" "}
         <Link className="underline" href="/support">Help centre</Link>
       </p>
