@@ -25,7 +25,8 @@ func reviewErrorStatus(err error) int {
 		errors.Is(err, services.ErrReviewNotEnded), errors.Is(err, services.ErrReviewWindow),
 		errors.Is(err, services.ErrReviewHidden):
 		return http.StatusConflict
-	case errors.Is(err, services.ErrReviewRating), errors.Is(err, services.ErrReviewReplyText):
+	case errors.Is(err, services.ErrReviewRating), errors.Is(err, services.ErrReviewReplyText),
+		errors.Is(err, services.ErrReviewContact):
 		return http.StatusBadRequest
 	}
 	if strings.HasPrefix(err.Error(), "forbidden") {

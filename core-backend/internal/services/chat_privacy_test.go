@@ -19,6 +19,9 @@ func TestTradeChatHidesOnlyRealContactDetails(t *testing.T) {
 		{"08031234567 08091234567", "[PHONE HIDDEN FOR SAFETY] [PHONE HIDDEN FOR SAFETY]", true, "a phone number"},
 		{"Pay into 0123456789 at GTB", "Pay into [BANK ACCOUNT HIDDEN FOR SAFETY] at GTB", true, "a bank account number"},
 		{"Order SP-0123456789-X", "Order SP-0123456789-X", false, ""},
+		{"Call 0803 123 4567 or +234 803-123-4567", "Call [PHONE HIDDEN FOR SAFETY] or [PHONE HIDDEN FOR SAFETY]", true, "a phone number"},
+		{"WhatsApp 0803.123.4567 now", "WhatsApp [PHONE HIDDEN FOR SAFETY] now", true, "a phone number"},
+		{"128 GB, 2 days, 3 scratches", "128 GB, 2 days, 3 scratches", false, ""},
 		{"mail ada@example.com", "mail [EMAIL HIDDEN FOR SAFETY]", true, "an email address"},
 	} {
 		got, hidden, reason := SanitizeTradeChatMessage(tc.in)
