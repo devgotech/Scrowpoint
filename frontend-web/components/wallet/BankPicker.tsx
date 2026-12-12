@@ -50,7 +50,7 @@ const ALIASES_BY_NAME: { match: RegExp; aliases: string[] }[] = [
  * the server's list uses a different code. Missing ones are skipped.
  */
 const POPULAR: { codes: string[]; name: RegExp }[] = [
-  { codes: ["999992"], name: /^opay|paycom/i },
+  { codes: ["999992"], name: /^(?:opay|.*paycom)/i },
   { codes: ["50515"], name: /moniepoint/i },
   { codes: ["999991"], name: /palm\s?pay/i },
   { codes: ["058"], name: /guaranty trust/i },
