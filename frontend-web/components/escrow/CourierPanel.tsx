@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { ExternalLink, Printer, RefreshCw, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { couriersApi, type CourierOrderViewDTO } from "@/lib/api";
+import { couriersApi, type CourierOrderViewDTO, type CourierStaffDetailDTO } from "@/lib/api";
 
 /**
  * The courier Scrowpoint booked for this order (card D6): who, the tracking
@@ -38,7 +38,88 @@ function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; b
   }
 }
 
-export function CourierPanel({ orderId, isSeller, refreshKey }: { orderId: string; isSeller: boolean; refreshKey?: string }) {
+/** What staff read: the facts, with no "you". */
+function staffHeadline(v: CourierOrderViewDTO): { title: string; body: string } {
+  if (v.returnedAt) return { title: "Returned to the seller", body: "The courier says it went back to the seller." };
+  if (v.deliveredAt) return { title: "Delivered", body: "The courier says it was delivered." };
+  if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it.` };
+  switch (v.bookingStatus) {
+    case "booked":
+      return { title: "Courier booked", body: `${v.courier} will collect it from the seller.` };
+    case "failed":
+      return { title: "The courier couldn't be booked", body: "The seller was asked to send it themselves." };
+    case "cancelled":
+    case "cancelling":
+    case "cancel_failed":
+      return { title: "Courier cancelled", body: "The courier booking was cancelled." };
+    case "booking":
+      return { title: "Booking the courier", body: "The booking is in progress." };
+    default:
+      return { title: `${v.courier} chosen`, body: "The courier is booked once the payment is confirmed." };
+  }
+}
+
+const naira = (n: number) => `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+
+/** The booking, the costs and the problem, for staff only. Read only. */
+function StaffCourierDetail({ detail }: { detail: CourierStaffDetailDTO }) {
+  return (
+    <div className="space-y-2 border-t border-ink/10 pt-4">
+      <h3 className="text-sm font-semibold text-ink">For staff</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+        {detail.shipmentId && (
+          <>
+            <dt className="text-ink-medium">Shipment ID</dt>
+            <dd className="break-all font-medium tabular-nums">{detail.shipmentId}</dd>
+          </>
+        )}
+        <dt className="text-ink-medium">Delivery fee</dt>
+        <dd className="font-medium tabular-nums">{naira(detail.deliveryFee)}</dd>
+        <dt className="text-ink-medium">Courier cost</dt>
+        <dd className="font-medium tabular-nums">{naira(detail.courierCost)}</dd>
+        {detail.bookingError && (
+          <>
+            <dt className="text-ink-medium">Booking error</dt>
+            <dd>{detail.bookingError}</dd>
+          </>
+        )}
+        {detail.alert && (
+          <>
+            <dt className="text-ink-medium">Open problem</dt>
+            <dd>
+              {detail.alert}
+              {detail.alertAt ? <span className="text-ink-medium"> · {when(detail.alertAt)}</span> : null}
+            </dd>
+          </>
+        )}
+        {detail.resolvedAlert && (
+          <>
+            <dt className="text-ink-medium">Last problem dealt with</dt>
+            <dd>
+              {detail.resolvedAlert}
+              {detail.resolvedAt ? <span className="text-ink-medium"> · {when(detail.resolvedAt)}</span> : null}
+              {detail.resolvedBy ? <span className="text-ink-medium"> · staff ID {detail.resolvedBy.slice(0, 8)}</span> : null}
+              {detail.resolvedNote ? <span className="block text-ink-medium">Note: {detail.resolvedNote}</span> : null}
+            </dd>
+          </>
+        )}
+      </dl>
+    </div>
+  );
+}
+
+export function CourierPanel({
+  orderId,
+  isSeller,
+  refreshKey,
+  staff = false,
+}: {
+  orderId: string;
+  isSeller: boolean;
+  refreshKey?: string;
+  /** Staff reading the order: the courier facts and the staff details, no buttons. */
+  staff?: boolean;
+}) {
   const [view, setView] = useState<CourierOrderViewDTO | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -74,7 +155,7 @@ export function CourierPanel({ orderId, isSeller, refreshKey }: { orderId: strin
     );
   }
 
-  const { title, body } = headline(view, isSeller);
+  const { title, body } = staff ? staffHeadline(view) : headline(view, isSeller);
   const tracking = view.bookedAt && view.bookingStatus === "booked";
   const events = [...view.events].reverse();
   const address = view.deliveryAddress;
@@ -136,7 +217,7 @@ export function CourierPanel({ orderId, isSeller, refreshKey }: { orderId: strin
             <Printer className="size-3.5" aria-hidden="true" /> Print the label
           </a>
         )}
-        {tracking && (
+        {tracking && !staff && (
           <Button
             type="button"
             size="sm"
@@ -152,6 +233,8 @@ export function CourierPanel({ orderId, isSeller, refreshKey }: { orderId: strin
           </Button>
         )}
       </div>
+
+      {staff && view.staff && <StaffCourierDetail detail={view.staff} />}
 
       {events.length > 0 && (
         <ol aria-label="Courier updates" className="space-y-2 border-t border-ink/10 pt-4 text-sm">

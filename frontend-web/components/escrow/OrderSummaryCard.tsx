@@ -42,7 +42,7 @@ export interface EscrowOrderData {
   courierPartner?: string;
   inspectionRemainingSeconds?: number;
   /** Who is looking, so a finished trade can say "to you". */
-  viewerRole?: "buyer" | "seller";
+  viewerRole?: "buyer" | "seller" | "staff";
   /** Paid to the seller when escrow ended (falls back to the item price). */
   sellerPayoutAmount?: number;
   /** Refunded to the buyer when escrow ended (falls back to the deposit on a refund). */

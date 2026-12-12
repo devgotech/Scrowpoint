@@ -24,12 +24,15 @@ export function ListingSnapshot({
   snapshot,
   itemName,
   isSeller,
+  staff = false,
 }: {
   listing: OrderListing;
   /** The listing as it was when ordered (E7); older orders have none and show the live listing. */
   snapshot?: ListingSnapshotDTO;
   itemName: string;
   isSeller: boolean;
+  /** Staff reading the order: no "you". */
+  staff?: boolean;
 }) {
   const source = snapshot ?? listing;
   const photos = snapshot
@@ -53,7 +56,9 @@ export function ListingSnapshot({
   return (
     <div className="space-y-5">
       <p className="text-sm text-ink-medium">
-        {isSeller
+        {staff
+          ? "The listing as the buyer saw it when they ordered."
+          : isSeller
           ? "Your listing as the buyer saw it. They'll compare the gadget with these photos."
           : "The listing as you bought it. When it arrives, compare the gadget with these photos and details."}
       </p>
