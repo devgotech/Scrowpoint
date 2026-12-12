@@ -90,6 +90,8 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 			return &auditSpec{action: "return_cost.decided", targetType: "return_cost"}
 		case "return-costs/waive":
 			return &auditSpec{action: "return_cost.waived", targetType: "return_cost"}
+		case "couriers/resolve":
+			return &auditSpec{action: "courier.problem_resolved", targetType: "order"}
 		case "reports/resolve":
 			return &auditSpec{action: "report.resolved", targetType: "report"}
 		case "reports/dismiss":

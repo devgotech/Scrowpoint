@@ -6141,7 +6141,8 @@ paths:
       summary: Courier problems for staff
       description: Admin only. Courier orders needing a look, newest first; booking failed, a label not cancelled
         after a refund, a return, a failed pickup, a pickup or delivery after a ship-by cancel. Each has the alert, the
-        provider's shipment id, the delivery fee the buyer paid and what Scrowpoint paid the courier.
+        provider's shipment id, the tracking number and link (once booked), the delivery fee the buyer paid and what
+        Scrowpoint paid the courier.
       operationId: adminCourierIssues
       security:
       - BearerAuth: []
@@ -6154,6 +6155,9 @@ paths:
       tags:
       - Admin
       summary: Mark a courier problem dealt with
+      description: Admin only. Optional body {"note": "..."} (at most 500 characters). The order keeps what the
+        problem said, who resolved it, when and the note (shown to staff in GET /api/orders/{id}/courier as
+        staff.resolvedAlert, resolvedBy, resolvedAt, resolvedNote), and the audit log records courier.problem_resolved.
       operationId: adminResolveCourierIssue
       security:
       - BearerAuth: []
@@ -6168,6 +6172,8 @@ paths:
       responses:
         '200':
           description: Resolved
+        '400':
+          description: Invalid order id or body, or the note is over 500 characters
         '404':
           description: No courier issue on that order
   /api/admin/payouts:

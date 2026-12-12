@@ -25,6 +25,7 @@ func TestAuditCoversMoneyAndAccessRoutesOnly(t *testing.T) {
 		{http.MethodGet, "/api/admin/users/u1/strikes", ""},
 		{http.MethodPost, "/api/admin/kyc/v1/review", "identity.reviewed"},
 		{http.MethodPost, "/api/admin/reports/x/dismiss", "report.dismissed"},
+		{http.MethodPost, "/api/admin/couriers/o1/resolve", "courier.problem_resolved"},
 		{http.MethodPost, "/api/admin/staff/invitations", "staff.invited"},
 		// Reads, support and case routing aren't recorded.
 		{http.MethodGet, "/api/admin/users/u1", ""},

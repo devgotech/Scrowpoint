@@ -649,6 +649,45 @@ func TestCourierPickupFailedAndCancelled(t *testing.T) {
 	}
 }
 
+func TestCourierIssueListAndResolve(t *testing.T) {
+	f := newCourierFixture(t)
+	order := f.bookedOrder(100000)
+	sh := f.shipmentOf(order.ID)
+	if err := f.hook(courier.WebhookEvent{Kind: courier.EventPickupFailed, Key: "r1", ShipmentIDs: []string{sh}, NextAction: "wait"}); err != nil {
+		t.Fatal(err)
+	}
+	issues := f.couriers.Issues()
+	if len(issues) != 1 || issues[0].OrderID != order.ID || issues[0].TrackingNo != "GIG-77" || issues[0].TrackingURL != "https://track.example/GIG-77" {
+		t.Fatalf("issues = %+v", issues)
+	}
+	alert := issues[0].Alert
+	staff := uuid.New()
+
+	if err := f.couriers.ClearIssue(order.ID, staff, strings.Repeat("x", MaxCourierResolveNote+1)); !errors.Is(err, ErrCourierNoteTooLong) {
+		t.Fatalf("long note: %v", err)
+	}
+	if len(f.couriers.Issues()) != 1 {
+		t.Fatal("a refused resolve cleared the problem")
+	}
+	if err := f.couriers.ClearIssue(order.ID, staff, "  Rider booked for Monday  "); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.storedOrder(order.ID).Courier
+	if cs.StaffAlert != "" || cs.StaffAlertAt != nil || cs.ResolvedAlert != alert || cs.ResolvedBy == nil || *cs.ResolvedBy != staff ||
+		cs.ResolvedAt == nil || cs.ResolvedNote != "Rider booked for Monday" {
+		t.Fatalf("after resolve: %+v", cs)
+	}
+	if len(f.couriers.Issues()) != 0 {
+		t.Fatal("still listed")
+	}
+	if err := f.couriers.ClearIssue(order.ID, staff, ""); !errors.Is(err, ErrNoCourierIssue) {
+		t.Fatalf("second resolve: %v", err)
+	}
+	if err := f.couriers.ClearIssue(uuid.New(), staff, ""); !errors.Is(err, ErrNoCourierIssue) {
+		t.Fatalf("unknown order: %v", err)
+	}
+}
+
 // cancelPendingCourier is a booked courier order the buyer cancelled for
 // late shipping at cancelledAt.
 func (f *courierFixture) cancelPendingCourier() (*db.Order, time.Time) {

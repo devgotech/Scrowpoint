@@ -876,7 +876,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				case path == "/api/admin/couriers":
 					rt.couriers.AdminIssues(w, r)
 				case len(parts) == 5 && parts[2] == "couriers" && parts[4] == "resolve":
-					rt.couriers.AdminResolve(w, r, parts[3])
+					rt.couriers.AdminResolve(w, r, userID, parts[3])
 				case path == "/api/admin/payouts":
 					rt.paymentHandler.MoneyQueue(w, r)
 				case path == "/api/admin/return-costs":

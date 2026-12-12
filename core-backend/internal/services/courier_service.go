@@ -122,6 +122,8 @@ type CourierIssue struct {
 	AlertAt       *time.Time     `json:"alertAt,omitempty"`
 	DeliveryFee   float64        `json:"deliveryFee"`
 	CourierCost   float64        `json:"courierCost"`
+	TrackingNo    string         `json:"trackingNumber,omitempty"`
+	TrackingURL   string         `json:"trackingUrl,omitempty"`
 }
 
 // CourierOrderView answers GET /api/orders/{id}/courier: the courier, the
@@ -157,6 +159,11 @@ type CourierStaffDetail struct {
 	BookingError string     `json:"bookingError,omitempty"`
 	Alert        string     `json:"alert,omitempty"`
 	AlertAt      *time.Time `json:"alertAt,omitempty"`
+	// The last problem marked dealt with (the audit log keeps every one).
+	ResolvedAlert string     `json:"resolvedAlert,omitempty"`
+	ResolvedBy    *uuid.UUID `json:"resolvedBy,omitempty"`
+	ResolvedAt    *time.Time `json:"resolvedAt,omitempty"`
+	ResolvedNote  string     `json:"resolvedNote,omitempty"`
 }
 
 // CourierService books couriers through the provider for orders that use
@@ -1255,7 +1262,8 @@ func (c *CourierService) OrderView(ctx context.Context, orderID, viewerID uuid.U
 	}
 	if staff {
 		view.Staff = &CourierStaffDetail{ShipmentID: cs.ShipmentID, RateID: cs.RateID, CourierCost: cs.CourierCost, DeliveryFee: deliveryFee,
-			BookingError: cs.BookingError, Alert: cs.StaffAlert, AlertAt: cs.StaffAlertAt}
+			BookingError: cs.BookingError, Alert: cs.StaffAlert, AlertAt: cs.StaffAlertAt,
+			ResolvedAlert: cs.ResolvedAlert, ResolvedBy: cs.ResolvedBy, ResolvedAt: cs.ResolvedAt, ResolvedNote: cs.ResolvedNote}
 	}
 	return view, nil
 }
@@ -1271,7 +1279,8 @@ func (c *CourierService) Issues() []CourierIssue {
 		}
 		cs := o.Courier
 		out = append(out, CourierIssue{OrderID: id, EscrowState: o.EscrowState, Courier: cs.CourierName, ShipmentID: cs.ShipmentID,
-			BookingStatus: cs.BookingStatus, Alert: cs.StaffAlert, AlertAt: cs.StaffAlertAt, DeliveryFee: o.DeliveryFee, CourierCost: cs.CourierCost})
+			BookingStatus: cs.BookingStatus, Alert: cs.StaffAlert, AlertAt: cs.StaffAlertAt, DeliveryFee: o.DeliveryFee, CourierCost: cs.CourierCost,
+			TrackingNo: cs.TrackingNo, TrackingURL: cs.TrackingURL})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].AlertAt == nil || out[j].AlertAt == nil {
@@ -1282,17 +1291,41 @@ func (c *CourierService) Issues() []CourierIssue {
 	return out
 }
 
-// ClearIssue marks a courier issue dealt with.
-func (c *CourierService) ClearIssue(orderID uuid.UUID) error {
+// MaxCourierResolveNote is the longest note staff can leave when marking a
+// courier problem dealt with.
+const MaxCourierResolveNote = 500
+
+// ClearIssue marks a courier issue dealt with by a staff member, keeping what
+// the problem said, who dealt with it, when, and their note on the order.
+func (c *CourierService) ClearIssue(orderID, staffID uuid.UUID, note string) error {
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > MaxCourierResolveNote {
+		return ErrCourierNoteTooLong
+	}
 	c.orders.Mu.Lock()
 	defer c.orders.Mu.Unlock()
 	o, ok := c.orders.OrdersByID[orderID]
 	if !ok || o.Courier == nil || o.Courier.StaffAlert == "" {
-		return errors.New("no courier issue on that order")
+		return ErrNoCourierIssue
 	}
-	updateCourierLocked(o, func(cs *db.CourierShipment) { cs.StaffAlert = ""; cs.StaffAlertAt = nil })
+	now := time.Now().UTC()
+	updateCourierLocked(o, func(cs *db.CourierShipment) {
+		cs.ResolvedAlert = cs.StaffAlert
+		cs.ResolvedBy = &staffID
+		cs.ResolvedAt = &now
+		cs.ResolvedNote = note
+		cs.StaffAlert = ""
+		cs.StaffAlertAt = nil
+	})
 	return nil
 }
+
+var (
+	// ErrNoCourierIssue: the order has no open courier problem.
+	ErrNoCourierIssue = errors.New("no courier issue on that order")
+	// ErrCourierNoteTooLong: the resolve note is over MaxCourierResolveNote.
+	ErrCourierNoteTooLong = errors.New("the note can be at most 500 characters")
+)
 
 // ---- Saving ----
 
