@@ -75,6 +75,30 @@ function methodNote(method: DeliveryMethod, d: GadgetDelivery): string {
   return `${how}${nairaFromKobo(same)} within ${d.fromState ?? "the seller's state"}, ${nairaFromKobo(other)} to other states. Paid now and held in escrow.`;
 }
 
+/** The delivery address form's id prefix (field ids are `ship-to-phone` and so on). */
+const SHIP_TO_ID = "ship-to";
+
+/** The delivery address fields, in the order the form shows them, and what to call each. */
+const SHIP_TO_FIELDS: [keyof CourierAddressDTO, string][] = [
+  ["name", "the name"],
+  ["phone", "the phone number"],
+  ["street", "the street address"],
+  ["city", "the city or town"],
+  ["state", "the state"],
+];
+
+/**
+ * What to say by Pay when the delivery address isn't ready: name the fields
+ * that need fixing, or ask for the address when none of it is filled in.
+ */
+function shipToPayMessage(address: CourierAddressDTO, errors: Partial<Record<keyof CourierAddressDTO, string>>): string {
+  const empty = !address.name.trim() && !address.phone.trim() && !address.street.trim() && !address.city.trim() && !address.state;
+  if (empty) return "Add your delivery address under Delivery, then pay.";
+  const names = SHIP_TO_FIELDS.filter(([key]) => errors[key]).map(([, label]) => label);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+  return `Check ${list} under Delivery, then pay.`;
+}
+
 export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget }: CheckoutPageProps) {
   const routeParams = useParams<{ order_id?: string }>();
   const searchParams = useSearchParams();
@@ -303,7 +327,9 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     }
     if (sellerCourier && Object.keys(shipToErrors).length > 0) {
       setShowShipToErrors(true);
-      setPayError("Add your delivery address under Delivery, then pay.");
+      setPayError(shipToPayMessage(shipTo, shipToErrors));
+      const first = SHIP_TO_FIELDS.find(([key]) => shipToErrors[key]);
+      if (first) document.getElementById(`${SHIP_TO_ID}-${first[0]}`)?.focus();
       return;
     }
     setPaying(true);
@@ -448,7 +474,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
               {sellerCourier && (
                 <div className="space-y-4">
                   <CourierAddressFields
-                    idPrefix="ship-to"
+                    idPrefix={SHIP_TO_ID}
                     value={shipTo}
                     nameLabel="Name for the delivery"
                     onChange={(next) => {
