@@ -318,6 +318,9 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RespondToDispute: %v", err)
 	}
+	if _, err := disputes.SetReturnAddress(ctx, dispute.ID, fixture.seller.ID, testReturnAddress()); err != nil {
+		t.Fatalf("SetReturnAddress: %v", err)
+	}
 	if _, err := disputes.MarkReturnShipped(ctx, dispute.ID, fixture.buyer.ID, ReturnShipmentInput{
 		Carrier: "GIG", TrackingNumber: "RETURN-TRACK-1", PhotoKeys: []string{testProofKey(fixture.buyer.ID)},
 	}); err != nil {

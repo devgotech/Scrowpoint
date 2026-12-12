@@ -864,9 +864,19 @@ type Dispute struct {
 	// is nearly due. Set once, before the reminder goes, so it never goes
 	// twice.
 	ReturnCheckReminderSentAt *time.Time `json:"returnCheckReminderSentAt,omitempty" db:"-"`
-	MediatorNotes             string     `json:"mediatorNotes,omitempty" db:"mediator_notes"`
-	BuyerNotes                string     `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
-	SellerResponseNotes       string     `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
+	// ReturnAddressDueAt is when the seller must have given the return
+	// address by (48 hours after the return started). The buyer's 72 hours
+	// (ReturnDeadline) only start once the address is in. The address itself
+	// is never stored on the dispute (DisputeService.returnAddr).
+	// ReturnAddressReminderSentAt is when the seller was reminded, once;
+	// ReturnAddressMissedAt when the seller let the 48 hours pass and the
+	// buyer was refunded without sending it back.
+	ReturnAddressDueAt          *time.Time `json:"returnAddressDueAt,omitempty" db:"-"`
+	ReturnAddressReminderSentAt *time.Time `json:"returnAddressReminderSentAt,omitempty" db:"-"`
+	ReturnAddressMissedAt       *time.Time `json:"returnAddressMissedAt,omitempty" db:"-"`
+	MediatorNotes               string     `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	BuyerNotes                  string     `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
+	SellerResponseNotes         string     `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	// Offer is the seller offering part of the item price back so the buyer
 	// keeps the device instead of returning it (D5).
 	Offer *PartialRefundOffer `json:"offer,omitempty" db:"-"`

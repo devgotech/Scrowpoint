@@ -193,6 +193,66 @@ components:
           items:
             type: string
           description: shipping_proof uploads by the buyer of the device packed for return
+    ReturnAddress:
+      type: object
+      description: Where the buyer sends the item back. Same checks as a delivery address.
+      required:
+      - name
+      - phone
+      - street
+      - city
+      - state
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          example: Tunde Bakare
+        phone:
+          type: string
+          description: Nigerian mobile number; stored as 0XXXXXXXXXX.
+          example: '08031234567'
+        street:
+          type: string
+          maxLength: 160
+          example: 14 Allen Avenue
+        city:
+          type: string
+          maxLength: 60
+          description: City or area.
+          example: Ikeja
+        state:
+          type: string
+          maxLength: 40
+          example: Lagos
+        note:
+          type: string
+          maxLength: 300
+          description: Optional, for example "or send it through Jibowu park, I'll collect".
+    ReturnAddressView:
+      type: object
+      properties:
+        returnAddress:
+          allOf:
+          - $ref: '#/components/schemas/ReturnAddress'
+          nullable: true
+          description: Null until the seller gives it.
+        returnAddressDueAt:
+          type: string
+          format: date-time
+          description: When the seller must give it by (48 hours after the return started).
+        returnDeadline:
+          type: string
+          format: date-time
+          description: When the buyer must send the item by. Set once the address is in.
+        canChange:
+          type: boolean
+          description: The viewer is the seller and may still give or change it.
+        viewer:
+          type: string
+          enum:
+          - buyer
+          - seller
+          - staff
     ReturnCheckRequest:
       type: object
       properties:
@@ -2751,7 +2811,10 @@ paths:
         `createdAt`, and a 5-minute `url`). For the buyer and the seller only, `dispute.rulingDueAt` is when a case
         waiting on a mediator's decision is due (7 days after it opened, the same date staff see); it is absent when
         the case isn't waiting on that decision (the seller hasn't answered, an offer is pending, a return is in
-        progress, or it has been decided).
+        progress, or it has been decided). During a return, `dispute.returnAddressDueAt` is when the seller must give
+        the return address by, `dispute.hasReturnAddress` whether they have (read it with GET
+        /api/disputes/{disputeId}/return-address), and `dispute.returnAddressMissedAt` when they let the 48 hours pass
+        and the buyer was refunded without sending it back.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3453,8 +3516,10 @@ paths:
       summary: Seller accepts a return or contests the claim
       operationId: disputeRespond
       description: Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence;
-        after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage`
-        `awaiting_return`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are
+        after that the case goes to a mediator on its own). `accept_fault` starts a return (`returnStage`
+        `awaiting_return`). The seller has 48 hours (`returnAddressDueAt`) to give the return address with PUT
+        /api/disputes/{disputeId}/return-address, and the buyer's 72 hours (`returnDeadline`) start once it's in. If no
+        address comes in time, the buyer is refunded without sending it back (`returnAddressMissedAt`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are
         added to the dispute's evidence as the seller's.
       security:
       - BearerAuth: []
@@ -3501,7 +3566,9 @@ paths:
       - Disputes
       summary: Return deadline and stage
       operationId: returnLabel
-      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`, `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).
+      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`
+        (absent while the return waits for the seller's address), `returnAddressDueAt` (when the seller must give it),
+        `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3522,8 +3589,9 @@ paths:
       - Disputes
       summary: Buyer sends the item back
       operationId: returnShipped
-      description: Buyer only, while `returnStage` is `awaiting_return` and before `returnDeadline`. Needs the courier, the
-        tracking number and 1-6 photos of the device packed for return.
+      description: Buyer only, while `returnStage` is `awaiting_return`, once the seller has given the return address
+        (409 before), and before `returnDeadline`. Needs the courier, the tracking number and 1-6 photos of the device
+        packed for return.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3548,6 +3616,76 @@ paths:
           description: Caller is not the buyer
         '404':
           description: Dispute not found
+        '409':
+          description: The seller hasn't given the return address yet
+  /api/disputes/{disputeId}/return-address:
+    get:
+      tags:
+      - Disputes
+      summary: Where to send the item back
+      operationId: getReturnAddress
+      description: The seller's return address. Served only to the order's buyer once the return has started, the seller,
+        and staff who may see the case (admins, senior mediators, the assigned mediator); anyone else gets 404, as for
+        the dispute. `returnAddress` is null until the seller gives it. Never cached. Deleted 14 days after the order
+        ends, or when the seller deletes their account. The address is never in the dispute, the case, the queue, the
+        timeline, chat, notifications or emails.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The return address, or null and when it is due
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnAddressView'
+        '404':
+          description: No return yet (the buyer), or the caller may not see the dispute
+    put:
+      tags:
+      - Disputes
+      summary: Seller gives or corrects the return address
+      operationId: setReturnAddress
+      description: Seller only, while `returnStage` is `awaiting_return` and the item hasn't been sent. The buyer's 72 hours
+        to send it start now (`returnDeadline` becomes the later of its current value and now + 72 hours), and the buyer
+        is told the address is ready (the notice and email don't carry it). Give it within 48 hours of the return
+        starting (`returnAddressDueAt`), or the buyer is refunded without sending it back.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnAddress'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnAddressView'
+        '400':
+          description: A field is missing or not valid (the message says which)
+        '403':
+          description: Caller is not the seller
+        '404':
+          description: Dispute not found
+        '409':
+          description: No return waiting for the item to be sent
   /api/disputes/{disputeId}/return-cost:
     get:
       tags:
@@ -3651,7 +3789,7 @@ paths:
         '200':
           description: Dispute with `returnCheck` recorded
         '400':
-          description: Missing IMEI, notes or photos, or no return waiting to be checked
+          description: "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
         '403':
           description: Caller is not the seller
         '404':
@@ -3688,7 +3826,7 @@ paths:
         '200':
           description: Dispute with `returnCheck` recorded
         '400':
-          description: Missing IMEI, notes or photos, or no return waiting to be checked
+          description: "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
         '403':
           description: Caller is not the seller
         '404':
@@ -3929,7 +4067,7 @@ paths:
       tags:
       - Admin
       summary: List all disputes
-      description: The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) and assigneeName.
+      description: The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words; "Waiting for the seller's return address" while a return waits for it), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) and assigneeName.
       operationId: adminListDisputes
       parameters:
       - name: status
@@ -5225,7 +5363,9 @@ paths:
         Otherwise it records the ruling (`status` `resolved`). The ruling becomes final 24 hours later (`rulingSettlesAt`)
         unless the buyer or seller appeals first; both are emailed the decision and the deadline. Then the money moves,
         except for a full refund (`refund_buyer`) that needs the item back. For that one the dispute returns to `admin_mediation`
-        with `rulingReturn` true and `returnStage` `awaiting_return`, the buyer has 72 hours (`returnDeadline`) to send
+        with `rulingReturn` true and `returnStage` `awaiting_return`. The seller has 48 hours (`returnAddressDueAt`) to
+        give the return address; if they don't, the buyer is refunded without sending it back (`returnAddressMissedAt`,
+        with the ruling's fee choice). Once it's in, the buyer has 72 hours (`returnDeadline`) to send
         it back with tracking, the seller then has until `returnCheckDueAt` (tracking time + 72 hours to arrive + 48
         hours to check) to record what came back, and the refund follows once it is accepted or that time passes. If
         the buyer doesn't send it, the money goes to the seller (`returnMissedAt`). No return is needed for "not

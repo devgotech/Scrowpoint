@@ -16,8 +16,11 @@ import (
 //
 //  1. The ruling waits AppealWindow as any ruling does.
 //  2. Once it is final (no appeal, or an appeal decision that refunds),
-//     settleRuling starts the return instead of refunding: the buyer has
-//     ReturnWindow (72 hours) to send it back with tracking.
+//     settleRuling starts the return instead of refunding: the seller has
+//     ReturnAddressWindow (48 hours) to give the return address, then the
+//     buyer has ReturnWindow (72 hours) to send it back with tracking
+//     (dispute_return_address.go). No address in time: the buyer is
+//     refunded without sending it back.
 //  3. Once it's sent, the seller has until ReturnCheckDueAt to check it.
 //     There is no delivery signal for returns, so that is the buyer's
 //     tracking time plus ReturnTransitAllowance (72 hours to arrive) plus
@@ -68,7 +71,7 @@ func rulingNeedsReturnLocked(d *db.Dispute) bool {
 // the money moves, or when the return starts.
 func rulingMoneyLine(d *db.Dispute, settles time.Time) string {
 	if rulingNeedsReturnLocked(d) {
-		return fmt.Sprintf("It becomes final at %s unless either side appeals. Then the buyer has 72 hours to send the item back, and is refunded once it's back.", settles.Format(time.RFC3339))
+		return fmt.Sprintf("It becomes final at %s unless either side appeals. Then the seller gives the return address, the buyer has 72 hours to send the item back, and is refunded once it's back.", settles.Format(time.RFC3339))
 	}
 	return fmt.Sprintf("The money moves at %s unless either side appeals.", settles.Format(time.RFC3339))
 }
@@ -76,17 +79,18 @@ func rulingMoneyLine(d *db.Dispute, settles time.Time) string {
 // startRulingReturnLocked starts the return a final refund ruling needs and
 // tells both sides. The money stays held. The caller holds s.Mu.
 func (s *DisputeService) startRulingReturnLocked(d *db.Dispute, now time.Time) {
-	deadline := now.Add(ReturnWindow)
 	d.Status = db.DisputeStatusAdminMediation
 	d.RulingReturn = true
 	d.ReturnStage = db.ReturnStageAwaitingReturn
-	d.ReturnDeadline = &deadline
+	// The buyer's 72 hours start once the seller gives the return address
+	// (dispute_return_address.go).
+	startReturnAddressLocked(d, now)
 	d.ReturnCarrier, d.ReturnTrackingNumber, d.ReturnShippedAt, d.ReturnPhotoKeys = "", "", nil, nil
 	d.ReturnCheck, d.ReturnCheckDueAt, d.ReturnMissedAt = nil, nil, nil
 	d.RulingSettleError = ""
 	d.UpdatedAt = now
 	s.appendTimelineLocked(d.ID, "system", "RETURN_REQUIRED",
-		"The ruling is final. The buyer has 72 hours to send the item back with tracking; they're refunded once the seller confirms it came back as sent. The money stays held.")
+		"The ruling is final. The seller has 48 hours to give the return address. Then the buyer has 72 hours to send the item back with tracking, and is refunded once the seller confirms it came back as sent. If the seller gives no address, the buyer is refunded without sending it back. The money stays held.")
 	s.emitDisputeEventLocked(EventDisputeReturnRequired, d, partyBuyer)
 	s.emitDisputeEventLocked(EventDisputeReturnRequired, d, partySeller)
 }
@@ -159,7 +163,7 @@ func (s *DisputeService) expireRulingReturnLocked(d *db.Dispute, now time.Time) 
 	d.ReturnMissedAt = &missed
 	d.UpdatedAt = now
 	s.appendTimelineLocked(d.ID, "system", "RETURN_MISSED",
-		"The buyer didn't send the item back within 72 hours of the final ruling, so the refund lapsed and the money goes to the seller.")
+		"The buyer didn't send the item back within 72 hours of getting the return address, so the final ruling's refund lapsed and the money goes to the seller.")
 	return true
 }
 

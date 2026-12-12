@@ -207,8 +207,8 @@ func (w *EscrowWorker) ProcessCouriers(ctx context.Context) services.CourierSwee
 }
 
 // ProcessDeliveryAddresses deletes buyers' delivery addresses (the seller's
-// own courier) once their order has been over for
-// services.ShipToKeepAfterEnd, keeping any with a dispute or appeal still
+// own courier) and sellers' return addresses once their order has been over
+// for services.ShipToKeepAfterEnd, keeping any with a dispute or appeal still
 // open. Only the count is logged, never an order or an address.
 func (w *EscrowWorker) ProcessDeliveryAddresses(now time.Time) int {
 	var caseOpen func(uuid.UUID) bool
@@ -218,6 +218,13 @@ func (w *EscrowWorker) ProcessDeliveryAddresses(now time.Time) int {
 	n := w.orderService.SweepShipTo(now, caseOpen)
 	if n > 0 {
 		log.Printf("[CRON-PRIVACY] Deleted %d delivery addresses of ended orders", n)
+	}
+	// Sellers' return addresses go on the same schedule.
+	if w.disputeService != nil {
+		if r := w.disputeService.SweepReturnAddresses(now); r > 0 {
+			log.Printf("[CRON-PRIVACY] Deleted %d return addresses of ended orders", r)
+			n += r
+		}
 	}
 	return n
 }

@@ -378,6 +378,15 @@ function disputeAction(ctx: NextActionContext): NextAction {
         : "The ruling's refund needed the item back within 72 hours. It wasn't sent, so the money was released to you.",
     };
   }
+  if (d.returnAddressMissedAt && d.mediationOutcome) {
+    return {
+      tone: "done",
+      title: buyer ? "Refunded without a return" : "The buyer is refunded",
+      reason: buyer
+        ? "The seller didn't give a return address within 48 hours, so you're refunded without sending it back."
+        : "You didn't give a return address within 48 hours, so the buyer is refunded without sending it back.",
+    };
+  }
   if (d.rulingSettlesAt && d.mediationOutcome && !ruledReturn) {
     const returnFirst =
       d.mediationOutcome === "refund_buyer" &&
@@ -481,14 +490,33 @@ function disputeAction(ctx: NextActionContext): NextAction {
           deadline: d.sellerResponseDeadline ? { label: "Respond by", at: d.sellerResponseDeadline } : undefined,
         };
   }
+  // The return waits for the seller's address; the buyer's 72 hours haven't started.
+  if (stage === "awaiting_return" && d.returnAddressDueAt && !d.hasReturnAddress && !d.returnDeadline) {
+    return buyer
+      ? {
+          tone: "wait",
+          title: "Waiting for the return address",
+          reason:
+            "The seller gives the address to send it back to. Your 72 hours start once it's here. If they don't give it in time, you're refunded without sending it back.",
+          deadline: { label: "Address due by", at: d.returnAddressDueAt },
+          waitingOn: "the seller",
+        }
+      : {
+          tone: "action",
+          title: "Give the return address",
+          reason:
+            "Say where the buyer should send it back. Their 72 hours start once you do. If you don't give it in time, the buyer is refunded without sending it back.",
+          deadline: { label: "Give it by", at: d.returnAddressDueAt },
+        };
+  }
   if (stage === "awaiting_return") {
     return buyer
       ? {
           tone: "action",
           title: "Send it back",
           reason: ruledReturn
-            ? "The mediator ruled you get a full refund once it's back with the seller. Ask the seller for the address in the chat, send it with tracking and a photo of it packed. If you don't send it in time, the seller is paid."
-            : "The seller accepted a return. Send it with tracking and a photo of it packed, and you're refunded once they've checked it.",
+            ? "The mediator ruled you get a full refund once it's back with the seller. Send it to the seller's return address below, with tracking and a photo of it packed. If you don't send it in time, the seller is paid."
+            : "The seller accepted a return. Send it to their return address below, with tracking and a photo of it packed, and you're refunded once they've checked it.",
           deadline: d.returnDeadline ? { label: "Send by", at: d.returnDeadline } : undefined,
         }
       : {

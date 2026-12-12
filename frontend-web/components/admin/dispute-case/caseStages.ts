@@ -135,6 +135,8 @@ export function caseCountdown(c: AdminDisputeCaseDTO, now: number): Countdown | 
       return until(c.sellerResponseDeadline, now, "Seller to reply", "Seller's reply is");
     case "admin_mediation":
       if (offerOpen) return until(offerOpen.expiresAt, now, "Offer answer due", "The offer is");
+      if (c.returnStage === "awaiting_return" && c.returnAddressDueAt && !c.hasReturnAddress && !c.returnDeadline)
+        return until(c.returnAddressDueAt, now, "Return address due", "The return address is");
       if (c.returnStage === "awaiting_return") return until(c.returnDeadline, now, "Return due", "The return is");
       if (c.returnStage === "shipped")
         return (

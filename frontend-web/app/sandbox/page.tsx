@@ -363,7 +363,13 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Tier 3 Escrow Ledger",
     description: "5-stage progression: Agreement Created, Funds Locked, Courier In-Transit, 48H Diagnostic Window, Funds Settled.",
     tags: ["Stepper", "Escrow Milestones", "Inspection SLA"],
-    render: () => <EscrowTrackerStepper currentState="funds_held" />,
+    render: () => (
+      <div className="flex flex-col gap-6">
+        <EscrowTrackerStepper currentState="funds_held" />
+        <EscrowTrackerStepper currentState="disputed" dispute={{ issueType: "not_as_described", mediationOutcome: "refund_buyer", returnStage: "awaiting_return" }} />
+        <EscrowTrackerStepper currentState="refunded" dispute={{ issueType: "not_as_described", mediationOutcome: "refund_buyer", returnStage: "accepted" }} />
+      </div>
+    ),
   },
   {
     id: "escrow-status-bar",

@@ -952,6 +952,29 @@ export interface OrderCourierDTO {
 }
 
 /** An address for the courier: the seller's pickup address or the buyer's delivery address. */
+/** Where the buyer sends a return, and the seller's note (for example a park they collect from). */
+export interface ReturnAddressDTO {
+  name: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  note?: string;
+}
+
+/** GET/PUT /api/disputes/{id}/return-address. */
+export interface ReturnAddressViewDTO {
+  /** Null until the seller gives it. */
+  returnAddress: ReturnAddressDTO | null;
+  /** When the seller must give it by. */
+  returnAddressDueAt?: string;
+  /** When the buyer must send the item by (set once the address is in). */
+  returnDeadline?: string;
+  /** The viewer is the seller and may still give or change it. */
+  canChange: boolean;
+  viewer: "buyer" | "seller" | "staff";
+}
+
 export interface CourierAddressDTO {
   name: string;
   phone: string;
@@ -1185,6 +1208,12 @@ export interface DeviceCheckDTO {
     returnCheckDueAt?: string;
     /** A ruling's return the buyer didn't send in time; the money went to the seller. */
     returnMissedAt?: string;
+    /** When the seller must give the return address by. The buyer's 72 hours start once it's in. */
+    returnAddressDueAt?: string;
+    /** The seller has given the return address (read it with disputesApi.returnAddress). */
+    hasReturnAddress?: boolean;
+    /** The seller gave no return address in 48 hours; the buyer was refunded without sending it back. */
+    returnAddressMissedAt?: string;
     /** The case's appeal, if any. */
     appeal?: DisputeAppealDTO;
     /** The viewer may appeal the ruling now. */
@@ -2073,6 +2102,21 @@ export const disputesApi = {
       body: JSON.stringify(payload),
     }),
 
+  /**
+   * Where the buyer sends the item back: for the buyer once the return has
+   * started, the seller, and staff on the case. `returnAddress` is null
+   * until the seller gives it. Never cached.
+   */
+  returnAddress: (id: string) =>
+    apiFetch<ReturnAddressViewDTO>(`/api/disputes/${encodeURIComponent(id)}/return-address`, { cache: "no-store" }),
+
+  /** Seller only: give or correct the return address while the item hasn't been sent. */
+  setReturnAddress: (id: string, payload: ReturnAddressDTO) =>
+    apiFetch<ReturnAddressViewDTO>(`/api/disputes/${encodeURIComponent(id)}/return-address`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
   /** Buyer only: the item is on its way back, with a photo of it packed. */
   returnShipped: (
     id: string,
@@ -2342,6 +2386,12 @@ export interface AdminDisputeCaseDTO {
   returnCheckDueAt?: string;
   /** A ruling's return the buyer didn't send in time. */
   returnMissedAt?: string;
+  /** When the seller must give the return address by. */
+  returnAddressDueAt?: string;
+  /** The seller has given the return address. */
+  hasReturnAddress?: boolean;
+  /** The seller gave no return address in 48 hours; the buyer was refunded without sending it back. */
+  returnAddressMissedAt?: string;
   /** The seller said a ruling's return never reached them. */
   returnNotArrived?: boolean;
   /** A full refund ruled with no return needed, and why. */

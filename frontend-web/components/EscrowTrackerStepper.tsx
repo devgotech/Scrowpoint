@@ -52,6 +52,20 @@ export interface EscrowTrackerStepperProps {
   settledNote?: string;
   /** Leave out the headline when a Next step card above already says it. */
   hideHeadline?: boolean;
+  /** The order's dispute, if any: it decides whether the list shows the return and who gets the money. */
+  dispute?: TrackerDispute;
+}
+
+/** The parts of a dispute the progress list needs. */
+export interface TrackerDispute {
+  issueType?: string;
+  returnStage?: string;
+  returnShippedAt?: string;
+  returnCheck?: { checkedAt?: string };
+  returnMissedAt?: string;
+  mediationOutcome?: string;
+  rulingNoReturnReason?: string;
+  rulingSettledAt?: string;
 }
 
 type Icon = React.ComponentType<{ className?: string }>;
@@ -92,6 +106,7 @@ export function EscrowTrackerStepper({
   times,
   settledNote,
   hideHeadline = false,
+  dispute,
   className,
 }: EscrowTrackerStepperProps) {
   const steps = useMemo<Step[]>(() => {
@@ -121,7 +136,72 @@ export function EscrowTrackerStepper({
     const done = (i: number) => r > i || (finished && i === 4);
     const now = (i: number) => !finished && r === i && currentState !== "cancelled";
 
-    return [
+    // A reported problem changes the story: no 48-hour check, maybe a return, and the money goes by the ruling.
+    const d = disputed || finished ? dispute : undefined;
+    const outcome = d?.mediationOutcome;
+    const stage = d?.returnStage;
+    const returnMissed = Boolean(d?.returnMissedAt);
+    const returnShown =
+      Boolean(d) &&
+      d?.issueType !== "not_received" &&
+      (Boolean(stage) || returnMissed || (outcome === "refund_buyer" && !d?.rulingNoReturnReason && !d?.rulingSettledAt));
+    const returnLive = returnShown && !returnMissed;
+    const toSeller = currentState === "completed" || currentState === "released_manual" || outcome === "release_to_seller" || returnMissed;
+    const refundWay =
+      !toSeller &&
+      (refunded || outcome === "refund_buyer" || (returnLive && stage !== "rejected"));
+    const shared = outcome === "split" ? "split" : outcome === "partial_refund" ? "partial" : undefined;
+    const problem = Boolean(d);
+
+    let payoutTitle = "Seller paid";
+    let payoutShort = "Paid out";
+    if (shared === "split") {
+      payoutTitle = "Money shared";
+      payoutShort = "Shared";
+    } else if (shared === "partial") {
+      payoutTitle = "Part refunded";
+      payoutShort = "Part back";
+    } else if (refundWay) {
+      payoutTitle = "Refunded";
+      payoutShort = "Refunded";
+    } else if (disputed && !toSeller) {
+      payoutTitle = "Payout or refund";
+      payoutShort = "Settled";
+    } else if (!problem && refunded) {
+      payoutTitle = "Refunded";
+      payoutShort = "Refunded";
+    }
+    const payoutRefund = payoutTitle === "Refunded" || payoutTitle === "Part refunded";
+
+    const payoutDescription =
+      settledNote ??
+      (shared === "split"
+        ? finished
+          ? "The money was shared between the buyer and the seller, as decided."
+          : "The money will be shared between the buyer and the seller, as decided."
+        : shared === "partial"
+          ? finished
+            ? "Part of the price went back to the buyer, who kept the gadget."
+            : "Part of the price goes back to the buyer, who keeps the gadget."
+          : refundWay
+            ? finished
+              ? "The buyer's payment is returned to them."
+              : returnLive && stage !== "accepted"
+                ? "The buyer is refunded once the seller has the gadget back and checks it."
+                : "The buyer's payment is returned to them."
+            : toSeller
+              ? finished
+                ? "The order is complete. The seller's payout goes to their bank account."
+                : "The seller is paid, as decided."
+              : disputed
+                ? "Paid out or refunded once the problem is settled."
+                : currentState === "cancel_pending"
+                  ? "The buyer is refunded, unless the seller shows in time that it was sent."
+                  : currentState === "cancelled"
+                    ? "Nothing was paid, so there is nothing to pay out."
+                    : "The seller is paid once the buyer accepts it or the 48 hours end.");
+
+    const base: Step[] = [
       {
         id: "step_payment",
         title: "Paid",
@@ -166,45 +246,80 @@ export function EscrowTrackerStepper({
       },
       {
         id: "step_inspection",
-        title: disputed ? "Problem reported" : "48-hour check",
-        shortLabel: disputed ? "Disputed" : "Check",
-        description: disputed
-          ? "The payment stays held while a mediator looks at what both sides send."
-          : done(3)
-            ? "The buyer's check ended with no problem reported."
-            : "The buyer checks the battery, cameras, screen and network before the seller is paid.",
-        timestamp: r >= 3 ? at("9:00 am · 16 Oct", times?.delivered) : undefined,
-        isCompleted: done(3),
-        isCurrent: now(3),
-        isWarning: disputed,
-        icon: disputed ? AlertTriangle : Search,
-        tone: disputed ? "red" : "cyan",
+        title: disputed || problem ? "Problem reported" : "48-hour check",
+        shortLabel: disputed || problem ? "Disputed" : "Check",
+        description:
+          disputed || problem
+            ? returnShown
+              ? "The buyer reported a problem. The gadget goes back to the seller before the refund."
+              : finished
+                ? "The buyer reported a problem and it has been settled."
+                : "The payment stays held while a mediator looks at what both sides send."
+            : done(3)
+              ? "The buyer's check ended with no problem reported."
+              : "The buyer checks the battery, cameras, screen and network before the seller is paid.",
+        timestamp: r >= 3 && !(disputed || problem) ? at("9:00 am · 16 Oct", times?.delivered) : undefined,
+        isCompleted: problem && returnShown ? true : done(3),
+        isCurrent: problem && returnShown ? false : now(3),
+        isWarning: disputed || problem,
+        icon: disputed || problem ? AlertTriangle : Search,
+        tone: disputed || problem ? "red" : "cyan",
       },
       {
         id: "step_payout",
-        title: refunded ? "Refunded" : "Seller paid",
-        shortLabel: refunded ? "Refunded" : "Paid out",
-        description:
-          settledNote ??
-          (refunded
-            ? "The buyer's payment is returned to them."
-            : finished
-              ? "The order is complete. The seller's payout goes to their bank account."
-              : disputed
-                ? "Paid out or refunded once the problem is settled."
-                : currentState === "cancel_pending"
-                  ? "The buyer is refunded, unless the seller shows in time that it was sent."
-                  : currentState === "cancelled"
-                    ? "Nothing was paid, so there is nothing to pay out."
-                    : "The seller is paid once the buyer accepts it or the 48 hours end."),
+        title: payoutTitle,
+        shortLabel: payoutShort,
+        description: payoutDescription,
         timestamp: finished ? at("1:22 pm · 16 Oct", times?.completed) : undefined,
         isCompleted: done(4),
         isCurrent: false,
-        icon: refunded ? Undo2 : ShieldCheck,
-        tone: refunded ? "slate" : "green",
+        icon: payoutRefund ? Undo2 : ShieldCheck,
+        tone: payoutRefund ? "slate" : "green",
       },
     ];
-  }, [currentState, courierName, trackingNumber, times, settledNote]);
+
+    if (!returnShown) return base;
+
+    // The return: the buyer sends it back, then the seller checks it.
+    const sentDone = finished || stage === "shipped" || stage === "accepted" || stage === "rejected";
+    const checkDone = finished ? !returnMissed : stage === "accepted" || stage === "rejected";
+    const sentNow = disputed && !returnMissed && !sentDone;
+    const checkNow = disputed && stage === "shipped";
+    const returnSteps: Step[] = [
+      {
+        id: "step_return_sent",
+        title: "Item sent back",
+        shortLabel: "Sent back",
+        description: returnMissed
+          ? "It wasn't sent back in time, so the money went to the seller."
+          : sentDone
+            ? d?.returnShippedAt || stage === "shipped"
+              ? "The buyer has sent the gadget back to the seller."
+              : "The gadget went back to the seller."
+            : "The buyer sends the gadget back to the seller, with proof it was sent.",
+        timestamp: sentDone ? at("9:00 am · 18 Oct", d?.returnShippedAt) : undefined,
+        isCompleted: sentDone && !returnMissed,
+        isCurrent: sentNow,
+        isWarning: returnMissed,
+        icon: Truck,
+        tone: "violet",
+      },
+      {
+        id: "step_return_check",
+        title: "Checked by the seller",
+        shortLabel: "Checked",
+        description: checkDone
+          ? "The seller checked the gadget they got back."
+          : "The seller checks it is the same gadget, in the same state, before the refund.",
+        timestamp: checkDone ? at("9:00 am · 20 Oct", d?.returnCheck?.checkedAt) : undefined,
+        isCompleted: checkDone,
+        isCurrent: checkNow,
+        icon: Search,
+        tone: "cyan",
+      },
+    ];
+    return [...base.slice(0, 4), ...returnSteps, base[4]];
+  }, [currentState, courierName, trackingNumber, times, settledNote, dispute]);
 
   const now = NOW[currentState] ?? NOW.funds_held;
   const currentIndex = steps.findIndex((s) => s.isCurrent);
@@ -213,6 +328,8 @@ export function EscrowTrackerStepper({
   const current = currentIndex >= 0 ? steps[currentIndex] : undefined;
   const next = currentIndex >= 0 ? steps[currentIndex + 1] : undefined;
   const fill = TONE[now.tone];
+  // Half a column, as a percentage: where the first node's centre sits.
+  const edge = 50 / steps.length;
 
   return (
     <section
@@ -243,12 +360,12 @@ export function EscrowTrackerStepper({
       {/* Across, on a laptop */}
       <div className="relative hidden px-7 pb-8 pt-4 md:block">
         <div className="relative">
-          {/* The line runs between the first and last node centres (10% to 90%). */}
-          <div aria-hidden="true" className="absolute left-[10%] right-[10%] top-6 h-1 rounded-full bg-ink/10" />
+          {/* The line runs between the first and last node centres. */}
+          <div aria-hidden="true" className="absolute top-6 h-1 rounded-full bg-ink/10" style={{ left: `${edge}%`, right: `${edge}%` }} />
           <div
             aria-hidden="true"
-            className="absolute left-[10%] top-6 h-1 overflow-hidden rounded-full"
-            style={{ width: `${progress * 80}%` }}
+            className="absolute top-6 h-1 overflow-hidden rounded-full"
+            style={{ left: `${edge}%`, width: `${progress * (100 - 2 * edge)}%` }}
           >
             <div className="animate-track-grow h-full w-full origin-left rounded-full bg-ink" style={{ ["--grow-x" as string]: 0 }} />
             {current && (
@@ -256,7 +373,7 @@ export function EscrowTrackerStepper({
             )}
           </div>
 
-          <ol className="relative grid grid-cols-5">
+          <ol className="relative grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
             {steps.map((step) => (
               <li key={step.id} aria-current={step.isCurrent ? "step" : undefined} className="flex flex-col items-center px-2 text-center">
                 <Node step={step} />

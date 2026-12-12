@@ -345,13 +345,18 @@ func (e DisputeReturnCheckDue) Build(links Links) (string, Content) {
 	}
 }
 
-// DisputeReturn tells the buyer how and when to send the item back.
+// DisputeReturn tells the buyer a return has started: the seller gives the
+// return address first (AddressBy), and the buyer's 72 hours start once it's
+// in. ReturnBy is used instead for a return whose 72 hours already run.
 type DisputeReturn struct {
 	disputes
 	UserName     string
 	Order        Order
 	ReturnBy     time.Time
 	Instructions string // courier, address or label details
+	// AddressBy is when the seller must give the return address by. Set
+	// while the buyer's clock hasn't started.
+	AddressBy time.Time
 	// Ruled: a mediator's final ruling asked for the item back (not the
 	// seller accepting a return).
 	Ruled bool
@@ -360,9 +365,28 @@ type DisputeReturn struct {
 func (DisputeReturn) Name() string { return "dispute_return" }
 
 func (e DisputeReturn) Build(links Links) (string, Content) {
+	if !e.AddressBy.IsZero() {
+		lead := "The seller accepted a return for " + e.Order.itemOr("this order") + "."
+		if e.Ruled {
+			lead = "The mediator's ruling is final: you get a full refund once " + e.Order.itemOr("the item") + " is back with the seller."
+		}
+		return "A return has started for order " + e.Order.ref(), Content{
+			Preheader: "The seller gives the return address by " + When(e.AddressBy) + ".",
+			Heading:   "A return has started",
+			Greeting:  greet(e.UserName),
+			Paragraphs: []string{
+				lead,
+				"The seller has until " + When(e.AddressBy) + " to give the return address in the escrow room. We'll email you when it's there. Your 72 hours to send it back start then.",
+				"If the seller doesn't give the address in time, you're refunded without sending it back.",
+			},
+			Details: append(e.Order.details(), Detail{Label: "Address due by", Value: When(e.AddressBy)}),
+			Action:  e.Order.room(links),
+			Note:    "Keep the item safe, with every accessory, until you send it.",
+		}
+	}
 	lead := "A return was agreed for " + e.Order.itemOr("this order") + ". Send it back within 72 hours, with a tracking number, so your refund can go ahead."
 	if e.Ruled {
-		lead = "The mediator's ruling is final: you get a full refund once " + e.Order.itemOr("the item") + " is back with the seller. Send it back within 72 hours, with a tracking number. Ask the seller for the address in the trade chat. If it isn't sent in time, the seller is paid instead."
+		lead = "The mediator's ruling is final: you get a full refund once " + e.Order.itemOr("the item") + " is back with the seller. Send it back within 72 hours, with a tracking number. The seller's return address is in the escrow room. If it isn't sent in time, the seller is paid instead."
 	}
 	c := Content{
 		Preheader:  "Send the item back by " + When(e.ReturnBy) + ".",
@@ -377,4 +401,95 @@ func (e DisputeReturn) Build(links Links) (string, Content) {
 		c.Quote = &Quote{From: "Where to send it", Text: e.Instructions}
 	}
 	return "Return the item for order " + e.Order.ref(), c
+}
+
+// DisputeReturnAddressReady tells the buyer the seller has given the return
+// address (or changed it): their 72 hours to send it back run now. The
+// address itself is only in the escrow room, never in the email.
+type DisputeReturnAddressReady struct {
+	disputes
+	UserName string
+	Order    Order
+	ReturnBy time.Time
+	// Changed: the seller corrected an address they'd already given.
+	Changed bool
+}
+
+func (DisputeReturnAddressReady) Name() string { return "dispute_return_address_ready" }
+
+func (e DisputeReturnAddressReady) Build(links Links) (string, Content) {
+	lead := "The seller has given the address to send " + e.Order.itemOr("the item") + " back to. You'll find it in the escrow room."
+	heading := "The return address is ready"
+	if e.Changed {
+		lead = "The seller changed the return address for " + e.Order.itemOr("the item") + ". Use the new one in the escrow room."
+		heading = "The return address has changed"
+	}
+	return heading + " for order " + e.Order.ref(), Content{
+		Preheader: "Send it back by " + When(e.ReturnBy) + ".",
+		Heading:   heading,
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			lead,
+			"Send it back with a tracking number by " + When(e.ReturnBy) + ", then add the tracking and a photo of it packed in the escrow room. You're refunded once the seller confirms it came back as sent.",
+		},
+		Details: append(e.Order.details(), Detail{Label: "Send it by", Value: When(e.ReturnBy)}),
+		Action:  e.Order.room(links),
+		Note:    "Pack it the way it arrived, with every accessory.",
+	}
+}
+
+// DisputeReturnAddressDue reminds the seller, a day before, to give the
+// return address: if they don't, the buyer is refunded without sending it
+// back.
+type DisputeReturnAddressDue struct {
+	disputes
+	UserName string
+	Order    Order
+	GiveBy   time.Time
+}
+
+func (DisputeReturnAddressDue) Name() string { return "dispute_return_address_due" }
+
+func (e DisputeReturnAddressDue) Build(links Links) (string, Content) {
+	return "Give the return address for order " + e.Order.ref(), Content{
+		Preheader: "Give it by " + When(e.GiveBy) + ", or the buyer is refunded without sending it back.",
+		Heading:   "Where should the buyer send it?",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"The buyer is waiting for your address to send " + e.Order.itemOr("the item") + " back. Give it in the escrow room by " + When(e.GiveBy) + ".",
+			"If you don't, the buyer is refunded without sending it back.",
+		},
+		Details: append(e.Order.details(), Detail{Label: "Give it by", Value: When(e.GiveBy)}),
+		Action:  e.Order.room(links),
+		Note:    "You can add a note, for example a park where you'll collect it.",
+	}
+}
+
+// DisputeReturnAddressMissed tells both sides the seller gave no return
+// address within 48 hours, so the buyer is refunded without sending it back.
+type DisputeReturnAddressMissed struct {
+	disputes
+	UserName string
+	Role     Role
+	Order    Order
+}
+
+func (DisputeReturnAddressMissed) Name() string { return "dispute_return_address_missed" }
+
+func (e DisputeReturnAddressMissed) Build(links Links) (string, Content) {
+	lead := "The seller didn't give a return address within 48 hours, so you're refunded without sending " + e.Order.itemOr("the item") + " back."
+	note := "The refund goes back the way you paid. It can take a few working days to show."
+	if e.Role == Seller {
+		lead = "You didn't give a return address within 48 hours, so the buyer is refunded without sending " + e.Order.itemOr("the item") + " back."
+		note = "If you think this is wrong, reply through the help centre."
+	}
+	return "Refund without a return on order " + e.Order.ref(), Content{
+		Preheader:  "No return address came in 48 hours.",
+		Heading:    "Refunded without a return",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{lead},
+		Details:    e.Order.details(),
+		Action:     e.Order.room(links),
+		Note:       note,
+	}
 }

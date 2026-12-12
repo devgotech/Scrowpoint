@@ -77,15 +77,26 @@ const (
 	EventDisputeEvidenceRequested EventKind = "dispute_evidence_requested" // a mediator asked this side for more (ExpiresAt: answer by, Text: what they asked for)
 	EventDisputeResponseMissed    EventKind = "dispute_response_missed"    // the seller didn't respond in time; a mediator decides
 	EventDisputeContested         EventKind = "dispute_contested"          // the seller disagreed; a mediator decides (both sides)
-	EventDisputeReturnAccepted    EventKind = "dispute_return_accepted"    // the seller accepted a return (buyer; ExpiresAt: send it back by)
+	EventDisputeReturnAccepted    EventKind = "dispute_return_accepted"    // the seller accepted a return (buyer; ExpiresAt: send it back by, or AddressBy: the seller gives the address by)
 	EventDisputeReturnShipped     EventKind = "dispute_return_shipped"     // the buyer sent it back (seller; Text: tracking, Item: courier; ExpiresAt: check it by, for a ruling's return)
 	// EventDisputeReturnRequired: a final "refund the buyer" ruling needs
-	// the item back first (both sides; ExpiresAt: send it back by).
+	// the item back first (both sides; ExpiresAt: send it back by, or
+	// AddressBy: the seller gives the return address by).
 	EventDisputeReturnRequired EventKind = "dispute_return_required"
 	// EventDisputeReturnCheckDue: a ruling's return is due to be checked
 	// within a day (seller; ExpiresAt: the check deadline, after which the
 	// buyer is refunded).
 	EventDisputeReturnCheckDue EventKind = "dispute_return_check_due"
+	// The seller's return address (dispute_return_address.go). None of
+	// these carries the address. ReturnAddressReady: the seller gave it (or
+	// changed it: Reason "changed"); the buyer's 72 hours run (buyer;
+	// ExpiresAt: send it back by). ReturnAddressDue: a day left to give it
+	// (seller; ExpiresAt: give it by). ReturnAddressMissed: the seller gave
+	// none in 48 hours, so the buyer is refunded without sending it back
+	// (both sides).
+	EventDisputeReturnAddressReady  EventKind = "dispute_return_address_ready"
+	EventDisputeReturnAddressDue    EventKind = "dispute_return_address_due"
+	EventDisputeReturnAddressMissed EventKind = "dispute_return_address_missed"
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).
@@ -161,6 +172,10 @@ type Event struct {
 	// EventDisputeRuled and EventDisputeAppealDecided: the ruling is a full
 	// refund that waits for the item to come back.
 	ReturnFirst bool
+	// EventDisputeReturnRequired and EventDisputeReturnAccepted: the return
+	// waits for the seller's return address until then (ExpiresAt is nil
+	// until the buyer's 72 hours start).
+	AddressBy *time.Time
 	// EventOrderSellerCancelled (see there).
 	Strikes           int
 	ListingsPaused    bool

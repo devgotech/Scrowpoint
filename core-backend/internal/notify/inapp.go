@@ -305,11 +305,39 @@ func inAppNotices(ev services.Event) []inAppNotice {
 		}
 		add(ev.UserID, "A mediator will decide", message, room)
 	case services.EventDisputeReturnAccepted:
+		if ev.AddressBy != nil {
+			add(ev.UserID, "The seller accepted a return", "The seller gives the return address by "+emails.When(*ev.AddressBy)+
+				". Your 72 hours to send "+item+" back start once it's in. If they don't give it, you're refunded without sending it back.", room)
+			break
+		}
 		message := "Send " + item + " back with a tracking number"
 		if ev.ExpiresAt != nil {
 			message += " by " + emails.When(*ev.ExpiresAt)
 		}
 		add(ev.UserID, "The seller accepted a return", message+". You're refunded once they confirm it arrived as sent.", room)
+	case services.EventDisputeReturnAddressReady:
+		if ev.UserID == buyer && buyer != uuid.Nil {
+			title := "The return address is ready"
+			if ev.Reason == "changed" {
+				title = "The return address has changed"
+			}
+			message := "See it in the escrow room and send " + item + " back with a tracking number"
+			if ev.ExpiresAt != nil {
+				message += " by " + emails.When(*ev.ExpiresAt)
+			}
+			add(buyer, title, message+".", room)
+		}
+	case services.EventDisputeReturnAddressDue:
+		if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+			add(seller, "Give the return address", "The buyer is waiting for your address to send "+item+" back. Give it by "+
+				emails.When(*ev.ExpiresAt)+", or they're refunded without sending it back.", room)
+		}
+	case services.EventDisputeReturnAddressMissed:
+		if ev.UserID == buyer && buyer != uuid.Nil {
+			add(buyer, "Refunded without a return", "The seller didn't give a return address within 48 hours, so you're refunded without sending "+item+" back.", room)
+		} else if ev.UserID == seller && seller != uuid.Nil {
+			add(seller, "The buyer is refunded", "You didn't give a return address within 48 hours, so the buyer is refunded without sending "+item+" back.", room)
+		}
 	case services.EventDisputeReturnShipped:
 		message := "The buyer sent " + item + " back"
 		if ev.Text != "" {
@@ -326,13 +354,24 @@ func inAppNotices(ev services.Event) []inAppNotice {
 				emails.When(*ev.ExpiresAt)+". If you don't, the buyer is refunded.", room)
 		}
 	case services.EventDisputeReturnRequired:
+		if ev.AddressBy != nil {
+			at := emails.When(*ev.AddressBy)
+			if ev.UserID == buyer && buyer != uuid.Nil {
+				add(buyer, "The item goes back first", "The ruling is final. The seller gives the return address by "+at+
+					". Your 72 hours to send "+item+" back start once it's in, and you're refunded once it's back. If they don't give it, you're refunded without sending it back.", room)
+			} else if ev.UserID == seller && seller != uuid.Nil {
+				add(seller, "Give the return address", "The ruling is final. Give the address for "+item+" to come back to by "+at+
+					" in the escrow room. If you don't, the buyer is refunded without sending it back.", room)
+			}
+			break
+		}
 		by := ""
 		if ev.ExpiresAt != nil {
 			by = " by " + emails.When(*ev.ExpiresAt)
 		}
 		if ev.UserID == buyer && buyer != uuid.Nil {
 			add(buyer, "Send it back within 72 hours", "The ruling is final. Send "+item+" back to the seller with a tracking number"+by+
-				", and add the tracking in the escrow room. Ask the seller for the address in the trade chat. You're refunded once it's back; if you don't send it, the seller is paid.", room)
+				", and add the tracking in the escrow room. The seller's return address is there too. You're refunded once it's back; if you don't send it, the seller is paid.", room)
 		} else if ev.UserID == seller && seller != uuid.Nil {
 			add(seller, "The buyer is sending it back", "The ruling is final. The buyer has until "+strings.TrimPrefix(by, " by ")+
 				" to send "+item+" back. Check it when it arrives; if they don't send it, you're paid.", room)

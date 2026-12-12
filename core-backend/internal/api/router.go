@@ -780,6 +780,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.AnswerOffer(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-cost":
 			rt.paymentHandler.ReturnCost(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-address":
+			rt.disputeHandler.ReturnAddress(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):

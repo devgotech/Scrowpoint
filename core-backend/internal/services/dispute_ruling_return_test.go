@@ -31,12 +31,14 @@ func ruleRefund(t *testing.T, f *returnFixture, dispute *db.Dispute, in DisputeV
 }
 
 // finalReturn rules a full refund and lets the appeal window pass, which
-// starts the return. It reports the window's end.
+// starts the return, and has the seller give the return address, which
+// starts the buyer's 72 hours.
 func finalReturn(t *testing.T, f *returnFixture, fee bool) *db.Dispute {
 	t.Helper()
 	dispute := f.disputed(t)
 	ruleRefund(t, f, dispute, DisputeVerdictInput{RefundFee: fee})
 	f.disputes.SweepDisputes(f.ctx, time.Now().Add(AppealWindow+time.Minute))
+	f.giveAddress(t, dispute.ID)
 	return dispute
 }
 
@@ -62,6 +64,10 @@ func (f *returnFixture) listing(t *testing.T) db.Listing {
 
 func (f *returnFixture) shipBack(t *testing.T, id uuid.UUID) {
 	t.Helper()
+	// The buyer sends it once the seller has given the return address.
+	if !f.disputes.HasReturnAddress(id) {
+		f.giveAddress(t, id)
+	}
 	if _, err := f.disputes.MarkReturnShipped(f.ctx, id, f.buyer.ID, ReturnShipmentInput{
 		Carrier: "GIG", TrackingNumber: "RET-77", PhotoKeys: []string{testProofKey(f.buyer.ID)},
 	}); err != nil {
@@ -90,8 +96,16 @@ func TestRefundRulingAsksForTheItemBackOnceFinal(t *testing.T) {
 		t.Fatalf("inside the window: stage %q status %s", d.ReturnStage, d.Status)
 	}
 
-	before := time.Now()
 	f.disputes.SweepDisputes(f.ctx, time.Now().Add(AppealWindow+time.Minute))
+	if d := f.dispute(t, dispute.ID); d.ReturnDeadline != nil || d.ReturnAddressDueAt == nil {
+		t.Fatalf("return started with deadline %v, address due %v: the buyer's clock waits for the address", d.ReturnDeadline, d.ReturnAddressDueAt)
+	}
+	required := eventsOfKind(events(), EventDisputeReturnRequired)
+	if len(required) != 2 || required[0].ExpiresAt != nil || required[0].AddressBy == nil {
+		t.Fatalf("return-required events = %+v", required)
+	}
+	before := time.Now()
+	f.giveAddress(t, dispute.ID)
 	after := time.Now()
 	d := f.dispute(t, dispute.ID)
 	if f.state(t) != db.EscrowStateDisputed {
@@ -102,11 +116,7 @@ func TestRefundRulingAsksForTheItemBackOnceFinal(t *testing.T) {
 		t.Fatalf("dispute after the window = %+v", d)
 	}
 	if d.ReturnDeadline == nil || d.ReturnDeadline.Before(before.Add(ReturnWindow)) || d.ReturnDeadline.After(after.Add(ReturnWindow)) {
-		t.Fatalf("return deadline = %v, want 72h after the ruling became final", d.ReturnDeadline)
-	}
-	required := eventsOfKind(events(), EventDisputeReturnRequired)
-	if len(required) != 2 || required[0].ExpiresAt == nil || !required[0].ExpiresAt.Equal(*d.ReturnDeadline) {
-		t.Fatalf("return-required events = %+v", required)
+		t.Fatalf("return deadline = %v, want 72h after the seller gave the address", d.ReturnDeadline)
 	}
 	if l := f.listing(t); l.Status != db.ListingLocked {
 		t.Fatalf("listing = %s while the return is open", l.Status)
@@ -398,9 +408,10 @@ func TestAppealDecisionStartsTheReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := f.dispute(t, dispute.ID)
-		if d.ReturnStage != db.ReturnStageAwaitingReturn || d.ReturnDeadline == nil || d.ReturnDeadline.Before(decided.Add(ReturnWindow)) ||
-			d.ReturnDeadline.After(time.Now().Add(ReturnWindow)) || f.state(t) != db.EscrowStateDisputed {
-			t.Fatalf("after upholding: stage %q deadline %v order %s", d.ReturnStage, d.ReturnDeadline, f.state(t))
+		if d.ReturnStage != db.ReturnStageAwaitingReturn || d.ReturnDeadline != nil || d.ReturnAddressDueAt == nil ||
+			d.ReturnAddressDueAt.Before(decided.Add(ReturnAddressWindow)) || d.ReturnAddressDueAt.After(time.Now().Add(ReturnAddressWindow)) ||
+			f.state(t) != db.EscrowStateDisputed {
+			t.Fatalf("after upholding: stage %q address due %v order %s", d.ReturnStage, d.ReturnAddressDueAt, f.state(t))
 		}
 	})
 	t.Run("overturned to a refund with no return", func(t *testing.T) {
