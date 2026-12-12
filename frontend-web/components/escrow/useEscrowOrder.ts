@@ -6,6 +6,14 @@ import type { EscrowState } from "@/components/EscrowTrackerStepper";
 import type { EscrowDisplayState } from "@/components/EscrowStatusBar";
 import { ordersApi, paymentsApi, type BackendOrderDTO, type DeviceCheckDTO, type ParkDeliveryDTO } from "@/lib/api";
 
+/** Who is looking at the room: a party to the order, or staff reading it. */
+export type EscrowViewer = "buyer" | "seller" | "staff";
+
+/** Admin, senior mediator, mediator and support. */
+export function isStaffRole(role: string | null | undefined): boolean {
+  return role === "admin" || role === "senior_mediator" || role === "mediator" || role === "support";
+}
+
 /** Maps the API's escrow state to the room's stage. */
 export function escrowStateOf(raw: string): EscrowState {
   switch (raw.toLowerCase()) {
@@ -71,7 +79,7 @@ export interface Shipment {
  * viewer sold) what happened to their payout.
  */
 export function useEscrowOrder(orderId: string) {
-  const { userId } = useAuth();
+  const { userId, role } = useAuth();
   const [order, setOrder] = useState<BackendOrderDTO | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<EscrowState>("pending_payment");
@@ -121,8 +129,13 @@ export function useEscrowOrder(orderId: string) {
   }, [orderId, version, applyOrder]);
 
   const sellerId = order?.listing?.sellerId ?? order?.seller_id ?? null;
-  // Only the listing's seller ships; everyone else sees the buyer's side.
+  // Only the listing's seller ships; the buyer sees the buyer's side. Someone
+  // who is neither, and is staff, reads the room without any actions. Anyone
+  // else keeps the buyer's side (the server won't have sent them the order).
   const isSeller = Boolean(userId && sellerId && userId === sellerId);
+  const buyerId = order?.buyerId ?? order?.buyer_id ?? null;
+  const isBuyer = Boolean(userId && buyerId && userId === buyerId);
+  const viewer: EscrowViewer = isSeller ? "seller" : isBuyer ? "buyer" : isStaffRole(role) ? "staff" : "buyer";
 
   // Once settled, say what really happened to the seller's money: the payout
   // may still be waiting for a bank account, or on its way.
@@ -171,6 +184,7 @@ export function useEscrowOrder(orderId: string) {
     reload,
     version,
     isSeller,
+    viewer,
     userId,
     payoutNote: settled && isSeller ? payoutNote : undefined,
   };

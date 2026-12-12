@@ -955,7 +955,23 @@ export interface CourierEventDTO {
   location?: string;
 }
 
-/** GET /api/orders/{id}/courier. The full address only for the buyer; the label only for the seller. */
+/** What only staff see in GET /api/orders/{id}/courier: the booking, the costs and the open or last problem. */
+export interface CourierStaffDetailDTO {
+  shipmentId?: string;
+  rateId?: string;
+  courierCost: number;
+  deliveryFee: number;
+  bookingError?: string;
+  alert?: string;
+  alertAt?: string;
+  /** The last problem marked dealt with, who did it, when, and their note. */
+  resolvedAlert?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolvedNote?: string;
+}
+
+/** GET /api/orders/{id}/courier. The full address for the buyer and staff; the label for the seller and staff. */
 export interface CourierOrderViewDTO {
   provider: string;
   courier: string;
@@ -974,6 +990,8 @@ export interface CourierOrderViewDTO {
   deliveredAt?: string;
   returnedAt?: string;
   events: CourierEventDTO[];
+  /** Staff only. */
+  staff?: CourierStaffDetailDTO;
 }
 
 /** One row of GET /api/admin/couriers: a courier problem the system can't settle itself. Amounts in naira. */

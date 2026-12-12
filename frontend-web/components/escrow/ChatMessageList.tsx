@@ -80,8 +80,8 @@ export interface ChatMessageListProps {
   isDisputed?: boolean;
   buyerName?: string;
   sellerName?: string;
-  /** Which side of the trade is looking: decides "You" and the quick replies. */
-  viewerRole?: "buyer" | "seller";
+  /** Which side of the trade is looking: decides "You" and the quick replies. Staff only read: no box to write in. */
+  viewerRole?: "buyer" | "seller" | "staff";
   /** The signed-in user, to mark their own messages. */
   viewerId?: string | null;
   /** Where the order is, so the suggested replies fit. */
@@ -184,7 +184,9 @@ export function ChatMessageList({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const [inputText, setInputText] = useState("");
-  const counterpartName = viewerRole === "seller" ? buyerName : sellerName;
+  const counterpartName = viewerRole === "staff" ? `${buyerName} and ${sellerName}` : viewerRole === "seller" ? buyerName : sellerName;
+  // The server refused to show this chat (staff who can't read it).
+  const [unreadable, setUnreadable] = useState(false);
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -213,7 +215,11 @@ export function ChatMessageList({
         `/api/orders/${encodeURIComponent(orderId)}/messages`,
         { headers: { ...CLIENT_HEADERS }, cache: "no-store" }
       );
-      if (!res.ok) return;
+      if (!res.ok) {
+        if (res.status === 403) setUnreadable(true);
+        return;
+      }
+      setUnreadable(false);
       const payload = await res.json();
       const items = payload?.data || payload;
       if (!Array.isArray(items)) return;
@@ -346,6 +352,7 @@ export function ChatMessageList({
   /** Sends a message, with the photo waiting to go if there is one. */
   const pushMessage = async (rawText: string, photo?: PendingPhoto | null, photoCaption = "") => {
     const attachmentKey = photo?.key;
+    if (viewerRole === "staff") return;
     if ((!rawText.trim() && !attachmentKey) || isDisputed) return;
     setSendError(null);
 
@@ -432,7 +439,7 @@ export function ChatMessageList({
       ? Boolean(viewerId) && lastSpoken.senderId === viewerId
       : lastSpoken.sender === viewerRole
     : false;
-  const suggestions = SUGGESTIONS[viewerRole][stage];
+  const suggestions = viewerRole === "staff" ? [] : SUGGESTIONS[viewerRole][stage];
   const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
 
   const handleSendMessage = (e?: React.FormEvent) => {
@@ -467,7 +474,7 @@ export function ChatMessageList({
           <h2 className="truncate text-base font-semibold text-ink">{counterpartName}</h2>
           <p className="flex items-center gap-1 truncate text-sm text-ink-medium">
             <Lock className="size-3.5 shrink-0" aria-hidden="true" />
-            {viewerRole === "seller" ? "Buyer" : "Seller"} · Order {orderLabel ?? orderId.slice(0, 8).toUpperCase()}
+            {viewerRole === "staff" ? "Read only" : viewerRole === "seller" ? "Buyer" : "Seller"} · Order {orderLabel ?? orderId.slice(0, 8).toUpperCase()}
           </p>
         </div>
         {onOpenEvidenceModal && viewerRole === "buyer" && !isDisputed && (
@@ -513,7 +520,11 @@ export function ChatMessageList({
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <StateFigure kind="no-messages" className="max-w-[14rem]" />
             <p className="max-w-xs text-sm text-ink-medium">
-              No messages yet. Ask {counterpartName} anything about the gadget or delivery.
+              {viewerRole === "staff"
+                ? unreadable
+                  ? "You can't read this chat."
+                  : "No messages yet."
+                : `No messages yet. Ask ${counterpartName} anything about the gadget or delivery.`}
             </p>
           </div>
         )}
@@ -636,7 +647,9 @@ export function ChatMessageList({
 
       {/* Writing a message */}
       <div className="space-y-2.5 border-t border-ink/10 bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
-        {isDisputed ? (
+        {viewerRole === "staff" ? (
+          <p className="text-center text-sm text-ink-medium">Staff view. You can read this chat but not write in it.</p>
+        ) : isDisputed ? (
           <p className="text-center text-sm text-ink-medium">You can write again once the mediator has decided.</p>
         ) : (
           <>

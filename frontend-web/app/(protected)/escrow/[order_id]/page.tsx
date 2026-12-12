@@ -17,6 +17,7 @@ import { NextStepCard } from "@/components/escrow/NextStepCard";
 import { BuyerNextStep } from "@/components/escrow/BuyerNextStep";
 import { SellerNextStep } from "@/components/escrow/SellerNextStep";
 import { CourierPanel } from "@/components/escrow/CourierPanel";
+import { StaffOrderCard } from "@/components/escrow/StaffOrderCard";
 import { nextAction } from "@/components/escrow/nextAction";
 import { statusBarStateOf, useDeviceCheck, useEscrowOrder, useNow } from "@/components/escrow/useEscrowOrder";
 import { usePaystackPayment } from "@/components/escrow/usePaystackPayment";
@@ -50,7 +51,9 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const routeParams = useParams<{ order_id?: string }>();
   const orderId = providedOrderId ?? routeParams.order_id ?? "";
   const room = useEscrowOrder(orderId);
-  const { order, state, shipment, isSeller } = room;
+  const { order, state, shipment, isSeller, viewer } = room;
+  // Staff reading an order they aren't part of: nothing here changes it.
+  const isStaff = viewer === "staff";
   const { check, reload: reloadCheck } = useDeviceCheck(orderId, `${state}:${shipment.waybill}:${room.version}`);
   const payment = usePaystackPayment(orderId, {
     onChanged: () => {
@@ -76,7 +79,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const method: DeliveryMethod = order?.fulfillmentMethod ?? "shipping";
   const shortId = orderId.slice(0, 8).toUpperCase();
   const itemName =
-    [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") || order?.listing_title || "Your gadget";
+    [listing?.brand, listing?.model, listing?.storage].filter(Boolean).join(" ") || order?.listing_title || (isStaff ? "The gadget" : "Your gadget");
   const photo = listing?.media?.find((m) => m.mediaType !== "video")?.mediaUrl ?? "";
   const sellerName = listing?.seller?.displayName || "the seller";
   const buyerName = order?.buyerName || "the buyer";
@@ -162,7 +165,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
         : "DELIVERED",
     courierWaybill: shipment.waybill || undefined,
     courierPartner: shipment.courier || undefined,
-    viewerRole: isSeller ? "seller" : "buyer",
+    viewerRole: viewer,
     sellerPayoutAmount: order?.sellerPayoutAmount,
     buyerRefundAmount: order?.buyerRefundAmount,
   };
@@ -220,6 +223,16 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   };
 
   const counterpart = isSeller ? orderData.buyerName : orderData.sellerName;
+  const staffDeadline =
+    state === "pending_payment" && paymentDeadline
+      ? { label: "Cancelled automatically on", at: paymentDeadline }
+      : state === "funds_held" && order?.shipBy
+      ? { label: "The seller must send it by", at: order.shipBy }
+      : state === "cancel_pending" && order?.shipCancel?.objectBy
+      ? { label: "The buyer can keep the order until", at: order.shipCancel.objectBy }
+      : state === "inspection_period" && inspectionEnds
+      ? { label: "The buyer can report a problem until", at: inspectionEnds }
+      : null;
   const chat = (sheet = false) => (
     <ChatMessageList
       orderId={orderId}
@@ -227,7 +240,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       isDisputed={state === "disputed"}
       buyerName={orderData.buyerName}
       sellerName={orderData.sellerName}
-      viewerRole={isSeller ? "seller" : "buyer"}
+      viewerRole={viewer}
       viewerId={room.userId}
       stage={
         state === "pending_payment"
@@ -242,7 +255,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       }
       heldAmountLabel={order?.totalAmount ? `₦${order.totalAmount.toLocaleString("en-NG")}` : undefined}
       onOpenEvidenceModal={
-        !isSeller && state === "inspection_period"
+        viewer === "buyer" && state === "inspection_period"
           ? () => {
               setChatOpen(false);
               setDisputeMode("problem");
@@ -284,11 +297,11 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       <main className="w-full flex-1 pb-12 pt-16 sm:pt-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-8">
           <Link
-            href={isSeller ? "/seller/dashboard" : "/escrow"}
+            href={isStaff ? "/admin" : isSeller ? "/seller/dashboard" : "/escrow"}
             className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded-ui px-2 text-sm text-ink-medium hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
-            {isSeller ? "Selling" : "Your orders"}
+            {isStaff ? "Admin" : isSeller ? "Selling" : "Your orders"}
           </Link>
 
           {room.loadError ? (
@@ -307,13 +320,24 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                 <div className="min-w-0">
                   <h1 className="font-primary text-2xl font-semibold leading-tight tracking-[-0.03em] sm:text-3xl">{itemName}</h1>
                   <p className="mt-1 text-sm text-ink-medium">
-                    Order {shortId} · {isSeller ? `bought by ${buyerName}` : `sold by ${sellerName}`}
+                    Order {shortId} ·{" "}
+                    {isStaff ? `${buyerName} bought from ${sellerName}` : isSeller ? `bought by ${buyerName}` : `sold by ${sellerName}`}
                   </p>
                 </div>
               </header>
 
               <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
                 <div className="space-y-6 lg:col-span-7">
+                  {isStaff ? (
+                    <StaffOrderCard
+                      state={state}
+                      buyerName={buyerName}
+                      sellerName={sellerName}
+                      deadline={staffDeadline}
+                      disputeId={check?.dispute?.id}
+                    />
+                  ) : (
+                  <>
                   <NextStepCard ref={headingRef} action={action}>
                     {isSeller ? (
                       <SellerNextStep
@@ -368,8 +392,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                   </NextStepCard>
 
                   <OrderReviewPanel orderId={orderId} isSeller={isSeller} refreshKey={state} />
+                  </>
+                  )}
 
-                  {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} />}
+                  {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} staff={isStaff} />}
 
                   {state !== "cancelled" && (
                     <EscrowTrackerStepper
@@ -386,10 +412,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                   <div className="divide-y divide-ink/10 rounded-card border border-ink/15 bg-surface">
                     {listing && (
                       <Fold
-                        title={isSeller ? "Your listing" : order?.listingSnapshot ? "What you ordered" : "What you bought"}
-                        defaultOpen={!isSeller && ["in_transit", "inspection_period", "disputed"].includes(room.state)}
+                        title={isStaff ? "The listing" : isSeller ? "Your listing" : order?.listingSnapshot ? "What you ordered" : "What you bought"}
+                        defaultOpen={viewer === "buyer" && ["in_transit", "inspection_period", "disputed"].includes(room.state)}
                       >
-                        <ListingSnapshot listing={listing} snapshot={order?.listingSnapshot} itemName={itemName} isSeller={isSeller} />
+                        <ListingSnapshot listing={listing} snapshot={order?.listingSnapshot} itemName={itemName} isSeller={isSeller} staff={isStaff} />
                       </Fold>
                     )}
                     <Fold title="Order and payment">
@@ -419,20 +445,21 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
             className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-white shadow-soft-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6"
           >
             <MessagesSquare className="size-5" aria-hidden="true" />
-            Message {counterpart}
+            {isStaff ? "Read the messages" : `Message ${counterpart}`}
           </button>
           <Dialog open={chatOpen} onOpenChange={setChatOpen}>
             <DialogContent
               showCloseButton={false}
               className="inset-0 top-0 h-[100dvh] max-h-none gap-0 rounded-none p-0 pb-0 sm:inset-0 sm:start-0 sm:top-0 sm:h-[100dvh] sm:max-w-none sm:translate-x-0 sm:translate-y-0 sm:rounded-none sm:p-0"
             >
-              <DialogTitle className="sr-only">Messages with {counterpart}</DialogTitle>
+              <DialogTitle className="sr-only">{isStaff ? "Messages between the buyer and the seller" : `Messages with ${counterpart}`}</DialogTitle>
               {chat(true)}
             </DialogContent>
           </Dialog>
         </>
       )}
 
+      {!isStaff && (
       <EvidenceUploadForm
         orderId={orderId}
         orderAmount={orderData.totalDeposit}
@@ -449,6 +476,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
         }}
         mode={disputeMode ?? "problem"}
       />
+      )}
 
       <DashboardUtilityBar />
     </div>
