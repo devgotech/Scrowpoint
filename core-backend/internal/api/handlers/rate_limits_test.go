@@ -604,3 +604,52 @@ func TestExistingLimitersUseTheTrustedAddress(t *testing.T) {
 		t.Fatalf("ticket rule = %+v", s[0])
 	}
 }
+
+func TestChangePasswordSlowsGuessesAndEmailsOwnerOnce(t *testing.T) {
+	f := newSignInFixture(t)
+	f.handler.passwordChanges.now = f.clock.Now
+	user, session, err := f.auth.Login(context.Background(), "owner@example.com", "password-123", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(oldPassword, newPassword string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		body := fmt.Sprintf(`{"oldPassword":%q,"newPassword":%q}`, oldPassword, newPassword)
+		f.handler.ChangePassword(rec, httptest.NewRequest(http.MethodPost, "/api/auth/change-password", strings.NewReader(body)), user.ID, session.ID)
+		return rec
+	}
+
+	// A rejected new password isn't a guess: it never counts.
+	for i := 0; i < signInFreeFailures+2; i++ {
+		assertHandlerStatus(t, change("password-123", "short"), http.StatusBadRequest)
+	}
+
+	for i := 0; i < passwordChangeAlertAt-1; i++ {
+		assertHandlerStatus(t, change("wrong-pass", "brand-new-pass-1"), http.StatusBadRequest)
+	}
+	f.handler.WaitForEmails()
+	if got := f.mailer.templates(); len(got) != 0 {
+		t.Fatalf("emails before %d wrong tries: %v", passwordChangeAlertAt, got)
+	}
+	assertHandlerStatus(t, change("wrong-pass", "brand-new-pass-1"), http.StatusBadRequest)
+	f.handler.WaitForEmails()
+	got := f.mailer.templates()
+	if len(got) != 1 || got[0] != "password_change_attempts_alert" || f.mailer.sent[0].To != "owner@example.com" {
+		t.Fatalf("emails = %v, want one password_change_attempts_alert to the owner", got)
+	}
+
+	// After the free tries, every try waits, even the right password.
+	for i := passwordChangeAlertAt; i < signInFreeFailures; i++ {
+		assertHandlerStatus(t, change("wrong-pass", "brand-new-pass-1"), http.StatusBadRequest)
+	}
+	assertTooMany(t, change("password-123", "brand-new-pass-1"), int(signInFirstWait/time.Second))
+	f.handler.WaitForEmails()
+	if got := f.mailer.templates(); len(got) != 1 {
+		t.Fatalf("emails = %v, want still one alert", got)
+	}
+
+	f.clock.Add(signInFirstWait)
+	assertHandlerStatus(t, change("password-123", "brand-new-pass-1"), http.StatusOK)
+	// Success forgets the run: a wrong try is answered, not delayed.
+	assertHandlerStatus(t, change("wrong-pass", "another-pass-22"), http.StatusBadRequest)
+}

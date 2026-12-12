@@ -27,6 +27,7 @@ func Samples() []Email {
 		TwoFactorChanged{Enabled: true, At: at},
 		TwoFactorChanged{Enabled: false, At: at},
 		PasswordChanged{At: at},
+		PasswordChangeAttemptsAlert{Failures: 3, At: at},
 		AccountSuspended{UserName: "Tunde Bakare", Reason: "Three buyers reported phones that didn't match the listing photos."},
 		AccountReinstated{UserName: "Tunde Bakare"},
 		AccountDeletionCode{Code: "550271"},

@@ -347,6 +347,35 @@ func (e TwoFactorChanged) Build(links Links) (string, Content) {
 	}
 }
 
+// PasswordChangeAttemptsAlert tells the owner that someone signed in to their
+// account keeps getting the current password wrong in Settings: whoever has
+// the session is guessing it, to change it and lock the owner out.
+type PasswordChangeAttemptsAlert struct {
+	security
+	Failures int
+	At       time.Time
+}
+
+func (PasswordChangeAttemptsAlert) Name() string { return "password_change_attempts_alert" }
+
+func (e PasswordChangeAttemptsAlert) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.Failures > 0 {
+		rows = append(rows, Detail{Label: "Wrong tries", Value: itoa(e.Failures)})
+	}
+	return "Someone tried to change your Scrowpoint password", Content{
+		Preheader: "Several tries with the wrong current password. Your password hasn't changed.",
+		Heading:   "Someone tried to change your password",
+		Paragraphs: []string{
+			"Someone signed in to your Scrowpoint account tried to change its password several times with the wrong current password. Your password hasn't changed, and we're slowing down further tries.",
+		},
+		Details: rows,
+		After:   []string{"If this was you, there's nothing to do. You can try again in a few minutes."},
+		Action:  &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
+		Note:    "If this wasn't you, someone else is signed in to your account. In Settings, under Security, sign out your other devices, change your password and turn on two-step sign-in.",
+	}
+}
+
 // PasswordChanged confirms a password change (other devices are signed out).
 type PasswordChanged struct {
 	security
