@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, Clock, Flag } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
@@ -150,8 +150,32 @@ const WAITING_LABEL: Record<string, string> = {
 
 type QueueFilter = "all" | "us" | "them" | "senior";
 
+const noSubscribe = () => () => {};
+
+/**
+ * False while the server renders and while the browser hydrates, true after.
+ * Times depend on the clock and the viewer's time zone, so they are left out
+ * of the server's HTML; otherwise the two renders disagree (hydration mismatch).
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false
+  );
+}
+
 /** How long is left, as a pill: a clock normally, a warning sign when it's urgent or late. */
-function TimingPill({ c, now }: { c: DisputeQueueRecord; now: number }) {
+function TimingPill({ c, now }: { c: DisputeQueueRecord; now: number | null }) {
+  if (now === null) {
+    // Until the page is running in the browser: same pill, no time yet.
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-faint bg-surface-muted px-2.5 py-0.5 text-sm font-semibold tabular-nums text-ink/40">
+        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+        <span aria-hidden="true">…</span>
+      </span>
+    );
+  }
   const t = timing(c, now);
   const Icon = t.tone === "urgent" ? AlertTriangle : Clock;
   return (
@@ -192,8 +216,10 @@ export function DisputeQueueDataTable({
   caseHref,
   className,
 }: DisputeQueueDataTableProps) {
-  // Countdowns move on their own once a minute.
-  const now = useNow();
+  // Countdowns move on their own once a minute, and only once the page has
+  // hydrated (see useHydrated).
+  const clock = useNow();
+  const now = useHydrated() ? clock : null;
   const [filter, setFilter] = useState<QueueFilter>("all");
 
   const sorted = useMemo(() => [...cases].sort(triageOrder), [cases]);
