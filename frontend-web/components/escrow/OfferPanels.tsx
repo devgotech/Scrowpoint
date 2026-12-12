@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { HandCoins, Loader2 } from "lucide-react";
 import { disputesApi, type PartialRefundOfferDTO } from "@/lib/api";
+import { lagosDateTime } from "@/lib/lagosTime";
 
 /**
  * Partial refund offers (D5). The seller can offer part of the item price
@@ -14,17 +15,7 @@ import { disputesApi, type PartialRefundOfferDTO } from "@/lib/api";
 const naira = (amount: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(amount);
 
-const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-    : "";
+const when = (iso?: string) => lagosDateTime(iso);
 
 const SHARES = [25, 50, 75];
 

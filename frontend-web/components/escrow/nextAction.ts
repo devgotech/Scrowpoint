@@ -345,11 +345,24 @@ function sellerCancelAction(ctx: NextActionContext, cancel: NonNullable<NextActi
   };
 }
 
+/**
+ * A case waiting on a mediator's decision: the date both sides are told (the
+ * same one staff see), or, once it has passed, an honest note. Overdue cases
+ * are flagged for a senior mediator on the server, so that's what we say.
+ */
+function decisionWait(d: NonNullable<NextActionContext["dispute"]>, now: number): Pick<NextAction, "deadline"> & { late: string } {
+  const due = d.rulingDueAt;
+  if (!due || Number.isNaN(Date.parse(due))) return { late: "" };
+  if (Date.parse(due) > now) return { deadline: { label: "A decision is due by", at: due }, late: "" };
+  return { late: " The decision is taking longer than planned. We've flagged it for a senior mediator." };
+}
+
 /** The dispute's step, from the viewer's side. Mirrors DisputeSteps. */
 function disputeAction(ctx: NextActionContext): NextAction {
   const buyer = ctx.role === "buyer";
   const d = ctx.dispute;
   const mediator = "Scrowpoint's mediator";
+  const wait = d ? decisionWait(d, ctx.now ?? Date.now()) : { late: "" };
   if (!d) {
     return { tone: "problem", title: "Problem reported", reason: "The money stays held while the problem is sorted out." };
   }
@@ -510,11 +523,12 @@ function disputeAction(ctx: NextActionContext): NextAction {
     return {
       tone: "problem",
       title: "A mediator will decide",
-      reason: `The seller says the return hasn't arrived. ${mediator} will check the tracking. The money stays held until then.`,
+      reason: `The seller says the return hasn't arrived. ${mediator} will check the tracking. The money stays held until then.${wait.late}`,
+      deadline: wait.deadline,
     };
   }
   if (stage === "rejected") {
-    return { tone: "problem", title: "A mediator will decide", reason: `The seller reported a problem with the return. ${mediator} will look at both sides' photos. The money stays held until then.` };
+    return { tone: "problem", title: "A mediator will decide", reason: `The seller reported a problem with the return. ${mediator} will look at both sides' photos. The money stays held until then.${wait.late}`, deadline: wait.deadline };
   }
   if (d.mediationOutcome === "partial_refund" && d.offer) {
     return {
@@ -531,7 +545,8 @@ function disputeAction(ctx: NextActionContext): NextAction {
   return {
     tone: "problem",
     title: "A mediator is deciding",
-    reason: `${mediator} is reviewing what both sides sent. The money stays held until they decide.`,
+    reason: `${mediator} is reviewing what both sides sent. The money stays held until they decide.${wait.late}`,
+    deadline: wait.deadline,
     waitingOn: "the mediator",
   };
 }

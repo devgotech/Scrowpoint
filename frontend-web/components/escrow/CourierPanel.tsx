@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ExternalLink, Printer, RefreshCw, Truck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { couriersApi, type CourierOrderViewDTO, type CourierStaffDetailDTO } from "@/lib/api";
+import { lagosDateTime } from "@/lib/lagosTime";
 
 /**
  * The courier Scrowpoint booked for this order (card D6): who, the tracking
@@ -11,8 +12,7 @@ import { couriersApi, type CourierOrderViewDTO, type CourierStaffDetailDTO } fro
  * the buyer sees where it's going. Shown only on courier orders.
  */
 
-const when = (iso?: string) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+const when = (iso?: string) => lagosDateTime(iso);
 
 function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; body: string } {
   if (v.returnedAt) return { title: "Returned to the seller", body: "The courier says it went back to the seller. No money has moved; our team will contact you." };

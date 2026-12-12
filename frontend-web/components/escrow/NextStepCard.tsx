@@ -3,6 +3,7 @@
 import React from "react";
 import { CheckCircle2, Clock, Hand, LifeBuoy, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { lagosDateTime } from "@/lib/lagosTime";
 import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
 import { useNow } from "@/components/escrow/useEscrowOrder";
 import type { NextAction, NextTone } from "@/components/escrow/nextAction";
@@ -14,15 +15,9 @@ const CHIP: Record<NextTone, { tone: ChipTone; icon: React.ComponentType<{ class
   problem: { tone: "red", icon: ShieldAlert },
 };
 
+/** "Tue, 15 Dec, 5:56 am WAT": every deadline in the room is in Lagos time. */
 export function deadlineDate(iso: string): string {
-  return new Date(iso).toLocaleString("en-NG", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
+  return lagosDateTime(iso);
 }
 
 /** "4 days left", "47h 20m left", "12 min left", or null once it's passed. */

@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { AlertTriangle, Check, Clock, CreditCard, Lock, Search, ShieldCheck, Truck, Undo2 } from "lucide-react";
 import { StatusChip, type ChipTone } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
+import { lagosTimeAndDay } from "@/lib/lagosTime";
 
 /**
  * EscrowTrackerStepper: where the order is, at a glance (R12).
@@ -115,9 +116,7 @@ export function EscrowTrackerStepper({
     const at = (sample: string, iso?: string) => {
       if (!times) return sample;
       if (!iso) return undefined;
-      const d = new Date(iso);
-      if (Number.isNaN(d.getTime())) return undefined;
-      return `${d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit" })} · ${d.toLocaleDateString("en-NG", { day: "numeric", month: "short" })}`;
+      return lagosTimeAndDay(iso) || undefined;
     };
     const done = (i: number) => r > i || (finished && i === 4);
     const now = (i: number) => !finished && r === i && currentState !== "cancelled";
@@ -140,7 +139,9 @@ export function EscrowTrackerStepper({
         shortLabel: "Held",
         description: done(1)
           ? "Scrowpoint held the payment until the trade ended."
-          : "Scrowpoint holds the payment. The seller has been told to send the gadget.",
+          : currentState === "cancel_pending"
+            ? "It wasn't sent in time, so the order is cancelled. We hold the payment for 24 hours in case the seller shows it was sent."
+            : "Scrowpoint holds the payment. The seller has been told to send the gadget.",
         timestamp: r >= 1 ? at("10:15 am · 15 Oct") : undefined,
         isCompleted: done(1),
         isCurrent: now(1),
@@ -189,7 +190,13 @@ export function EscrowTrackerStepper({
             ? "The buyer's payment is returned to them."
             : finished
               ? "The order is complete. The seller's payout goes to their bank account."
-              : "The seller is paid once the buyer accepts it or the 48 hours end."),
+              : disputed
+                ? "Paid out or refunded once the problem is settled."
+                : currentState === "cancel_pending"
+                  ? "The buyer is refunded, unless the seller shows in time that it was sent."
+                  : currentState === "cancelled"
+                    ? "Nothing was paid, so there is nothing to pay out."
+                    : "The seller is paid once the buyer accepts it or the 48 hours end."),
         timestamp: finished ? at("1:22 pm · 16 Oct", times?.completed) : undefined,
         isCompleted: done(4),
         isCurrent: false,

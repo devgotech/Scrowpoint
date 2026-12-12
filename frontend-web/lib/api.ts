@@ -1136,6 +1136,11 @@ export interface DeviceCheckDTO {
     rulingRefundAmount?: number;
     /** A full refund ruling includes our fee. */
     rulingRefundFee?: boolean;
+    /**
+     * When a case waiting on a mediator's decision is due (7 days after it opened; the date staff see).
+     * Only for the buyer and seller, and only while the wait is on that decision.
+     */
+    rulingDueAt?: string;
     /** When a mediator's ruling moves the money unless appealed (set only for rulings). */
     rulingSettlesAt?: string;
     /** When the ruling's money moved. */

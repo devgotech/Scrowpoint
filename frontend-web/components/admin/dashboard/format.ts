@@ -3,7 +3,7 @@
  * match the server's metrics, whatever the staff member's own clock says.
  */
 
-const LAGOS = "Africa/Lagos";
+import { LAGOS_TIME_ZONE as LAGOS } from "@/lib/lagosTime";
 
 const fullNaira = new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 });
 const whole = new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 });

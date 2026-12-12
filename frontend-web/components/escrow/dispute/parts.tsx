@@ -11,18 +11,10 @@ import {
   type DisputeEvidenceItemDTO,
   type ProofPhotoDTO,
 } from "@/lib/api";
+import { lagosDateTime } from "@/lib/lagosTime";
 
-export const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", {
-        weekday: "short",
-        day: "numeric",
-        month: "short",
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      })
-    : "";
+/** A deadline or time stamp in Lagos time, with "WAT" after it. */
+export const when = (iso?: string) => lagosDateTime(iso);
 
 export const naira = (amount: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 2 }).format(amount);

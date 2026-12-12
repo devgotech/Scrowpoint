@@ -2535,7 +2535,10 @@ paths:
         links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While
         a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the
         seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`,
-        `createdAt`, and a 5-minute `url`).
+        `createdAt`, and a 5-minute `url`). For the buyer and the seller only, `dispute.rulingDueAt` is when a case
+        waiting on a mediator's decision is due (7 days after it opened, the same date staff see); it is absent when
+        the case isn't waiting on that decision (the seller hasn't answered, an offer is pending, a return is in
+        progress, or it has been decided).
       security:
       - BearerAuth: []
       - CookieAuth: []
