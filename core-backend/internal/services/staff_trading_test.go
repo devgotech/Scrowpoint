@@ -69,7 +69,7 @@ func TestStaffCannotAddPayoutAccountOrBePaid(t *testing.T) {
 	if !errors.Is(err, ErrStaffCannotTrade) {
 		t.Fatalf("AddPayoutAccount err = %v, want ErrStaffCannotTrade", err)
 	}
-	if target := f.payments.payoutTargetFor(f.ctx, staff.ID); target.reason != reasonStaffAccount || target.method.ID != uuid.Nil {
+	if target := f.payments.payoutTargetFor(f.ctx, staff.ID, time.Now()); target.reason != reasonStaffAccount || target.method.ID != uuid.Nil {
 		t.Fatalf("payout target for staff = %+v, want held as a staff account", target)
 	}
 }

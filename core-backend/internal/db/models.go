@@ -434,10 +434,17 @@ type SavedPaymentMethod struct {
 	ResolvedBy      string `json:"resolvedBy,omitempty" db:"resolved_by"`
 	// AccountType is "personal" (in the owner's own name) or "business" (in
 	// the name of a business the owner verified with CAC). Empty means personal.
-	AccountType string     `json:"accountType,omitempty" db:"account_type"`
-	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	AccountType string `json:"accountType,omitempty" db:"account_type"`
+	// Payout account safety hold (services/payout_account_hold.go). TrustedAt
+	// is when the account became trusted: a payout to it succeeded, the owner
+	// confirmed it with an emailed code, or it was their first bank account.
+	// PayoutHoldUntil is when payouts to an untrusted account may start; it
+	// is set when the account is added or made the default.
+	TrustedAt       *time.Time `json:"trustedAt,omitempty" db:"trusted_at"`
+	PayoutHoldUntil *time.Time `json:"payoutHoldUntil,omitempty" db:"payout_hold_until"`
+	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // Business types, as CAC registers them (and Smile ID names them).

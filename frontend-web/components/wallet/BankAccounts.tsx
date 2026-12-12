@@ -1,12 +1,14 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { AlertCircle, Briefcase, CheckCircle2, Clock, Plus, XCircle } from "lucide-react";
+import { AlertCircle, Briefcase, CheckCircle2, Clock, Plus, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { payoutAccountsApi, type BusinessVerificationDTO, type PayoutAccountDTO } from "@/lib/api";
+import { lagosDateTimeBare } from "@/lib/lagosTime";
 import { cn } from "@/lib/utils";
+import { ConfirmAccountDialog } from "./ConfirmAccountDialog";
 import { SectionError } from "./SectionError";
 import { useBanks } from "./useBanks";
 import {
@@ -26,11 +28,19 @@ const TONE: Record<MatchTone, { className: string; icon: ReactNode }> = {
   bad: { className: "text-state-error-strong", icon: <XCircle className="size-4" aria-hidden="true" /> },
 };
 
+/** Whether payouts to a (not yet trusted) account must still wait at `now`. */
+function holdActive(a: PayoutAccountDTO, now: number): boolean {
+  if (a.trustedAt || !a.payoutHoldUntil) return false;
+  const until = new Date(a.payoutHoldUntil).getTime();
+  return !Number.isNaN(until) && until > now;
+}
+
 /**
  * The seller's payout bank accounts: which one is the default, whether each
  * name matched, and Make default / Remove. Only an account whose name is
  * confirmed can be the default. Nothing can change during the payout pause
- * after an account recovery.
+ * after an account recovery. A new or newly default account waits 24 hours
+ * before its first payout, unless the seller confirms it with an emailed code.
  */
 export function BankAccounts({
   accounts,
@@ -55,6 +65,9 @@ export function BankAccounts({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<{ account: PayoutAccountDTO; description: string } | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirming, setConfirming] = useState<{ account: PayoutAccountDTO; key: number } | null>(null);
+  // When the page loaded: holds last 24 hours, so minutes don't matter.
+  const [now] = useState(() => Date.now());
 
   const locked = Boolean(payoutHoldUntil);
   const list = accounts.state === "ready" ? accounts.data : [];
@@ -96,7 +109,9 @@ export function BankAccounts({
       const next = nextDefaultAfterRemoving(list, a);
       const others = list.filter((x) => x.id !== a.id);
       description = next
-        ? `Payouts will go to ${accountLabel(next)} instead.`
+        ? `Payouts will go to ${accountLabel(next)} instead.${
+            next.trustedAt ? "" : " It's a new account, so for your safety payouts to it wait 24 hours unless you confirm it."
+          }`
         : others.length > 0
           ? "None of your other accounts has a confirmed name yet, so payouts will wait until one is confirmed or you add another account."
           : "It's your only account, so payouts will wait until you add another one.";
@@ -197,6 +212,7 @@ export function BankAccounts({
               const tone = TONE[match.tone];
               const error = errors[a.id];
               const busy = busyId === a.id;
+              const held = holdActive(a, now);
               return (
                 <li key={a.id} className={cn("rounded-ui border p-4", a.isDefault ? "border-ink/40" : "border-ink/10")}>
                   <div className="flex flex-wrap items-center gap-2">
@@ -217,8 +233,29 @@ export function BankAccounts({
                     {a.resolvedBy === "test" && <span className="font-normal text-ink-medium">(test mode)</span>}
                   </p>
 
+                  {held && (
+                    <p className="mt-1 flex items-start gap-1.5 text-sm text-state-warning-strong">
+                      <Clock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        New account: for your safety, payouts to this account start at{" "}
+                        {lagosDateTimeBare(a.payoutHoldUntil)} (Lagos time).
+                      </span>
+                    </p>
+                  )}
+
                   {!locked && (
                     <div className="mt-3 flex flex-wrap gap-2">
+                      {held && (
+                        <Button
+                          variant="secondary"
+                          leadingIcon={<ShieldCheck />}
+                          onClick={() => setConfirming({ account: a, key: Date.now() })}
+                          disabled={busyId !== null}
+                          aria-label={`Confirm ${accountLabel(a, banks)} with a code from your email`}
+                        >
+                          Confirm with a code from your email
+                        </Button>
+                      )}
                       {!a.isDefault && isConfirmed(a) && (
                         <Button variant="secondary" onClick={() => makeDefault(a)} loading={busy} disabled={busyId !== null}>
                           Make default
@@ -247,6 +284,17 @@ export function BankAccounts({
           </ul>
         )}
       </div>
+
+      {confirming && (
+        <ConfirmAccountDialog
+          key={confirming.key}
+          open
+          onOpenChange={(open) => !open && setConfirming(null)}
+          account={confirming.account}
+          label={accountLabel(confirming.account, banks)}
+          onConfirmed={onChanged}
+        />
+      )}
 
       <ConfirmDialog
         open={confirmOpen}

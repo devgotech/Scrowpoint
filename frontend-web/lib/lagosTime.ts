@@ -38,6 +38,12 @@ export function lagosDateTime(iso?: string | null): string {
   return d ? `${dateTime.format(d)} WAT` : "";
 }
 
+/** "Tue, 15 Dec, 5:56 am", for text that says "(Lagos time)" itself. Empty when there's no valid time. */
+export function lagosDateTimeBare(iso?: string | null): string {
+  const d = parse(iso);
+  return d ? dateTime.format(d) : "";
+}
+
 /** "5:56 am WAT · 15 Dec": a short time stamp for the progress steps. Empty when there's no valid time. */
 export function lagosTimeAndDay(iso?: string | null): string {
   const d = parse(iso);

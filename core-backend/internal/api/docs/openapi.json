@@ -1058,6 +1058,67 @@
             "format": "date-time"
           }
         }
+      },
+      "PayoutAccount": {
+        "type": "object",
+        "description": "A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check and the safety hold.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "maskedDetails": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "accountNumberLast4": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "nameMatchStatus": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "review",
+              "approved",
+              "rejected"
+            ]
+          },
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "business"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "trustedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account became trusted (paid before, confirmed by code, or the first account ever). Trusted accounts are never held."
+          },
+          "payoutHoldUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Payouts to this untrusted account start at this time. In the past means the hold has ended."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       }
     }
   },
@@ -1812,7 +1873,17 @@
         ],
         "responses": {
           "200": {
-            "description": "Payment methods"
+            "description": "Payment methods. Bank payout accounts carry trustedAt and payoutHoldUntil (see PayoutAccount).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayoutAccount"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -1852,7 +1923,7 @@
           "Payments"
         ],
         "summary": "Delete payment method",
-        "description": "Removes a saved method. If it was the default bank account, the most recently added bank account whose name is matched or approved becomes the default (if any). Bank accounts can't be removed during the 72-hour payout pause after an account recovery.",
+        "description": "Removes a saved method. If it was the default bank account, the most recently added bank account whose name is matched or approved becomes the default (if any; promotedDefaultId in the answer). An untrusted account promoted this way is held 24 hours unless a hold is already running. The owner is emailed and notified in-app at once. Bank accounts can't be removed during the 72-hour payout pause after an account recovery.",
         "operationId": "deletePaymentMethod",
         "security": [
           {
@@ -1875,7 +1946,24 @@
         ],
         "responses": {
           "200": {
-            "description": "Deleted"
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "promotedDefaultId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "description": "The account that became the default in its place, if any"
+                    }
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Not found (or already removed)"
@@ -7354,7 +7442,7 @@
           "Payouts"
         ],
         "summary": "Add a payout bank account (checked against the verified legal name or business)",
-        "description": "A personal account must be in the seller's verified legal name; a business account in the name of their CAC-verified business (see /api/users/me/business). Other names are saved with nameMatchStatus \"review\" for an admin. Errors say why a bank name check failed (account not found, Paystack test-mode daily limit, too many checks, or verification unavailable).",
+        "description": "A personal account must be in the seller's verified legal name; a business account in the name of their CAC-verified business (see /api/users/me/business). Other names are saved with nameMatchStatus \"review\" for an admin. Errors say why a bank name check failed (account not found, Paystack test-mode daily limit, too many checks, or verification unavailable). Each bank payout account has a safety hold. payoutHoldUntil is when payouts to it may start, and trustedAt is set once it is trusted (a payout to it succeeded, the owner confirmed it with an emailed code, or it was their first bank account ever). An account added when the seller has had one before is held 24 hours; an untrusted account made the default is held 24 hours unless a hold is already running. Every add, removal and default change emails the owner (security alert) and adds a bell notice.",
         "operationId": "addPayoutAccount",
         "security": [
           {
@@ -7399,8 +7487,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Saved; nameMatchStatus is matched or review"
+          "201": {
+            "description": "Saved; nameMatchStatus is matched or review. The account includes trustedAt (first account ever) or payoutHoldUntil (24 hours from now).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccount"
+                }
+              }
+            }
           },
           "400": {
             "description": "Invalid input, bank name check failed, or a business account without a verified business"
@@ -7503,7 +7598,7 @@
           "Users"
         ],
         "summary": "Make a payment method the default",
-        "description": "A bank account can be the default only when its name is matched or approved, and not during the 72-hour payout pause after an account recovery. Removed methods can't be made the default.",
+        "description": "A bank account can be the default only when its name is matched or approved, and not during the 72-hour payout pause after an account recovery. Removed methods can't be made the default. An untrusted bank account made the default is held 24 hours (an active hold is not extended); a trusted one is not held. The owner is emailed and notified in-app at once.",
         "operationId": "setDefaultPaymentMethod",
         "security": [
           {
@@ -7533,6 +7628,139 @@
           },
           "403": {
             "description": "The payout pause after an account recovery"
+          }
+        }
+      }
+    },
+    "/api/users/me/payment-methods/{methodId}/confirm-code": {
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Email a code that confirms a held payout account",
+        "description": "Emails a 6-digit code to the account's own email address. It works for 10 minutes, once, for this user and this payout account only, and 5 wrong tries end it. Limited to 5 a hour per account (and per address). In development without email, codePreview holds the code.",
+        "operationId": "sendPayoutAccountCode",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "methodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Code emailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string"
+                    },
+                    "codePreview": {
+                      "type": "string",
+                      "description": "Development only"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Already confirmed, or not a bank account"
+          },
+          "403": {
+            "description": "The payout pause after an account recovery"
+          },
+          "404": {
+            "description": "Not one of the user's payout accounts"
+          },
+          "429": {
+            "description": "Too many codes (Retry-After)"
+          },
+          "502": {
+            "description": "The email couldn't be sent"
+          }
+        }
+      }
+    },
+    "/api/users/me/payment-methods/{methodId}/confirm": {
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Confirm a held payout account with the emailed code",
+        "description": "With the right code the account is trusted and its hold ends, so payouts to it start at once.",
+        "operationId": "confirmPayoutAccount",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "methodId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Confirmed; the account with trustedAt set and no payoutHoldUntil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutAccount"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong or expired code (or too many tries), or already confirmed"
+          },
+          "403": {
+            "description": "The payout pause after an account recovery"
+          },
+          "404": {
+            "description": "Not one of the user's payout accounts"
           }
         }
       }

@@ -21,7 +21,10 @@ import (
 // The staff audit log records what staff do with money and access: rulings
 // and their approval, appeal decisions, payout and refund retries, credits,
 // identity and bank-account reviews, suspensions, seller strikes removed,
-// staff changes and report outcomes. Support-chat actions have their own
+// staff changes and report outcomes. It also records sellers' own payout
+// account changes (added, removed, made the default, confirmed with an
+// emailed code), so staff can see them when a seller says their account was
+// taken over. Support-chat actions have their own
 // ticket history and dispute case actions their case timeline, so they aren't
 // repeated here.
 //
@@ -40,11 +43,50 @@ type auditSpec struct {
 	// extra adds flags from the answer to the entry's details (never request
 	// values).
 	extra func(response map[string]interface{}) map[string]interface{}
+	// targetFromResponse names the answer's data field that identifies the
+	// target when the path has none (a new payout account's id).
+	targetFromResponse string
+	// targetIndex is the path part that identifies the target (default 3).
+	targetIndex int
+}
+
+// payoutAccountAuditSpec records a seller's own payout account changes:
+// POST /api/users/me/payout-accounts, PUT .../payment-methods/{id}/default,
+// DELETE .../payment-methods/{id} and POST .../payment-methods/{id}/confirm.
+// The account number in the body is dropped by auditSecretField, and the code
+// too.
+func payoutAccountAuditSpec(method, path string, parts []string) *auditSpec {
+	n := len(parts)
+	switch {
+	case method == http.MethodPost && path == "/api/users/me/payout-accounts":
+		return &auditSpec{action: "payout_account.added", targetType: "payout_account", targetFromResponse: "id"}
+	case n < 5 || parts[3] != "payment-methods":
+		return nil
+	case method == http.MethodDelete && n == 5:
+		return &auditSpec{action: "payout_account.removed", targetType: "payout_account", targetIndex: 4,
+			extra: func(resp map[string]interface{}) map[string]interface{} {
+				// The account that became the default in its place (from the answer).
+				if data, ok := resp["data"].(map[string]interface{}); ok {
+					if id, ok := data["promotedDefaultId"].(string); ok && id != "" {
+						return map[string]interface{}{"promotedDefaultId": id}
+					}
+				}
+				return nil
+			}}
+	case method == http.MethodPut && n == 6 && parts[5] == "default":
+		return &auditSpec{action: "payout_account.made_default", targetType: "payout_account", targetIndex: 4}
+	case method == http.MethodPost && n == 6 && parts[5] == "confirm":
+		return &auditSpec{action: "payout_account.confirmed_by_code", targetType: "payout_account", targetIndex: 4}
+	}
+	return nil
 }
 
 // auditSpecFor returns how a POST to an admin route is recorded, or nil when
 // it isn't.
 func auditSpecFor(method, path string, parts []string) *auditSpec {
+	if len(parts) >= 4 && parts[1] == "users" && parts[2] == "me" {
+		return payoutAccountAuditSpec(method, path, parts)
+	}
 	if method != http.MethodPost || len(parts) < 3 || parts[1] != "admin" {
 		return nil
 	}
@@ -251,7 +293,7 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		_ = json.Unmarshal(raw, &body)
 		action := spec.action
 		response := map[string]interface{}{}
-		if spec.refine != nil || spec.extra != nil {
+		if spec.refine != nil || spec.extra != nil || spec.targetFromResponse != "" {
 			_ = json.Unmarshal(recorder.body.Bytes(), &response)
 		}
 		details := auditDetails(body)
@@ -269,6 +311,12 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		if spec.targetFromBody != "" {
 			target, _ = body[spec.targetFromBody].(string)
 			target = strings.ToLower(strings.TrimSpace(target))
+		} else if spec.targetFromResponse != "" {
+			if data, ok := response["data"].(map[string]interface{}); ok {
+				target, _ = data[spec.targetFromResponse].(string)
+			}
+		} else if spec.targetIndex > 0 && len(parts) > spec.targetIndex {
+			target = parts[spec.targetIndex]
 		} else if len(parts) > 3 {
 			target = parts[3]
 		}

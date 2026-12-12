@@ -299,7 +299,10 @@ type payoutTarget struct {
 	reason    string
 }
 
-func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID) payoutTarget {
+// payoutTargetFor picks the account a seller's payout goes to at now, or says
+// why it has to wait. Pending and held payouts bind no account until they're
+// sent, so removing or switching accounts changes where they go.
+func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID, now time.Time) payoutTarget {
 	seller, err := s.authService.GetUserByID(ctx, sellerID)
 	if err != nil {
 		return payoutTarget{reason: reasonNoAccount}
@@ -340,6 +343,10 @@ func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID
 			return payoutTarget{reason: reasonAccountReview}
 		}
 		return payoutTarget{reason: reasonNoAccount}
+	}
+	if payoutAccountHeld(chosen, now) {
+		// A new or newly default account: the first payout to it waits.
+		return payoutTarget{method: *chosen, reason: reasonNewAccountHold(*chosen.PayoutHoldUntil)}
 	}
 	if s.devMockMoney() {
 		return payoutTarget{method: *chosen}
@@ -389,7 +396,7 @@ func (s *PaymentService) sendPayouts(ctx context.Context, now time.Time) bool {
 }
 
 func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.Time) bool {
-	target := s.payoutTargetFor(ctx, p.SellerID)
+	target := s.payoutTargetFor(ctx, p.SellerID, now)
 	if target.reason == "" && !s.hasLivePaystackKey() && !s.devMockMoney() {
 		target.reason = reasonNotSwitchedOn
 	}
@@ -510,6 +517,14 @@ func (s *PaymentService) finishPayout(reference, status, transferCode, reason st
 		stored.FailureReason = ""
 		stored.PaidAt = &now
 		s.markReturnCostRepaidLocked(stored, now)
+		// Paid once, the account is trusted: no more holds on it.
+		if stored.PaymentMethodID != nil {
+			for _, m := range s.paymentMethods[stored.SellerID] {
+				if m.ID == *stored.PaymentMethodID && m.TrustedAt == nil {
+					trustLocked(m, now)
+				}
+			}
+		}
 		emit = EventPayoutSent
 	case "failed", "reversed", "abandoned", "rejected", "blocked":
 		if stored.Status == db.PayoutStatusFailed {
