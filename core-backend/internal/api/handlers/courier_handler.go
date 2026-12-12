@@ -214,8 +214,10 @@ func (h *CourierHandler) AdminIssues(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminResolve is POST /api/admin/couriers/{orderId}/resolve: staff dealt
-// with the issue.
-func (h *CourierHandler) AdminResolve(w http.ResponseWriter, r *http.Request, rawOrderID string) {
+// with the issue. The body may carry {"note": "..."} (at most 500
+// characters); the order keeps who resolved it and the note, and the audit
+// log records it.
+func (h *CourierHandler) AdminResolve(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, rawOrderID string) {
 	if h.notSetUp(w) {
 		return
 	}
@@ -228,7 +230,18 @@ func (h *CourierHandler) AdminResolve(w http.ResponseWriter, r *http.Request, ra
 		JSONError(w, http.StatusBadRequest, "Invalid order ID")
 		return
 	}
-	if err := h.couriers.ClearIssue(orderID); err != nil {
+	var in struct {
+		Note string `json:"note"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCourierBodyBytes)).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		JSONError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	if err := h.couriers.ClearIssue(orderID, staffID, in.Note); err != nil {
+		if errors.Is(err, services.ErrCourierNoteTooLong) {
+			JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}

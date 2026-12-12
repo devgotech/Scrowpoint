@@ -91,3 +91,30 @@ func TestPickupAddressRoute(t *testing.T) {
 		t.Fatalf("other user: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestCourierAdminResolveRefusals(t *testing.T) {
+	auth := services.NewAuthService()
+	orders := services.NewOrderService(services.NewListingService(auth), auth)
+	h := NewCourierHandler(services.NewCourierService(courier.NewTerminal("k", "", "", nil), orders, auth))
+	call := func(orderID, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.AdminResolve(rec, httptest.NewRequest(http.MethodPost, "/api/admin/couriers/"+orderID+"/resolve", strings.NewReader(body)), uuid.New(), orderID)
+		return rec
+	}
+	id := uuid.New().String()
+	cases := []struct {
+		name, order, body string
+		want              int
+	}{
+		{"bad order id", "nope", "", http.StatusBadRequest},
+		{"bad body", id, "{", http.StatusBadRequest},
+		{"note too long", id, `{"note":"` + strings.Repeat("x", services.MaxCourierResolveNote+1) + `"}`, http.StatusBadRequest},
+		{"no body, no problem on that order", id, "", http.StatusNotFound},
+		{"note, no problem on that order", id, `{"note":"done"}`, http.StatusNotFound},
+	}
+	for _, c := range cases {
+		if rec := call(c.order, c.body); rec.Code != c.want {
+			t.Errorf("%s: %d %s, want %d", c.name, rec.Code, rec.Body.String(), c.want)
+		}
+	}
+}

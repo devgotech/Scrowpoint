@@ -1,6 +1,10 @@
 package db
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // Courier partner (D6, context_docs/16_delivery_methods.md). A seller can let
 // Scrowpoint book the courier: the buyer gets live prices at checkout, the
@@ -97,6 +101,12 @@ type CourierShipment struct {
 	// StaffAlert says what staff need to look at (empty when nothing).
 	StaffAlert   string     `json:"staffAlert,omitempty"`
 	StaffAlertAt *time.Time `json:"staffAlertAt,omitempty"`
+	// The last problem staff marked dealt with: what it said, who, when and
+	// their note. The audit log keeps every one.
+	ResolvedAlert string     `json:"resolvedAlert,omitempty"`
+	ResolvedBy    *uuid.UUID `json:"resolvedBy,omitempty"`
+	ResolvedAt    *time.Time `json:"resolvedAt,omitempty"`
+	ResolvedNote  string     `json:"resolvedNote,omitempty"`
 	// RefreshedAt is when tracking was last read from the provider.
 	RefreshedAt *time.Time `json:"refreshedAt,omitempty"`
 }

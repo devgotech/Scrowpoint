@@ -127,6 +127,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"courier quotes while off", http.MethodPost, "/api/listings/" + id + "/courier-quotes", "{}", buyerToken, http.StatusNotFound},
 		{"order courier while off", http.MethodGet, "/api/orders/" + id + "/courier", "", buyerToken, http.StatusNotFound},
 		{"courier issues are admin only", http.MethodGet, "/api/admin/couriers", "", mediatorToken, http.StatusForbidden},
+		{"courier resolve is admin only", http.MethodPost, "/api/admin/couriers/00000000-0000-0000-0000-000000000001/resolve", "{}", mediatorToken, http.StatusForbidden},
 		{"courier issues while off", http.MethodGet, "/api/admin/couriers", "", adminToken, http.StatusNotFound},
 		{"signup", http.MethodPost, "/api/auth/register", "{}", "", http.StatusBadRequest},
 		{"login", http.MethodPost, "/api/auth/login", "{}", "", http.StatusUnauthorized},
