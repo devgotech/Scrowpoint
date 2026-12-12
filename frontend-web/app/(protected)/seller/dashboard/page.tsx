@@ -18,6 +18,7 @@ import { listingPhotoUrls } from "@/lib/listingView";
 import { listingsApi, ordersApi, paymentsApi, type BackendListingDTO, type BackendOrderDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SellerStrikesNotice } from "@/components/seller/SellerStrikesNotice";
+import { disputeNeedsSeller, sellerOrderMoney } from "@/components/seller/sellerOrderMoney";
 
 /**
  * The seller dashboard (R16, context_docs/17_ui_redesign.md).
@@ -27,7 +28,7 @@ import { SellerStrikesNotice } from "@/components/seller/SellerStrikesNotice";
  * order. Each part loads on its own and says so when it can't.
  */
 
-type Money = { inEscrow: number; onItsWay: number; paidOut: number };
+type Money = { inEscrow: number; inDispute: number; onItsWay: number; paidOut: number };
 type Load<T> = { data: T | null; error: string | null };
 
 export interface SellerDashboardPageProps {
@@ -50,7 +51,15 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
     const res = await paymentsApi.getEarningsSummary();
     setMoney(
       res.ok && res.data
-        ? { data: { inEscrow: res.data.pendingBalance ?? 0, onItsWay: res.data.availableBalance ?? 0, paidOut: res.data.totalPaidOut ?? 0 }, error: null }
+        ? {
+            data: {
+              inEscrow: res.data.pendingBalance ?? 0,
+              inDispute: res.data.inDisputeBalance ?? 0,
+              onItsWay: res.data.availableBalance ?? 0,
+              paidOut: res.data.totalPaidOut ?? 0,
+            },
+            error: null,
+          }
         : { data: null, error: res.error || "Check your connection and try again." },
     );
   }, []);
@@ -65,7 +74,10 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
   }, [loadOrders, loadMoney, loadListings]);
 
   const all = orders.data ?? [];
-  const needsYou = all.filter((o) => STATUS[stateOf(o)]?.needsYou);
+  const needsYou = all.flatMap((o) => {
+    const action = needsYouAction(o);
+    return action ? [{ order: o, action }] : [];
+  });
   const live = (listings.data ?? []).filter((l) => l.status === "live");
   const orderHref = (o: BackendOrderDTO) => `/escrow/${encodeURIComponent(o.id)}`;
 
@@ -102,8 +114,8 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                 </p>
               ) : (
                 <ul className="flex flex-col gap-3">
-                  {needsYou.map((o) => {
-                    const s = STATUS[stateOf(o)]!;
+                  {needsYou.map(({ order: o, action }) => {
+                    const s = STATUS[stateOf(o)] ?? STATUS.created!;
                     return (
                       <li key={o.id}>
                         <Link
@@ -123,7 +135,7 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                           <div className="min-w-0 flex-1">
                             <p className={cn("flex items-center gap-1.5 text-sm font-semibold", s.tone === "red" ? "text-state-error-strong" : "text-ink")}>
                               <s.icon className="size-4" aria-hidden="true" />
-                              {s.action}
+                              {action}
                             </p>
                             <p className="mt-0.5 line-clamp-2 text-base font-medium">{titleOf(o)}</p>
                             <p className="text-sm text-ink-medium">
@@ -155,8 +167,9 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                   <p className="flex items-center gap-1.5 text-sm text-surface/70">
                     Held in escrow
                     <InfoTip label="About money held in escrow">
-                      What buyers have paid for your orders. Each one is paid to you when the buyer accepts the gadget, or when their
-                      48-hour check ends with no problem reported.
+                      What buyers have paid for your orders that is on its way to you, including rulings in your favour. Each one is
+                      paid to you when the buyer accepts the gadget, or when their 48-hour check ends with no problem reported. Money in
+                      an open dispute, or ruled back to the buyer, isn&apos;t counted here.
                     </InfoTip>
                   </p>
                   {money.data ? (
@@ -165,6 +178,16 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                     <Skeleton className="mt-2 h-8 w-40 bg-surface/15" />
                   )}
                   <p className="mt-1 text-sm text-surface/70">Paid to you once each buyer&apos;s check ends.</p>
+                  {money.data && money.data.inDispute > 0 && (
+                    <p className="mt-3 flex items-center gap-1.5 text-sm text-surface/80">
+                      <span>
+                        In dispute: <span className="font-semibold tabular-nums">{formatCurrency(money.data.inDispute * 100)}</span>
+                      </span>
+                      <InfoTip label="About money in dispute">
+                        Held while a buyer&apos;s problem is decided. You get it only if the decision goes your way.
+                      </InfoTip>
+                    </p>
+                  )}
                   <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-surface/15 pt-4">
                     <div>
                       <dt className="flex items-start gap-1 text-sm text-surface/70">
@@ -260,6 +283,7 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                 <ul className="divide-y divide-ink-faint overflow-hidden rounded-card border border-ink-faint bg-surface">
                   {all.map((o) => {
                     const s = STATUS[stateOf(o)] ?? STATUS.created!;
+                    const m = sellerOrderMoney(o);
                     return (
                       <li key={o.id}>
                         <Link
@@ -279,13 +303,18 @@ export default function SellerDashboardPage({ onNavigateEscrowRoom }: SellerDash
                               {o.buyerName || "Buyer"}
                               {dateOf(o) && ` · ${dateOf(o)}`}
                             </p>
+                            {m.appealNote && <p className="text-sm text-ink-medium">{m.appealNote}</p>}
                           </div>
                           <div className="flex shrink-0 flex-col items-end gap-1">
-                            <span className="font-primary text-base font-semibold tabular-nums">
-                              <span className="sr-only">{STATUS[stateOf(o)]?.tone === "green" ? "You were paid " : "You get "}</span>
-                              {formatCurrency(Math.round(yoursOf(o) * 100))}
-                            </span>
-                            <StatusPill state={stateOf(o)} label={statusLabel(o, s.label)} />
+                            {m.amount === null ? (
+                              <span className="text-sm text-ink-medium">{m.amountNote}</span>
+                            ) : (
+                              <span className="font-primary text-base font-semibold tabular-nums">
+                                <span className="sr-only">{m.amountLabel} </span>
+                                {formatCurrency(Math.round(m.amount * 100))}
+                              </span>
+                            )}
+                            <StatusPill state={stateOf(o)} label={m.label ?? statusLabel(o, s.label)} />
                           </div>
                         </Link>
                       </li>
@@ -349,7 +378,8 @@ const STATUS: Record<string, { label: string; tone: Tone; needsYou?: boolean; ac
   cancel_pending: { label: "Cancelled · not sent in time", tone: "amber", needsYou: true, action: "Cancelled for not sending it. Sent it already? Show the waybill within 24 hours", icon: Clock },
   in_transit: { label: "On its way", tone: "violet", icon: Truck },
   inspection_period: { label: "Buyer is checking", tone: "cyan", icon: Search },
-  disputed: { label: "Problem reported", tone: "red", needsYou: true, action: "The buyer reported a problem. Reply within 24 hours", icon: AlertTriangle },
+  // Whether a dispute needs the seller comes from the case (disputeNeedsSeller).
+  disputed: { label: "Problem reported", tone: "red", icon: AlertTriangle },
   completed: { label: "Completed", tone: "green", icon: CheckCircle2 },
   released_manual: { label: "Completed", tone: "green", icon: CheckCircle2 },
   refunded: { label: "Refunded", tone: "slate", icon: Undo2 },
@@ -377,10 +407,11 @@ function priceOf(o: BackendOrderDTO): number {
   return o.itemPrice ?? (o.amount_kobo ? o.amount_kobo / 100 : 0);
 }
 
-/** What the seller is paid: the item plus any delivery fee the buyer paid at checkout. */
-function yoursOf(o: BackendOrderDTO): number {
-  if (o.sellerPayoutAmount) return o.sellerPayoutAmount;
-  return priceOf(o) + (o.deliveryFee ?? 0);
+/** What the order needs from the seller now, or undefined when it's not their move. */
+function needsYouAction(o: BackendOrderDTO): string | undefined {
+  if (stateOf(o) === "disputed") return disputeNeedsSeller(o);
+  const s = STATUS[stateOf(o)];
+  return s?.needsYou ? s.action : undefined;
 }
 
 function dateOf(o: BackendOrderDTO): string {

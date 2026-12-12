@@ -685,7 +685,7 @@ func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyer
 	// unless Scrowpoint paid the courier for the label (then the fee is
 	// Scrowpoint's).
 	courierFee := courierFeeKept(order)
-	sellerHalf := db.RoundToKobo(order.EscrowHeld() - buyerHalf - courierFee)
+	sellerHalf := splitSellerShare(order, buyerHalf)
 	refund := buyerHalf
 	if includeFee {
 		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.EscrowHeld())
@@ -792,6 +792,14 @@ func courierFeeKept(o *db.Order) float64 {
 		return db.RoundToKobo(o.DeliveryFee)
 	}
 	return 0
+}
+
+// splitSellerShare is the seller's part when buyerShare of the item price
+// goes back to the buyer (a split ruling or an agreed partial refund): the
+// rest of what escrow holds, less a delivery fee Scrowpoint paid the courier
+// with. The split pays this, and the seller's dashboard shows it.
+func splitSellerShare(o *db.Order, buyerShare float64) float64 {
+	return db.RoundToKobo(o.EscrowHeld() - db.RoundToKobo(buyerShare) - courierFeeKept(o))
 }
 
 // recordCourierFee writes the delivery fee leaving escrow to Scrowpoint, which
