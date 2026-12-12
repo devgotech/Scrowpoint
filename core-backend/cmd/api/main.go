@@ -310,6 +310,7 @@ func main() {
 	kycHandler := handlers.NewKYCHandler(kycService).WithDocumentLinks(mediaHandler.IdentityDocumentURL)
 	listingHandler := handlers.NewListingHandler(listingService)
 	orderHandler := handlers.NewOrderHandler(orderService)
+	orderHandler.SetDisputes(disputeService)
 	escrowHandler := handlers.NewEscrowHandler(escrowService)
 	paymentHandler := handlers.NewPaymentHandler(paymentService).WithMailer(authHandler)
 	disputeHandler := handlers.NewDisputeHandler(disputeService)

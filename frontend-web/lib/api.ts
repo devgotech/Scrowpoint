@@ -873,6 +873,10 @@ export interface BackendOrderDTO {
   totalAmount?: number;
   /** Paid to the seller when escrow ended. */
   sellerPayoutAmount?: number;
+  /** In the seller's order list: what the order means for their money. */
+  sellerMoney?: SellerMoneyDTO;
+  /** In the order list, on disputed orders: the case as the viewer sees it (no photos or notes). */
+  dispute?: DeviceCheckDTO["dispute"];
   /** Rewards fixed when the order was made: platformFee is after them. */
   feeBeforeDiscount?: number;
   feeDiscount?: number;
@@ -1599,9 +1603,38 @@ export const ordersApi = {
 /** Seller earnings, in naira, as returned by /api/seller/earnings-summary. */
 export interface SellerEarningsSummaryDTO {
   availableBalance: number;
+  /** Escrow money on its way to the seller: not money in an undecided dispute or ruled back to the buyer. */
   pendingBalance: number;
+  /** Money held while a dispute is undecided; it may or may not reach the seller. */
+  inDisputeBalance?: number;
   totalPaidOut: number;
   currency: string;
+}
+
+/**
+ * What an order means for the seller's money, from the escrow state and the
+ * dispute and its ruling (sent in the seller's order list).
+ */
+export interface SellerMoneyDTO {
+  stage:
+    | "awaiting_payment"
+    | "held"
+    | "cancel_pending"
+    | "in_dispute"
+    | "returning"
+    | "refund_ruled"
+    | "split_ruled"
+    | "release_ruled"
+    | "paid"
+    | "split"
+    | "refunded"
+    | "cancelled";
+  /** What the seller gets or got, in naira; 0 when nothing is owed or promised. */
+  amount: number;
+  /** Held while a dispute is undecided. */
+  atStake?: number;
+  /** Set while the seller can still appeal the ruling. */
+  appealUntil?: string;
 }
 
 export const paymentsApi = {
@@ -3213,6 +3246,10 @@ export interface EscrowTradeDTO {
   shipBy?: string;
   shipExtension?: ShipExtensionDTO;
   shipCancel?: ShipCancelDTO;
+  /** On disputed orders: the case as the viewer sees it (no photos or notes). */
+  dispute?: DeviceCheckDTO["dispute"];
+  /** In the seller's list: what the order means for their money. */
+  sellerMoney?: SellerMoneyDTO;
   listing?: {
     id: string;
     brand?: string;

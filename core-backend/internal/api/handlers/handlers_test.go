@@ -565,6 +565,29 @@ func TestOrderHandlerCreateReadAndChat(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.ListOrders(recorder, httptest.NewRequest(http.MethodGet, "/api/orders?page=1&limit=10", nil), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
+	// The seller's list says what each order means for their money; the
+	// buyer's doesn't. The order's own fields stay at the top level.
+	type listItem struct {
+		ID          uuid.UUID             `json:"id"`
+		SellerMoney *services.SellerMoney `json:"sellerMoney"`
+	}
+	var buyerList struct {
+		Data struct{ Items []listItem } `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &buyerList); err != nil || len(buyerList.Data.Items) != 1 ||
+		buyerList.Data.Items[0].ID != orderID || buyerList.Data.Items[0].SellerMoney != nil {
+		t.Fatalf("buyer's list = %s", recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	handler.ListOrders(recorder, httptest.NewRequest(http.MethodGet, "/api/orders?role=seller", nil), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	var sellerList struct {
+		Data struct{ Items []listItem } `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &sellerList); err != nil || len(sellerList.Data.Items) != 1 ||
+		sellerList.Data.Items[0].SellerMoney == nil || sellerList.Data.Items[0].SellerMoney.Stage != services.SellerMoneyAwaitingPayment {
+		t.Fatalf("seller's list = %s", recorder.Body.String())
+	}
 	recorder = httptest.NewRecorder()
 	handler.GetOrderDetail(recorder, httptest.NewRequest(http.MethodGet, "/api/orders/"+orderID.String(), nil), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)

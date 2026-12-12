@@ -3000,7 +3000,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Orders"
+            "description": "Orders, newest first. Disputed orders carry dispute: the case as the viewer sees it (no photos, evidence or notes). In the seller's list (role=seller) each order carries sellerMoney: stage (awaiting_payment, held, cancel_pending, in_dispute, returning, refund_ruled, split_ruled, release_ruled, paid, split, refunded, cancelled), amount (what the seller gets or got; 0 when nothing is owed or promised), atStake (held in an undecided dispute) and appealUntil (while the seller can appeal the ruling)."
           }
         }
       },
@@ -4662,7 +4662,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Balances"
+            "description": "Balances in naira: pendingBalance (escrow money on its way to the seller: held with no open problem, or ruled their way and not yet paid; not money in an undecided dispute or ruled back to the buyer), inDisputeBalance (held while a dispute is undecided), availableBalance (released, not in the bank yet) and totalPaidOut."
           }
         }
       }

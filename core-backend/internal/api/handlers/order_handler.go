@@ -18,6 +18,22 @@ type OrderHandler struct {
 	orderService *services.OrderService
 	// media turns chat photo keys into short-lived links.
 	media *MediaHandler
+	// disputes adds each disputed order's case to the order list.
+	disputes *services.DisputeService
+}
+
+// SetDisputes lets the order list say where each dispute stands and what a
+// seller's order means for their money.
+func (h *OrderHandler) SetDisputes(d *services.DisputeService) { h.disputes = d }
+
+// orderListItem is an order in the buyer's or seller's order list. Dispute
+// is set on disputed orders: the case as the viewer sees it, for the Next
+// step (no photos, evidence or notes). SellerMoney is set in the seller's
+// list: what the order means for their money.
+type orderListItem struct {
+	db.Order
+	Dispute     *services.DeviceCheckDispute `json:"dispute,omitempty"`
+	SellerMoney *services.SellerMoney        `json:"sellerMoney,omitempty"`
 }
 
 // SetMedia gives the order handler the storage client it needs to show
@@ -135,8 +151,20 @@ func (h *OrderHandler) ListOrders(w http.ResponseWriter, r *http.Request, userID
 		limit = 20
 	}
 
+	items := make([]orderListItem, len(orders))
+	for i, o := range orders {
+		items[i].Order = o
+		if o.EscrowState == db.EscrowStateDisputed && h.disputes != nil {
+			items[i].Dispute = h.disputes.DisputeForParty(r.Context(), o.ID, userID)
+		}
+		if role == "seller" {
+			m := services.SellerMoneyFor(o, items[i].Dispute)
+			items[i].SellerMoney = &m
+		}
+	}
+
 	JSONSuccess(w, http.StatusOK, PaginatedData{
-		Items: orders,
+		Items: items,
 		Total: total,
 		Page:  page,
 		Limit: limit,

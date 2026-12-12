@@ -105,7 +105,13 @@ type AddPaymentMethodInput struct {
 
 type EarningsSummaryDTO struct {
 	AvailableBalance float64 `json:"availableBalance"`
-	PendingBalance   float64 `json:"pendingBalance"`
+	// PendingBalance is money on its way to the seller from escrow (see
+	// SellerMoney.OnItsWay): not money in an undecided dispute or ruled back
+	// to the buyer.
+	PendingBalance float64 `json:"pendingBalance"`
+	// InDisputeBalance is money held while a dispute is undecided, which may
+	// or may not reach the seller.
+	InDisputeBalance float64 `json:"inDisputeBalance"`
 	TotalPaidOut     float64 `json:"totalPaidOut"`
 	Currency         string  `json:"currency"`
 }
@@ -856,11 +862,12 @@ func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, method
 	return nil
 }
 
-// calculateEarningsSummaryLocked: PendingBalance is money still in escrow,
-// AvailableBalance is money owed from settled orders that hasn't reached the
-// seller's bank yet (queued, being sent, held or failed), and TotalPaidOut is
-// what has. The caller holds s.mu.
-func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, sellerID uuid.UUID) *EarningsSummaryDTO {
+// calculateEarningsSummaryLocked: PendingBalance is escrow money on its way
+// to the seller and InDisputeBalance money held in an undecided dispute (both
+// from money, SellerOrderMoney by order), AvailableBalance is money owed from
+// settled orders that hasn't reached the seller's bank yet (queued, being
+// sent, held or failed), and TotalPaidOut is what has. The caller holds s.mu.
+func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, money map[uuid.UUID]SellerMoney, sellerID uuid.UUID) *EarningsSummaryDTO {
 	paid := map[uuid.UUID]bool{}
 	totalPaidOut := 0.0
 	for _, p := range s.payouts[sellerID] {
@@ -871,12 +878,13 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 			}
 		}
 	}
-	owed, pending := 0.0, 0.0
+	owed, pending, disputed := 0.0, 0.0, 0.0
 	for _, o := range orders {
-		switch o.EscrowState {
-		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod, db.EscrowStateDisputed:
-			pending += o.SellerAmount()
+		m := money[o.ID]
+		if m.OnItsWay() {
+			pending += m.Amount
 		}
+		disputed += m.AtStake
 		if o.SellerPayoutAmount > 0 && !paid[o.ID] {
 			owed += o.SellerPayoutAmount
 		}
@@ -884,20 +892,31 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 	return &EarningsSummaryDTO{
 		AvailableBalance: db.RoundToKobo(owed),
 		PendingBalance:   db.RoundToKobo(pending),
+		InDisputeBalance: db.RoundToKobo(disputed),
 		TotalPaidOut:     db.RoundToKobo(totalPaidOut),
 		Currency:         "NGN",
 	}
 }
 
 func (s *PaymentService) GetSellerEarningsSummary(ctx context.Context, sellerID uuid.UUID) (*EarningsSummaryDTO, error) {
-	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 1000)
-	if err != nil {
-		return nil, err
+	// Every order: the list pages at 100.
+	var orders []db.Order
+	for page := 1; ; page++ {
+		batch, total, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", page, 100)
+		if err != nil {
+			return nil, err
+		}
+		orders = append(orders, batch...)
+		if len(batch) == 0 || len(orders) >= total {
+			break
+		}
 	}
+	// Read before taking s.mu: the dispute service takes its own locks.
+	money := SellerOrderMoney(ctx, s.disputes, orders, sellerID)
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.calculateEarningsSummaryLocked(orders, sellerID), nil
+	return s.calculateEarningsSummaryLocked(orders, money, sellerID), nil
 }
 
 // RequestPayout was the seller's "withdraw" button. Payouts are now sent per
