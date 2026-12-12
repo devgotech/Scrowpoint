@@ -1212,7 +1212,7 @@ export interface DeviceCheckDTO {
     returnAddressDueAt?: string;
     /** The seller has given the return address (read it with disputesApi.returnAddress). */
     hasReturnAddress?: boolean;
-    /** The seller gave no return address in 48 hours; the buyer was refunded without sending it back. */
+    /** The seller gave no return address in time; the buyer was refunded and keeps the item. */
     returnAddressMissedAt?: string;
     /** The case's appeal, if any. */
     appeal?: DisputeAppealDTO;
@@ -1930,6 +1930,8 @@ export interface BackendDisputeDTO {
   /** Staff member who issued the verdict. */
   verdictIssuedBy?: string;
   mediationOutcome?: MediationOutcome;
+  /** When the seller must give the return address by. */
+  returnAddressDueAt?: string;
   evidence?: Array<{
     id: string;
     disputeId: string;
@@ -2013,6 +2015,9 @@ export interface DisputeStaffStateDTO {
   rulingApprovedBy?: string;
   rulingApprovedAt?: string;
   rulingByRole?: StaffRole;
+  /** Who gave the seller more time for the return address, and why. */
+  returnAddressExtendedBy?: string;
+  returnAddressExtensionReason?: string;
 }
 
 export const disputesApi = {
@@ -2390,8 +2395,10 @@ export interface AdminDisputeCaseDTO {
   returnAddressDueAt?: string;
   /** The seller has given the return address. */
   hasReturnAddress?: boolean;
-  /** The seller gave no return address in 48 hours; the buyer was refunded without sending it back. */
+  /** The seller gave no return address in time; the buyer was refunded and keeps the item. */
   returnAddressMissedAt?: string;
+  /** When staff gave the seller more time for the return address (once). */
+  returnAddressExtendedAt?: string;
   /** The seller said a ruling's return never reached them. */
   returnNotArrived?: boolean;
   /** A full refund ruled with no return needed, and why. */
@@ -2738,6 +2745,13 @@ export const adminApi = {
   /** A mediator hands a case (or its appeal) to a senior mediator. */
   escalateDispute: (disputeId: string, payload: { reason: EscalationReason; note?: string }) =>
     apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/escalate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Staff on the case: give the seller more time to give the return address, once, with a reason. */
+  extendReturnAddress: (disputeId: string, payload: { hours: number; reason: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/extend-return-address`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),

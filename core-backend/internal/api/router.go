@@ -853,6 +853,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.Escalate(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling":
 					rt.adminHandler.ReviewRuling(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "extend-return-address":
+					rt.adminHandler.ExtendReturnAddress(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
@@ -970,6 +972,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "extend-return-address" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:

@@ -136,6 +136,8 @@ func Samples() []Email {
 		DisputeReturn{UserName: "Ada Obi", Order: order, AddressBy: at.Add(48 * time.Hour), Ruled: true},
 		DisputeReturnAddressReady{UserName: "Ada Obi", Order: order, ReturnBy: at.Add(72 * time.Hour)},
 		DisputeReturnAddressDue{UserName: "Tunde Bakare", Order: order, GiveBy: at.Add(24 * time.Hour)},
+		DisputeReturnAddressExtended{UserName: "Ada Obi", Role: Buyer, Order: order, GiveBy: at.Add(72 * time.Hour)},
+		DisputeReturnAddressExtended{UserName: "Tunde Bakare", Role: Seller, Order: order, GiveBy: at.Add(72 * time.Hour)},
 		DisputeReturnAddressMissed{UserName: "Ada Obi", Role: Buyer, Order: order},
 		DisputeReturnAddressMissed{UserName: "Tunde Bakare", Role: Seller, Order: order},
 

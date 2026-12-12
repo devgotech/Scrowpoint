@@ -420,3 +420,78 @@ func TestReturnAddressesAreSweptAndForgotten(t *testing.T) {
 		t.Fatal("the seller's deletion kept their address")
 	}
 }
+
+// Staff can give the seller more time for the return address once, with a
+// reason. The buyer's clock doesn't start, both sides are told, and only
+// staff who can handle the case may do it.
+func TestStaffExtendReturnAddressDeadlineOnce(t *testing.T) {
+	f := newReturnFixture(t)
+	dispute := f.accepted(t)
+	events := recordEvents(f)
+	staff := uuid.New()
+	in := ExtendReturnAddressInput{Reason: "Seller is travelling and asked by phone"}
+
+	f.disputes.Mu.RLock()
+	before := *f.disputes.DisputesByID[dispute.ID].ReturnAddressDueAt
+	f.disputes.Mu.RUnlock()
+
+	// Not staff, the order's own seller, or a mediator not on the case: refused.
+	for name, try := range map[string]func() error{
+		"buyer role":          func() error { _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, f.buyer.ID, db.RoleBuyer, in); return err },
+		"seller as admin":     func() error { _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, f.seller.ID, db.RoleAdmin, in); return err },
+		"unassigned mediator": func() error { _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, staff, db.RoleMediator, in); return err },
+	} {
+		if err := try(); err == nil {
+			t.Fatalf("%s: extension allowed", name)
+		}
+	}
+	if _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, staff, db.RoleAdmin, ExtendReturnAddressInput{Reason: "no"}); !errors.Is(err, ErrExtensionReason) {
+		t.Fatalf("short reason: err = %v", err)
+	}
+	if _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, staff, db.RoleAdmin, ExtendReturnAddressInput{Reason: in.Reason, Hours: 200}); !errors.Is(err, ErrExtensionHours) {
+		t.Fatalf("too long: err = %v", err)
+	}
+
+	got, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, staff, db.RoleAdmin, in)
+	if err != nil {
+		t.Fatalf("extend: %v", err)
+	}
+	if got.ReturnAddressDueAt == nil || !got.ReturnAddressDueAt.Equal(before.Add(DefaultReturnAddressExtension)) {
+		t.Fatalf("due = %v, want %v", got.ReturnAddressDueAt, before.Add(DefaultReturnAddressExtension))
+	}
+	if got.ReturnDeadline != nil {
+		t.Fatalf("the buyer's clock started: %v", got.ReturnDeadline)
+	}
+	if got.ReturnAddressExtendedAt == nil || got.Staff == nil || got.Staff.ReturnAddressExtensionReason != in.Reason ||
+		got.Staff.ReturnAddressExtendedBy == nil || *got.Staff.ReturnAddressExtendedBy != staff {
+		t.Fatalf("extension not recorded: %+v / %+v", got.ReturnAddressExtendedAt, got.Staff)
+	}
+	sent := eventsOfKind(events(), EventDisputeReturnAddressExtended)
+	if len(sent) != 2 || sent[0].ExpiresAt == nil || !sent[0].ExpiresAt.Equal(*got.ReturnAddressDueAt) || sent[0].UserID == sent[1].UserID {
+		t.Fatalf("extended events = %+v", sent)
+	}
+
+	// Once only.
+	if _, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, staff, db.RoleAdmin, in); !errors.Is(err, ErrReturnAddressExtended) {
+		t.Fatalf("second extension: err = %v", err)
+	}
+
+	// The old deadline no longer refunds the buyer; the new one does.
+	if f.disputes.ForfeitMissingReturnAddresses(before.Add(time.Minute)) {
+		t.Fatal("forfeited at the old deadline")
+	}
+	if !f.disputes.ForfeitMissingReturnAddresses(got.ReturnAddressDueAt.Add(time.Minute)) {
+		t.Fatal("not forfeited at the new deadline")
+	}
+}
+
+// Once the seller has given the address there's nothing to extend.
+func TestExtendReturnAddressNeedsAWait(t *testing.T) {
+	f := newReturnFixture(t)
+	dispute := f.accepted(t)
+	f.giveAddress(t, dispute.ID)
+	_, err := f.disputes.ExtendReturnAddressDeadline(f.ctx, dispute.ID, uuid.New(), db.RoleAdmin, ExtendReturnAddressInput{Reason: "Seller asked for more time"})
+	if !errors.Is(err, ErrNoReturnAddressWait) {
+		t.Fatalf("err = %v", err)
+	}
+}

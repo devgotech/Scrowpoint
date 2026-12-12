@@ -235,7 +235,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
                 ? ` The ruling is final. The seller has until ${formatWhen(c.returnAddressDueAt)} to give the return address; the buyer's 72 hours start once it's in. The money stays held.`
                 : ` The ruling is final. The buyer has${c.returnDeadline ? ` until ${formatWhen(c.returnDeadline)}` : " 72 hours"} to send the item back; the money stays held.`
           : c.returnAddressMissedAt
-            ? ` The seller didn't give a return address in time, so the buyer is refunded without sending it back.${c.rulingSettledAt ? ` Carried out ${formatWhen(c.rulingSettledAt)}.` : ""}`
+            ? ` The seller didn't give a return address in time, so the buyer is refunded and keeps the gadget.${c.rulingSettledAt ? ` Carried out ${formatWhen(c.rulingSettledAt)}.` : ""}`
           : c.returnMissedAt
             ? ` The buyer didn't send the item back in time, so the money went to the seller.`
           : c.rulingNoReturnReason
@@ -342,7 +342,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
                 rulingReason={ruled ? dispute.mediatorNotes : undefined}
                 now={now}
               />
-              <CaseReturnAddress caseId={caseId} dispute={c} />
+              <CaseReturnAddress caseId={caseId} dispute={c} onChanged={() => void load()} />
               <EvidenceGallery evidence={dispute.evidence ?? []} dispute={c} issueType={dispute.issueType} now={now} />
               <ListingVsFound
                 orderId={dispute.orderId}

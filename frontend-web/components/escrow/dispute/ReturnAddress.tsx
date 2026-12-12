@@ -111,8 +111,8 @@ export function WaitingForReturnAddress({ dueAt }: { dueAt: string }) {
     <Note>
       <p className="text-sm text-ink/80 leading-relaxed">
         Waiting for the seller&apos;s return address. Your 72 hours start once it&apos;s here; if they haven&apos;t
-        given it by <span className="font-bold text-ink">{when(dueAt)}</span>, you&apos;re refunded without sending
-        it back.
+        given it by <span className="font-bold text-ink">{when(dueAt)}</span>, you&apos;re refunded and keep the
+        gadget.
       </p>
     </Note>
   );
@@ -222,8 +222,8 @@ export function SellerReturnAddress({
             : "The buyer's 72 hours to send it start once you give it."}
           {!editing && dueAt ? (
             <>
-              {" "}Give it by <span className="font-bold text-ink">{when(dueAt)}</span>. If you don&apos;t, the buyer is
-              refunded without sending it back.
+              {" "}If we don&apos;t get a return address by <span className="font-bold text-ink">{when(dueAt)}</span>,
+              the buyer is refunded and keeps the gadget.
             </>
           ) : null}
         </p>

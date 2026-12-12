@@ -100,7 +100,7 @@ func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db
 			due := *dispute.ReturnDeadline
 			ev.ExpiresAt = &due
 		}
-	case kind == EventDisputeReturnAddressDue:
+	case kind == EventDisputeReturnAddressDue || kind == EventDisputeReturnAddressExtended:
 		if dispute.ReturnAddressDueAt != nil {
 			due := *dispute.ReturnAddressDueAt
 			ev.ExpiresAt = &due
