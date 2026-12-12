@@ -5460,12 +5460,12 @@ paths:
       - Mediation
       summary: Decide an appeal (admin, senior mediator, or a mediator who didn't make the ruling)
       operationId: decideAppeal
-      description: Nobody but an admin decides the appeal of a ruling they made or approved. An appeal of a ruling a
+      description: 'Nobody decides the appeal of a ruling they made or approved (403 "Someone who didn''t make the ruling has to decide this appeal."), except an admin when no other active admin or senior mediator exists; the appeal is then marked `selfDecided` true, the audit entry records it, and the case''s `canDecideAppeal` says whether the viewer may decide it. An appeal of a ruling a
         senior made or approved, or of an escalated or flagged case, is for a senior mediator or admin (403 for a
         mediator). Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount`
         for a partial refund or `refundFee` and `noReturn`/`noReturnReason` for a full refund). The money then moves at
         once, except a full refund that needs the item back, whose 72-hour return starts now (see the verdict route).
-        `notes` are shown to both sides.
+        `notes` are shown to both sides.'
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -5511,7 +5511,7 @@ paths:
         '200':
           description: The decided appeal
         '403':
-          description: A mediator deciding the appeal of their own ruling, or not assigned
+          description: Someone who made or approved the ruling (unless the only admin who can decide), or not assigned
         '404':
           description: No such appeal
         '409':

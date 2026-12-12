@@ -1035,6 +1035,9 @@ type Appeal struct {
 	ArbitratorID           *uuid.UUID   `json:"arbitratorId,omitempty" db:"arbitrator_id"`
 	ArbitratorVerdictNotes string       `json:"arbitratorVerdictNotes,omitempty" db:"arbitrator_verdict_notes"`
 	DecidedAt              *time.Time   `json:"decidedAt,omitempty" db:"decided_at"`
+	// SelfDecided: decided by the same person who ruled, because no other
+	// active admin or senior mediator could.
+	SelfDecided bool `json:"selfDecided,omitempty" db:"-"`
 	// Party is "buyer" or "seller"; PhotoKeys are new evidence with the
 	// appeal; DecideBy is when staff should answer by.
 	Party     string     `json:"party,omitempty" db:"-"`

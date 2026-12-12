@@ -124,7 +124,7 @@ export function RulingPanel({
           <ProofPhotos photos={appealPhotos} label="Appeal photo" />
           {appeal.status === "pending" ? (
             <p className="text-sm text-ink/70">
-              Someone who didn&apos;t make the ruling is reviewing it
+              Someone who didn&apos;t make the ruling reviews it, where possible
               {appeal.decideBy ? `, aiming to decide by ${when(appeal.decideBy)}` : ""}. Their decision is final.
             </p>
           ) : (
@@ -143,8 +143,8 @@ export function RulingPanel({
           <div className="border border-ink-faint bg-paper p-3 space-y-3 rounded-card">
             <p className="text-sm text-ink/80 leading-relaxed">
               Tell us what the mediator got wrong, and add anything new: photos, a receipt, the courier&apos;s
-              report. You can appeal once. Someone who didn&apos;t make the ruling reviews it and their decision is
-              final. The money stays held until then.
+              report. You can appeal once. Someone who didn&apos;t make the ruling reviews it, where possible; their
+              decision is final. The money stays held until then.
             </p>
             <label className="block space-y-1.5">
               <span className={labelClass}>Why you&apos;re appealing</span>

@@ -59,6 +59,10 @@ type DisputeCase struct {
 	Flags []string `json:"flags"`
 	// AppealNeedsSenior: an appeal of this case goes to a senior mediator.
 	AppealNeedsSenior bool `json:"appealNeedsSenior"`
+	// CanDecideAppeal: the viewer may decide this case's appeal as far as who
+	// ruled goes. False for whoever made or approved the ruling, unless
+	// they're an admin and no one else could decide.
+	CanDecideAppeal bool `json:"canDecideAppeal"`
 	// ViewerRulingLimit is the viewer's ruling limit; 0 means none (senior
 	// mediators and admins). A ruling above it waits for a senior.
 	ViewerRulingLimit float64 `json:"viewerRulingLimit"`
@@ -127,6 +131,7 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		Staff:                  dispute.Staff,
 		Flags:                  s.SeniorFlags(ctx, disputeID, time.Now()),
 		AppealNeedsSenior:      s.AppealNeedsSenior(ctx, disputeID),
+		CanDecideAppeal:        s.CanDecideAppeal(ctx, disputeID, actorID, role),
 		ViewerRulingLimit:      s.rulingLimitFor(ctx, actorID, role),
 		Timeline:               []DisputeTimelineItem{},
 		Chat:                   []db.OrderChatMessage{},

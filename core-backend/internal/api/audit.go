@@ -37,6 +37,9 @@ type auditSpec struct {
 	targetFromBody string
 	// refine picks a more precise action from what was sent and answered.
 	refine func(body, response map[string]interface{}) string
+	// extra adds flags from the answer to the entry's details (never request
+	// values).
+	extra func(response map[string]interface{}) map[string]interface{}
 }
 
 // auditSpecFor returns how a POST to an admin route is recorded, or nil when
@@ -85,6 +88,14 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 					return "appeal.upheld"
 				}
 				return ""
+			}, extra: func(resp map[string]interface{}) map[string]interface{} {
+				// Decided by the person who ruled, because no one else could.
+				if data, ok := resp["data"].(map[string]interface{}); ok {
+					if self, _ := data["selfDecided"].(bool); self {
+						return map[string]interface{}{"selfDecided": true}
+					}
+				}
+				return nil
 			}}
 		case "return-costs/decide":
 			return &auditSpec{action: "return_cost.decided", targetType: "return_cost"}
@@ -239,9 +250,17 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		body := map[string]interface{}{}
 		_ = json.Unmarshal(raw, &body)
 		action := spec.action
-		if spec.refine != nil {
-			response := map[string]interface{}{}
+		response := map[string]interface{}{}
+		if spec.refine != nil || spec.extra != nil {
 			_ = json.Unmarshal(recorder.body.Bytes(), &response)
+		}
+		details := auditDetails(body)
+		if spec.extra != nil {
+			for k, v := range spec.extra(response) {
+				details[k] = v
+			}
+		}
+		if spec.refine != nil {
 			if refined := spec.refine(body, response); refined != "" {
 				action = refined
 			}
@@ -262,7 +281,7 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 			Action:     action,
 			TargetType: spec.targetType,
 			TargetID:   target,
-			Details:    auditDetails(body),
+			Details:    details,
 			IPAddress:  handlers.RequestIP(r),
 		}
 		// The action already happened; a slow or failed write mustn't undo

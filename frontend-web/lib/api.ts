@@ -1229,6 +1229,8 @@ export interface AdminAppealDTO {
   decidedAt?: string;
   arbitratorId?: string;
   arbitratorVerdictNotes?: string;
+  /** Decided by the same person who ruled, because no one else could. */
+  selfDecided?: boolean;
   newOutcome?: MediationOutcome;
   newRefundAmount?: number;
   createdAt: string;
@@ -2365,6 +2367,8 @@ export interface AdminDisputeCaseDTO {
   flags?: SeniorFlag[];
   /** An appeal of this case goes to a senior mediator. */
   appealNeedsSenior?: boolean;
+  /** The viewer may decide the appeal: false if they made or approved the ruling (unless no one else could). */
+  canDecideAppeal?: boolean;
   /** The viewer's ruling limit (item price); 0 means none. A ruling above it waits for a senior. */
   viewerRulingLimit?: number;
   /** The listing behind the order, to show what the seller declared. */

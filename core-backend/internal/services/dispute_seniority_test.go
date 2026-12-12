@@ -104,7 +104,7 @@ func TestRulingAboveTheLimitWaitsForASenior(t *testing.T) {
 	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, other.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Stands"}); !errors.Is(err, ErrNeedsSenior) {
 		t.Fatalf("a mediator decided a senior appeal: %v", err)
 	}
-	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, senior.ID, db.RoleSeniorMediator, AppealDecisionInput{Uphold: true, Notes: "Stands"}); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, senior.ID, db.RoleSeniorMediator, AppealDecisionInput{Uphold: true, Notes: "Stands"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("the approving senior decided the appeal: %v", err)
 	}
 	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, senior2.ID, db.RoleSeniorMediator, AppealDecisionInput{Uphold: true, Notes: "Stands"}); err != nil {
@@ -131,7 +131,7 @@ func TestSmallRulingIsAppealedToAnotherMediator(t *testing.T) {
 	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, m1.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, m1.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Mine"}); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, m1.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Mine"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("own ruling: %v", err)
 	}
 	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, m2.ID); err != nil {
