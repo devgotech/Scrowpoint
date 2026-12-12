@@ -55,6 +55,11 @@ export interface VerdictActionGroupProps {
   returnNeeded?: boolean;
   /** Set when the case can't be ruled on, with the reason shown instead. */
   disabledReason?: string | null;
+  /**
+   * A reason to think twice (the seller can still reply). The ruling can be
+   * made, but only after the mediator ticks to say they've read it.
+   */
+  earlyWarning?: string;
   /** Heading; "Your ruling" by default. */
   title?: string;
   /** The line about when the money moves. */
@@ -97,6 +102,7 @@ export function VerdictActionGroup({
   disabledReason,
   returnNeeded = true,
   title = "Your ruling",
+  earlyWarning,
   intro = "Money moves 24 hours after your ruling, unless someone appeals; an appeal keeps it held until it's decided. Refunds go back to the buyer's card or bank through Paystack; the seller's share is paid to their bank account.",
   final = false,
   className,
@@ -111,6 +117,7 @@ export function VerdictActionGroup({
   // The ruling the confirmation is about; kept after it closes so the dialog can animate out.
   const [asked, setAsked] = useState<VerdictType | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [earlyOk, setEarlyOk] = useState(false);
 
   const held = itemPrice + deliveryFee;
   const feeBack = refundFee ? fees : 0;
@@ -126,7 +133,8 @@ export function VerdictActionGroup({
   const askingNoReturn = pending === "refund_buyer" && returnNeeded && noReturn;
   const noReturnLength = noReturnReason.trim().length;
   const noReturnReady = !askingNoReturn || (noReturnLength >= NO_RETURN_MIN && noReturnLength <= NO_RETURN_MAX);
-  const ready = Boolean(pending) && notesReady && (pending !== "split" || partialValid) && noReturnReady;
+  const earlyReady = !earlyWarning || earlyOk;
+  const ready = Boolean(pending) && earlyReady && notesReady && (pending !== "split" || partialValid) && noReturnReady;
   const missing = !pending
     ? "Choose a ruling first."
     : pending === "split" && !partialValid
@@ -135,7 +143,9 @@ export function VerdictActionGroup({
         ? `Say why no return is needed: at least ${NO_RETURN_MIN} characters.`
         : !notesReady
           ? "Add a reason first: at least a sentence."
-          : null;
+          : !earlyReady
+            ? "Tick \"Rule now anyway\" first."
+            : null;
   const keepsItem = asked === "refund_buyer" && returnNeeded && noReturn;
 
   const confirm = async () => {
@@ -167,6 +177,21 @@ export function VerdictActionGroup({
         <p className="rounded-ui border border-ink-faint bg-paper px-4 py-3 text-sm leading-relaxed text-ink">{disabledReason}</p>
       ) : (
         <>
+          {earlyWarning && (
+            <div className="space-y-2 rounded-ui border border-state-warning-strong/30 bg-state-warning/15 px-4 py-3">
+              <p className="text-sm leading-relaxed text-ink tabular-nums">{earlyWarning}</p>
+              <Choice
+                type="checkbox"
+                name={`${uid}-early`}
+                value="early"
+                checked={earlyOk}
+                onChange={(_, checked) => setEarlyOk(checked)}
+                title="Rule now anyway"
+                description="Use this for a flagged or escalated case that can't wait."
+              />
+            </div>
+          )}
+
           <ChoiceGroup legend="What happens to the money" className="[&>legend]:sr-only">
             {ORDER.map((type) => (
               <Choice

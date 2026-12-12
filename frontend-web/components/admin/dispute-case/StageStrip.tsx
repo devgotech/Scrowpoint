@@ -51,7 +51,7 @@ export function StageStrip({ stages, countdown }: { stages: CaseStage[]; countdo
     <section aria-labelledby="case-stage-title" className={cn(caseCard, "p-4 sm:p-5")}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h2 id="case-stage-title" className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">
-          {current ? `Now: ${current.label.toLowerCase()}` : "Where this case is"}
+          {current ? `Now: ${current.doing ?? current.label.toLowerCase()}` : "Where this case is"}
         </h2>
         {/* On phones the pill sits in the header instead. */}
         <CountdownPill countdown={countdown} className="hidden md:inline-flex" />
@@ -87,7 +87,7 @@ export function StageStrip({ stages, countdown }: { stages: CaseStage[]; countdo
                   {stage.label}
                 </span>
                 <span className="block text-xs text-ink-medium">
-                  {STATE_WORD[stage.state]}
+                  {stage.state === "current" ? (stage.stateWord ?? STATE_WORD.current) : STATE_WORD[stage.state]}
                   {stage.note ? ` · ${stage.note}` : ""}
                 </span>
               </span>

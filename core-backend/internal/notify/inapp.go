@@ -73,6 +73,24 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventReportReviewed:
 		add(ev.UserID, "We've reviewed your report", "Thanks for telling us. Our team has looked into it.", "/notifications")
 		return out
+	case services.EventDisputeUnassigned:
+		if ev.Order != nil && (ev.UserID == ev.Order.BuyerID || ev.UserID == ev.SellerID()) {
+			return out
+		}
+		item := ""
+		if ev.Order != nil {
+			item = itemName(ev.Order)
+		}
+		title := "A dispute is waiting for someone to take it"
+		if item != "" {
+			title = "A dispute about " + item + " is waiting for someone to take it"
+		}
+		add(ev.UserID, title, UnassignedWhy(ev), "/admin/disputes")
+		return out
+	case services.EventStaffRoleChanged:
+		role := strings.ReplaceAll(ev.Reason, "_", " ")
+		add(ev.UserID, "Your role is now "+role, "An admin changed your staff role. Open cases your new role can't hold went back to the queue.", "/admin")
+		return out
 	case services.EventListingTakenDown:
 		item := ev.Item
 		if item == "" {

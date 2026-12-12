@@ -4130,7 +4130,7 @@ paths:
       tags:
       - Admin
       summary: List all disputes
-      description: The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words; "Waiting for the seller's return address" while a return waits for it), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) and assigneeName.
+      description: The staff dispute queue, newest first. Admins and senior mediators see every case; mediators see the cases assigned to them plus unassigned, undecided cases they could take (not ones that need a senior, are about their own trade, or are an appeal of their own ruling). Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words; "Waiting for the seller's return address" while a return waits for it), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) assigneeName, flags and needsSenior, and unassignedSince (RFC 3339; when a case waiting on staff became unassigned, omitted otherwise).
       operationId: adminListDisputes
       parameters:
       - name: status
@@ -4138,7 +4138,7 @@ paths:
         required: false
         schema:
           type: string
-        description: A dispute status, or `active` for every case not yet resolved.
+        description: A dispute status; `active` for every case not yet resolved plus ruled cases still in the appeal window or whose payout failed; `appeal_window` for only those ruled cases.
       - name: page
         in: query
         required: false
@@ -5458,7 +5458,10 @@ paths:
       summary: Assign a dispute (admin or senior mediator)
       operationId: assignDispute
       description: Admins and senior mediators. The assignee must be an active mediator, senior mediator or admin who
-        isn't the buyer or seller. 404 when the dispute doesn't exist.
+        isn't the buyer or seller. A mediator can't be given a case that needs a senior (403 "This case needs a senior
+        mediator or an admin."), and an appeal can't go to whoever made or approved its ruling (403) unless they are the
+        only admin who could decide it. The answer adds `previousAssigneeId` when someone held the case. Audited as
+        `dispute.assigned` or `dispute.reassigned`. 404 when the dispute doesn't exist; 409 if the case changed meanwhile.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -5483,6 +5486,36 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/disputes/{disputeId}/claim:
+    post:
+      tags:
+      - Mediation
+      summary: Take an unassigned dispute
+      operationId: claimDispute
+      description: Mediators, senior mediators and admins take an unassigned, undecided case themselves. A mediator can't
+        take a case that needs a senior. Nobody takes a case about their own trade, or the appeal of a ruling they made or
+        approved (unless they are the only admin who could decide it). Taking a case already yours changes nothing. Audited
+        as `dispute.claimed`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The dispute, now assigned to the caller
+        '403':
+          description: '"This case needs a senior mediator or an admin.", "Someone who didn''t make the ruling has to decide
+            this appeal." or own trade'
+        '404':
+          description: Dispute not found
+        '409':
+          description: '"Someone else has already taken this case.", already decided, or the case changed in the meantime'
   /api/admin/disputes/{disputeId}/evidence:
     get:
       tags:
@@ -6526,6 +6559,50 @@ paths:
           description: '{"staff": member}'
         '400':
           description: Not a mediator, or the limit is out of range
+  /api/admin/staff/{userId}/role:
+    post:
+      tags:
+      - Admin
+      summary: Change a staff member's role
+      operationId: setStaffRole
+      description: Admins only. Moves a mediator, senior mediator or support agent to another of those roles; applies from
+        their next request, and they are emailed. An admin can't change their own role, and an admin's role isn't changed
+        here. Undecided cases the new role can't hold go back to the queue (all of them for support, those needing a senior
+        for a mediator). Leaving mediator clears the ruling limit; becoming one sets the default. Audited as `staff.role_set`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - role
+              properties:
+                role:
+                  type: string
+                  enum:
+                  - mediator
+                  - senior_mediator
+                  - support
+      responses:
+        '200':
+          description: '{"staff": member, "oldRole": string, "newRole": string, "casesReturned": integer}'
+        '400':
+          description: Invalid role, or "They already have that role."
+        '403':
+          description: Your own role, or an admin's
+        '404':
+          description: Staff member not found
   /api/admin/staff/{userId}/deactivate:
     post:
       tags:

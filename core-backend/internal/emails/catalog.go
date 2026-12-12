@@ -14,6 +14,8 @@ func Samples() []Email {
 		PasswordReset{ResetURL: "https://www.scrowpoint.com/forgot-password?token=example"},
 		StaffInvitation{InviterName: "Jerry", Role: "mediator", Limit: "₦500,000", URL: "https://www.scrowpoint.com/mediator-invite?token=example", ExpiresAt: at.Add(24 * time.Hour)},
 		StaffInvitation{InviterName: "Jerry", Role: "senior_mediator", URL: "https://www.scrowpoint.com/mediator-invite?token=example", ExpiresAt: at.Add(24 * time.Hour)},
+		StaffRoleChanged{UserName: "Kemi Ade", Role: "senior_mediator", Previous: "mediator"},
+		StaffRoleChanged{UserName: "Kemi Ade", Role: "mediator", Previous: "senior_mediator", Limit: "₦500,000"},
 		EmailChangeCurrent{Code: "731044"},
 		EmailChangeNew{Code: "602918"},
 		EmailChangedAlert{NewEmail: "ada.obi@example.com", At: at},
@@ -156,6 +158,8 @@ func Samples() []Email {
 		PayoutAccountHeldAlert{UserEmail: "tunde@example.com", LegalName: "Babatunde Olumide Bakare", Account: "Access Bank •••• 1180 (T. Adeyemi)", Reason: "Account name doesn't match the verified name."},
 		IdentityReviewAlert{UserEmail: "tunde@example.com", JobID: "job_000231"},
 		DisputeEscalatedAlert{CaseID: "DSP-118", Order: order, Why: "Overdue: no decision 72 hours after both sides responded."},
+		DisputeEscalatedAlert{CaseID: "3f2a9c1b-7d4e-4a8b-9c0d-1e2f3a4b5c6d", Order: order, Unassigned: true,
+			Why: "Nobody has taken this case for 4 hours. It needs a senior mediator or an admin."},
 		WebhookFailedAlert{Provider: "Paystack", Event: "transfer.success", Error: "order SP-48213 not found", At: at},
 	}
 }

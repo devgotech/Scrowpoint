@@ -21,12 +21,13 @@ import (
 // The staff audit log records what staff do with money and access: rulings
 // and their approval, appeal decisions, payout and refund retries, credits,
 // identity and bank-account reviews, suspensions, seller strikes removed,
-// staff changes and report outcomes. It also records sellers' own payout
+// staff changes (including role changes), who holds a dispute case (assigned,
+// reassigned or taken) and report outcomes. It also records sellers' own payout
 // account changes (added, removed, made the default, confirmed with an
 // emailed code), so staff can see them when a seller says their account was
 // taken over. Support-chat actions have their own
-// ticket history and dispute case actions their case timeline, so they aren't
-// repeated here.
+// ticket history and other dispute case actions (suggestions, escalations)
+// their case timeline, so they aren't repeated here.
 //
 // An entry is written after the action succeeds (a 2xx answer), from the
 // request: who, which route, the record in the path, and the fields they sent.
@@ -111,6 +112,17 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 			return &auditSpec{action: "staff.reactivated", targetType: "user"}
 		case "staff/ruling-limit":
 			return &auditSpec{action: "staff.ruling_limit_set", targetType: "user"}
+		case "staff/role":
+			return &auditSpec{action: "staff.role_set", targetType: "user", extra: responseFields("oldRole", "newRole", "casesReturned")}
+		case "disputes/assign":
+			return &auditSpec{action: "dispute.assigned", targetType: "dispute", refine: func(_, resp map[string]interface{}) string {
+				if data, ok := resp["data"].(map[string]interface{}); ok && data["previousAssigneeId"] != nil {
+					return "dispute.reassigned"
+				}
+				return ""
+			}, extra: caseHolder}
+		case "disputes/claim":
+			return &auditSpec{action: "dispute.claimed", targetType: "dispute", extra: caseHolder}
 		case "disputes/verdict":
 			return &auditSpec{action: "dispute.ruled", targetType: "dispute", refine: func(_, resp map[string]interface{}) string {
 				if data, ok := resp["data"].(map[string]interface{}); ok {
@@ -194,6 +206,42 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 		}
 	}
 	return nil
+}
+
+// responseFields keeps the named fields of the answer's data.
+func responseFields(names ...string) func(map[string]interface{}) map[string]interface{} {
+	return func(resp map[string]interface{}) map[string]interface{} {
+		data, ok := resp["data"].(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		out := map[string]interface{}{}
+		for _, name := range names {
+			if v, ok := data[name]; ok {
+				if kept, ok := auditValue(v); ok {
+					out[name] = kept
+				}
+			}
+		}
+		return out
+	}
+}
+
+// caseHolder records who holds a case after it was assigned or taken
+// (assigneeId) and who held it before (previousAssigneeId), from the answer.
+func caseHolder(resp map[string]interface{}) map[string]interface{} {
+	data, ok := resp["data"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	out := map[string]interface{}{}
+	if id, ok := data["assignedAdminId"].(string); ok && id != "" {
+		out["assigneeId"] = id
+	}
+	if id, ok := data["previousAssigneeId"].(string); ok && id != "" {
+		out["previousAssigneeId"] = id
+	}
+	return out
 }
 
 // auditSecretField matches body fields never written to the log.

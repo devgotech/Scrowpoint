@@ -343,6 +343,7 @@ func (s *DisputeService) Escalate(ctx context.Context, disputeID, staffID uuid.U
 		desc += ": " + note
 	}
 	s.appendTimelineLocked(d.ID, "admin", "CASE_ESCALATED", desc)
+	s.syncUnassignedClockLocked(d, now)
 	return copyDisputeLocked(d), nil
 }
 

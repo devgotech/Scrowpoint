@@ -926,32 +926,36 @@ func (s *DisputeService) ListDisputes(ctx context.Context, status string, page, 
 }
 
 // ListDisputesForStaff returns the queue a staff member may see: every case
-// for admins, and only cases assigned to them for mediators.
+// for admins and senior mediators. A mediator sees the cases assigned to
+// them, plus the unassigned, undecided cases they could take (ClaimDispute):
+// not one that needs a senior, not one about their own trade, not the
+// appeal of their own ruling.
 func (s *DisputeService) ListDisputesForStaff(ctx context.Context, actorID uuid.UUID, role db.UserRole, status string, page, limit int) ([]db.Dispute, int, error) {
 	return s.listDisputes(status, page, limit, func(d *db.Dispute) bool {
-		return canHandleLocked(d, actorID, role)
+		return s.staffCanSee(ctx, d, actorID, role)
 	})
 }
 
+// listDisputes filters copies of the cases matching status with include,
+// which runs without s.Mu held (so it may call back into the service).
 func (s *DisputeService) listDisputes(status string, page, limit int, include func(*db.Dispute) bool) ([]db.Dispute, int, error) {
 	s.Mu.RLock()
-	defer s.Mu.RUnlock()
-
-	list := []db.Dispute{}
+	candidates := []db.Dispute{}
 	for _, d := range s.DisputesByID {
-		if status == DisputeFilterActive {
-			if d.Status == db.DisputeStatusResolved {
-				continue
-			}
-		} else if status != "" && string(d.Status) != status {
-			continue
-		}
-		if !include(d) {
+		if !matchesFilter(d, status) {
 			continue
 		}
 		item := copyDisputeLocked(d)
 		item.Evidence = s.evidenceCopyLocked(d.ID)
-		list = append(list, *item)
+		candidates = append(candidates, *item)
+	}
+	s.Mu.RUnlock()
+
+	list := []db.Dispute{}
+	for i := range candidates {
+		if include(&candidates[i]) {
+			list = append(list, candidates[i])
+		}
 	}
 
 	sort.Slice(list, func(i, j int) bool {
@@ -989,65 +993,6 @@ func (s *DisputeService) GetTimeline(ctx context.Context, disputeID uuid.UUID) (
 	}
 
 	return items, nil
-}
-
-// UnassignOpenCases returns a deactivated staff member's unresolved cases to
-// the unassigned queue so an admin can hand them to someone else.
-func (s *DisputeService) UnassignOpenCases(_ context.Context, staffID uuid.UUID) int {
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	count := 0
-	for _, d := range s.DisputesByID {
-		if d.AssignedAdminID == nil || *d.AssignedAdminID != staffID || d.Status == db.DisputeStatusResolved {
-			continue
-		}
-		d.AssignedAdminID = nil
-		d.UpdatedAt = time.Now()
-		s.appendTimelineLocked(d.ID, "admin", "CASE_UNASSIGNED", "Assigned staff member was deactivated; case returned to the queue")
-		count++
-	}
-	return count
-}
-
-// AssignDispute hands a case to a staff member (a mediator, senior mediator
-// or admin). Admins and senior mediators call this; the assignee must be
-// active staff and not a party to the order being disputed.
-func (s *DisputeService) AssignDispute(ctx context.Context, disputeID, assigneeID uuid.UUID) (*db.Dispute, error) {
-	if s.authService != nil {
-		assignee, err := s.authService.GetUserByID(ctx, assigneeID)
-		if err != nil {
-			return nil, errors.New("assignee not found")
-		}
-		if !db.IsMediatorRole(assignee.Role) && assignee.Role != db.RoleAdmin {
-			return nil, errors.New("cases can only be assigned to mediators or admins")
-		}
-		if assignee.IsSuspended {
-			return nil, errors.New("cannot assign a case to a deactivated staff member")
-		}
-	}
-
-	s.Mu.RLock()
-	existing, exists := s.DisputesByID[disputeID]
-	var orderID uuid.UUID
-	if exists {
-		orderID = existing.OrderID
-	}
-	s.Mu.RUnlock()
-	if !exists {
-		return nil, ErrDisputeNotFound
-	}
-	if s.isOrderParty(ctx, orderID, assigneeID) {
-		return nil, errors.New("cannot assign a case to the buyer or seller on the order")
-	}
-
-	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	dispute := s.DisputesByID[disputeID]
-	dispute.AssignedAdminID = &assigneeID
-	dispute.UpdatedAt = time.Now()
-	s.appendTimelineLocked(dispute.ID, "admin", "CASE_ASSIGNED", fmt.Sprintf("Case assigned to staff member %s", assigneeID.String()[:8]))
-
-	return dispute, nil
 }
 
 func (s *DisputeService) appendTimelineLocked(disputeID uuid.UUID, actor, action, desc string) {

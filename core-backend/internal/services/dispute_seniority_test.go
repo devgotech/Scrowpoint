@@ -98,9 +98,12 @@ func TestRulingAboveTheLimitWaitsForASenior(t *testing.T) {
 	if got := f.disputes.DisputesByID[d.ID].AssignedAdminID; got != nil {
 		t.Fatalf("the case stayed with whoever ruled: %v", got)
 	}
-	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, other.ID); err != nil {
-		t.Fatal(err)
+	// It can't be given to an ordinary mediator; one who held it anyway
+	// (assigned before this rule) still can't decide it.
+	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, other.ID); !errors.Is(err, ErrCaseNeedsSenior) {
+		t.Fatalf("a senior appeal went to a mediator: %v", err)
 	}
+	f.disputes.DisputesByID[d.ID].AssignedAdminID = &other.ID
 	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, other.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Stands"}); !errors.Is(err, ErrNeedsSenior) {
 		t.Fatalf("a mediator decided a senior appeal: %v", err)
 	}
@@ -128,9 +131,12 @@ func TestSmallRulingIsAppealedToAnotherMediator(t *testing.T) {
 	if f.disputes.AppealNeedsSenior(f.ctx, d.ID) {
 		t.Fatal("a mediator's small ruling was sent to a senior")
 	}
-	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, m1.ID); err != nil {
-		t.Fatal(err)
+	// It can't be given back to the mediator who ruled; held anyway (assigned
+	// before this rule), they still can't decide it.
+	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, m1.ID); !errors.Is(err, ErrAppealOwnRuling) {
+		t.Fatalf("the appeal went back to the ruler: %v", err)
 	}
+	f.disputes.DisputesByID[d.ID].AssignedAdminID = &m1.ID
 	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, m1.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Mine"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("own ruling: %v", err)
 	}
@@ -163,10 +169,12 @@ func TestEscalatedCaseGoesToASenior(t *testing.T) {
 	if flags := f.disputes.SeniorFlags(f.ctx, d.ID, time.Now()); len(flags) != 1 || flags[0] != FlagEscalated {
 		t.Fatalf("flags = %v", flags)
 	}
-	// Even assigned back to an ordinary mediator, they can't rule on it.
-	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, mediator.ID); err != nil {
-		t.Fatal(err)
+	// It can't be assigned back to an ordinary mediator; held anyway
+	// (assigned before this rule), they can't rule on it.
+	if _, err := f.disputes.AssignDispute(f.ctx, d.ID, mediator.ID); !errors.Is(err, ErrCaseNeedsSenior) {
+		t.Fatalf("an escalated case went back to a mediator: %v", err)
 	}
+	f.disputes.DisputesByID[d.ID].AssignedAdminID = &mediator.ID
 	if _, err := f.disputes.IssueMediationVerdict(f.ctx, d.ID, mediator.ID, db.RoleMediator, partialRuling); !errors.Is(err, ErrNeedsSenior) {
 		t.Fatalf("a mediator ruled on an escalated case: %v", err)
 	}

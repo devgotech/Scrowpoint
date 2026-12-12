@@ -93,7 +93,13 @@ type AuthService struct {
 	// OnBecameStaff, when set, runs (without Mu held) after an account's role
 	// changes to a staff role, so its fee credit can be cleared.
 	OnBecameStaff func(userID uuid.UUID)
+	// events, when set, gets staff role changes (to email the person).
+	events *Events
 }
+
+// SetEvents reports staff role changes (EventStaffRoleChanged), so the
+// person is emailed.
+func (s *AuthService) SetEvents(events *Events) { s.events = events }
 
 func NewAuthService() *AuthService {
 	return &AuthService{
@@ -583,6 +589,71 @@ func (s *AuthService) SetStaffActive(_ context.Context, actorID, targetID uuid.U
 		ID: target.ID, Name: target.Name, Email: target.Email, Role: target.Role,
 		IsActive: !target.IsSuspended, CreatedAt: target.CreatedAt,
 	}, nil
+}
+
+// Staff role changes (SetStaffRole).
+var (
+	ErrOwnRole          = errors.New("You can't change your own role. Ask another admin.")
+	ErrAdminRoleFixed   = errors.New("An admin's role isn't changed here.")
+	ErrStaffNotFound    = errors.New("staff member not found")
+	ErrSameRole         = errors.New("They already have that role.")
+	ErrInvalidStaffRole = errors.New("role must be mediator, senior_mediator or support")
+)
+
+// ChangeableStaffRole checks a role an admin may give a staff member.
+func ChangeableStaffRole(role string) (db.UserRole, error) {
+	switch r := db.UserRole(strings.ToLower(strings.TrimSpace(role))); r {
+	case db.RoleMediator, db.RoleSeniorMediator, db.RoleSupport:
+		return r, nil
+	}
+	return "", ErrInvalidStaffRole
+}
+
+// SetStaffRole changes a mediator's, senior mediator's or support agent's
+// role to another of those. An admin can't change their own role, and an
+// admin's role isn't changed here. Giving the same role again is refused
+// (ErrSameRole). Leaving the mediator role clears the ruling limit; becoming
+// a mediator sets DefaultRulingLimit unless one is stored. The new role
+// applies from the person's next request (ValidateSession reads it each
+// time). The caller returns the cases the new role can't hold to the queue
+// (DisputeService.ReturnCasesAfterRoleChange). It returns the member as now
+// and their previous role.
+func (s *AuthService) SetStaffRole(_ context.Context, actorID, targetID uuid.UUID, role db.UserRole) (*StaffMember, db.UserRole, error) {
+	if role != db.RoleMediator && role != db.RoleSeniorMediator && role != db.RoleSupport {
+		return nil, "", ErrInvalidStaffRole
+	}
+	if actorID == targetID {
+		return nil, "", ErrOwnRole
+	}
+	s.Mu.Lock()
+	target, ok := s.UsersByID[targetID]
+	if !ok || target.DeletedAt != nil || !db.IsStaffRole(target.Role) {
+		s.Mu.Unlock()
+		return nil, "", ErrStaffNotFound
+	}
+	if target.Role == db.RoleAdmin {
+		s.Mu.Unlock()
+		return nil, "", ErrAdminRoleFixed
+	}
+	old := target.Role
+	if old == role {
+		s.Mu.Unlock()
+		return nil, "", ErrSameRole
+	}
+	target.Role = role
+	if role == db.RoleMediator {
+		if target.RulingLimit <= 0 {
+			target.RulingLimit = DefaultRulingLimit
+		}
+	} else {
+		target.RulingLimit = 0
+	}
+	target.UpdatedAt = time.Now()
+	member := staffMember(target)
+	s.Mu.Unlock()
+
+	s.events.emit(Event{Kind: EventStaffRoleChanged, UserID: targetID, Item: string(old), Reason: string(role), Amount: member.RulingLimit})
+	return &member, old, nil
 }
 
 // RevokeMediatorInvitation cancels any pending invitation for the email.

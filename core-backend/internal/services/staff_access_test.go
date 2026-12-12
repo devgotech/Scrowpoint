@@ -122,8 +122,10 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, mediator.ID, db.RoleMediator, verdict); !errors.Is(err, ErrDisputeForbidden) {
 		t.Fatalf("unassigned mediator issued a verdict: %v", err)
 	}
-	if list, _, _ := disputes.ListDisputesForStaff(ctx, mediator.ID, db.RoleMediator, "", 1, 10); len(list) != 0 {
-		t.Fatalf("unassigned mediator can see %d cases", len(list))
+	// An unassigned case waiting for the buyer's evidence is listed for a
+	// mediator to take, but they can't act on it until they do.
+	if list, _, _ := disputes.ListDisputesForStaff(ctx, mediator.ID, db.RoleMediator, "", 1, 10); len(list) != 1 {
+		t.Fatalf("mediator sees %d unassigned cases, want 1", len(list))
 	}
 
 	if _, err := disputes.AssignDispute(ctx, dispute.ID, mediator.ID); err != nil {

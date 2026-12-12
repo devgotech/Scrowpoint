@@ -937,6 +937,13 @@ type DisputeStaffState struct {
 	// Who gave the seller more time for the return address, and why.
 	ReturnAddressExtendedBy      *uuid.UUID `json:"returnAddressExtendedBy,omitempty"`
 	ReturnAddressExtensionReason string     `json:"returnAddressExtensionReason,omitempty"`
+	// UnassignedSince is when the case's current spell of being unassigned
+	// while waiting on staff (a decision, a ruling to approve, an appeal)
+	// began; nil while it's assigned or waiting on someone else.
+	// UnassignedAlertedAt is when staff were alerted about that spell (once
+	// per spell; cleared with it).
+	UnassignedSince     *time.Time `json:"unassignedSince,omitempty"`
+	UnassignedAlertedAt *time.Time `json:"unassignedAlertedAt,omitempty"`
 }
 
 // ProposedRuling is a ruling waiting for a senior mediator's approval.

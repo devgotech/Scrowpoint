@@ -101,13 +101,47 @@ func (h *AdminHandler) AssignDispute(w http.ResponseWriter, r *http.Request, adm
 		assigneeID = parsed
 	}
 
-	dispute, err := h.disputeService.AssignDispute(r.Context(), disputeID, assigneeID)
+	dispute, previous, err := h.disputeService.AssignDisputeFrom(r.Context(), disputeID, assigneeID)
 	if err != nil {
 		writeDisputeError(w, err)
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, assignedCase{Dispute: dispute, PreviousAssigneeID: previous})
+}
+
+// assignedCase is the answer to assigning or taking a case: the case, and
+// who held it before (absent if nobody), which the audit log records.
+type assignedCase struct {
+	*db.Dispute
+	PreviousAssigneeID *uuid.UUID `json:"previousAssigneeId,omitempty"`
+}
+
+// ClaimDispute handles POST /api/admin/disputes/{id}/claim: the caller takes
+// an unassigned, undecided case themselves. 409 if someone else holds it or
+// it's decided; 403 if it needs a senior and they're an ordinary mediator,
+// it's about their own trade, or it's the appeal of their own ruling.
+func (h *AdminHandler) ClaimDispute(w http.ResponseWriter, r *http.Request, actorID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusBadRequest, "Dispute ID is required")
+		return
+	}
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	dispute, err := h.disputeService.ClaimDispute(r.Context(), disputeID, actorID, role)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, assignedCase{Dispute: dispute})
 }
 
 func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request, actorID uuid.UUID, role db.UserRole) {

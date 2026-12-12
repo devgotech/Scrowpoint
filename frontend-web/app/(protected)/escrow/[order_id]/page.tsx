@@ -36,6 +36,19 @@ import {
   type SellerCancelResultDTO,
 } from "@/lib/api";
 
+const naira = (amount: number) => `₦${amount.toLocaleString("en-NG")}`;
+
+/** What the held money is made of, in words; only parts above zero, never a negative. */
+function heldBreakdown(order?: BackendOrderDTO | null): string | undefined {
+  if (!order?.totalAmount || !order.itemPrice) return undefined;
+  const delivery = Math.max(0, order.deliveryFee ?? 0);
+  const fees = Math.max(0, order.totalAmount - order.itemPrice - delivery);
+  const parts = [`${naira(order.itemPrice)} for the item`];
+  if (delivery > 0) parts.push(`${naira(delivery)} delivery`);
+  if (fees > 0) parts.push(`${naira(fees)} fees`);
+  return parts.length > 1 ? parts.join(", ") : undefined;
+}
+
 /**
  * The escrow room for one order. One Next step card says what happens now
  * and holds the only actions; the progress line, the order, the device
@@ -258,7 +271,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           : "done"
       }
       deliveryMethod={method}
-      heldAmountLabel={order?.totalAmount ? `₦${order.totalAmount.toLocaleString("en-NG")}` : undefined}
+      heldAmountLabel={order?.totalAmount ? naira(order.totalAmount) : undefined}
+      heldBreakdown={heldBreakdown(order)}
       onOpenEvidenceModal={
         viewer === "buyer" && state === "inspection_period"
           ? () => {

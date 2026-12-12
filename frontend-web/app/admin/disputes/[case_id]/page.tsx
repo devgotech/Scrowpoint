@@ -98,6 +98,13 @@ async function fetchCase(caseId: string): Promise<CaseState> {
   };
 }
 
+const RULING_ROLE_LABELS: Record<string, string> = {
+  admin: "Admin",
+  mediator: "Mediator",
+  senior_mediator: "Senior mediator",
+  support: "Support",
+};
+
 export interface ArbitrationRoomPageProps {
   caseId?: string;
 }
@@ -106,7 +113,7 @@ export interface ArbitrationRoomPageProps {
 export default function ArbitrationRoomPage({ caseId: providedCaseId }: ArbitrationRoomPageProps = {}) {
   const routeParams = useParams<{ case_id?: string }>();
   const caseId = providedCaseId ?? routeParams.case_id ?? "";
-  const { isAdmin, isSeniorMediator, user } = useAuth();
+  const { isAdmin, isMediator, isSeniorMediator, user } = useAuth();
   const canActAsSenior = isAdmin || isSeniorMediator;
   const [verdictMessage, setVerdictMessage] = useState<string | null>(null);
   const [verdictError, setVerdictError] = useState<string | null>(null);
@@ -267,15 +274,43 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
 
   const countdown = c ? caseCountdown(c, now) : null;
 
+  // "Your ruling" only when the viewer made or approved it; otherwise say whose it is.
+  const rulerId = c?.verdictIssuedBy;
+  const approverId = c?.staff?.rulingApprovedBy;
+  const rulingRole = c?.staff?.rulingByRole;
+  const rulerName = rulerId ? staffList?.find((member) => member.id === rulerId)?.name : undefined;
+  const rulerRole = rulingRole ? RULING_ROLE_LABELS[rulingRole] : undefined;
+  const rulingTitle = !ruled
+    ? undefined
+    : (rulerId && rulerId === user?.id) || (approverId && approverId === user?.id)
+      ? "Your ruling"
+      : rulerName
+        ? `The ruling, by ${rulerName}${rulerRole ? ` (${rulerRole})` : ""}`
+        : rulerRole
+          ? `The ruling, by a ${rulerRole.toLowerCase()}`
+          : "The ruling";
+
+  // The server takes a ruling at any time, so while the seller still has time to reply this is a warning and a confirm.
+  const sellerDeadline = c?.sellerResponseDeadline ? Date.parse(c.sellerResponseDeadline) : NaN;
+  const sellerStillCanReply = Boolean(
+    c && !ruled && c.status === "seller_review" && !Number.isNaN(sellerDeadline) && sellerDeadline > now
+  );
+  const earlyRulingWarning = sellerStillCanReply
+    ? `The seller has until ${formatWhen(c?.sellerResponseDeadline)} to reply. A ruling now means their side isn't heard.`
+    : undefined;
+
   const panelProps: DecisionPanelProps = {
     caseId,
     dispute: c,
     canActAsSenior,
+    canTake: isAdmin || isMediator,
     userId: user?.id,
     ruled,
     overLimit,
     limit,
     disabledReason,
+    rulingTitle,
+    earlyRulingWarning,
     appealBlockedReason,
     appealPhotos: dispute?.deviceCheck?.appealPhotos,
     staffList,

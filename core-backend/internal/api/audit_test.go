@@ -27,10 +27,13 @@ func TestAuditCoversMoneyAndAccessRoutesOnly(t *testing.T) {
 		{http.MethodPost, "/api/admin/reports/x/dismiss", "report.dismissed"},
 		{http.MethodPost, "/api/admin/couriers/o1/resolve", "courier.problem_resolved"},
 		{http.MethodPost, "/api/admin/staff/invitations", "staff.invited"},
-		// Reads, support and case routing aren't recorded.
+		{http.MethodPost, "/api/admin/staff/u1/role", "staff.role_set"},
+		// Who holds a case is recorded.
+		{http.MethodPost, "/api/admin/disputes/d1/assign", "dispute.assigned"},
+		{http.MethodPost, "/api/admin/disputes/d1/claim", "dispute.claimed"},
+		// Reads, support and other case steps aren't recorded.
 		{http.MethodGet, "/api/admin/users/u1", ""},
 		{http.MethodPost, "/api/admin/support/tickets/SUP-1/reply", ""},
-		{http.MethodPost, "/api/admin/disputes/d1/assign", ""},
 		{http.MethodPost, "/api/admin/disputes/d1/escalate", ""},
 	}
 	for _, c := range cases {
@@ -139,5 +142,50 @@ func TestAuditRecordsAReturnAddressExtensionWithoutRequestValues(t *testing.T) {
 	got := spec.extra(map[string]interface{}{"data": map[string]interface{}{"returnAddressDueAt": "2026-12-16T10:00:00Z", "staff": map[string]interface{}{"returnAddressExtensionReason": "travelling"}}})
 	if len(got) != 1 || got["returnAddressDueAt"] != "2026-12-16T10:00:00Z" {
 		t.Fatalf("details = %v", got)
+	}
+}
+
+func TestAuditRecordsWhoHoldsACase(t *testing.T) {
+	assign := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/assign", splitPath("/api/admin/disputes/d1/assign"))
+	first := map[string]interface{}{"data": map[string]interface{}{"id": "d1", "assignedAdminId": "u2"}}
+	if got := assign.refine(nil, first); got != "" {
+		t.Errorf("first assignment refined to %q", got)
+	}
+	if got := assign.extra(first); got["assigneeId"] != "u2" || got["previousAssigneeId"] != nil {
+		t.Errorf("assignment details = %v", got)
+	}
+	again := map[string]interface{}{"data": map[string]interface{}{"id": "d1", "assignedAdminId": "u3", "previousAssigneeId": "u2"}}
+	if got := assign.refine(nil, again); got != "dispute.reassigned" {
+		t.Errorf("reassignment recorded as %q", got)
+	}
+	if got := assign.extra(again); got["assigneeId"] != "u3" || got["previousAssigneeId"] != "u2" {
+		t.Errorf("reassignment details = %v", got)
+	}
+	claim := auditSpecFor(http.MethodPost, "/api/admin/disputes/d1/claim", splitPath("/api/admin/disputes/d1/claim"))
+	if got := claim.extra(first); claim.targetType != "dispute" || got["assigneeId"] != "u2" {
+		t.Errorf("claim details = %v", got)
+	}
+	role := auditSpecFor(http.MethodPost, "/api/admin/staff/u1/role", splitPath("/api/admin/staff/u1/role"))
+	changed := map[string]interface{}{"data": map[string]interface{}{"oldRole": "senior_mediator", "newRole": "mediator", "casesReturned": float64(2), "staff": map[string]interface{}{}}}
+	if got := role.extra(changed); got["oldRole"] != "senior_mediator" || got["newRole"] != "mediator" || got["casesReturned"] != float64(2) || got["staff"] != nil {
+		t.Errorf("role change details = %v", got)
+	}
+}
+
+func TestCaseTakingAndRoleRoutePermissions(t *testing.T) {
+	for _, c := range []struct {
+		method, path string
+		allowed      map[db.UserRole]bool
+	}{
+		{http.MethodPost, "/api/admin/disputes/d1/claim", map[db.UserRole]bool{db.RoleAdmin: true, db.RoleSeniorMediator: true, db.RoleMediator: true}},
+		{http.MethodPost, "/api/admin/disputes/d1/assign", map[db.UserRole]bool{db.RoleAdmin: true, db.RoleSeniorMediator: true}},
+		{http.MethodPost, "/api/admin/staff/u1/role", map[db.UserRole]bool{db.RoleAdmin: true}},
+	} {
+		perm := adminRoutePermission(c.path, c.method, splitPath(c.path))
+		for _, role := range []db.UserRole{db.RoleAdmin, db.RoleSeniorMediator, db.RoleMediator, db.RoleSupport, db.RoleBuyer} {
+			if got := middleware.HasPermission(role, perm); got != c.allowed[role] {
+				t.Errorf("%s %s as %s: allowed %v, want %v", c.method, c.path, role, got, c.allowed[role])
+			}
+		}
 	}
 }

@@ -90,6 +90,8 @@ export interface ChatMessageListProps {
   onClose?: () => void;
   /** What's held for this trade, shown while a dispute pauses the chat. */
   heldAmountLabel?: string;
+  /** What the held amount is made of, e.g. "₦210,000 for the item, ₦5,000 delivery". */
+  heldBreakdown?: string;
   className?: string;
   /** Buyer only: opens "Report a problem". Shown as a labelled button in the header when set. */
   onOpenEvidenceModal?: () => void;
@@ -183,6 +185,7 @@ export function ChatMessageList({
   viewerRole = "buyer",
   viewerId,
   heldAmountLabel,
+  heldBreakdown,
   stage = "paid",
   deliveryMethod,
   sheet = false,
@@ -522,7 +525,9 @@ export function ChatMessageList({
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
             Messages are paused while a mediator looks at the problem.
-            {heldAmountLabel ? ` The ${heldAmountLabel} stays held until it's decided.` : " The money stays held until it's decided."}
+            {heldAmountLabel
+              ? ` The ${heldAmountLabel} ${viewerRole === "seller" ? "the buyer paid" : "you paid"}${heldBreakdown ? ` (${heldBreakdown})` : ""} stays held until it's decided.`
+              : " The money stays held until it's decided."}
           </span>
         </p>
       )}
