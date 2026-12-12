@@ -42,8 +42,6 @@ const TABS: { id: TabId; label: string; what: string }[] = [
 
 const WATCHED: string[] = TABS.map((tab) => tab.id);
 
-const isTabId = (value: string | null): value is TabId => TABS.some((t) => t.id === value);
-
 /** One row of a queue list, whatever kind of item it is. */
 interface Row {
   id: string;
@@ -176,9 +174,12 @@ export function IdentityDesk() {
     const t = window.setTimeout(() => {
       // /admin/identity?tab=businesses opens that queue.
       const named = new URLSearchParams(window.location.search).get("tab");
-      if (isTabId(named)) {
+      // Take the id from our own list, never the address itself, so a crafted
+      // ?tab= can't become a property name (CodeQL js/remote-property-injection).
+      const found = TABS.find((entry) => entry.id === named);
+      if (found) {
         chosen.current = true;
-        setTab(named);
+        setTab(found.id);
       }
       for (const { id } of TABS) void load(id);
     }, 0);
