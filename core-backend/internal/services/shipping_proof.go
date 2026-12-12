@@ -118,9 +118,13 @@ type DeviceCheckDispute struct {
 	// RulingReturn: a final refund ruling asked for the item back.
 	// ReturnCheckDueAt is when the seller's silence counts as "arrived as
 	// sent"; ReturnMissedAt when the buyer let the 72 hours pass.
-	RulingReturn     bool                 `json:"rulingReturn,omitempty"`
-	ReturnCheckDueAt *time.Time           `json:"returnCheckDueAt,omitempty"`
-	ReturnMissedAt   *time.Time           `json:"returnMissedAt,omitempty"`
+	RulingReturn     bool       `json:"rulingReturn,omitempty"`
+	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty"`
+	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty"`
+	// RulingDueAt is when a case waiting on a mediator's decision is due
+	// (the same date staff see); buyer and seller only, nil when the case
+	// isn't waiting on that decision.
+	RulingDueAt      *time.Time           `json:"rulingDueAt,omitempty"`
 	MediationOutcome *db.MediationOutcome `json:"mediationOutcome,omitempty"`
 	// Offer is the seller's offer of part of the item price back (D5).
 	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
@@ -245,6 +249,7 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			})
 		}
 		if viewer == partyBuyer || viewer == partySeller {
+			dispute.RulingDueAt = RulingDueAt(main)
 			dispute.EvidenceRequest = viewerEvidenceRequestLocked(main, viewer, time.Now())
 			left := s.evidenceLeftLocked(main.ID, userID, activeRequestLocked(main, viewer, time.Now()))
 			dispute.EvidenceLeft = &left

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/db"
 )
 
@@ -49,5 +51,63 @@ func TestRulingDueAtMatchesOverdue(t *testing.T) {
 	}
 	if RulingDueAt(nil) != nil {
 		t.Fatal("nil dispute should have no deadline")
+	}
+}
+
+// The buyer and the seller are told the same decision date staff see, only
+// while the case is waiting on a mediator's decision.
+func TestDeviceCheckGivesPartiesTheRulingDueDate(t *testing.T) {
+	f := newReturnFixture(t)
+	dispute := f.disputed(t)
+
+	for _, p := range []struct {
+		name string
+		id   uuid.UUID
+		role db.UserRole
+	}{{"buyer", f.buyer.ID, db.RoleBuyer}, {"seller", f.seller.ID, db.RoleSeller}} {
+		check, err := f.disputes.DeviceCheck(f.ctx, f.order.ID, p.id, p.role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if check.Dispute.RulingDueAt != nil {
+			t.Fatalf("%s sees a ruling date while the seller hasn't answered: %v", p.name, check.Dispute.RulingDueAt)
+		}
+	}
+
+	if _, err := f.disputes.RespondToDispute(f.ctx, dispute.ID, f.seller.ID, SellerResponseInput{Decision: DecisionContest, Notes: "It worked when I packed it."}); err != nil {
+		t.Fatal(err)
+	}
+	d, err := f.disputes.GetDisputeByID(f.ctx, dispute.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := RulingDueAt(d)
+	if want == nil {
+		t.Fatal("staff have no ruling date for a case waiting on a decision")
+	}
+	for _, p := range []struct {
+		name string
+		id   uuid.UUID
+		role db.UserRole
+	}{{"buyer", f.buyer.ID, db.RoleBuyer}, {"seller", f.seller.ID, db.RoleSeller}} {
+		check, err := f.disputes.DeviceCheck(f.ctx, f.order.ID, p.id, p.role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := check.Dispute.RulingDueAt; got == nil || !got.Equal(*want) {
+			t.Fatalf("%s's ruling date = %v, want %v", p.name, got, want)
+		}
+	}
+
+	// A pending offer means the wait is on the buyer, not a mediator.
+	if _, err := f.disputes.OfferPartialRefund(f.ctx, dispute.ID, f.seller.ID, OfferInput{Amount: 5000}); err != nil {
+		t.Fatal(err)
+	}
+	check, err := f.disputes.DeviceCheck(f.ctx, f.order.ID, f.buyer.ID, db.RoleBuyer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if check.Dispute.RulingDueAt != nil {
+		t.Fatalf("buyer sees a ruling date during a pending offer: %v", check.Dispute.RulingDueAt)
 	}
 }
