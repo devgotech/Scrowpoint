@@ -83,7 +83,7 @@ func TestAppealHoldsTheMoneyUntilDecided(t *testing.T) {
 	}
 
 	// The mediator who ruled can't decide it; an overturn needs a new ruling.
-	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, mediator, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Mine"}); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, mediator, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Mine"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("own ruling: %v", err)
 	}
 	admin := uuid.New()
@@ -139,5 +139,84 @@ func TestAgreedSettlementCantBeAppealed(t *testing.T) {
 	}
 	if _, err := f.disputes.SubmitAppeal(f.ctx, dispute.ID, f.buyer.ID, AppealInput{Reason: "I changed my mind about the offer"}); !errors.Is(err, ErrAppealClosed) {
 		t.Fatalf("appeal of an agreed settlement: %v", err)
+	}
+}
+
+// adminRuledAndAppealed has admin rule a partial refund and the seller appeal.
+func adminRuledAndAppealed(t *testing.T, f *returnFixture, admin *db.User) *db.Appeal {
+	t.Helper()
+	d := f.inMediation(t, admin.ID)
+	if _, err := f.disputes.IssueMediationVerdict(f.ctx, d.ID, admin.ID, db.RoleAdmin, partialRuling); err != nil {
+		t.Fatal(err)
+	}
+	appeal, err := f.disputes.SubmitAppeal(f.ctx, d.ID, f.seller.ID, AppealInput{Reason: "The battery was 97% when I packed it"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return appeal
+}
+
+var upholdIt = AppealDecisionInput{Uphold: true, Notes: "The ruling stands"}
+
+func TestAdminCantDecideTheirOwnRulingsAppealWhenSomeoneElseCan(t *testing.T) {
+	for _, other := range []db.UserRole{db.RoleAdmin, db.RoleSeniorMediator} {
+		f := newReturnFixture(t)
+		admin := f.staff(t, "a1@example.com", db.RoleAdmin, 0)
+		second := f.staff(t, "a2@example.com", other, 0)
+		appeal := adminRuledAndAppealed(t, f, admin)
+		if !f.disputes.CanDecideAppeal(f.ctx, appeal.DisputeID, second.ID, other) || f.disputes.CanDecideAppeal(f.ctx, appeal.DisputeID, admin.ID, db.RoleAdmin) {
+			t.Fatalf("%s: canDecide wrong for the other person or the ruler", other)
+		}
+		if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, admin.ID, db.RoleAdmin, upholdIt); !errors.Is(err, ErrAppealOwnRuling) {
+			t.Fatalf("%s: the ruling admin decided it: %v", other, err)
+		}
+		if f.disputes.AppealFor(appeal.DisputeID).DecidedAt != nil {
+			t.Fatalf("%s: the refused appeal was marked decided", other)
+		}
+		got, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, second.ID, other, upholdIt)
+		if err != nil || got.SelfDecided {
+			t.Fatalf("%s: other person: %v %+v", other, err, got)
+		}
+	}
+}
+
+func TestSoleAdminDecidesTheirOwnRulingsAppealAndItIsRecorded(t *testing.T) {
+	f := newReturnFixture(t)
+	admin := f.staff(t, "a1@example.com", db.RoleAdmin, 0)
+	// Nobody else counts: a mediator, a suspended admin and a suspended senior mediator can't decide appeals.
+	f.staff(t, "m1@example.com", db.RoleMediator, 0)
+	f.staff(t, "a2@example.com", db.RoleAdmin, 0).IsSuspended = true
+	f.staff(t, "s1@example.com", db.RoleSeniorMediator, 0).IsSuspended = true
+	appeal := adminRuledAndAppealed(t, f, admin)
+	if !f.disputes.CanDecideAppeal(f.ctx, appeal.DisputeID, admin.ID, db.RoleAdmin) {
+		t.Fatal("the only admin can't decide")
+	}
+	got, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, admin.ID, db.RoleAdmin, upholdIt)
+	if err != nil || !got.SelfDecided || got.Status != db.AppealStatusUpheld {
+		t.Fatalf("sole admin: %v %+v", err, got)
+	}
+	if !f.disputes.AppealFor(appeal.DisputeID).SelfDecided {
+		t.Fatal("the stored appeal isn't flagged")
+	}
+	found := false
+	timeline, _ := f.disputes.GetTimeline(f.ctx, appeal.DisputeID)
+	for _, item := range timeline {
+		found = found || item.Action == "APPEAL_SELF_DECIDED"
+	}
+	if !found {
+		t.Fatal("the case history doesn't say it was decided by the same person")
+	}
+}
+
+func TestAdminWhoApprovedTheRulingCantDecideItsAppeal(t *testing.T) {
+	f := newReturnFixture(t)
+	f.staff(t, "a1@example.com", db.RoleAdmin, 0)
+	admin2 := f.staff(t, "a2@example.com", db.RoleAdmin, 0)
+	appeal := adminRuledAndAppealed(t, f, admin2)
+	d := f.disputes.DisputesByID[appeal.DisputeID]
+	d.Staff = &db.DisputeStaffState{RulingApprovedBy: &admin2.ID}
+	d.VerdictIssuedBy = nil
+	if _, err := f.disputes.DecideAppeal(f.ctx, appeal.ID, admin2.ID, db.RoleAdmin, upholdIt); !errors.Is(err, ErrAppealOwnRuling) {
+		t.Fatalf("approver: %v", err)
 	}
 }

@@ -84,6 +84,9 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
           {pending && appeal.decideBy ? ` · decide by ${when(appeal.decideBy)}` : ""}
           {!pending && appeal.decidedAt ? ` · decided ${when(appeal.decidedAt)}` : ""}
         </p>
+        {!pending && appeal.selfDecided && (
+          <p className="text-sm leading-relaxed text-ink">Decided by the same person who ruled (no one else could).</p>
+        )}
         {!pending && appeal.arbitratorVerdictNotes && (
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">Reason: {appeal.arbitratorVerdictNotes}</p>
         )}

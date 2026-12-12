@@ -72,8 +72,16 @@ get what needs them, so their queue stays short.
   3 or more disputes in 90 days), `overdue` (an appeal past its decide-by time,
   or a case still with a mediator 7 days after it opened), and `escalated`.
   A mediator can read a flagged case but can't rule on it.
-- **Appeals.** Whoever made or approved a ruling never decides its appeal (only
-  an admin can override that), and on appeal the case is unassigned from them.
+- **Appeals.** Whoever made or approved a ruling never decides its appeal, and
+  on appeal the case is unassigned from them. The one exception (owner's
+  decision, 12 Dec 2026: "someone else, unless only one admin"): an admin may
+  decide the appeal of their own ruling only when no other active admin or senior
+  mediator exists. The appeal then records `selfDecided: true`, the audit entry
+  for the decision carries `selfDecided`, and the case shows "Decided by the same
+  person who ruled (no one else could)". Otherwise the decision is refused with
+  403 "Someone who didn't make the ruling has to decide this appeal."; the case
+  gives the viewer `canDecideAppeal`. Buyers and sellers are told someone who
+  didn't make the ruling reviews it "where possible".
   A small mediator ruling is appealed to another mediator. An appeal of a ruling
   a senior or admin made or approved, or of an escalated or flagged case, goes
   to a senior.

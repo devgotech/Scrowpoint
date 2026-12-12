@@ -181,10 +181,10 @@ func (DisputeAppealReceived) Name() string { return "dispute_appeal_received" }
 
 func (e DisputeAppealReceived) Build(links Links) (string, Content) {
 	subject, heading := "We've received your appeal", "We've received your appeal"
-	lead := "Someone who didn't make the ruling will review the case again, with what you added."
+	lead := "Someone who didn't make the ruling will review the case again, where possible, with what you added."
 	if e.ByOtherSide {
 		subject, heading = "The "+e.Appellant+" appealed the decision on order "+e.Order.ref(), "The "+e.Appellant+" appealed the decision"
-		lead = "The " + e.Appellant + " disagrees with the mediator's decision. Someone who didn't make the ruling will review the case again. You can see their reasons in the escrow room."
+		lead = "The " + e.Appellant + " disagrees with the mediator's decision. Someone who didn't make the ruling will review the case again, where possible. You can see their reasons in the escrow room."
 	}
 	paras := []string{lead, "The money stays held until the appeal is decided. That decision is final."}
 	if !e.DecideBy.IsZero() {

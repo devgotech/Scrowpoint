@@ -210,10 +210,10 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
   const limit = c?.viewerRulingLimit ?? 0;
   const overLimit = Boolean(c && limit > 0 && c.itemPrice > limit);
   const proposal = c?.staff?.proposedRuling;
-  const ownRuling =
-    !isAdmin && !!user && (c?.verdictIssuedBy === user.id || c?.staff?.rulingApprovedBy === user.id);
+  // The server decides: not the person who made or approved the ruling, unless they're an admin and no one else could.
+  const ownRuling = c?.canDecideAppeal === false;
   const appealBlockedReason = ownRuling
-    ? "You made or approved this ruling, so someone else decides the appeal."
+    ? "Someone who didn't make the ruling has to decide this appeal."
     : !canActAsSenior && (c?.appealNeedsSenior || flags.length > 0)
       ? "This appeal is for a senior mediator or an admin."
       : null;

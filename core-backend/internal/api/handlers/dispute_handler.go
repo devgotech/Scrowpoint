@@ -81,7 +81,7 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrDisputeNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden), errors.Is(err, services.ErrSelfReview),
-		errors.Is(err, services.ErrNeedsSenior):
+		errors.Is(err, services.ErrNeedsSenior), errors.Is(err, services.ErrAppealOwnRuling):
 		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrAppealNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())

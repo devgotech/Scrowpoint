@@ -16,8 +16,8 @@ import (
 // Rulings and appeals. A mediator's ruling doesn't move money straight away:
 // it waits AppealWindow. In that time either side may appeal once, with a
 // reason and new photos, which keeps the money held while a staff member who
-// didn't make the ruling (or an admin) decides: uphold it, or replace it with
-// a new ruling. That decision is final and the money moves at once. With no
+// didn't make the ruling decides (the ruling admin only if no other admin or
+// senior mediator exists): uphold it, or replace it with a new ruling. That decision is final and the money moves at once. With no
 // appeal, SweepDisputes settles the ruling when the window ends.
 //
 // Settlements both sides agreed to (D5 offers) and refunds after a checked
@@ -38,6 +38,9 @@ var (
 	ErrAppealExists   = errors.New("this case has already been appealed; each case can be appealed once")
 	ErrAppealDecided  = errors.New("this appeal has already been decided")
 	ErrAppealNotFound = errors.New("appeal not found")
+	// ErrAppealOwnRuling: nobody decides the appeal of a ruling they made or
+	// approved, unless they're an admin and no one else could.
+	ErrAppealOwnRuling = errors.New("Someone who didn't make the ruling has to decide this appeal.")
 )
 
 // AppealInput is a buyer or seller appealing a ruling: why, and up to
@@ -198,9 +201,71 @@ func (s *DisputeService) AppealFor(disputeID uuid.UUID) *db.Appeal {
 	return nil
 }
 
+// otherAppealDecider reports whether an active admin or senior mediator, other
+// than skip and not a party to the order, could decide an appeal.
+func (s *DisputeService) otherAppealDecider(ctx context.Context, orderID uuid.UUID, skip ...uuid.UUID) bool {
+	if s.authService == nil {
+		return false
+	}
+	staff, _ := s.authService.ListStaff(ctx) // in memory; the second value is pending invitations
+next:
+	for _, m := range staff {
+		if !m.IsActive || !isSeniorRole(m.Role) || s.isOrderParty(ctx, orderID, m.ID) {
+			continue
+		}
+		for _, id := range skip {
+			if m.ID == id {
+				continue next
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// CanDecideAppeal reports whether staffID may decide the case's appeal as far
+// as who ruled goes: not if they made or approved the ruling, unless they're
+// an admin and no other active admin or senior mediator exists.
+func (s *DisputeService) CanDecideAppeal(ctx context.Context, disputeID, staffID uuid.UUID, role db.UserRole) bool {
+	s.Mu.RLock()
+	d, ok := s.DisputesByID[disputeID]
+	var rulers []uuid.UUID
+	var orderID uuid.UUID
+	if ok {
+		orderID = d.OrderID
+		rulers = rulersLocked(d)
+	}
+	s.Mu.RUnlock()
+	if !ok {
+		return false
+	}
+	own := false
+	for _, id := range rulers {
+		own = own || id == staffID
+	}
+	if !own {
+		return true
+	}
+	return role == db.RoleAdmin && !s.otherAppealDecider(ctx, orderID, rulers...)
+}
+
+// rulersLocked is who made or approved the ruling. The caller holds s.Mu.
+func rulersLocked(d *db.Dispute) []uuid.UUID {
+	var ids []uuid.UUID
+	if d.VerdictIssuedBy != nil {
+		ids = append(ids, *d.VerdictIssuedBy)
+	}
+	if d.Staff != nil && d.Staff.RulingApprovedBy != nil {
+		ids = append(ids, *d.Staff.RulingApprovedBy)
+	}
+	return ids
+}
+
 // DecideAppeal is staff deciding an appeal: uphold the ruling, or replace it
-// with in.Ruling. A mediator can't decide the appeal of their own ruling;
-// admins can (so a one-admin team isn't stuck). The money then moves.
+// with in.Ruling. Nobody decides the appeal of a ruling they made or approved.
+// The one exception is an admin when no other active admin or senior mediator
+// exists (so a one-admin team isn't stuck); the appeal then records that
+// (SelfDecided). The money then moves.
 func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uuid.UUID, role db.UserRole, in AppealDecisionInput) (*db.Appeal, error) {
 	in.Notes = strings.TrimSpace(in.Notes)
 	if in.Notes == "" {
@@ -215,10 +280,12 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 		}
 	}
 	var disputeID, orderID uuid.UUID
+	var rulers []uuid.UUID
 	if appeal != nil {
 		disputeID = appeal.DisputeID
 		if d, ok := s.DisputesByID[disputeID]; ok {
 			orderID = d.OrderID
+			rulers = rulersLocked(d)
 		}
 	}
 	s.Mu.RUnlock()
@@ -227,6 +294,15 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 	}
 	if s.isOrderParty(ctx, orderID, staffID) {
 		return nil, ErrDisputeForbidden
+	}
+	// Whoever made or approved the ruling doesn't decide its appeal. An admin
+	// may only when nobody else who can decide appeals exists.
+	selfDecided := false
+	for _, id := range rulers {
+		selfDecided = selfDecided || id == staffID
+	}
+	if selfDecided && (role != db.RoleAdmin || s.otherAppealDecider(ctx, orderID, rulers...)) {
+		return nil, ErrAppealOwnRuling
 	}
 	if !in.Uphold {
 		if in.Ruling == nil {
@@ -252,11 +328,7 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 		s.Mu.Unlock()
 		return nil, ErrAppealDecided
 	}
-	// Nobody but an admin decides the appeal of a ruling they made or
-	// approved (an admin may, so a one-admin team isn't stuck).
-	ownRuling := dispute.VerdictIssuedBy != nil && *dispute.VerdictIssuedBy == staffID
-	approvedIt := dispute.Staff != nil && dispute.Staff.RulingApprovedBy != nil && *dispute.Staff.RulingApprovedBy == staffID
-	if !canHandleLocked(dispute, staffID, role) || (role != db.RoleAdmin && (ownRuling || approvedIt)) {
+	if !canHandleLocked(dispute, staffID, role) {
 		s.Mu.Unlock()
 		return nil, ErrDisputeForbidden
 	}
@@ -270,6 +342,10 @@ func (s *DisputeService) DecideAppeal(ctx context.Context, appealID, staffID uui
 	appeal.ArbitratorVerdictNotes = in.Notes
 	appeal.DecidedAt = &now
 	appeal.UpdatedAt = now
+	appeal.SelfDecided = selfDecided
+	if selfDecided {
+		s.appendTimelineLocked(dispute.ID, "admin", "APPEAL_SELF_DECIDED", "Decided by the same person who ruled (no one else could)")
+	}
 	if in.Uphold {
 		appeal.Status = db.AppealStatusUpheld
 		dispute.Status = db.DisputeStatusResolved

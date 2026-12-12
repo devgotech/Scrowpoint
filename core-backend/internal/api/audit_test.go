@@ -98,6 +98,18 @@ func TestAuditRefinesTheAction(t *testing.T) {
 	}
 }
 
+func TestAuditRecordsAnAppealDecidedByTheRuler(t *testing.T) {
+	appeal := auditSpecFor(http.MethodPost, "/api/admin/appeals/a1/decide", splitPath("/api/admin/appeals/a1/decide"))
+	same := map[string]interface{}{"data": map[string]interface{}{"selfDecided": true}}
+	if got := appeal.extra(same); got["selfDecided"] != true {
+		t.Errorf("flag not recorded: %v", got)
+	}
+	other := map[string]interface{}{"data": map[string]interface{}{"status": "upheld"}}
+	if got := appeal.extra(other); len(got) != 0 {
+		t.Errorf("flag recorded for another person's decision: %v", got)
+	}
+}
+
 func splitPath(path string) []string { return strings.Split(strings.Trim(path, "/"), "/") }
 
 func TestSellerStrikeRoutesAreForAdminsAndSeniorMediators(t *testing.T) {

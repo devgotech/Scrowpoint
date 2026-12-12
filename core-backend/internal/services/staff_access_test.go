@@ -153,7 +153,7 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SubmitAppeal: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Upheld"}); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Upheld"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("a mediator decided the appeal of their own verdict: %v", err)
 	}
 	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, AppealDecisionInput{Uphold: true, Notes: "Upheld on review"}); err != nil {
