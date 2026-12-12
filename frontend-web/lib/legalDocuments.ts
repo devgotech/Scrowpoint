@@ -1,7 +1,7 @@
 /**
  * The text of the legal pages (/legal/[slug]), and the one list of their
  * titles: the page, its sidebar and phone menu all read LEGAL_SLUGS and the
- * titles here, in that order. The slugs live in lib/legal-slugs.ts.
+ * titles here, in that order. The slugs and titles live in lib/legal-slugs.ts.
  *
  * Email addresses in the text become mailto links when the page renders
  * (components/legal/LegalDocumentView.tsx), so write them out plainly.
@@ -15,9 +15,9 @@
  * lawyer review them before launch.
  */
 
-import { isLegalSlug, LEGAL_SLUGS, type LegalSlug } from "./legal-slugs";
+import { isLegalSlug, LEGAL_SLUGS, LEGAL_TITLES, type LegalSlug } from "./legal-slugs";
 
-export { LEGAL_SLUGS, isLegalSlug, type LegalSlug };
+export { LEGAL_SLUGS, LEGAL_TITLES, isLegalSlug, type LegalSlug };
 
 export interface LegalClause {
   title: string;
@@ -41,7 +41,7 @@ const EFFECTIVE = "8 December 2026";
 
 export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   "buyer-protection": {
-    title: "Buyer protection",
+    title: LEGAL_TITLES["buyer-protection"],
     effectiveDate: EFFECTIVE,
     summary:
       "When you buy on Scrowpoint, your payment is held until you've received the gadget and had 48 hours to check it. The seller is only paid once you release it, or once the 48 hours pass without you reporting a problem.",
@@ -78,7 +78,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "seller-guarantee": {
-    title: "Getting paid as a seller",
+    title: LEGAL_TITLES["seller-guarantee"],
     effectiveDate: EFFECTIVE,
     summary:
       "The buyer pays before you send anything, so you never ship to someone who hasn't paid. You receive your full asking price (and any delivery fee the buyer paid at checkout) once the trade completes. We don't charge sellers a fee.",
@@ -114,7 +114,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "dispute-resolution": {
-    title: "Dispute rules",
+    title: LEGAL_TITLES["dispute-resolution"],
     effectiveDate: EFFECTIVE,
     summary:
       "When a buyer reports a problem, the payment stays held while both sides show their evidence. A Scrowpoint mediator decides based on that evidence.",
@@ -167,7 +167,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "escrow-agreement": {
-    title: "How payments are held",
+    title: LEGAL_TITLES["escrow-agreement"],
     effectiveDate: EFFECTIVE,
     summary:
       "Scrowpoint holds the buyer's payment for each order until the trade ends, then pays the seller or refunds the buyer. Payments, payouts and refunds go through Paystack.",
@@ -197,7 +197,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "escrow-rules": {
-    title: "Checking your gadget in 48 hours",
+    title: LEGAL_TITLES["escrow-rules"],
     effectiveDate: EFFECTIVE,
     summary: "A checklist for the 48 hours you have to check a used gadget before the payment is released.",
     clauses: [
@@ -226,7 +226,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "kyc-policy": {
-    title: "Identity verification",
+    title: LEGAL_TITLES["kyc-policy"],
     effectiveDate: EFFECTIVE,
     summary:
       "Sellers must verify their identity before they can list a gadget or receive a payout. Verification is done by our partner Smile ID.",
@@ -253,7 +253,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   "prohibited-items": {
-    title: "What you can't sell",
+    title: LEGAL_TITLES["prohibited-items"],
     effectiveDate: EFFECTIVE,
     summary: "Only list gadgets you own and have the right to sell, described honestly.",
     clauses: [
@@ -280,7 +280,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   privacy: {
-    title: "Privacy policy",
+    title: LEGAL_TITLES.privacy,
     effectiveDate: EFFECTIVE,
     summary:
       "This explains what personal data Scrowpoint collects, why, who we share it with, how long we keep it, and your rights under the Nigeria Data Protection Act 2023.",
@@ -390,7 +390,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   },
 
   terms: {
-    title: "Terms of service",
+    title: LEGAL_TITLES.terms,
     effectiveDate: EFFECTIVE,
     summary:
       "These terms are the agreement between you and Scrowpoint when you use scrowpoint.com. By creating an account you agree to them, and to the policies they link to.",

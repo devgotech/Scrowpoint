@@ -16,8 +16,9 @@ export function ChatHeader({ chat, onClose }: { chat: ReturnType<typeof useSuppo
       {/* Header */}
       <div className="bg-ink text-white p-3.5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center bg-trust text-ink font-bold">
-            <LifeBuoy className="h-4 w-4" />
+          {/* Neutral, not trust green: green is kept for held money and verified states. */}
+          <div className="flex h-8 w-8 items-center justify-center bg-surface text-ink">
+            <LifeBuoy className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
             <h4 className="font-primary text-xs font-bold leading-tight tracking-[-0.02em]">Scrowpoint Support</h4>

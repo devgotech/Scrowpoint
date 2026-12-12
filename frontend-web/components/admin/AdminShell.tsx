@@ -19,6 +19,7 @@ import {
   Scale,
   ScrollText,
   ShieldCheck,
+  Truck,
   Users,
   X,
 } from "lucide-react";
@@ -64,6 +65,7 @@ const NAV: NavGroup[] = [
       { href: "/admin/disputes", label: "Disputes", icon: Scale, count: "disputes" },
       { href: "/admin/identity", label: "Identity", icon: IdCard, count: "identity" },
       { href: "/admin/payouts", label: "Payouts", icon: Banknote, count: "payouts" },
+      { href: "/admin/couriers", label: "Couriers", icon: Truck, count: "couriers" },
       { href: "/admin/support", label: "Support", icon: LifeBuoy, count: "support" },
       { href: "/admin/reports", label: "Reports", icon: Flag, count: "reports" },
     ],

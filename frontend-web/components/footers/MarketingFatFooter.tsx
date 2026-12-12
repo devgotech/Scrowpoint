@@ -13,19 +13,17 @@ import {
   IconBrandX,
 } from "@tabler/icons-react";
 import { cn } from "@/lib/utils";
+import { LEGAL_TITLES } from "@/lib/legal-slugs";
 
 /**
- * MarketingFatFooter for Scrowpoint — Design Variation 7.
- *
- * Combines Variation 7's clean Swiss editorial footer bar (`© 2026 Scrowpoint Technologies`,
- * `Terms of Service`, `Buyer Protection`, `Security` in `.label` uppercase monospace)
- * with the expandable directory & newsletter for complete app navigation.
+ * MarketingFatFooter: the large directory footer, kept for the sandbox (the
+ * live pages use SiteFooter). Each label says what its link opens; legal links
+ * use the documents' own titles from lib/legal-slugs.ts.
  */
 
 interface FooterLink {
   label: string;
   href: string;
-  badge?: string;
 }
 
 interface FooterColumn {
@@ -35,48 +33,40 @@ interface FooterColumn {
 
 const FAT_FOOTER_COLUMNS: FooterColumn[] = [
   {
-    title: "Gadget Marketplace",
+    title: "Shop",
     links: [
-      { label: "Browse All Gadgets", href: "/marketplace" },
-      { label: "Apple iPhones & iPads", href: "/marketplace?category=smartphone" },
-      { label: "MacBooks & Ultrabooks", href: "/marketplace?category=laptop" },
-      { label: "Samsung Galaxy & Android", href: "/marketplace?category=smartphone" },
-      { label: "Gaming Consoles & PS5", href: "/marketplace?category=gaming" },
-      { label: "Post a Gadget for Sale", href: "/seller/post-gadget", badge: "0% Fee" },
+      { label: "Browse all gadgets", href: "/marketplace" },
+      { label: "Phones", href: "/marketplace?category=smartphone" },
+      { label: "Laptops", href: "/marketplace?category=laptop" },
+      { label: "Games consoles", href: "/marketplace?category=gaming" },
+      { label: "Sell a gadget (no fee)", href: "/seller/post-gadget" },
     ],
   },
   {
-    title: "Escrow Shield & Trust",
+    title: "Buying safely",
     links: [
-      { label: "How Escrow Works", href: "/trust-and-safety" },
-      { label: "48-Hour Inspection Rules", href: "/legal/buyer-protection" },
-      { label: "Buyer protection", href: "/legal/buyer-protection" },
+      { label: "Trust and safety", href: "/trust-and-safety" },
+      { label: LEGAL_TITLES["buyer-protection"], href: "/legal/buyer-protection" },
       { label: "Fees", href: "/pricing" },
-      { label: "ID checks for sellers", href: "/verify-identity" },
-      { label: "Dispute Arbitration Engine", href: "/trust-and-safety" },
+      { label: "Verify your ID", href: "/verify-identity" },
     ],
   },
   {
-    title: "Resources & Tools",
+    title: "Tools",
     links: [
-      { label: "Escrow Fee Calculator", href: "/pricing" },
-      { label: "Hardware Diagnostic Checklist", href: "/legal/buyer-protection" },
-      { label: "IMEI & iCloud Check Guide", href: "/legal/buyer-protection" },
-      { label: "Battery Health Grading Standard", href: "/pricing" },
-      { label: "Nigerian P2P Scam Prevention", href: "/trust-and-safety" },
-      { label: "Design System & Sandbox", href: "/sandbox", badge: "Registry" },
+      { label: "Fee calculator", href: "/pricing" },
+      { label: "Avoiding scams", href: "/trust-and-safety" },
+      { label: "Component sandbox", href: "/sandbox" },
     ],
   },
   {
-    title: "Company & Legal",
+    title: "Help and legal",
     links: [
-      { label: "About Scrowpoint", href: "/trust-and-safety" },
-      { label: "Help & Support", href: "/support" },
-      { label: "Terms of Service", href: "/legal/terms" },
-      { label: "Privacy & Data Protection", href: "/legal/privacy" },
+      { label: "Help", href: "/support" },
+      { label: LEGAL_TITLES.terms, href: "/legal/terms" },
+      { label: LEGAL_TITLES.privacy, href: "/legal/privacy" },
       { label: "Cookie settings", href: "#cookie-settings" },
-      { label: "Buyer Protection", href: "/legal/buyer-protection" },
-      { label: "Security", href: "/trust-and-safety" },
+      { label: LEGAL_TITLES["buyer-protection"], href: "/legal/buyer-protection" },
     ],
   },
 ];
@@ -130,11 +120,11 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
 
             {/* Newsletter */}
             <div className="v7-card !p-5 space-y-3">
-              <span className="label block">Security &amp; Market Alerts</span>
+              <span className="block font-primary text-sm font-semibold text-ink">Updates by email</span>
               {newsletterSubscribed ? (
-                <div className="p-2.5 bg-trust/15 text-xs font-mono font-bold text-trust-strong flex items-center gap-1.5">
+                <div className="p-2.5 bg-surface-muted text-sm text-ink flex items-center gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Subscribed to Scrowpoint updates.</span>
+                  <span>You&apos;re subscribed.</span>
                 </div>
               ) : (
                 <form onSubmit={handleSubscribe} className="flex gap-2">
@@ -143,7 +133,8 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
                     required
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
-                    placeholder="Enter your email..."
+                    placeholder="Your email"
+                    aria-label="Your email"
                     className="h-10 flex-1 border border-ink/15 bg-paper px-3 text-xs text-ink focus:outline-none focus:border-ink rounded-ui"
                   />
                   <button
@@ -199,23 +190,18 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
           <div className="hidden md:grid md:grid-cols-4 gap-8 lg:col-span-8">
             {FAT_FOOTER_COLUMNS.map((column) => (
               <div key={column.title} className="space-y-4">
-                <span className="label block !opacity-90 font-bold">
+                <span className="block font-primary text-sm font-semibold text-ink">
                   {column.title}
                 </span>
-                <ul className="space-y-2.5 text-xs font-secondary">
+                <ul className="space-y-2.5 text-sm font-secondary">
                   {column.links.map((link) => (
                     <li key={link.label}>
                       <Link
                         href={link.href}
                         onClick={() => onNavigate?.(link.href)}
-                        className="text-ink/70 hover:text-ink transition-colors inline-flex items-center gap-1.5"
+                        className="text-ink-medium hover:text-ink transition-colors inline-flex items-center"
                       >
-                        <span>{link.label}</span>
-                        {link.badge && (
-                          <span className="font-mono text-micro bg-ink text-white px-1.5 py-0.5">
-                            {link.badge}
-                          </span>
-                        )}
+                        {link.label}
                       </Link>
                     </li>
                   ))}
@@ -233,7 +219,7 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
                   <button
                     type="button"
                     onClick={() => toggleAccordion(index)}
-                    className="flex w-full items-center justify-between py-1 text-left font-primary text-sm font-bold text-ink"
+                    className="flex min-h-11 w-full items-center justify-between text-left font-primary text-sm font-semibold text-ink"
                     aria-expanded={isOpen}
                   >
                     <span>{column.title}</span>
@@ -245,15 +231,15 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
                     />
                   </button>
                   {isOpen && (
-                    <ul className="mt-3 space-y-2.5 pl-2 text-xs font-secondary">
+                    <ul className="mt-1 pl-2 text-sm font-secondary">
                       {column.links.map((link) => (
                         <li key={link.label}>
                           <Link
                             href={link.href}
                             onClick={() => onNavigate?.(link.href)}
-                            className="text-ink/70 hover:text-ink inline-flex items-center gap-1.5 py-1"
+                            className="text-ink-medium hover:text-ink inline-flex min-h-11 items-center"
                           >
-                            <span>{link.label}</span>
+                            {link.label}
                           </Link>
                         </li>
                       ))}
@@ -265,32 +251,30 @@ export function MarketingFatFooter({ className, onNavigate }: MarketingFatFooter
           </div>
         </div>
 
-        {/* ====================================================================
-            VARIATION 7 SIGNATURE BOTTOM BAR
-            ==================================================================== */}
+        {/* Bottom bar */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="label">© 2026 Scrowpoint Technologies</div>
-          <div className="flex flex-wrap items-center justify-center gap-8 label">
+          <p className="text-sm text-ink-medium">© 2026 Scrowpoint Technologies</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-6 text-sm text-ink-medium">
             <Link
               href="/legal/terms"
               onClick={() => onNavigate?.("/legal/terms")}
-              className="hover:opacity-100 transition-opacity"
+              className="inline-flex min-h-11 items-center hover:text-ink transition-colors"
             >
-              Terms of Service
+              {LEGAL_TITLES.terms}
             </Link>
             <Link
               href="/legal/buyer-protection"
               onClick={() => onNavigate?.("/legal/buyer-protection")}
-              className="hover:opacity-100 transition-opacity"
+              className="inline-flex min-h-11 items-center hover:text-ink transition-colors"
             >
-              Buyer Protection
+              {LEGAL_TITLES["buyer-protection"]}
             </Link>
             <Link
               href="/trust-and-safety"
               onClick={() => onNavigate?.("/trust-and-safety")}
-              className="hover:opacity-100 transition-opacity"
+              className="inline-flex min-h-11 items-center hover:text-ink transition-colors"
             >
-              Security
+              Trust and safety
             </Link>
           </div>
         </div>
