@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { ArrowRight, Clock, ShieldAlert, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useVerifyIdentityHref } from "@/lib/verifyLink";
 
 /**
  * KYCStatusBadge (Settings & Profile)
@@ -25,15 +26,18 @@ export interface KYCStatusBadgeProps {
   className?: string;
 }
 
-const verifyLink = (label: string) => (
-  <Link
-    href="/verify-identity"
-    className="shrink-0 inline-flex items-center gap-1.5 h-11 px-5 rounded-full bg-ink hover:bg-accent-orange text-white text-sm font-semibold transition-colors"
-  >
-    {label}
-    <ArrowRight className="h-3.5 w-3.5" />
-  </Link>
-);
+function VerifyLink({ label }: { label: string }) {
+  const href = useVerifyIdentityHref();
+  return (
+    <Link
+      href={href}
+      className="shrink-0 inline-flex items-center gap-1.5 h-11 px-5 rounded-full bg-ink hover:bg-ink/85 text-white text-sm font-semibold transition-colors"
+    >
+      {label}
+      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+    </Link>
+  );
+}
 
 export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className }: KYCStatusBadgeProps) {
   if (status === "verified") {
@@ -116,7 +120,7 @@ export function KYCStatusBadge({ status, idLast4, verifiedAt, reason, className 
           </p>
         </div>
       </div>
-      {verifyLink(rejected ? "Try again" : "Verify now")}
+      <VerifyLink label={rejected ? "Try again" : "Verify now"} />
     </div>
   );
 }

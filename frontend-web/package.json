@@ -9,7 +9,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "check:price": "node --experimental-strip-types --no-warnings scripts/check-price-input.ts"
+    "check:price": "node --experimental-strip-types --no-warnings scripts/check-price-input.ts",
+    "check:next": "node --experimental-strip-types --no-warnings scripts/check-safe-next.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

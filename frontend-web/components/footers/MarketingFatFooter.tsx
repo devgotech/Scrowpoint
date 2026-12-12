@@ -52,7 +52,7 @@ const FAT_FOOTER_COLUMNS: FooterColumn[] = [
       { label: "48-Hour Inspection Rules", href: "/legal/buyer-protection" },
       { label: "Buyer protection", href: "/legal/buyer-protection" },
       { label: "Fees", href: "/pricing" },
-      { label: "SmileID Biometric Verification", href: "/verify-identity", badge: "NIN/BVN" },
+      { label: "ID checks for sellers", href: "/verify-identity" },
       { label: "Dispute Arbitration Engine", href: "/trust-and-safety" },
     ],
   },

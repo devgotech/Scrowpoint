@@ -6,7 +6,6 @@ import { Monitor, ShieldCheck, Smartphone, Tablet, User, UserCheck } from "lucid
 // Phase 1 Screens
 import WaitlistPage from "../(marketing)/waitlist/page";
 import LegalDocumentPage from "../(marketing)/legal/[slug]/page";
-import TrustAndSafetyPage from "../(marketing)/trust-and-safety/page";
 import MarketplacePage from "../(public)/marketplace/page";
 import GadgetDetailPage from "../(public)/gadget/[id]/page";
 
@@ -14,7 +13,6 @@ import GadgetDetailPage from "../(public)/gadget/[id]/page";
 import LoginPage from "../(auth)/login/page";
 import RegisterPage from "../(auth)/register/page";
 import ForgotPasswordPage from "../(auth)/forgot-password/page";
-import VerifyIdentityPage from "../(onboarding)/verify-identity/page";
 import CheckoutPage from "../(protected)/checkout/[order_id]/page";
 
 // Phase 3 Screens
@@ -566,20 +564,9 @@ function AppInner() {
 
                 {/* 3. Trust & Safety Hub */}
                 {activeRoute === "phase1_trust_and_safety" && (
-                  <TrustAndSafetyPage
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                    onNavigateMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigatePricing={() => {
-                      setActiveRoute("phase1_pricing");
-                      navigate("/pricing");
-                    }}
-                  />
+                  // A server component (metadata, JSON-LD), so the gallery shows the
+                  // real route instead of importing it, as for pricing.
+                  <iframe title="Trust and safety page" src="/trust-and-safety" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 4. Pricing & Fee Calculator Screen */}
@@ -615,18 +602,12 @@ function AppInner() {
                   <ForgotPasswordPage />
                 )}
 
-                {/* 7. SmileID KYC Identity Verification Screen */}
+                {/* 7. Verify your ID */}
                 {activeRoute === "phase2_kyc" && (
-                  <VerifyIdentityPage
-                    onCompleteKyc={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  // The ID check reads its own query string and has its own
+                  // layout (the sign-in frame), so the gallery shows the real
+                  // route, as for pricing.
+                  <iframe title="Verify your ID page" src="/verify-identity" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 8. Escrow Payment & Checkout */}

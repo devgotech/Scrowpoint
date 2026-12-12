@@ -8,15 +8,18 @@ import { FAQS, FAQ_MORE, HEADINGS } from "./homeContent";
  * Questions, as native disclosures: every answer is in the HTML (and matches
  * the FAQPage JSON-LD, which reads the same FAQS), and they open without
  * script. The first one starts open. The home page uses the defaults; the
- * pricing page passes its own questions and heading (and builds its JSON-LD
- * from the same list).
+ * pricing and trust pages pass their own questions and heading (and build
+ * their JSON-LD from the same list). `more` is the line under the list: the
+ * home page's "Contact support" by default, another link, or null for none.
  */
 export function FaqSection({
   items = FAQS,
   heading = HEADINGS.faq,
+  more = FAQ_MORE,
 }: {
   items?: readonly { q: string; a: string }[];
   heading?: string;
+  more?: { lead: string; label: string; href: string } | null;
 } = {}) {
   return (
     <HomeSection id="faq">
@@ -44,12 +47,14 @@ export function FaqSection({
             </details>
           ))}
         </div>
-        <p className="mt-10 text-center text-ink-medium">
-          {FAQ_MORE.lead}{" "}
-          <Link href={FAQ_MORE.href} className={TEXT_LINK}>
-            {FAQ_MORE.label}
-          </Link>
-        </p>
+        {more ? (
+          <p className="mt-10 text-center text-ink-medium">
+            {more.lead}{" "}
+            <Link href={more.href} className={TEXT_LINK}>
+              {more.label}
+            </Link>
+          </p>
+        ) : null}
       </div>
     </HomeSection>
   );

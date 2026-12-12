@@ -97,12 +97,13 @@ export function beamSvg(theta: number) {
   out.push(`<path class="iso-top" d="${k.pathOf(top, true)}"/>`);
   const crease = k.pathOf([top[3]!, top[2]!, top[1]!]) + k.pathOf([front[1]!, front[2]!]);
   out.push(L(crease, { tone: "lo" }));
-  // Graduations along the front face, finer toward the ends.
+  // Graduations along the front face, finer toward the ends. Each hangs from
+  // the face's top edge (the crease), so none starts in mid-air.
   const ticks: string[] = [];
   for (let u = -HALF + 8; u <= HALF - 8; u += 6) {
     if (Math.abs(u) < 10) continue;
     const big = Math.abs(u) % 18 < 1;
-    ticks.push(k.pathOf([c(u, BEAM_D, BEAM_T - 0.4), c(u, BEAM_D, BEAM_T - (big ? 2.4 : 1.4))]));
+    ticks.push(k.pathOf([c(u, BEAM_D, BEAM_T), c(u, BEAM_D, BEAM_T - (big ? 2.4 : 1.4))]));
   }
   out.push(L(ticks.join(""), { tone: "lo" }));
   out.push(`<path class="iso-line iso-edge" data-tone="hi" d="${k.pathOf(hull(corners), true)}"/>`);

@@ -26,6 +26,7 @@ import { announceActivityChanged, useAccountActivity } from "@/components/provid
 import { cn } from "@/lib/utils";
 import { activityApi, notificationLink, type ActivityNotificationDTO } from "@/lib/api";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
+import { useVerifyIdentityHref } from "@/lib/verifyLink";
 
 /**
  * The site header (R2, context_docs/17_ui_redesign.md).
@@ -90,6 +91,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
   const router = useRouter();
   const { user, isAuthenticated, isAdmin, isMediator, isSupport, isKYCVerified, kycTier, logout } = useAuth();
   const activity = useAccountActivity();
+  const verifyHref = useVerifyIdentityHref();
 
   const [open, setOpen] = useState<Panel>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -187,7 +189,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
         { href: "/seller/dashboard", label: "Seller hub", icon: LayoutDashboard },
         { href: "/seller/wallet", label: "Wallet and payouts", icon: Wallet },
         { href: "/saved", label: "Saved", icon: Heart },
-        ...(isKYCVerified ? [] : [{ href: "/verify-identity", label: "Verify your ID", icon: ShieldCheck }]),
+        ...(isKYCVerified ? [] : [{ href: verifyHref, label: "Verify your ID", icon: ShieldCheck }]),
         { href: "/settings/profile", label: "Settings", icon: Settings },
       ];
 

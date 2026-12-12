@@ -8,6 +8,7 @@ import { MinimalistAuthFooter } from "@/components/footers";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { useVerifyIdentityHref } from "@/lib/verifyLink";
 import { usePostGadget, formatKoboToNgn, type PostGadgetForm, type PostGadgetPageProps } from "@/components/seller/post/usePostGadget";
 import { StepsBar } from "@/components/seller/post/StepsBar";
 import { ListingPreview } from "@/components/seller/post/ListingPreview";
@@ -40,6 +41,7 @@ const SCROLL_PADDING_CSS = `
 
 export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostGadgetPageProps) {
   const form = usePostGadget({ onSuccess });
+  const verifyHref = useVerifyIdentityHref();
   const [previewOpen, setPreviewOpen] = useState(false);
   const {
     currentStep,
@@ -143,7 +145,7 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
                   )}
                   {publishError.needsKyc && (
                     <Link
-                      href="/verify-identity"
+                      href={verifyHref}
                       className="inline-flex min-h-11 shrink-0 items-center font-semibold underline underline-offset-4 hover:text-ink"
                     >
                       Verify your identity
