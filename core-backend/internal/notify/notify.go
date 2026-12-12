@@ -260,12 +260,42 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				return emails.DisputeSentToMediator{UserName: name, Role: role, Order: view, Missed: missed}
 			})
 		case services.EventDisputeReturnAccepted:
-			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.AddressBy != nil {
+				by := *ev.AddressBy
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, AddressBy: by}
+				})
+			} else if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
 				due := *ev.ExpiresAt
 				add(buyer, func(name string) emails.Email {
 					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due}
 				})
 			}
+		case services.EventDisputeReturnAddressReady:
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				due, changed := *ev.ExpiresAt, ev.Reason == "changed"
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturnAddressReady{UserName: name, Order: buyerView, ReturnBy: due, Changed: changed}
+				})
+			}
+		case services.EventDisputeReturnAddressDue:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				by := *ev.ExpiresAt
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeReturnAddressDue{UserName: name, Order: sellerView, GiveBy: by}
+				})
+			}
+		case services.EventDisputeReturnAddressMissed:
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeReturnAddressMissed{UserName: name, Role: role, Order: view}
+			})
 		case services.EventDisputeReturnShipped:
 			if ev.UserID == seller && seller != uuid.Nil {
 				var checkBy time.Time
@@ -285,7 +315,12 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			}
 		case services.EventDisputeReturnRequired:
 			// The buyer gets the email; the seller is told in the bell.
-			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.AddressBy != nil {
+				by := *ev.AddressBy
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, AddressBy: by, Ruled: true}
+				})
+			} else if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
 				due := *ev.ExpiresAt
 				add(buyer, func(name string) emails.Email {
 					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due, Ruled: true}

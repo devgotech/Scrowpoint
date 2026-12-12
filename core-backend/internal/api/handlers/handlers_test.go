@@ -771,6 +771,25 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	handler.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/disputes/"+uuid.NewString()+"/return-label", nil), buyer.ID, db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusNotFound)
+	// No return address yet: the buyer can't send it, and their clock hasn't started.
+	recorder = httptest.NewRecorder()
+	handler.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/disputes/"+disputeID.String()+"/ship",
+		strings.NewReader(`{"carrier":"GIG","trackingNumber":"RETURN-123","photoKeys":["`+testProofKey(buyer.ID)+`"]}`)), buyer.ID)
+	assertHandlerStatus(t, recorder, http.StatusConflict)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodPut,
+		"/api/disputes/"+disputeID.String()+"/return-address",
+		strings.NewReader(`{"name":"Ada Seller","phone":"08031234567","street":"12 Allen Avenue","city":"Ikeja","state":"Lagos"}`)), seller.ID, db.RoleSeller)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/disputes/"+disputeID.String()+"/return-address", nil), buyer.ID, db.RoleBuyer)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/disputes/"+disputeID.String()+"/return-address", nil), uuid.New(), db.RoleBuyer)
+	assertHandlerStatus(t, recorder, http.StatusNotFound)
 	recorder = httptest.NewRecorder()
 	handler.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/disputes/"+disputeID.String()+"/ship",

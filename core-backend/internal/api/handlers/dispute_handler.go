@@ -83,12 +83,13 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden), errors.Is(err, services.ErrSelfReview),
 		errors.Is(err, services.ErrNeedsSenior), errors.Is(err, services.ErrAppealOwnRuling):
 		JSONError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, services.ErrAppealNotFound):
+	case errors.Is(err, services.ErrAppealNotFound), errors.Is(err, services.ErrNoReturnAddressHere):
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrOfferNotAllowed), errors.Is(err, services.ErrNoPendingOffer),
 		errors.Is(err, services.ErrAppealClosed), errors.Is(err, services.ErrAppealExists), errors.Is(err, services.ErrAppealDecided),
 		errors.Is(err, services.ErrRulingAwaitingApproval), errors.Is(err, services.ErrNoProposedRuling), errors.Is(err, services.ErrAlreadyEscalated),
-		errors.Is(err, services.ErrEvidenceRequestClosed), errors.Is(err, services.ErrEvidenceRequestOpen):
+		errors.Is(err, services.ErrEvidenceRequestClosed), errors.Is(err, services.ErrEvidenceRequestOpen),
+		errors.Is(err, services.ErrReturnAddressClosed), errors.Is(err, services.ErrReturnAddressNotYet):
 		JSONError(w, http.StatusConflict, err.Error())
 	default:
 		JSONError(w, http.StatusBadRequest, err.Error())
@@ -226,16 +227,67 @@ func (h *DisputeHandler) GetReturnLabel(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if dispute.ReturnDeadline == nil {
+	if dispute.ReturnDeadline == nil && dispute.ReturnAddressDueAt == nil {
 		JSONError(w, http.StatusNotFound, "No return has been agreed on this dispute")
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, map[string]string{
+	out := map[string]string{
 		"returnLabelUrl": dispute.ReturnLabelURL,
 		"returnStage":    string(dispute.ReturnStage),
-		"deadline":       dispute.ReturnDeadline.UTC().Format(time.RFC3339),
-	})
+	}
+	// While the seller hasn't given the return address, the buyer's clock
+	// hasn't started: there is no deadline yet, only when the address is due.
+	if dispute.ReturnDeadline != nil {
+		out["deadline"] = dispute.ReturnDeadline.UTC().Format(time.RFC3339)
+	}
+	if dispute.ReturnAddressDueAt != nil {
+		out["returnAddressDueAt"] = dispute.ReturnAddressDueAt.UTC().Format(time.RFC3339)
+	}
+	JSONSuccess(w, http.StatusOK, out)
+}
+
+// maxReturnAddressBytes caps the return address request body.
+const maxReturnAddressBytes = 4 << 10
+
+// ReturnAddress is GET and PUT /api/disputes/{id}/return-address: where the
+// buyer sends the item back. GET: the buyer once the return has started, the
+// seller, and staff who may see the case (services.ReturnAddressFor). PUT:
+// the seller gives or corrects it while the item hasn't been sent. The
+// address is personal data: never logged, never cached.
+func (h *DisputeHandler) ReturnAddress(w http.ResponseWriter, r *http.Request, userID uuid.UUID, role db.UserRole) {
+	disputeID, ok := disputeIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	switch r.Method {
+	case http.MethodGet:
+		view, err := h.disputeService.ReturnAddressFor(r.Context(), disputeID, userID, role, time.Now())
+		if errors.Is(err, services.ErrDisputeNotFound) {
+			JSONError(w, http.StatusNotFound, "dispute not found")
+			return
+		}
+		if err != nil {
+			writeDisputeError(w, err)
+			return
+		}
+		JSONSuccess(w, http.StatusOK, view)
+	case http.MethodPut:
+		var req services.ReturnAddress
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxReturnAddressBytes)).Decode(&req); err != nil {
+			JSONError(w, http.StatusBadRequest, "Enter the return address: name, phone number, street, city or area, and state")
+			return
+		}
+		view, err := h.disputeService.SetReturnAddress(r.Context(), disputeID, userID, req)
+		if err != nil {
+			writeDisputeError(w, err)
+			return
+		}
+		JSONSuccess(w, http.StatusOK, view)
+	default:
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
 }
 
 // MarkReturnShipped is the buyer sending the item back: courier, tracking

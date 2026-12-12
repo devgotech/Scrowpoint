@@ -11,10 +11,17 @@ func TestBuyerIsToldWhenTheSellerAcceptsAReturnAndSellerWhenItShips(t *testing.T
 	f.returning(t)
 
 	accepted := eventsOfKind(events(), EventDisputeReturnAccepted)
-	if len(accepted) != 1 || accepted[0].UserID != f.buyer.ID || accepted[0].ExpiresAt == nil {
-		t.Fatalf("return_accepted = %+v, want one to the buyer with a deadline", accepted)
+	if len(accepted) != 1 || accepted[0].UserID != f.buyer.ID || accepted[0].AddressBy == nil || accepted[0].ExpiresAt != nil {
+		t.Fatalf("return_accepted = %+v, want one to the buyer with when the return address is due", accepted)
 	}
-	if left := time.Until(*accepted[0].ExpiresAt); left < 71*time.Hour || left > ReturnWindow {
+	if left := time.Until(*accepted[0].AddressBy); left < 47*time.Hour || left > ReturnAddressWindow {
+		t.Fatalf("address due in %v, want about 48 hours", left)
+	}
+	ready := eventsOfKind(events(), EventDisputeReturnAddressReady)
+	if len(ready) != 1 || ready[0].UserID != f.buyer.ID || ready[0].ExpiresAt == nil {
+		t.Fatalf("return_address_ready = %+v, want one to the buyer with a deadline", ready)
+	}
+	if left := time.Until(*ready[0].ExpiresAt); left < 71*time.Hour || left > ReturnWindow {
 		t.Fatalf("return deadline in %v, want about 72 hours", left)
 	}
 	shipped := eventsOfKind(events(), EventDisputeReturnShipped)

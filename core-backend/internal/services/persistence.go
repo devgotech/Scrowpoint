@@ -103,6 +103,9 @@ type disputeState struct {
 	EvidenceByDsp map[uuid.UUID][]db.DisputeEvidence
 	AppealsByDsp  map[uuid.UUID]*db.Appeal
 	Timelines     map[uuid.UUID][]DisputeTimelineItem
+	// ReturnAddresses are sellers' return addresses, by dispute
+	// (dispute_return_address.go); deleted after the order ends.
+	ReturnAddresses map[uuid.UUID]*ReturnAddress `json:",omitempty"`
 }
 
 type kycState struct {
@@ -213,7 +216,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 
 	s.Disputes.Mu.RLock()
-	err = collect("disputes", disputeState{s.Disputes.DisputesByID, s.Disputes.EvidenceByDsp, s.Disputes.AppealsByDsp, s.Disputes.Timelines})
+	err = collect("disputes", disputeState{s.Disputes.DisputesByID, s.Disputes.EvidenceByDsp, s.Disputes.AppealsByDsp, s.Disputes.Timelines, s.Disputes.returnAddr})
 	s.Disputes.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -466,6 +469,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if disputes.Timelines != nil {
 		s.Disputes.Timelines = disputes.Timelines
+	}
+	if disputes.ReturnAddresses != nil {
+		s.Disputes.returnAddr = disputes.ReturnAddresses
 	}
 
 	var kyc kycState

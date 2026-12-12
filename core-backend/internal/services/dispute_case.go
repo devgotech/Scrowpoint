@@ -33,6 +33,13 @@ type DisputeCase struct {
 	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty"`
 	// ReturnNotArrived: the seller said a ruling's return never reached them.
 	ReturnNotArrived bool `json:"returnNotArrived,omitempty"`
+	// ReturnAddressDueAt is when the seller must give the return address
+	// by; HasReturnAddress whether they have (the address itself is only
+	// served by GET /api/disputes/{id}/return-address).
+	// ReturnAddressMissedAt is when they let the 48 hours pass.
+	ReturnAddressDueAt    *time.Time `json:"returnAddressDueAt,omitempty"`
+	HasReturnAddress      bool       `json:"hasReturnAddress"`
+	ReturnAddressMissedAt *time.Time `json:"returnAddressMissedAt,omitempty"`
 	// RulingDueAt is when a case waiting on a mediator's decision becomes
 	// overdue (CaseDecisionWindow after it opened); nil at other stages.
 	RulingDueAt *time.Time `json:"rulingDueAt,omitempty"`
@@ -117,6 +124,9 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		ReturnCheckDueAt:       dispute.ReturnCheckDueAt,
 		ReturnMissedAt:         dispute.ReturnMissedAt,
 		ReturnNotArrived:       dispute.ReturnCheck != nil && dispute.ReturnCheck.NotArrived,
+		ReturnAddressDueAt:     dispute.ReturnAddressDueAt,
+		HasReturnAddress:       s.HasReturnAddress(disputeID),
+		ReturnAddressMissedAt:  dispute.ReturnAddressMissedAt,
 		RulingNoReturnReason:   dispute.RulingNoReturnReason,
 		RulingDueAt:            RulingDueAt(dispute),
 		Offer:                  copyOffer(dispute.Offer),

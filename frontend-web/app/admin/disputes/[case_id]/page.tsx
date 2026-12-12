@@ -6,6 +6,7 @@ import { ReadonlyChatTranscript, type TranscriptMessage } from "@/components/adm
 import type { VerdictOptions, VerdictType } from "@/components/admin/VerdictActionGroup";
 import { CaseHeader } from "@/components/admin/dispute-case/CaseHeader";
 import { CaseHistory } from "@/components/admin/dispute-case/CaseHistory";
+import { CaseReturnAddress } from "@/components/admin/dispute-case/CaseReturnAddress";
 import { CaseSkeleton } from "@/components/admin/dispute-case/CaseSkeleton";
 import {
   ACTION_LABEL,
@@ -230,7 +231,11 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
           : returning
             ? c.returnStage === "shipped"
               ? ` The item is on its way back; the refund follows once the seller checks it${c.returnCheckDueAt ? ` (or ${formatWhen(c.returnCheckDueAt)} passes)` : ""}.`
-              : ` The ruling is final. The buyer has${c.returnDeadline ? ` until ${formatWhen(c.returnDeadline)}` : " 72 hours"} to send the item back; the money stays held.`
+              : c.returnAddressDueAt && !c.hasReturnAddress && !c.returnDeadline
+                ? ` The ruling is final. The seller has until ${formatWhen(c.returnAddressDueAt)} to give the return address; the buyer's 72 hours start once it's in. The money stays held.`
+                : ` The ruling is final. The buyer has${c.returnDeadline ? ` until ${formatWhen(c.returnDeadline)}` : " 72 hours"} to send the item back; the money stays held.`
+          : c.returnAddressMissedAt
+            ? ` The seller didn't give a return address in time, so the buyer is refunded without sending it back.${c.rulingSettledAt ? ` Carried out ${formatWhen(c.rulingSettledAt)}.` : ""}`
           : c.returnMissedAt
             ? ` The buyer didn't send the item back in time, so the money went to the seller.`
           : c.rulingNoReturnReason
@@ -337,6 +342,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
                 rulingReason={ruled ? dispute.mediatorNotes : undefined}
                 now={now}
               />
+              <CaseReturnAddress caseId={caseId} dispute={c} />
               <EvidenceGallery evidence={dispute.evidence ?? []} dispute={c} issueType={dispute.issueType} now={now} />
               <ListingVsFound
                 orderId={dispute.orderId}

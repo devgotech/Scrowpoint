@@ -284,6 +284,86 @@
           }
         }
       },
+      "ReturnAddress": {
+        "type": "object",
+        "description": "Where the buyer sends the item back. Same checks as a delivery address.",
+        "required": [
+          "name",
+          "phone",
+          "street",
+          "city",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "example": "Tunde Bakare"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Nigerian mobile number; stored as 0XXXXXXXXXX.",
+            "example": "08031234567"
+          },
+          "street": {
+            "type": "string",
+            "maxLength": 160,
+            "example": "14 Allen Avenue"
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "City or area.",
+            "example": "Ikeja"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 40,
+            "example": "Lagos"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300,
+            "description": "Optional, for example \"or send it through Jibowu park, I'll collect\"."
+          }
+        }
+      },
+      "ReturnAddressView": {
+        "type": "object",
+        "properties": {
+          "returnAddress": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReturnAddress"
+              }
+            ],
+            "nullable": true,
+            "description": "Null until the seller gives it."
+          },
+          "returnAddressDueAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the seller must give it by (48 hours after the return started)."
+          },
+          "returnDeadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the buyer must send the item by. Set once the address is in."
+          },
+          "canChange": {
+            "type": "boolean",
+            "description": "The viewer is the seller and may still give or change it."
+          },
+          "viewer": {
+            "type": "string",
+            "enum": [
+              "buyer",
+              "seller",
+              "staff"
+            ]
+          }
+        }
+      },
       "ReturnCheckRequest": {
         "type": "object",
         "properties": {
@@ -1094,6 +1174,7 @@
         ],
         "summary": "Login and obtain JWT",
         "operationId": "login",
+        "description": "Limits: after 5 wrong passwords for one email (whether or not it has an account) each further try waits 1, 2, 4, 8, then 15 minutes; a complete sign-in clears the count, and a run is forgotten after 15 quiet minutes. Wrong two-step codes count too. One address can try 30 times in 15 minutes. At 10 failures in one run the account owner is emailed once (signin_attempts_alert). Limited tries get 429 with Retry-After before the password is checked.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1114,8 +1195,7 @@
           "429": {
             "$ref": "#/components/responses/TooManyAttempts"
           }
-        },
-        "description": "Limits: after 5 wrong passwords for one email (whether or not it has an account) each further try waits 1, 2, 4, 8, then 15 minutes; a complete sign-in clears the count, and a run is forgotten after 15 quiet minutes. Wrong two-step codes count too. One address can try 30 times in 15 minutes. At 10 failures in one run the account owner is emailed once (signin_attempts_alert). Limited tries get 429 with Retry-After before the password is checked."
+        }
       }
     },
     "/api/auth/verify-email": {
@@ -1166,6 +1246,7 @@
         ],
         "summary": "Request password reset email",
         "operationId": "requestPasswordReset",
+        "description": "Always answers the same whether or not the email has an account (also when the email can't be sent). Limited to 3 per email per hour and 20 per address per hour (429 with Retry-After).",
         "responses": {
           "200": {
             "description": "Reset initiated"
@@ -1173,8 +1254,7 @@
           "429": {
             "$ref": "#/components/responses/TooManyAttempts"
           }
-        },
-        "description": "Always answers the same whether or not the email has an account (also when the email can't be sent). Limited to 3 per email per hour and 20 per address per hour (429 with Retry-After)."
+        }
       }
     },
     "/api/auth/reset-password": {
@@ -1251,6 +1331,7 @@
         ],
         "summary": "Resend email verification",
         "operationId": "resendVerification",
+        "description": "Limited to 5 per account per hour and 20 per address per hour (429 with Retry-After).",
         "security": [
           {
             "BearerAuth": []
@@ -1266,8 +1347,7 @@
           "429": {
             "$ref": "#/components/responses/TooManyAttempts"
           }
-        },
-        "description": "Limited to 5 per account per hour and 20 per address per hour (429 with Retry-After)."
+        }
       }
     },
     "/api/auth/change-password": {
@@ -4172,7 +4252,7 @@
         ],
         "summary": "IMEI checks, packing photos and the return",
         "operationId": "orderDeviceCheck",
-        "description": "For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`, `createdAt`, and a 5-minute `url`). For the buyer and the seller only, `dispute.rulingDueAt` is when a case waiting on a mediator's decision is due (7 days after it opened, the same date staff see); it is absent when the case isn't waiting on that decision (the seller hasn't answered, an offer is pending, a return is in progress, or it has been decided).",
+        "description": "For the buyer, the seller, admins and the mediator assigned to one of the order's disputes; anyone else gets 404. Shows the last 4 of the IMEI or serial at listing and at packing (never the full number), short-lived links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`, `createdAt`, and a 5-minute `url`). For the buyer and the seller only, `dispute.rulingDueAt` is when a case waiting on a mediator's decision is due (7 days after it opened, the same date staff see); it is absent when the case isn't waiting on that decision (the seller hasn't answered, an offer is pending, a return is in progress, or it has been decided). During a return, `dispute.returnAddressDueAt` is when the seller must give the return address by, `dispute.hasReturnAddress` whether they have (read it with GET /api/disputes/{disputeId}/return-address), and `dispute.returnAddressMissedAt` when they let the 48 hours pass and the buyer was refunded without sending it back.",
         "security": [
           {
             "BearerAuth": []
@@ -5125,7 +5205,7 @@
         ],
         "summary": "Submit evidence",
         "operationId": "submitEvidence",
-        "description": "Buyer or seller on the order, while evidence is being collected. `mediaUrl` must be a key the submitter uploaded: a `video` from a dispute_evidence upload (`dispute_evidence/{userId}/{id}.mp4|.mov|.webm`), or a `photo` or `tracking` photo from a shipping_proof upload (`shipping_proof/{userId}/{id}.jpg`). Links and other people's files are refused (400). Each side can have at most 12 photos (proof-of-delivery photos count as photos) and 4 videos on a dispute, in total across everything they add; more is refused (400). Once a mediator has the case, only a side the mediator asked for more through `/api/admin/disputes/{disputeId}/ask-for-more` can add evidence, and only until that request's deadline; adding something marks the request fulfilled.",
+        "description": "Buyer or seller on the order, while evidence is being collected. Each side can have at most 12 photos (proof-of-delivery photos count as photos) and 4 videos on a dispute, in total across everything they add; more is refused (400). Once a mediator has the case, only a side the mediator asked for more through `/api/admin/disputes/{disputeId}/ask-for-more` can add evidence, and only until that request's deadline; adding something marks the request fulfilled.",
         "security": [
           {
             "BearerAuth": []
@@ -5158,7 +5238,7 @@
         ],
         "summary": "Finalize evidence package",
         "operationId": "finalizeEvidence",
-        "description": "Buyer only. Moves the dispute to `seller_review` and gives the seller 24 hours to respond. If the buyer never submits, this happens on its own when the 24-hour evidence window ends, as long as there is evidence (or the issue is `not_received`); with no evidence the dispute is closed and the money released to the seller.",
+        "description": "Buyer only. Moves the dispute to `seller_review` and gives the seller 24 hours to respond.",
         "security": [
           {
             "BearerAuth": []
@@ -5312,7 +5392,7 @@
         ],
         "summary": "Seller accepts a return or contests the claim",
         "operationId": "disputeRespond",
-        "description": "Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence; after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage` `awaiting_return`), except on a `not_received` dispute, where there is nothing to return: it refunds the buyer in full, with the escrow fee, at once (`status` `resolved`, outcome `refund_buyer`, no appeal); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are added to the dispute's evidence as the seller's.",
+        "description": "Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence; after that the case goes to a mediator on its own). `accept_fault` starts a return (`returnStage` `awaiting_return`). The seller has 48 hours (`returnAddressDueAt`) to give the return address with PUT /api/disputes/{disputeId}/return-address, and the buyer's 72 hours (`returnDeadline`) start once it's in. If no address comes in time, the buyer is refunded without sending it back (`returnAddressMissedAt`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are added to the dispute's evidence as the seller's.",
         "security": [
           {
             "BearerAuth": []
@@ -5385,7 +5465,7 @@
         ],
         "summary": "Return deadline and stage",
         "operationId": "returnLabel",
-        "description": "Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`, `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).",
+        "description": "Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline` (absent while the return waits for the seller's address), `returnAddressDueAt` (when the seller must give it), `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).",
         "security": [
           {
             "BearerAuth": []
@@ -5421,7 +5501,7 @@
         ],
         "summary": "Buyer sends the item back",
         "operationId": "returnShipped",
-        "description": "Buyer only, while `returnStage` is `awaiting_return` and before `returnDeadline`. Needs the courier, the tracking number and 1-6 photos of the device packed for return.",
+        "description": "Buyer only, while `returnStage` is `awaiting_return`, once the seller has given the return address (409 before), and before `returnDeadline`. Needs the courier, the tracking number and 1-6 photos of the device packed for return.",
         "security": [
           {
             "BearerAuth": []
@@ -5462,6 +5542,112 @@
           },
           "404": {
             "description": "Dispute not found"
+          },
+          "409": {
+            "description": "The seller hasn't given the return address yet"
+          }
+        }
+      }
+    },
+    "/api/disputes/{disputeId}/return-address": {
+      "get": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "Where to send the item back",
+        "operationId": "getReturnAddress",
+        "description": "The seller's return address. Served only to the order's buyer once the return has started, the seller, and staff who may see the case (admins, senior mediators, the assigned mediator); anyone else gets 404, as for the dispute. `returnAddress` is null until the seller gives it. Never cached. Deleted 14 days after the order ends, or when the seller deletes their account. The address is never in the dispute, the case, the queue, the timeline, chat, notifications or emails.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return address, or null and when it is due",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnAddressView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No return yet (the buyer), or the caller may not see the dispute"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Disputes"
+        ],
+        "summary": "Seller gives or corrects the return address",
+        "operationId": "setReturnAddress",
+        "description": "Seller only, while `returnStage` is `awaiting_return` and the item hasn't been sent. The buyer's 72 hours to send it start now (`returnDeadline` becomes the later of its current value and now + 72 hours), and the buyer is told the address is ready (the notice and email don't carry it). Give it within 48 hours of the return starting (`returnAddressDueAt`), or the buyer is refunded without sending it back.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnAddress"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReturnAddressView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field is missing or not valid (the message says which)"
+          },
+          "403": {
+            "description": "Caller is not the seller"
+          },
+          "404": {
+            "description": "Dispute not found"
+          },
+          "409": {
+            "description": "No return waiting for the item to be sent"
           }
         }
       }
@@ -5615,7 +5801,7 @@
             "description": "Dispute with `returnCheck` recorded"
           },
           "400": {
-            "description": "Missing IMEI, notes or photos, or no return waiting to be checked"
+            "description": "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
           },
           "403": {
             "description": "Caller is not the seller"
@@ -5667,7 +5853,7 @@
             "description": "Dispute with `returnCheck` recorded"
           },
           "400": {
-            "description": "Missing IMEI, notes or photos, or no return waiting to be checked"
+            "description": "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
           },
           "403": {
             "description": "Caller is not the seller"
@@ -6074,7 +6260,7 @@
           "Admin"
         ],
         "summary": "List all disputes",
-        "description": "The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) and assigneeName.",
+        "description": "The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words; \"Waiting for the seller's return address\" while a return waits for it), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) and assigneeName.",
         "operationId": "adminListDisputes",
         "parameters": [
           {
@@ -6514,6 +6700,7 @@
         ],
         "summary": "Finish sign-in with an authenticator or recovery code",
         "operationId": "completeLogin2FA",
+        "description": "Wrong codes count against the account like wrong passwords (see sign-in); while the account must wait, 429 with Retry-After.",
         "security": [
           {
             "MfaChallenge": []
@@ -6548,8 +6735,7 @@
           "429": {
             "$ref": "#/components/responses/TooManyAttempts"
           }
-        },
-        "description": "Wrong codes count against the account like wrong passwords (see sign-in); while the account must wait, 429 with Retry-After."
+        }
       }
     },
     "/api/auth/2fa/setup": {
@@ -7488,7 +7674,6 @@
                       "identity_document",
                       "profile_photo",
                       "listing_video",
-                      "chat_photo",
                       "imei_photo"
                     ],
                     "description": "Omitted means dispute_evidence"
@@ -7507,7 +7692,7 @@
             "description": "OK"
           }
         },
-        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/. Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/. Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to the public bucket, under listing_videos/{userId}/. Trade-chat photos (purpose chat_photo) are the same kind of JPEG as listing photos and go to the private bucket, under chat_photo/{userId}/. IMEI or serial photos for the sell page (purpose imei_photo) are the same kind of JPEG as listing photos but go to the private bucket, under imei_photo/{userId}/; they are never public."
+        "description": "Dispute evidence videos go to the private bucket. Listing photos (purpose listing_photo) go to the public bucket; they must be JPEGs prepared in the browser (resized, metadata removed). ID and selfie photos for a manual identity check (purpose identity_document; JPEG, PNG, WebP or HEIC, up to 12 MB) go to the private bucket. Shipping proof photos (purpose shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/. Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/. Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to the public bucket, under listing_videos/{userId}/. IMEI or serial photos for the sell page (purpose imei_photo) are the same kind of JPEG as listing photos but go to the private bucket, under imei_photo/{userId}/; they are never public."
       }
     },
     "/api/media/complete": {
@@ -7548,7 +7733,6 @@
                       "identity_document",
                       "profile_photo",
                       "listing_video",
-                      "chat_photo",
                       "imei_photo"
                     ]
                   }
@@ -7683,19 +7867,13 @@
                   },
                   "text": {
                     "type": "string",
-                    "description": "text or attachmentKey is required"
-                  },
-                  "attachmentKey": {
-                    "type": "string",
-                    "description": "A photo from POST /api/media/complete (purpose chat_photo) uploaded by the sender: chat_photo/{userId}/{id}.jpg. Reading the chat returns it with a 5-minute attachmentUrl."
+                    "description": "text or attachmentUrl is required"
                   },
                   "attachmentUrl": {
-                    "type": "string",
-                    "description": "Refused: outside links are never stored. Use attachmentKey."
+                    "type": "string"
                   },
                   "attachmentCaption": {
-                    "type": "string",
-                    "description": "Up to 140 characters; contact details are masked like message text"
+                    "type": "string"
                   }
                 }
               }
@@ -8044,7 +8222,7 @@
         ],
         "summary": "Dispute evidence with private download links (admin or assigned mediator)",
         "operationId": "disputeEvidence",
-        "description": "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff; an item that can't be opened has no `downloadUrl` and is marked `unavailable: true` with an `unavailableReason`, and the rest still loads), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines (including `rulingDueAt`, when a case waiting on a mediator's decision becomes overdue: 7 days after it opened), the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`.",
+        "description": "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines (including `rulingDueAt`, when a case waiting on a mediator's decision becomes overdue: 7 days after it opened), the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`.",
         "security": [
           {
             "BearerAuth": []
@@ -8078,7 +8256,7 @@
         ],
         "summary": "Issue the verdict (admin, senior mediator or assigned mediator)",
         "operationId": "issueVerdict",
-        "description": "An ordinary mediator can't rule on an escalated or flagged case (403), and their ruling on a case above their ruling limit is saved as staff.proposedRuling for a senior mediator to approve, with status unchanged. Otherwise it records the ruling (`status` `resolved`). The ruling becomes final 24 hours later (`rulingSettlesAt`) unless the buyer or seller appeals first; both are emailed the decision and the deadline. Then the money moves, except for a full refund (`refund_buyer`) that needs the item back. For that one the dispute returns to `admin_mediation` with `rulingReturn` true and `returnStage` `awaiting_return`, the buyer has 72 hours (`returnDeadline`) to send it back with tracking, the seller then has until `returnCheckDueAt` (tracking time + 72 hours to arrive + 48 hours to check) to record what came back, and the refund follows once it is accepted or that time passes. If the buyer doesn't send it, the money goes to the seller (`returnMissedAt`). No return is needed for \"not received\", or when `noReturn` is set with `noReturnReason`. A ruling closes any offer still waiting.",
+        "description": "An ordinary mediator can't rule on an escalated or flagged case (403), and their ruling on a case above their ruling limit is saved as staff.proposedRuling for a senior mediator to approve, with status unchanged. Otherwise it records the ruling (`status` `resolved`). The ruling becomes final 24 hours later (`rulingSettlesAt`) unless the buyer or seller appeals first; both are emailed the decision and the deadline. Then the money moves, except for a full refund (`refund_buyer`) that needs the item back. For that one the dispute returns to `admin_mediation` with `rulingReturn` true and `returnStage` `awaiting_return`. The seller has 48 hours (`returnAddressDueAt`) to give the return address; if they don't, the buyer is refunded without sending it back (`returnAddressMissedAt`, with the ruling's fee choice). Once it's in, the buyer has 72 hours (`returnDeadline`) to send it back with tracking, the seller then has until `returnCheckDueAt` (tracking time + 72 hours to arrive + 48 hours to check) to record what came back, and the refund follows once it is accepted or that time passes. If the buyer doesn't send it, the money goes to the seller (`returnMissedAt`). No return is needed for \"not received\", or when `noReturn` is set with `noReturnReason`. A ruling closes any offer still waiting.",
         "security": [
           {
             "BearerAuth": []
@@ -9928,7 +10106,7 @@
           "Admin"
         ],
         "summary": "Mark a courier problem dealt with",
-        "description": "Admin only. Optional body {\"note\": \"...\"} (at most 500 characters). The order keeps what the problem said, who resolved it, when and the note (shown to staff in GET /api/orders/{id}/courier as staff.resolvedAlert, resolvedBy, resolvedAt, resolvedNote), and the audit log records courier.problem_resolved.",
+        "description": "Admin only. Optional body with a note (at most 500 characters). The order keeps what the problem said, who resolved it, when and the note (shown to staff in GET /api/orders/{id}/courier as staff.resolvedAlert, resolvedBy, resolvedAt, resolvedNote), and the audit log records courier.problem_resolved.",
         "operationId": "adminResolveCourierIssue",
         "security": [
           {
@@ -9949,22 +10127,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "note": {
-                    "type": "string",
-                    "maxLength": 500
-                  }
-                }
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Resolved"
@@ -10202,7 +10364,7 @@
               "maximum": 365,
               "default": 30
             },
-            "description": "Window in days (1–365)"
+            "description": "Window in days (1\u2013365)"
           }
         ],
         "responses": {

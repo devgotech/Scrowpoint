@@ -121,6 +121,14 @@ type DeviceCheckDispute struct {
 	RulingReturn     bool       `json:"rulingReturn,omitempty"`
 	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty"`
 	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty"`
+	// ReturnAddressDueAt is when the seller must give the return address
+	// by; HasReturnAddress whether they have (the address itself is only
+	// served by GET /api/disputes/{id}/return-address).
+	// ReturnAddressMissedAt is when they let the 48 hours pass and the buyer
+	// was refunded without sending it back.
+	ReturnAddressDueAt    *time.Time `json:"returnAddressDueAt,omitempty"`
+	HasReturnAddress      bool       `json:"hasReturnAddress"`
+	ReturnAddressMissedAt *time.Time `json:"returnAddressMissedAt,omitempty"`
 	// RulingDueAt is when a case waiting on a mediator's decision is due
 	// (the same date staff see); buyer and seller only, nil when the case
 	// isn't waiting on that decision.
@@ -226,6 +234,8 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			MediatorNotes: rulingNotes(main), RulingRefundAmount: main.RulingRefundAmount, RulingRefundFee: main.RulingRefundFee,
 			RulingSettlesAt: main.RulingSettlesAt, RulingSettledAt: main.RulingSettledAt,
 			RulingReturn: main.RulingReturn, ReturnCheckDueAt: main.ReturnCheckDueAt, ReturnMissedAt: main.ReturnMissedAt,
+			ReturnAddressDueAt: main.ReturnAddressDueAt, HasReturnAddress: s.hasReturnAddressLocked(main.ID),
+			ReturnAddressMissedAt: main.ReturnAddressMissedAt,
 		}
 		if main.MediationOutcome != nil {
 			dispute.RulingNoReturnReason = main.RulingNoReturnReason

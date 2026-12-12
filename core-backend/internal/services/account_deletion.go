@@ -50,6 +50,9 @@ type AccountDeletion struct {
 	listings *ListingService
 	orders   *OrderService
 	payments *PaymentService
+	// disputes, when set, forgets the return addresses the user gave as a
+	// seller (WithDisputes).
+	disputes *DisputeService
 
 	pending map[uuid.UUID]*pendingDeletion // guarded by auth.Mu
 }
@@ -62,6 +65,13 @@ type pendingDeletion struct {
 
 func NewAccountDeletion(auth *AuthService, listings *ListingService, orders *OrderService, payments *PaymentService) *AccountDeletion {
 	return &AccountDeletion{auth: auth, listings: listings, orders: orders, payments: payments, pending: map[uuid.UUID]*pendingDeletion{}}
+}
+
+// WithDisputes lets account deletion forget the return addresses the user
+// gave as a seller.
+func (d *AccountDeletion) WithDisputes(disputes *DisputeService) *AccountDeletion {
+	d.disputes = disputes
+	return d
 }
 
 // DeletionCheck says whether an account can be deleted now and, if not, why.
@@ -239,6 +249,9 @@ func (d *AccountDeletion) Confirm(ctx context.Context, userID uuid.UUID, code, t
 	if d.orders != nil {
 		// Every order is settled by now; the seller no longer needs them.
 		d.orders.ForgetShipToOf(userID)
+	}
+	if d.disputes != nil {
+		d.disputes.ForgetReturnAddressesOf(userID)
 	}
 	return gone, nil
 }

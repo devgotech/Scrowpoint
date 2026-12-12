@@ -85,15 +85,22 @@ export function RulingPanel({
       <Note tone={dispute.rulingSettledAt ? "good" : "plain"}>
         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
           <Scale className="h-4 w-4" />
-          <span>{appeal && appeal.status !== "pending" ? "Decided on appeal" : "The mediator has decided"}</span>
+          <span>
+            {dispute.returnAddressMissedAt
+              ? "Refunded without a return"
+              : appeal && appeal.status !== "pending"
+                ? "Decided on appeal"
+                : "The mediator has decided"}
+          </span>
         </div>
         <p className="text-sm font-bold text-ink">{outcome}</p>
-        {dispute.mediatorNotes && (
+        {dispute.mediatorNotes && !(dispute.returnAddressMissedAt && !dispute.rulingReturn) && (
           <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{dispute.mediatorNotes}&rdquo;</p>
         )}
         {dispute.rulingNoReturnReason && (
           <p className="text-sm text-ink/80 leading-relaxed">
-            <span className="font-bold text-ink">No return needed:</span> {dispute.rulingNoReturnReason}
+            <span className="font-bold text-ink">{dispute.returnAddressMissedAt ? "Why:" : "No return needed:"}</span>{" "}
+            {dispute.rulingNoReturnReason}
           </p>
         )}
         <p className="text-sm text-ink/70">

@@ -25,14 +25,24 @@ import {
   primaryButton,
   when,
 } from "@/components/escrow/dispute/parts";
+import {
+  BuyerReturnAddress,
+  WaitingForReturnAddress,
+} from "@/components/escrow/dispute/ReturnAddress";
 
-/** Buyer: send the device back with courier, tracking and a photo. */
+/**
+ * Buyer: the seller's return address, then send the device back with
+ * courier, tracking and a photo. While the seller hasn't given the address,
+ * only a note that the buyer's clock hasn't started.
+ */
 export function ReturnShipForm({
   orderId,
   disputeId,
   listingImeiLast4,
   deadline,
   ruled,
+  addressDueAt,
+  hasAddress,
   onDone,
 }: {
   orderId: string;
@@ -41,6 +51,10 @@ export function ReturnShipForm({
   deadline?: string;
   /** A mediator's final ruling asked for it back (not the seller accepting a return). */
   ruled?: boolean;
+  /** When the seller must give the return address by. */
+  addressDueAt?: string;
+  /** The seller has given the return address. */
+  hasAddress?: boolean;
   onDone: () => void;
 }) {
   const [carrier, setCarrier] = useState("");
@@ -85,12 +99,18 @@ export function ReturnShipForm({
     onDone();
   };
 
+  // The buyer's 72 hours start once the seller gives the address.
+  if (!hasAddress && addressDueAt && !deadline) {
+    return <WaitingForReturnAddress dueAt={addressDueAt} />;
+  }
+
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
+      <BuyerReturnAddress disputeId={disputeId} hasAddress={Boolean(hasAddress)} />
       <p className="text-sm text-ink/80 leading-relaxed">
         {ruled
-          ? "The mediator's ruling is final: you get your refund once the device is back with the seller. Ask the seller for their address in the trade chat, then send it back"
-          : "The seller accepted a return. Send the device back"}
+          ? `The mediator's ruling is final: you get your refund once the device is back with the seller. ${hasAddress ? "Send it to the address above" : "Send it back"}`
+          : `The seller accepted a return. ${hasAddress ? "Send the device to the address above" : "Send the device back"}`}
         {deadline ? (
           <>
             {" "}by <span className="font-bold text-ink">{when(deadline)}</span>
@@ -169,6 +189,8 @@ export function CheckReturnForm({
   onDone: () => void;
 }) {
   const [imei, setImei] = useState("");
+  // The server's "that IMEI doesn't match" (it checks the full IMEI; the page only knows the last 4).
+  const [imeiError, setImeiError] = useState<string | null>(null);
   const [conditionOk, setConditionOk] = useState<boolean | null>(null);
   // A ruling's return only: the parcel never reached the seller.
   const [notArrived, setNotArrived] = useState(false);
@@ -219,6 +241,7 @@ export function CheckReturnForm({
     }
     setBusy(true);
     setError(null);
+    setImeiError(null);
     const res = await disputesApi.checkReturn(disputeId, {
       imei: cleanImei,
       conditionOk,
@@ -227,7 +250,13 @@ export function CheckReturnForm({
     });
     setBusy(false);
     if (!res.ok) {
-      setError(res.error || "We couldn't save your check. Please try again.");
+      const message = res.error || "We couldn't save your check. Please try again.";
+      if (/imei doesn't match/i.test(message)) {
+        setImeiError(message.charAt(0).toUpperCase() + message.slice(1) + ".");
+        document.getElementById("check-imei")?.focus();
+        return;
+      }
+      setError(message);
       return;
     }
     onDone();
@@ -265,11 +294,21 @@ export function CheckReturnForm({
             maxLength={24}
             placeholder="Dial *#06# or read the label"
             value={imei}
-            onChange={(e) => setImei(e.target.value)}
+            onChange={(e) => {
+              setImei(e.target.value);
+              setImeiError(null);
+            }}
+            aria-invalid={endingDiffers || Boolean(imeiError) || undefined}
+            aria-describedby={imeiError ? "check-imei-error" : endingDiffers ? "check-imei-warning" : undefined}
             className={`${inputClass} font-mono`}
           />
-          {endingDiffers && (
-            <p className="text-sm text-state-warning-strong">
+          {imeiError && (
+            <p id="check-imei-error" role="alert" className="text-sm text-state-warning-strong">
+              {imeiError}
+            </p>
+          )}
+          {endingDiffers && !imeiError && (
+            <p id="check-imei-warning" className="text-sm text-state-warning-strong">
               That doesn&apos;t end in {listingImeiLast4}, so it may not be the device you sent. Add
               photos and say what you found.
             </p>

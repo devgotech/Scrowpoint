@@ -34,6 +34,7 @@ import {
   CheckReturnForm,
   ReturnShipForm,
 } from "@/components/escrow/dispute/ReturnForms";
+import { SellerReturnAddress } from "@/components/escrow/dispute/ReturnAddress";
 import { BuyerEvidenceForm } from "@/components/escrow/dispute/BuyerEvidenceForm";
 import { EvidenceRequestForm } from "@/components/escrow/dispute/EvidenceRequestForm";
 
@@ -154,14 +155,34 @@ export function DisputeSteps({
                 listingImeiLast4={check.listingImeiLast4}
                 deadline={dispute.returnDeadline}
                 ruled={ruledReturn}
+                addressDueAt={dispute.returnAddressDueAt}
+                hasAddress={dispute.hasReturnAddress}
                 onDone={afterStep}
               />
+            ) : role === "seller" ? (
+              <div className="space-y-3">
+                <SellerReturnAddress
+                  disputeId={dispute.id}
+                  dueAt={dispute.returnAddressDueAt}
+                  hasAddress={Boolean(dispute.hasReturnAddress)}
+                  onDone={afterStep}
+                />
+                {(dispute.hasReturnAddress || !dispute.returnAddressDueAt) && (
+                  <Note>
+                    <p className="text-sm text-ink/80 leading-relaxed">
+                      {ruledReturn ? "The buyer is sending the device back" : "Return accepted. Waiting for the buyer to send the device back"}
+                      {dispute.returnDeadline ? ` by ${when(dispute.returnDeadline)}` : ""}.
+                      {ruledReturn ? " If they don't send it in time, you're paid." : ""}
+                    </p>
+                  </Note>
+                )}
+              </div>
             ) : (
               <Note>
                 <p className="text-sm text-ink/80 leading-relaxed">
-                  {ruledReturn ? "The buyer is sending the device back" : "Return accepted. Waiting for the buyer to send the device back"}
-                  {dispute.returnDeadline ? ` by ${when(dispute.returnDeadline)}` : ""}.
-                  {ruledReturn ? " If they don't send it in time, you're paid." : ""}
+                  {dispute.returnAddressDueAt && !dispute.hasReturnAddress
+                    ? `Waiting for the seller's return address, due by ${when(dispute.returnAddressDueAt)}.`
+                    : `Waiting for the buyer to send the device back${dispute.returnDeadline ? ` by ${when(dispute.returnDeadline)}` : ""}.`}
                 </p>
               </Note>
             )

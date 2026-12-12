@@ -15,6 +15,7 @@ import { HERO, PAINS } from "@/components/home/homeContent";
  *   24-hour evidence windows     services/dispute_service.go, dispute_seller.go, dispute_evidence_requests.go
  *   24 hours to appeal           services/dispute_appeals.go AppealWindow
  *   72 hours to send it back     services/dispute_service.go ReturnWindow, dispute_ruling_return.go
+ *   48 hours for return address  services/dispute_return_address.go ReturnAddressWindow
  *   3 strikes in 90 days         services/seller_cancel.go StrikesToPause, StrikeWindow
  *   payout through Paystack      services/payouts.go
  * Change a number there and here together.
@@ -77,7 +78,7 @@ export const TRUST_FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How does a mediator decide a problem?",
-    a: "When you report a problem, you have 24 hours to add photos or video. If you add none, the case closes and the seller is paid, unless the device never arrived. Then the seller has 24 hours to accept it or contest it with their own evidence; if they don't answer, a mediator decides with what they have. A mediator can ask either side for more, with 24 hours to reply. The ruling is a refund, release to the seller, or a partial refund. It waits 24 hours, and in that time either side can appeal once to someone who didn't make the ruling. Their decision is final. If the final ruling is a refund, you have 72 hours to send the device back with tracking, unless the mediator says no return is needed, and the refund is paid once the return is settled. If you send nothing back, the seller is paid.",
+    a: "When you report a problem, you have 24 hours to add photos or video. If you add none, the case closes and the seller is paid, unless the device never arrived. Then the seller has 24 hours to accept it or contest it with their own evidence; if they don't answer, a mediator decides with what they have. A mediator can ask either side for more, with 24 hours to reply. The ruling is a refund, release to the seller, or a partial refund. It waits 24 hours, and in that time either side can appeal once to someone who didn't make the ruling. Their decision is final. If the final ruling is a refund, the seller has 48 hours to give a return address in the escrow room, and you then have 72 hours to send the device back with tracking, unless the mediator says no return is needed. The refund is paid once the return is settled. If the seller gives no address in time, you're refunded without sending it back. If you send nothing back, the seller is paid.",
   },
   {
     q: "What are seller strikes?",

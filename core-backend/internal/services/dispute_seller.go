@@ -85,11 +85,27 @@ func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db
 		return
 	}
 	switch {
-	case kind == EventDisputeReturnAccepted:
+	case kind == EventDisputeReturnAccepted || kind == EventDisputeReturnRequired:
+		// The buyer's 72 hours start once the seller gives the return
+		// address; until then AddressBy says when the seller must give it.
+		if dispute.ReturnDeadline != nil {
+			due := *dispute.ReturnDeadline
+			ev.ExpiresAt = &due
+		} else if dispute.ReturnAddressDueAt != nil {
+			due := *dispute.ReturnAddressDueAt
+			ev.AddressBy = &due
+		}
+	case kind == EventDisputeReturnAddressReady:
 		if dispute.ReturnDeadline != nil {
 			due := *dispute.ReturnDeadline
 			ev.ExpiresAt = &due
 		}
+	case kind == EventDisputeReturnAddressDue:
+		if dispute.ReturnAddressDueAt != nil {
+			due := *dispute.ReturnAddressDueAt
+			ev.ExpiresAt = &due
+		}
+	case kind == EventDisputeReturnAddressMissed:
 	case kind == EventDisputeReturnShipped:
 		ev.Text, ev.Item = dispute.ReturnTrackingNumber, dispute.ReturnCarrier
 		if dispute.ReturnCheckDueAt != nil {
@@ -99,11 +115,6 @@ func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db
 	case kind == EventDisputeReturnCheckDue:
 		if dispute.ReturnCheckDueAt != nil {
 			due := *dispute.ReturnCheckDueAt
-			ev.ExpiresAt = &due
-		}
-	case kind == EventDisputeReturnRequired:
-		if dispute.ReturnDeadline != nil {
-			due := *dispute.ReturnDeadline
 			ev.ExpiresAt = &due
 		}
 	case kind == EventDisputeStarted || kind == EventDisputeEvidenceDue:
@@ -124,12 +135,21 @@ func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db
 
 // SweepDisputes sends to a mediator every dispute whose seller let the
 // 24-hour response window pass, sends unanswered offers to a mediator,
-// refunds rulings' returns the seller didn't check in time, and carries out
+// refunds rulings' returns the seller didn't check in time, refunds returns
+// whose seller gave no return address in time, and carries out
 // rulings whose appeal window has passed (a refund that needs the item back
 // starts its return instead). It reports whether anything changed.
 func (s *DisputeService) SweepDisputes(ctx context.Context, now time.Time) bool {
 	changed := s.sweepDeadlines(now)
 	if s.RemindReturnChecks(now) > 0 {
+		changed = true
+	}
+	if s.RemindReturnAddresses(now) > 0 {
+		changed = true
+	}
+	// A seller who gave no return address in time: the buyer is refunded
+	// without sending it back (settleDueRulings below moves the money).
+	if s.ForfeitMissingReturnAddresses(now) {
 		changed = true
 	}
 	if s.AcceptSilentReturnChecks(now) {

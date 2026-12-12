@@ -304,7 +304,7 @@ func main() {
 
 	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog).
 		WithAuditStore(postgres).
-		WithAccountDeletion(services.NewAccountDeletion(authService, listingService, orderService, paymentService))
+		WithAccountDeletion(services.NewAccountDeletion(authService, listingService, orderService, paymentService).WithDisputes(disputeService))
 	userHandler := handlers.NewUserHandler(userService)
 	mediaHandler := handlers.NewMediaHandler()
 	kycHandler := handlers.NewKYCHandler(kycService).WithDocumentLinks(mediaHandler.IdentityDocumentURL)

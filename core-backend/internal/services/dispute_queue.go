@@ -153,6 +153,8 @@ func (s *DisputeService) stageOf(d *db.Dispute) (stage, waitingOn string, dueAt 
 				stage = "Both sides answering your suggestion"
 			}
 			out.Stage, out.WaitingOn, out.DueAt = stage, WaitingOnBuyer, &due
+		case awaitingReturnAddress(d):
+			out.Stage, out.WaitingOn, out.DueAt = "Waiting for the seller's return address", WaitingOnSeller, d.ReturnAddressDueAt
 		case d.ReturnStage == db.ReturnStageAwaitingReturn:
 			out.Stage, out.WaitingOn, out.DueAt = "Buyer returning the device", WaitingOnBuyer, d.ReturnDeadline
 		case d.ReturnStage == db.ReturnStageShipped:

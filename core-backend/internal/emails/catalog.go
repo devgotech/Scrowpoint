@@ -129,6 +129,11 @@ func Samples() []Email {
 		DisputeReturnShipped{UserName: "Tunde Bakare", Order: order, Carrier: "GIG Logistics", Tracking: "GIG-7741-3310"},
 		DisputeReturnCheckDue{UserName: "Tunde Bakare", Order: order, CheckBy: at.Add(24 * time.Hour)},
 		DisputeReturn{UserName: "Ada Obi", Order: order, ReturnBy: at.Add(72 * time.Hour), Instructions: "Send it with GIG Logistics to:\nTunde Bakare\n14 Allen Avenue, Ikeja, Lagos"},
+		DisputeReturn{UserName: "Ada Obi", Order: order, AddressBy: at.Add(48 * time.Hour), Ruled: true},
+		DisputeReturnAddressReady{UserName: "Ada Obi", Order: order, ReturnBy: at.Add(72 * time.Hour)},
+		DisputeReturnAddressDue{UserName: "Tunde Bakare", Order: order, GiveBy: at.Add(24 * time.Hour)},
+		DisputeReturnAddressMissed{UserName: "Ada Obi", Role: Buyer, Order: order},
+		DisputeReturnAddressMissed{UserName: "Tunde Bakare", Role: Seller, Order: order},
 
 		SupportTicketReceived{UserName: "Ada Obi", Ticket: "SUP-1042"},
 		SupportReply{UserName: "Ada Obi", Ticket: "SUP-1042", StaffName: "Kemi from Scrowpoint", Text: "Thanks for waiting. Your payout was held because the bank name didn't match your verified name.\n\nAdd an account in your own name and it will go through."},

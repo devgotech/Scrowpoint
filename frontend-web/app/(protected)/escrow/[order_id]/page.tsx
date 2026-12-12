@@ -424,6 +424,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                       orderNumber={shortId}
                       times={stepTimes}
                       settledNote={room.payoutNote}
+                      dispute={check?.dispute}
                       hideHeadline
                     />
                   )}

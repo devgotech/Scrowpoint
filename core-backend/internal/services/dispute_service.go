@@ -96,6 +96,10 @@ type DisputeService struct {
 	orderService  *OrderService
 	escrowService *EscrowService
 	authService   *AuthService
+	// returnAddr is the seller's return address, by dispute
+	// (dispute_return_address.go). Kept apart from the disputes so no
+	// dispute, case or timeline carries it; saved with the disputes.
+	returnAddr map[uuid.UUID]*ReturnAddress
 }
 
 func NewDisputeService(
@@ -108,6 +112,7 @@ func NewDisputeService(
 		EvidenceByDsp: make(map[uuid.UUID][]db.DisputeEvidence),
 		AppealsByDsp:  make(map[uuid.UUID]*db.Appeal),
 		Timelines:     make(map[uuid.UUID][]DisputeTimelineItem),
+		returnAddr:    make(map[uuid.UUID]*ReturnAddress),
 		orderService:  orderService,
 		escrowService: escrowService,
 		authService:   authService,
@@ -395,6 +400,10 @@ const (
 	DecisionContest     = "contest"
 )
 
+// ErrReturnIMEIMismatch: the seller's check says "same condition" but the
+// IMEI they typed isn't the listing's.
+var ErrReturnIMEIMismatch = errors.New("that IMEI doesn't match the one on your listing")
+
 // ReturnWindow is how long the buyer has to send the item back once the
 // seller accepts a return.
 const ReturnWindow = 72 * time.Hour
@@ -508,11 +517,13 @@ func (s *DisputeService) respondLocked(disputeID, sellerID uuid.UUID, in SellerR
 		return dispute, true, nil
 	}
 	if in.Decision == DecisionAcceptFault {
-		returnDeadline := now.Add(ReturnWindow)
-		dispute.ReturnDeadline = &returnDeadline
+		// The buyer's 72 hours start once the seller gives the return
+		// address, which they have 48 hours to do (dispute_return_address.go).
 		dispute.ReturnStage = db.ReturnStageAwaitingReturn
+		startReturnAddressLocked(dispute, now)
 		dispute.Status = db.DisputeStatusAdminMediation
-		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_FAULT", "Seller accepted a return. The buyer has 72 hours to send the item back.")
+		s.appendTimelineLocked(dispute.ID, "seller", "ACCEPTED_FAULT",
+			"Seller accepted a return. They have 48 hours to give the return address; the buyer's 72 hours to send the item back start once it's in. If they don't give it, the buyer is refunded without sending it back.")
 		s.emitDisputeEventLocked(EventDisputeReturnAccepted, dispute, partyBuyer)
 	} else {
 		dispute.Status = db.DisputeStatusAdminMediation
@@ -559,6 +570,9 @@ func (s *DisputeService) MarkReturnShipped(ctx context.Context, disputeID, buyer
 		return nil, errors.New("there's no return waiting to be sent on this dispute")
 	}
 	now := time.Now()
+	if awaitingReturnAddress(dispute) {
+		return nil, ErrReturnAddressNotYet
+	}
 	if dispute.ReturnDeadline != nil && now.After(*dispute.ReturnDeadline) {
 		return nil, errors.New("the return window has closed; a mediator will decide this case")
 	}
@@ -628,6 +642,11 @@ func (s *DisputeService) CheckReturn(ctx context.Context, disputeID, sellerID uu
 
 	var photos []string
 	if !accepted {
+		// "Same condition" with an IMEI that doesn't match: most often a
+		// typo. Say so, rather than asking what's wrong with the device.
+		if notes == "" && in.ConditionOK && listingIMEI != "" {
+			return nil, fmt.Errorf("%w (it ends in %s). Check it for typos; if it's a different device, say what's wrong and add photos", ErrReturnIMEIMismatch, imeiLast4(listingIMEI))
+		}
 		if notes == "" {
 			return nil, errors.New("say what's wrong with the device that came back")
 		}
