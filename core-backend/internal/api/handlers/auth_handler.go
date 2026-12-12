@@ -42,6 +42,9 @@ type AuthHandler struct {
 	limits *supportLimiter
 	// signIns counts failed sign-ins per account; nil counts nothing.
 	signIns *signInGuard
+	// passwordChanges counts wrong current passwords per user when changing
+	// the password; nil counts nothing.
+	passwordChanges *signInGuard
 }
 
 func NewAuthHandler(
@@ -50,10 +53,11 @@ func NewAuthHandler(
 	emailSenders ...services.EmailSender,
 ) *AuthHandler {
 	handler := &AuthHandler{
-		authService: authService,
-		tokenGen:    tokenGen,
-		limits:      newSupportLimiter(),
-		signIns:     newSignInGuard(),
+		authService:     authService,
+		tokenGen:        tokenGen,
+		limits:          newSupportLimiter(),
+		signIns:         newSignInGuard(),
+		passwordChanges: newPasswordChangeGuard(),
 	}
 	if len(emailSenders) > 0 {
 		handler.emailSender = emailSenders[0]
@@ -954,7 +958,9 @@ func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 // ChangePassword is POST /api/auth/change-password {oldPassword, newPassword}.
-// Every other device is signed out and the account is emailed.
+// Every other device is signed out and the account is emailed. Wrong current
+// passwords are counted per user: after a few, tries are slowed like sign-in,
+// and the owner is emailed once per run.
 func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, userID, sessionID uuid.UUID) {
 	if r.Method != http.MethodPost {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
@@ -966,9 +972,24 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 
+	account := userID.String()
+	if h.passwordChanges != nil {
+		if wait := h.passwordChanges.wait(account); wait > 0 {
+			writeTooManyAttempts(w, wait)
+			return
+		}
+	}
 	if err := h.authService.ChangePassword(r.Context(), userID, sessionID, req.OldPassword, req.NewPassword); err != nil {
+		if errors.Is(err, services.ErrWrongPassword) && h.passwordChanges != nil && h.passwordChanges.fail(account) {
+			if user, uerr := h.authService.GetUserByID(r.Context(), userID); uerr == nil {
+				h.sendLater(user.Email, emails.PasswordChangeAttemptsAlert{Failures: passwordChangeAlertAt, At: time.Now()})
+			}
+		}
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if h.passwordChanges != nil {
+		h.passwordChanges.clear(account)
 	}
 	if user, err := h.authService.GetUserByID(r.Context(), userID); err == nil {
 		h.sendLater(user.Email, emails.PasswordChanged{At: time.Now()})

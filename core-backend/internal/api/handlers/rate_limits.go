@@ -293,10 +293,25 @@ type signInGuard struct {
 	accounts map[string]*accountFailures
 	maxKeys  int
 	now      func() time.Time
+	// alertAt failures in one run alert the owner, once.
+	alertAt int
 }
 
 func newSignInGuard() *signInGuard {
-	return &signInGuard{accounts: make(map[string]*accountFailures), maxKeys: limiterMaxKeys, now: time.Now}
+	return &signInGuard{accounts: make(map[string]*accountFailures), maxKeys: limiterMaxKeys, now: time.Now, alertAt: signInAlertAt}
+}
+
+// passwordChangeAlertAt wrong current passwords in one run, when changing the
+// password in Settings, email the owner. Lower than for sign-in: whoever is
+// guessing already holds a session on the account.
+const passwordChangeAlertAt = 3
+
+// newPasswordChangeGuard counts wrong current passwords per user when changing
+// the password, with the same waits as sign-in.
+func newPasswordChangeGuard() *signInGuard {
+	g := newSignInGuard()
+	g.alertAt = passwordChangeAlertAt
+	return g
 }
 
 func normalizeAccount(email string) string { return strings.ToLower(strings.TrimSpace(email)) }
@@ -346,7 +361,7 @@ func (g *signInGuard) wait(account string) time.Duration {
 }
 
 // fail records a wrong password or code. alert is true exactly once per run,
-// when it reaches signInAlertAt failures.
+// when it reaches the guard's alertAt failures.
 func (g *signInGuard) fail(account string) (alert bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -361,7 +376,7 @@ func (g *signInGuard) fail(account string) (alert bool) {
 	if w := signInWait(state.count); w > 0 {
 		state.waitUntil = now.Add(w)
 	}
-	if state.count >= signInAlertAt && !state.alerted {
+	if state.count >= g.alertAt && !state.alerted {
 		state.alerted = true
 		alert = true
 	}
