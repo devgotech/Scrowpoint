@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 import type { PayoutDTO } from "@/lib/api";
+import { useVerifyIdentityHref } from "@/lib/verifyLink";
 import { when } from "./walletUtils";
 
 interface Warning {
@@ -31,6 +32,7 @@ export function WarningStrip({
   kycApproved: boolean | null;
   needsAction: PayoutDTO[];
 }) {
+  const verifyHref = useVerifyIdentityHref();
   const warnings: Warning[] = [];
 
   if (payoutHoldUntil) {
@@ -68,12 +70,12 @@ export function WarningStrip({
       short: (
         <>
           Verify your identity so we can pay you.{" "}
-          <Link href="/verify-identity" className="inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4">
+          <Link href={verifyHref} className="inline-flex min-h-11 items-center font-medium text-ink underline underline-offset-4">
             Verify now
           </Link>
         </>
       ),
-      action: { href: "/verify-identity", label: "Verify now" },
+      action: { href: verifyHref, label: "Verify now" },
     });
   }
 

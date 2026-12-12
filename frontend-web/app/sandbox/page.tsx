@@ -28,9 +28,6 @@ import { ToastProvider } from "@/components/Toast";
 
 // Marketing & Trust Components (Phase 1)
 import { InstitutionalHero } from "@/components/marketing/InstitutionalHero";
-import { TrustPillarsGrid } from "@/components/marketing/TrustPillarsGrid";
-import { PolicyAccordion } from "@/components/marketing/PolicyAccordion";
-import { EscrowTimelineExplainer } from "@/components/marketing/EscrowTimelineExplainer";
 import { LegalSidebarNav } from "@/components/marketing/LegalSidebarNav";
 
 // Auth & Onboarding Components (Phase 1 & Phase 2)
@@ -356,33 +353,6 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
         <InstitutionalHero />
       </div>
     ),
-  },
-  {
-    id: "marketing-trust-pillars",
-    title: "TrustPillarsGrid (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "4 Core pillars of trust: Biometric KYC, Segregated Vaults, Tracked Logistics, and 48-Hour SLA.",
-    tags: ["Trust Hub", "Pillars", "Fraud Prevention"],
-    render: () => <TrustPillarsGrid />,
-  },
-  {
-    id: "marketing-policy-accordion",
-    title: "PolicyAccordion (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Expandable policy questions detailing the 48-hour hardware diagnostic SLA and inspection guarantees.",
-    tags: ["Policy", "FAQ", "Accordion", "Legal SLA"],
-    render: () => <PolicyAccordion />,
-  },
-  {
-    id: "marketing-escrow-timeline",
-    title: "EscrowTimelineExplainer (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Visual 4-step escrow timeline walkthrough for buyers and sellers.",
-    tags: ["Escrow Flow", "Timeline", "Milestones"],
-    render: () => <EscrowTimelineExplainer />,
   },
   {
     id: "marketing-legal-sidebar-nav",

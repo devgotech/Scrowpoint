@@ -4,10 +4,14 @@ import React, { useState } from "react";
 import { Camera, FileImage, Upload } from "lucide-react";
 import { kycApi } from "@/lib/api";
 import { uploadToPresignedUrl } from "@/lib/s3";
+import { Button } from "@/components/ui/button";
+import { VERIFY_COPY } from "@/components/kyc/verifyContent";
+
+const COPY = VERIFY_COPY.manual;
 
 /**
  * The fallback when Smile ID can't be used: the person uploads a photo of
- * their ID and a selfie, and a member of our team checks them (24 to 48
+ * their ID and a selfie, and a member of our team checks them (within 48
  * hours). The photos go to private storage; staff see them through 5-minute
  * links.
  */
@@ -43,7 +47,7 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
     const file = e.target.files?.[0] ?? null;
     setError(null);
     if (file && file.size > MAX_BYTES) {
-      setError("That photo is larger than 12 MB. Take it again at a lower resolution.");
+      setError(COPY.tooLarge);
       e.target.value = "";
       set(null);
       return;
@@ -56,33 +60,30 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
     setError(null);
     const number = idNumber.replace(/\s+/g, "");
     if (number.length < 6) {
-      setError("Enter the number printed on your ID.");
+      setError(COPY.needNumber);
       return;
     }
     if (!document || !selfie) {
-      setError("Add a photo of your ID and a selfie.");
+      setError(COPY.needPhotos);
       return;
     }
     try {
-      setProgress("Uploading your ID photo...");
+      setProgress(COPY.uploadingId);
       const doc = await uploadToPresignedUrl(document, "kyc-manual", { purpose: "identity_document" });
-      setProgress("Uploading your selfie...");
+      setProgress(COPY.uploadingSelfie);
       const face = await uploadToPresignedUrl(selfie, "kyc-manual", { purpose: "identity_document" });
-      setProgress("Sending for review...");
+      setProgress(COPY.sending);
       const res = await kycApi.submitManual({
         idType,
         idNumber: number,
         documentKey: doc.s3Key,
         selfieKey: face.s3Key,
       });
-      if (!res.ok) throw new Error(res.error || "We couldn't send your documents. Please try again.");
+      if (!res.ok) throw new Error("manual");
       onSubmitted();
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message.replace(/^Presign Request Failed: /, "")
-          : "We couldn't upload your documents. Please try again."
-      );
+    } catch {
+      // The upload's or the API's own wording is never shown.
+      setError(COPY.failed);
     } finally {
       setProgress(null);
     }
@@ -92,16 +93,13 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
 
   return (
     <form onSubmit={submit} className="space-y-4 text-left">
-      <div className="space-y-1">
-        <h2 className="font-primary text-base font-bold text-ink">Upload your ID for a manual check</h2>
-        <p className="text-sm text-ink/70 leading-relaxed">
-          A member of our team will compare your ID with your selfie, usually within 24 to 48
-          hours. We&apos;ll email you the result.
-        </p>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-primary text-base font-semibold text-ink">{COPY.title}</h2>
+        <p className="text-sm text-ink-medium leading-relaxed">{COPY.lead}</p>
       </div>
 
       <label className="block space-y-1">
-        <span className="text-xs font-bold text-ink">Type of ID</span>
+        <span className="text-sm font-semibold text-ink">{COPY.idType}</span>
         <select className={inputClass} value={idType} onChange={(e) => setIdType(e.target.value)} disabled={busy}>
           {Object.entries(MANUAL_ID_TYPES).map(([value, label]) => (
             <option key={value} value={value}>
@@ -112,7 +110,7 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
       </label>
 
       <label className="block space-y-1">
-        <span className="text-xs font-bold text-ink">ID number</span>
+        <span className="text-sm font-semibold text-ink">{COPY.idNumber}</span>
         <input
           className={inputClass}
           value={idNumber}
@@ -120,22 +118,22 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
           maxLength={24}
           autoComplete="off"
           disabled={busy}
-          placeholder="As printed on the ID"
+          placeholder={COPY.idNumberPlaceholder}
         />
       </label>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <FilePick
-          label="Photo of your ID"
-          hint="Whole ID in the frame, no glare"
+          label={COPY.idPhoto}
+          hint={COPY.idPhotoHint}
           icon={<FileImage className="h-4 w-4" />}
           file={document}
           onChange={pick(setDocument)}
           disabled={busy}
         />
         <FilePick
-          label="Selfie"
-          hint="Your face clearly, no hat or glasses"
+          label={COPY.selfie}
+          hint={COPY.selfieHint}
           icon={<Camera className="h-4 w-4" />}
           file={selfie}
           onChange={pick(setSelfie)}
@@ -145,28 +143,18 @@ export function ManualIdUploadForm({ onSubmitted, onCancel }: Props) {
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-red-700">
+        <p role="alert" className="text-sm text-state-error-strong">
           {error}
         </p>
       )}
 
       <div className="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="h-11 px-5 border border-ink/15 bg-surface text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors rounded-full"
-        >
-          Back
-        </button>
-        <button
-          type="submit"
-          disabled={busy}
-          className="btn-primary h-11 px-6 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white transition-colors inline-flex items-center justify-center gap-2"
-        >
-          <Upload className="h-4 w-4" />
-          <span>{progress ?? "Send for review"}</span>
-        </button>
+        <Button variant="secondary" onClick={onCancel} disabled={busy}>
+          {COPY.back}
+        </Button>
+        <Button type="submit" loading={busy} leadingIcon={<Upload aria-hidden="true" />}>
+          {progress ?? COPY.submit}
+        </Button>
       </div>
     </form>
   );
@@ -190,12 +178,12 @@ function FilePick({
   disabled?: boolean;
 }) {
   return (
-    <label className="block space-y-1 border border-dashed border-ink/25 rounded-card p-3 cursor-pointer hover:border-ink">
-      <span className="flex items-center gap-2 text-xs font-bold text-ink">
+    <label className="block min-h-11 space-y-1 border border-dashed border-ink/25 rounded-card p-3 cursor-pointer hover:border-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink">
+      <span className="flex items-center gap-2 text-sm font-semibold text-ink">
         {icon}
         {label}
       </span>
-      <span className="block text-xs text-ink/60">{file ? file.name : hint}</span>
+      <span className="block text-sm text-ink-medium">{file ? file.name : hint}</span>
       <input
         type="file"
         accept={ACCEPTED}

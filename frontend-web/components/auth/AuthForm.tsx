@@ -189,7 +189,7 @@ export function AuthForm({ mode, className }: AuthFormProps) {
       <AuthCard className={className}>
         <AuthHeading
           title={firstName ? `Welcome, ${firstName}` : "Welcome to Scrowpoint"}
-          description="Your account is ready. Before you post a gadget, verify your ID. It takes about a minute with your NIN or BVN."
+          description="Your account is ready. Before you post a gadget, verify your ID. It takes about two minutes with your NIN or BVN."
         />
         <div className="flex flex-col gap-3">
           <ButtonLink href="/verify-identity" size="lg" block trailingIcon={<ArrowRight />}>

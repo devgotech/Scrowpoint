@@ -46,8 +46,8 @@ The navigation bar dynamically adapts to user authentication and role state:
 
 ### 4. Trust & Safety Hub
 * **Route:** `app/(marketing)/trust-and-safety/page.tsx`
-* **Components:** `TrustPillarsGrid`, `PolicyAccordion`, `EscrowTimelineExplainer`.
-* **Architecture Link:** Static marketing page detailing the 48-hour inspection SLA and anti-fraud safeguards.
+* **Sections (R7):** an opening with a plain h1 ("How Scrowpoint keeps your money safe") and the home page's first figure (the money held while the phone is checked), with the trade in three steps; "Paying a stranger online" (fake bank alerts, not what was listed, nobody to call, and what Scrowpoint does about each) beside the balance scale; the rules as native disclosures with FAQPage data; one closing button, "Browse gadgets". Components live in `components/trust/`.
+* **Architecture Link:** Server-rendered marketing page with its own metadata; only the two figures run in the browser. Covers the 48-hour inspection window, the seller's dispatch deadline, mediation and seller strikes, with numbers matching the backend.
 
 ### 5. Authentication Entry (Sign Up / Login / Reset)
 * **Route:** `app/(auth)/login/page.tsx`, `app/(auth)/register/page.tsx`
