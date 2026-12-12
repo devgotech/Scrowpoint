@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Split-pane image & diagnostic report inspector for mediator rulings.
  * - Displays unboxing video clips, IMEI screenshots, battery health diagnostics.
- * - Token Compliance: 8px container radius, 4px thumbnail controls.
  */
 
 export interface EvidenceAsset {

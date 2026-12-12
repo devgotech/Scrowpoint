@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Loader2, Trash2, Video } from "lucide-react";
 import InspectionVideoRecorder, { type RecordedVideo } from "@/components/listing/InspectionVideoRecorder";
 import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
 import type { ListingMediaDTO } from "@/lib/api";
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, canRecordVideo, formatVideoTime } from "@/lib/listingVideo";
 
@@ -57,10 +58,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
       if (!attached.ok || !attached.data) throw new Error(attached.error || "The video couldn't be added to your listing.");
       onChange(attached.data);
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The video couldn't be uploaded.";
+      const message = uploadErrorText(err, "video", "The video couldn't be uploaded.");
       setError(`${message} Your recording wasn't saved; please record it again.`);
     } finally {
       setProgress(null);

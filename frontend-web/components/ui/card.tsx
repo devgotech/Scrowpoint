@@ -1,11 +1,6 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * Card Component adhering to Design Variation 7 (4_ui_system.md):
- * - Geometry: Architectural border (border-ink-faint) on white surface (#ffffff)
- * - Typography: Space Grotesk (font-primary, tracking-[-0.04em]) for headings, Plus Jakarta Sans (font-secondary) for body
- */
 const Card = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>

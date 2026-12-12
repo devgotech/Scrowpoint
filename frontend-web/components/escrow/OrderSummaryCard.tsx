@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
  * - Displays active trade snapshot in the Escrow Room.
  * - Device spec, agreed price, segregated vault balance, courier tracking number.
  * - Mobile responsive: compact collapsed summary by default with expandable ledger breakdown.
- * - Token Compliance: 8px card radius, 4px controls, Roboto headings, Geist Mono metrics.
  */
 
 export interface EscrowOrderData {

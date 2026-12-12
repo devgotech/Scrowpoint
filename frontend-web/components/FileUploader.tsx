@@ -1,25 +1,19 @@
 "use client";
 
-import React, { useId, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
+import { useId } from "react";
+import { CheckCircle2, Film, Loader2, Trash2 } from "lucide-react";
 import { uploadToPresignedUrl, type UploadResult } from "@/lib/s3";
 import { cn } from "@/lib/utils";
+import { checkVideoFile } from "@/components/upload/uploadCore";
+import { UploadAlert, uploadFocusRing, useAddButton, useUploadQueue } from "@/components/upload/useUpload";
 
 /**
  * One video field: a single button (also a drop target) and a single file
  * input. On a phone the system picker offers to record or choose a clip, so
- * there's no separate camera input. Each video is checked here (type, size,
- * length) and then uploaded straight to private storage.
+ * there's no separate camera input. Each video is checked (type, size,
+ * length) and then uploaded straight to private storage. The button, checks
+ * and upload queue are shared with the photo pickers (components/upload).
  */
-
-export interface UploadedFileState {
-  id: string;
-  file: File;
-  result?: UploadResult;
-  status: "uploading" | "success" | "error";
-  error?: string;
-  progress?: number;
-}
 
 export interface FileUploaderProps {
   /** Used as the upload's reference (e.g. the order ID). */
@@ -50,59 +44,6 @@ export interface FileUploaderProps {
   className?: string;
 }
 
-/**
- * A same-origin blob: URL for a picked video file. Only blob: URLs that the
- * browser itself created are ever handed to a media element, never a URL
- * built from file data (no javascript:, data: or remote URLs).
- */
-function videoBlobUrl(file: File): string | null {
-  if (!file.type.startsWith("video/")) return null;
-  const objectUrl = URL.createObjectURL(file);
-  let parsed: URL;
-  try {
-    parsed = new URL(objectUrl);
-  } catch {
-    URL.revokeObjectURL(objectUrl);
-    return null;
-  }
-  if (parsed.protocol !== "blob:" || !objectUrl.startsWith(`blob:${window.location.origin}/`)) {
-    URL.revokeObjectURL(objectUrl);
-    return null;
-  }
-  return objectUrl;
-}
-
-function readVideoDuration(file: File): Promise<number> {
-  const objectUrl = videoBlobUrl(file);
-  if (!objectUrl) {
-    return Promise.reject(new Error("Only video files can be uploaded here."));
-  }
-  const video = document.createElement("video");
-  video.preload = "metadata";
-  video.src = objectUrl;
-
-  return new Promise((resolve, reject) => {
-    const cleanup = () => {
-      URL.revokeObjectURL(objectUrl);
-      video.removeAttribute("src");
-      video.load();
-    };
-    video.onloadedmetadata = () => {
-      const duration = video.duration;
-      cleanup();
-      if (Number.isFinite(duration) && duration > 0) {
-        resolve(duration);
-      } else {
-        reject(new Error("Video duration metadata is unavailable."));
-      }
-    };
-    video.onerror = () => {
-      cleanup();
-      reject(new Error("Video metadata could not be read."));
-    };
-  });
-}
-
 export function FileUploader({
   referenceId = "upload-ref-default",
   accept = "video/mp4,video/quicktime,video/webm",
@@ -120,140 +61,57 @@ export function FileUploader({
   className,
 }: FileUploaderProps) {
   const descriptionId = useId();
-  const problemId = useId();
-  const fullNoteId = useId();
-  const [files, setFiles] = useState<UploadedFileState[]>([]);
-  const [isDragOver, setIsDragOver] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const addRef = useRef<HTMLButtonElement>(null);
 
-  const maxVideoSizeBytes = maxVideoSizeMB * 1024 * 1024;
+  const queue = useUploadQueue<UploadResult>({
+    keepFinished: true,
+    check: (file) => checkVideoFile(file, { maxSizeMB: maxVideoSizeMB, maxSeconds: maxVideoDurationSeconds }),
+    upload: (file, onProgress) => uploadToPresignedUrl(file, referenceId, { onProgress }),
+    onBatchDone: onUploadComplete,
+    onBusyChange: onUploadStateChange,
+    onFailed: (_file, err) => {
+      onError?.(err instanceof Error ? err : new Error("The video couldn't be uploaded."));
+    },
+  });
+  const files = queue.items;
   const full = files.length >= maxFiles;
 
-  const update = (id: string, patch: Partial<UploadedFileState>) =>
-    setFiles((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)));
-
-  const handleFilesSelected = async (picked: FileList | File[]) => {
-    setProblem(null);
-    const fileArray = Array.from(picked);
-
-    if (files.length + fileArray.length > maxFiles) {
-      setProblem(maxFiles === 1 ? "You can add one video." : `You can add up to ${maxFiles} videos.`);
+  const handleFilesSelected = (picked: File[]) => {
+    queue.setProblem(null);
+    if (files.length + picked.length > maxFiles) {
+      queue.setProblem(maxFiles === 1 ? "You can add one video." : `You can add up to ${maxFiles} videos.`);
       return;
     }
-
-    const accepted: UploadedFileState[] = [];
-    for (const file of fileArray) {
-      if (!file.type.startsWith("video/")) {
-        setProblem(`${file.name} isn't a video. Add photos and screenshots in the photo box.`);
-        continue;
-      }
-      if (file.size > maxVideoSizeBytes) {
-        setProblem(`${file.name} is bigger than ${maxVideoSizeMB} MB. Record a shorter clip and try again.`);
-        continue;
-      }
-      try {
-        const duration = await readVideoDuration(file);
-        if (duration > maxVideoDurationSeconds) {
-          setProblem(
-            `${file.name} is ${Math.ceil(duration)} seconds long. Videos can be ${maxVideoDurationSeconds} seconds at most.`
-          );
-          continue;
-        }
-      } catch {
-        setProblem(`We couldn't read ${file.name}. Try an MP4 or MOV video.`);
-        continue;
-      }
-      accepted.push({
-        id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-        file,
-        status: "uploading",
-        progress: 0,
-      });
-    }
-
-    if (accepted.length === 0) return;
-    setFiles((prev) => [...prev, ...accepted]);
-
-    const completed: UploadResult[] = [];
-    onUploadStateChange?.(true);
-    try {
-      // One at a time: on mobile data, parallel uploads only slow each other down.
-      for (const item of accepted) {
-        try {
-          const result = await uploadToPresignedUrl(item.file, referenceId, {
-            onProgress: (progress) => update(item.id, { progress }),
-          });
-          update(item.id, { status: "success", result });
-          completed.push(result);
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : "The video couldn't be uploaded.";
-          update(item.id, { status: "error", error: "Didn't upload" });
-          onError?.(err instanceof Error ? err : new Error(message));
-        }
-      }
-      if (completed.length > 0) onUploadComplete?.(completed);
-    } finally {
-      onUploadStateChange?.(false);
-    }
+    void queue.add(picked);
   };
+
+  const add = useAddButton({
+    onFiles: handleFilesSelected,
+    onRefused: (refused) =>
+      queue.setProblem(`${refused[0].name} isn't a video. Add photos and screenshots in the photo box.`),
+    accept,
+    multiple,
+    full,
+    fullNote: "You've added the most videos you can. Remove one to add another.",
+    describedBy: [descriptionId, queue.problem && queue.problemId, errorId],
+  });
 
   const removeFile = (id: string) => {
-    const removed = files.find((f) => f.id === id)?.result;
+    const removed = queue.remove(id)?.result;
     if (removed) onRemove?.(removed);
-    setFiles((prev) => prev.filter((f) => f.id !== id));
     // The remove button goes away with its row; put focus back on the add button.
-    addRef.current?.focus();
-  };
-
-  const stop = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
+    add.focus();
   };
 
   return (
     <div className={cn("w-full space-y-2", className)}>
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        multiple={multiple}
-        tabIndex={-1}
-        aria-hidden="true"
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files) void handleFilesSelected(e.target.files);
-          e.target.value = "";
-        }}
-      />
+      <input {...add.inputProps} />
 
-      {/* Stays rendered and focusable when full (aria-disabled, not disabled), so keyboard focus isn't dropped to the page. */}
       <button
-        ref={addRef}
-        type="button"
-        aria-disabled={full || undefined}
-        onClick={() => {
-          if (!full) inputRef.current?.click();
-        }}
-        onDragOver={(e) => {
-          stop(e);
-          setIsDragOver(true);
-        }}
-        onDragLeave={(e) => {
-          stop(e);
-          setIsDragOver(false);
-        }}
-        onDrop={(e) => {
-          stop(e);
-          setIsDragOver(false);
-          if (!full && e.dataTransfer.files?.length) void handleFilesSelected(e.dataTransfer.files);
-        }}
-        // A button has no aria-invalid (jsx-a11y role-supports-aria-props); the error is linked instead.
-        aria-describedby={[descriptionId, full ? fullNoteId : null, problem ? problemId : null, errorId].filter(Boolean).join(" ")}
+        {...add.buttonProps}
         className={cn(
           "flex min-h-14 w-full items-center gap-3 rounded-ui border border-dashed px-4 py-3 text-left transition-colors duration-200 ease-out aria-disabled:cursor-not-allowed aria-disabled:opacity-60",
-          isDragOver ? "border-ink bg-paper" : "border-ink/40 bg-surface [&:not([aria-disabled])]:hover:border-ink [&:not([aria-disabled])]:hover:bg-paper"
+          add.isDragOver ? "border-ink bg-paper" : "border-ink/40 bg-surface [&:not([aria-disabled])]:hover:border-ink [&:not([aria-disabled])]:hover:bg-paper",
+          uploadFocusRing
         )}
       >
         <Film className="size-5 shrink-0 text-ink-medium" aria-hidden="true" />
@@ -265,18 +123,9 @@ export function FileUploader({
         </span>
       </button>
 
-      {full && (
-        <p id={fullNoteId} className="text-sm text-ink-medium">
-          You&apos;ve added the most videos you can. Remove one to add another.
-        </p>
-      )}
+      {add.notes}
 
-      {problem && (
-        <p id={problemId} role="alert" className="flex items-start gap-1.5 text-sm text-state-error-strong">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>{problem}</span>
-        </p>
-      )}
+      <UploadAlert id={queue.problemId} message={queue.problem} />
 
       {files.length > 0 && (
         <ul className="space-y-2" aria-label="Your videos">
@@ -293,7 +142,7 @@ export function FileUploader({
                     {item.status === "uploading" && (
                       <>
                         <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                        <span>Uploading {item.progress ?? 0}%</span>
+                        <span>Uploading {item.progress}%</span>
                       </>
                     )}
                     {item.status === "success" && (
@@ -303,7 +152,7 @@ export function FileUploader({
                       </>
                     )}
                     {item.status === "error" && (
-                      <span className="text-state-error-strong">{item.error ?? "Didn't upload"}</span>
+                      <span className="text-state-error-strong">Didn&apos;t upload</span>
                     )}
                   </p>
                 </div>

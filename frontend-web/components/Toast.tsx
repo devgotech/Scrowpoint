@@ -13,13 +13,12 @@ import { cn } from "@/lib/utils";
 /**
  * Toast Notification System for Scrowpoint.
  *
- * Requirements (UI Context Spec 2 Tier 2 & UI Context Spec 5, §5):
- * - Supports `info`, `error`, `warning`, and `success` variants.
- * - Strict Color Enforcement:
- *   - Success: `trust` (#22c55e / emerald-500)
- *   - Warning: `warning` (#ecc94b / amber-500)
- *   - Error: `destructive` (red-600)
- *   - Info: `primary` / slate-900 / blue-500
+ * - Supports `info`, `error`, `warning`, and `success` variants, each a
+ *   coloured left edge and icon from the tokens:
+ *   - success: `trust`
+ *   - warning: `state-warning`
+ *   - error: `state-error`
+ *   - info: `ink`
  * - Auto-dismissible with configurable duration (default 5000ms).
  * - Fixed z-50 overlay positioning at top-right or bottom-right.
  * - Accessible and responsive with single-click manual dismiss.

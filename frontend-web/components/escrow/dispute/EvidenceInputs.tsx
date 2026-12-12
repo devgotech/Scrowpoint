@@ -131,7 +131,7 @@ export function EvidenceInputs({
           }}
           onUploadComplete={(results) => onVideoUploaded(results.map((result) => result.s3Key))}
           onRemove={(result) => onVideoRemoved?.(result.s3Key)}
-          onError={(error) => onError?.(uploadErrorText(error, "The video couldn't be uploaded."))}
+          onError={(error) => onError?.(uploadErrorText(error, "video", "The video couldn't be uploaded."))}
         />
       )}
     </div>

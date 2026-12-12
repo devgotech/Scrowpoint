@@ -14,7 +14,6 @@ import { hasBuyBar, hasStepActionBar, hidesBottomBar, hidesChatButton, hidesSupp
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Floating Action Button (FAB) + Collapsible Support Chat Window.
  * - Components: SupportChatWindow, FAQQuickLinks.
- * - Token Compliance: 8px container radius, 4px controls, anti-pill discipline.
  * - Responsive: Placed bottom-20 on mobile to not obscure MobileBottomNav, bottom-6 on desktop.
  */
 
