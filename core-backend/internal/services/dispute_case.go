@@ -40,6 +40,9 @@ type DisputeCase struct {
 	ReturnAddressDueAt    *time.Time `json:"returnAddressDueAt,omitempty"`
 	HasReturnAddress      bool       `json:"hasReturnAddress"`
 	ReturnAddressMissedAt *time.Time `json:"returnAddressMissedAt,omitempty"`
+	// ReturnAddressExtendedAt is when staff gave the seller more time (once;
+	// who and why are in Staff).
+	ReturnAddressExtendedAt *time.Time `json:"returnAddressExtendedAt,omitempty"`
 	// RulingDueAt is when a case waiting on a mediator's decision becomes
 	// overdue (CaseDecisionWindow after it opened); nil at other stages.
 	RulingDueAt *time.Time `json:"rulingDueAt,omitempty"`
@@ -127,6 +130,7 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 		ReturnAddressDueAt:     dispute.ReturnAddressDueAt,
 		HasReturnAddress:       s.HasReturnAddress(disputeID),
 		ReturnAddressMissedAt:  dispute.ReturnAddressMissedAt,
+		ReturnAddressExtendedAt: dispute.ReturnAddressExtendedAt,
 		RulingNoReturnReason:   dispute.RulingNoReturnReason,
 		RulingDueAt:            RulingDueAt(dispute),
 		Offer:                  copyOffer(dispute.Offer),

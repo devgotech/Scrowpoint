@@ -1,5 +1,6 @@
 import type { EscrowState } from "@/components/EscrowTrackerStepper";
 import type { DeliveryMethod, DeviceCheckDTO, ShipCancelDTO, ShipExtensionDTO, ShipExtensionReason } from "@/lib/api";
+import { lagosDateTime } from "@/lib/lagosTime";
 
 /**
  * What the escrow room's Next step card says: one title, one line of why,
@@ -383,8 +384,8 @@ function disputeAction(ctx: NextActionContext): NextAction {
       tone: "done",
       title: buyer ? "Refunded without a return" : "The buyer is refunded",
       reason: buyer
-        ? "The seller didn't give a return address within 48 hours, so you're refunded without sending it back."
-        : "You didn't give a return address within 48 hours, so the buyer is refunded without sending it back.",
+        ? "The seller didn't give a return address in time, so you're refunded and keep the gadget."
+        : "You didn't give a return address in time, so the buyer is refunded and keeps the gadget.",
     };
   }
   if (d.rulingSettlesAt && d.mediationOutcome && !ruledReturn) {
@@ -497,7 +498,7 @@ function disputeAction(ctx: NextActionContext): NextAction {
           tone: "wait",
           title: "Waiting for the return address",
           reason:
-            "The seller gives the address to send it back to. Your 72 hours start once it's here. If they don't give it in time, you're refunded without sending it back.",
+            "The seller gives the address to send it back to. Your 72 hours start once it's here. If they don't give it in time, you're refunded and keep the gadget.",
           deadline: { label: "Address due by", at: d.returnAddressDueAt },
           waitingOn: "the seller",
         }
@@ -505,7 +506,7 @@ function disputeAction(ctx: NextActionContext): NextAction {
           tone: "action",
           title: "Give the return address",
           reason:
-            "Say where the buyer should send it back. Their 72 hours start once you do. If you don't give it in time, the buyer is refunded without sending it back.",
+            `Say where the buyer should send it back. Their 72 hours start once you do. If we don't get a return address by ${lagosDateTime(d.returnAddressDueAt)}, the buyer is refunded and keeps the gadget.`,
           deadline: { label: "Give it by", at: d.returnAddressDueAt },
         };
   }

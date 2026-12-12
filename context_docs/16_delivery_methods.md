@@ -61,7 +61,8 @@ The seller carries the loss, because they chose the driver or courier.
 The buyer can send a return any way they like, including through a park. When a return starts (the seller accepts it, or a refund ruling is final), the seller gives the return address in the escrow room within 48 hours: name, phone, street, city or area, state, and an optional note such as "or send it through Jibowu park, I'll collect". Chat is closed during a dispute and park orders never had an address, so we don't rely on chat for it.
 
 - The buyer's 72 hours to send it start only once the address is in. The seller can correct it until the item is sent; the buyer then gets 72 hours from the correction, never less than they had.
-- If the seller gives no address in 48 hours, the buyer is refunded without sending it back.
+- If the seller gives no address in 48 hours, the buyer is refunded and keeps the gadget. Every ask to the seller (the escrow room, the reminder email and notice) says so plainly: "If we don't get a return address by <deadline, Lagos time>, the buyer is refunded and keeps the gadget."
+- Staff on the case can give the seller more time once (24 to 72 hours, 48 by default), with a written reason that only staff see. Both sides are told the new deadline; the buyer's 72 hours still start only once the address is in. The extension is in the audit log with the new deadline only (decided 12 Dec 2026).
 - Only the buyer (once the return has started), the seller and staff on the case see it. It is kept apart from the order and dispute, never in chat, notices or emails, and deleted 14 days after the order ends or when the seller deletes their account.
 
 | Who was at fault | Who pays for the return | What the buyer gets back |

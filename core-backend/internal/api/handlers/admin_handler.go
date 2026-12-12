@@ -297,6 +297,33 @@ func (h *AdminHandler) Escalate(w http.ResponseWriter, r *http.Request, staffID 
 	JSONSuccess(w, http.StatusOK, dispute)
 }
 
+// ExtendReturnAddress handles POST /api/admin/disputes/{id}/extend-return-address:
+// staff give the seller more time to give the return address, once, with a
+// reason ({"hours": 48, "reason": "..."}).
+func (h *AdminHandler) ExtendReturnAddress(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.ExtendReturnAddressInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	dispute, err := h.disputeService.ExtendReturnAddressDeadline(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
 // ReviewRuling handles POST /api/admin/disputes/{id}/review-ruling: a senior
 // mediator approves a mediator's proposed ruling or sends it back
 // ({"approve": true|false, "note": "..."}).

@@ -8621,6 +8621,79 @@
         }
       }
     },
+    "/api/admin/disputes/{disputeId}/extend-return-address": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Give the seller more time for the return address",
+        "operationId": "extendReturnAddress",
+        "description": "Staff who can handle the case (admins, senior mediators, or the mediator assigned to it; never someone on the order) give the seller more time to give the return address, once per return, with a reason. Only while the return is waiting for the address. The new deadline counts from the current one (or from now if it has just passed); `hours` is 24 to 72, default 48. The buyer's 72 hours don't move: they start only once the address is in. Both sides are told the new deadline (email and in-app), the seller may be reminded again a day before it, and the automatic refund (the buyer keeps the item) follows if it passes too. The audit log records `dispute.return_address_extended` with the new `returnAddressDueAt` only, no request values. The reason is kept in `staff.returnAddressExtensionReason` (staff only).",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "hours": {
+                    "type": "integer",
+                    "minimum": 24,
+                    "maximum": 72,
+                    "default": 48
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 300,
+                    "description": "Why the seller gets more time (staff only)"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dispute with the new `returnAddressDueAt` and `returnAddressExtendedAt`"
+          },
+          "400": {
+            "description": "Missing or too long reason, or hours out of range"
+          },
+          "403": {
+            "description": "Not staff who can handle the case, or on the order"
+          },
+          "404": {
+            "description": "Dispute not found"
+          },
+          "409": {
+            "description": "Not waiting for the seller's return address, or already extended once"
+          }
+        }
+      }
+    },
     "/api/admin/disputes/{disputeId}/review-ruling": {
       "post": {
         "tags": [

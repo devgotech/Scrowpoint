@@ -285,6 +285,18 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeReturnAddressDue{UserName: name, Order: sellerView, GiveBy: by}
 				})
 			}
+		case services.EventDisputeReturnAddressExtended:
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || ev.ExpiresAt == nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			by := *ev.ExpiresAt
+			add(to, func(name string) emails.Email {
+				return emails.DisputeReturnAddressExtended{UserName: name, Role: role, Order: view, GiveBy: by}
+			})
 		case services.EventDisputeReturnAddressMissed:
 			to, role, view := buyer, emails.Buyer, buyerView
 			if ev.UserID == seller {
