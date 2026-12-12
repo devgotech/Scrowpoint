@@ -140,22 +140,12 @@ export function DisputeSteps({
               <RespondForm
                 orderId={orderId}
                 disputeId={dispute.id}
-                deadline={dispute.sellerResponseDeadline}
                 notReceived={dispute.issueType === "not_received"}
                 offerItemPrice={dispute.offerAllowed && dispute.itemPrice ? dispute.itemPrice : undefined}
                 onDone={afterStep}
               />
-            ) : (
-              <Note>
-                <p className="text-sm text-ink/80 leading-relaxed">
-                  Waiting for the seller to respond
-                  {dispute.sellerResponseDeadline ? ` by ${when(dispute.sellerResponseDeadline)}` : ""}.
-                  {dispute.issueType === "not_received"
-                    ? " They can refund you or show proof of delivery for a mediator to decide."
-                    : " They can accept a return or ask a mediator to decide."}
-                </p>
-              </Note>
-            )
+            ) : // The Next step card above already says who we're waiting on, their options and the deadline.
+            null
           ) : stage === "awaiting_return" ? (
             role === "buyer" ? (
               <ReturnShipForm
@@ -227,9 +217,6 @@ export function DisputeSteps({
               {returnCheck.notes && (
                 <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{returnCheck.notes}&rdquo;</p>
               )}
-              <p className="text-sm text-ink/80">
-                A mediator will check the tracking and decide. The money stays held until then.
-              </p>
             </Note>
           ) : stage === "rejected" && returnCheck ? (
             <Note tone="warn">
@@ -246,9 +233,6 @@ export function DisputeSteps({
                 <p className="text-sm text-ink/80 leading-relaxed">&ldquo;{returnCheck.notes}&rdquo;</p>
               )}
               <ProofPhotos photos={check.returnCheckPhotos} label="Seller's photo of the return" />
-              <p className="text-sm text-ink/80">
-                A mediator will look at the photos from both sides and decide. The money stays held until then.
-              </p>
             </Note>
           ) : dispute.mediationOutcome === "partial_refund" && dispute.offer ? (
             <Note tone="good">
@@ -270,8 +254,7 @@ export function DisputeSteps({
             <>
               <Note>
                 <p className="text-sm text-ink/80 leading-relaxed">
-                  {offerEndedText(dispute.offer, role)}, so a mediator decides with the evidence. The money stays held
-                  until then.
+                  {offerEndedText(dispute.offer, role)}, so a mediator decides with the evidence.
                 </p>
               </Note>
               {role === "seller" && dispute.offerAllowed && dispute.itemPrice ? (
@@ -283,15 +266,15 @@ export function DisputeSteps({
               <p className="text-sm text-ink/80 leading-relaxed">
                 {role === "seller"
                   ? "You didn't respond within 24 hours, so a mediator will decide with the evidence they have."
-                  : "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have."}{" "}
-                The money stays held until then.
+                  : "The seller didn't respond within 24 hours, so a mediator will decide with the evidence they have."}
               </p>
             </Note>
           ) : (
             <Note>
               <p className="text-sm text-ink/80 leading-relaxed">
-                {role === "seller" ? "You contested the claim." : "The seller contested the claim."} A mediator
-                will review the evidence and decide. The money stays held until then.
+                {role === "seller"
+                  ? "You contested the claim, so a mediator decides."
+                  : "The seller contested the claim, so a mediator decides."}
               </p>
             </Note>
           )}

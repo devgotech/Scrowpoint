@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Loader2, Trash2, Video } from "lucide-react";
 import InspectionVideoRecorder, { type RecordedVideo } from "@/components/listing/InspectionVideoRecorder";
 import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
 import type { ListingMediaDTO } from "@/lib/api";
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, canRecordVideo, formatVideoTime } from "@/lib/listingVideo";
 
@@ -57,10 +58,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
       if (!attached.ok || !attached.data) throw new Error(attached.error || "The video couldn't be added to your listing.");
       onChange(attached.data);
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The video couldn't be uploaded.";
+      const message = uploadErrorText(err, "video", "The video couldn't be uploaded.");
       setError(`${message} Your recording wasn't saved; please record it again.`);
     } finally {
       setProgress(null);
@@ -89,7 +87,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
         </div>
         <div className="min-w-0">
           <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-            Inspection video <span className="font-mono text-micro uppercase tracking-wider text-ink/50">Optional</span>
+            Inspection video <span className="font-normal text-ink-medium">(optional)</span>
           </h3>
           <p className="text-xs text-ink/65 font-secondary mt-0.5 leading-relaxed">
             Record {MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS} seconds showing the gadget working: screen, buttons, ports,
@@ -108,7 +106,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
             preload="metadata"
             className="w-full max-h-72 bg-ink border border-ink/20"
           />
-          <p className="font-mono text-micro uppercase tracking-wider text-trust-strong font-bold">
+          <p className="text-sm font-medium text-trust-strong">
             Video added{video.durationSec ? ` · ${formatVideoTime(video.durationSec)}` : ""}
           </p>
         </div>

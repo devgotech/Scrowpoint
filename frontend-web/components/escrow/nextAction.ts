@@ -464,14 +464,20 @@ function disputeAction(ctx: NextActionContext): NextAction {
       ? {
           tone: "wait",
           title: "Waiting for the seller to respond",
-          reason: "They can accept a return, offer part of the price back, or ask a mediator to decide. Your money stays held.",
+          reason:
+            d.issueType === "not_received"
+              ? "They can refund you, or show proof it was delivered and a mediator decides. Your money stays held."
+              : `They can accept a return${d.offerAllowed ? ", offer part of the price back," : ""} or ask a mediator to decide. Your money stays held.`,
           deadline: d.sellerResponseDeadline ? { label: "They must respond by", at: d.sellerResponseDeadline } : undefined,
           waitingOn: "the seller",
         }
       : {
           tone: "action",
           title: d.issueType === "not_received" ? "The buyer says it hasn't arrived" : "Respond to the buyer's report",
-          reason: "Accept a return, or explain why you disagree with photos. If you don't respond in time, a mediator decides.",
+          reason:
+            d.issueType === "not_received"
+              ? "Refund the buyer, or show proof it was delivered. If you don't respond in time, a mediator decides without your side."
+              : "Accept a return, or explain why you disagree with photos. If you don't respond in time, a mediator decides without your side.",
           deadline: d.sellerResponseDeadline ? { label: "Respond by", at: d.sellerResponseDeadline } : undefined,
         };
   }

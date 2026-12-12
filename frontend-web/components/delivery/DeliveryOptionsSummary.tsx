@@ -12,7 +12,15 @@ function ngn(kobo: number): string {
 export function deliveryCostText(delivery: GadgetDelivery): string {
   const onlyInPerson = delivery.methods.every((m) => m === "local_handoff");
   if (onlyInPerson) return "Meet the seller in person: no delivery fee.";
-  if (delivery.feeMode === "on_collection") return "You pay the driver or park when you collect it.";
+  if (delivery.feeMode === "on_collection") {
+    const to = [
+      delivery.methods.includes("shipping") ? "the courier" : null,
+      delivery.methods.includes("park") ? "the driver or park" : null,
+    ]
+      .filter(Boolean)
+      .join(" or ");
+    return `You pay ${to || "for delivery"} when it reaches you.`;
+  }
   if (delivery.feeMode === "courier")
     return "Courier booked by Scrowpoint, with tracking. You see the price for your address at checkout; it's held in escrow.";
   if (delivery.feeMode !== "checkout") return "Agree delivery with the seller in the trade chat.";

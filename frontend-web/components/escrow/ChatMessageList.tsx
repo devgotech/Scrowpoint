@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useId, useRef, useState } from "react";
-import { CLIENT_HEADERS } from "@/lib/api";
+import { CLIENT_HEADERS, type DeliveryMethod } from "@/lib/api";
 import { StateFigure } from "@/components/empty-states/StateFigure";
 import { ArrowUp, CheckCheck, EyeOff, ImagePlus, Loader2, Lock, ShieldAlert, X } from "lucide-react";
-import { prepareListingPhoto } from "@/lib/listingPhotos";
-import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadPhoto } from "@/components/upload/uploadCore";
+import { useAddButton, useUploadQueue } from "@/components/upload/useUpload";
 import { uploadErrorText } from "@/lib/uploadErrors";
 import {
   SystemMilestoneBubble,
@@ -17,9 +17,6 @@ import { cn } from "@/lib/utils";
  * ChatMessageList Component (Phase 3 §2)
  *
  * Friendly, welcoming P2P Trade Conversation & Milestone Stream.
- * Design Variation 7 Compliance (4_ui_system.md):
- * - Warm Editorial Paper (#F8F7F4) & Crisp White (#FFFFFF) surfaces with 0px sharp architectural cards
- * - Deep Carbon Ink (#111113) & Vermilion Orange (#FF5A25) accents
  * - Friendly participant presence bar, one-tap quick replies, unboxing photo attachments,
  *   and polite Trust Shield contact-masking assistance.
  */
@@ -86,6 +83,8 @@ export interface ChatMessageListProps {
   viewerId?: string | null;
   /** Where the order is, so the suggested replies fit. */
   stage?: ChatStage;
+  /** How it's delivered: a park or a meet-up has no tracking number to ask about. */
+  deliveryMethod?: DeliveryMethod;
   /** Full height with a close button, for the phone sheet. */
   sheet?: boolean;
   onClose?: () => void;
@@ -116,6 +115,18 @@ const SUGGESTIONS: Record<"buyer" | "seller", Record<ChatStage, string[]>> = {
     on_the_way: ["It's on its way. The tracking is on this page.", "Let me know when it arrives."],
     checking: ["Let me know if you have any questions.", "Hope you enjoy it!"],
     done: ["Thanks for buying!"],
+  },
+};
+
+/** While it's on the way by park bus or to a meet-up, there's no tracking: the driver's details are on the page. */
+const ON_THE_WAY_WITHOUT_TRACKING: Record<"park" | "local_handoff", Record<"buyer" | "seller", string[]>> = {
+  park: {
+    buyer: ["I've collected it, checking it now.", "Thanks, I'll let you know when I've collected it."],
+    seller: ["It's with the driver. Their details are on this page.", "Let me know when you've collected it."],
+  },
+  local_handoff: {
+    buyer: ["I'm on my way to meet you.", "I've got it, checking it now."],
+    seller: ["I'm on my way to meet you.", "Let me know when you're there."],
   },
 };
 
@@ -173,6 +184,7 @@ export function ChatMessageList({
   viewerId,
   heldAmountLabel,
   stage = "paid",
+  deliveryMethod,
   sheet = false,
   onClose,
   className,
@@ -190,11 +202,8 @@ export function ChatMessageList({
   const [regexWarning, setRegexWarning] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const photoInputRef = useRef<HTMLInputElement>(null);
   const [pendingPhoto, setPendingPhoto] = useState<PendingPhoto | null>(null);
-  const [photoProgress, setPhotoProgress] = useState<number | null>(null);
   const [caption, setCaption] = useState("");
-  const [photoError, setPhotoError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   // Local previews of photos picked here; freed when the chat closes.
   const previewUrls = useRef<string[]>([]);
@@ -327,27 +336,31 @@ export function ChatMessageList({
    * (which removes its location and other camera data, as the API
    * requires) and uploaded privately as a "chat_photo".
    */
-  const pickPhoto = async (file: File | undefined) => {
-    if (!file) return;
-    setPhotoError(null);
-    setSendError(null);
-    setPhotoProgress(0);
-    try {
-      const prepared = await prepareListingPhoto(file);
-      const uploaded = await uploadToPresignedUrl(prepared, orderId, {
-        purpose: "chat_photo",
-        onProgress: setPhotoProgress,
-      });
+  const photoQueue = useUploadQueue({
+    upload: (file, onProgress) => uploadPhoto(file, orderId, "chat_photo", onProgress),
+    onUploaded: ({ prepared, result }) => {
       const previewUrl = URL.createObjectURL(prepared);
       previewUrls.current.push(previewUrl);
-      setPendingPhoto({ key: uploaded.s3Key, previewUrl });
+      setPendingPhoto({ key: result.s3Key, previewUrl });
       inputRef.current?.focus();
-    } catch (err) {
-      setPhotoError(uploadErrorText(err, "The photo couldn't be uploaded. Please try again."));
-    } finally {
-      setPhotoProgress(null);
-    }
+    },
+    onFailed: (_file, err) => uploadErrorText(err, "photo", "The photo couldn't be uploaded. Please try again."),
+  });
+  const photoProgress = photoQueue.items.length > 0 ? photoQueue.items[0].progress : null;
+  const photoError = photoQueue.problem;
+  const pickPhoto = (files: File[]) => {
+    photoQueue.setProblem(null);
+    setSendError(null);
+    void photoQueue.add(files.slice(0, 1));
   };
+  const addPhoto = useAddButton({
+    onFiles: pickPhoto,
+    onRefused: (refused) => photoQueue.setProblem(`${refused[0].name} isn't a photo.`),
+    accept: "image/*",
+    multiple: false,
+    disabledReason: photoProgress !== null ? "Uploading the photo…" : undefined,
+    describedBy: [photoError && photoQueue.problemId],
+  });
 
   /** Sends a message, with the photo waiting to go if there is one. */
   const pushMessage = async (rawText: string, photo?: PendingPhoto | null, photoCaption = "") => {
@@ -439,7 +452,12 @@ export function ChatMessageList({
       ? Boolean(viewerId) && lastSpoken.senderId === viewerId
       : lastSpoken.sender === viewerRole
     : false;
-  const suggestions = viewerRole === "staff" ? [] : SUGGESTIONS[viewerRole][stage];
+  const suggestions =
+    viewerRole === "staff"
+      ? []
+      : stage === "on_the_way" && (deliveryMethod === "park" || deliveryMethod === "local_handoff")
+        ? ON_THE_WAY_WITHOUT_TRACKING[deliveryMethod][viewerRole]
+        : SUGGESTIONS[viewerRole][stage];
   const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
 
   const handleSendMessage = (e?: React.FormEvent) => {
@@ -696,7 +714,7 @@ export function ChatMessageList({
                   ) : (
                     <span className="flex size-full flex-col items-center justify-center gap-0.5 text-ink-medium">
                       <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-                      <span className="font-mono text-caption">{photoProgress ?? 0}%</span>
+                      <span className="text-xs tabular-nums">{photoProgress ?? 0}%</span>
                     </span>
                   )}
                 </div>
@@ -742,34 +760,23 @@ export function ChatMessageList({
             )}
 
             {(photoError || sendError) && (
-              <p role="alert" className="text-sm text-state-error-strong">
+              <p id={photoError ? photoQueue.problemId : undefined} role="alert" className="text-sm text-state-error-strong">
                 {photoError || sendError}
               </p>
             )}
 
             <form onSubmit={handleSendMessage} className="flex items-center gap-2">
-              <input
-                ref={photoInputRef}
-                type="file"
-                accept="image/*"
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(e) => {
-                  void pickPhoto(e.target.files?.[0]);
-                  e.target.value = "";
-                }}
-              />
+              <input {...addPhoto.inputProps} />
               <button
-                type="button"
-                onClick={() => photoInputRef.current?.click()}
-                disabled={photoProgress !== null}
+                {...addPhoto.buttonProps}
                 aria-label="Add a photo"
                 title="Add a photo"
-                className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium transition-colors hover:bg-paper hover:text-ink disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-medium transition-colors [&:not([aria-disabled])]:hover:bg-paper [&:not([aria-disabled])]:hover:text-ink aria-disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
               >
                 <ImagePlus className="size-5" aria-hidden="true" />
               </button>
+              {/* Why the photo button is off while one uploads (the row above shows it too). */}
+              <div className="sr-only">{addPhoto.notes}</div>
               <div className="relative flex-1">
                 <input
                   ref={inputRef}

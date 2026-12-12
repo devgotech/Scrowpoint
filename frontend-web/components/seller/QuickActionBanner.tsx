@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
  *
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Call-to-action banner enabling sellers to create new gadget listings, manage payout bank accounts, and view escrow rules.
- * - Token Compliance: 8px container radius, 4px buttons, Roboto headings.
  */
 
 export interface QuickActionBannerProps {

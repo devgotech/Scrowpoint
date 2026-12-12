@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Live selfie biometric capture widget powered by SmileID.
  * - Viewfinder with face oval guide and liveness cues ("Blink", "Smile").
- * - Token Compliance: 8px container radius, 4px controls, 200ms ease-out transitions.
  * - Mobile responsive: responsive aspect ratio fitting modern smartphone screens.
  */
 

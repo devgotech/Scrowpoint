@@ -17,6 +17,45 @@ const PAGE = 50;
 type Chip = "all" | "waiting" | "invited" | "claimed";
 type InvitePayload = { count: number } | { ids: string[] };
 
+/** How many names the invite confirmation lists before "and N more". */
+const NAMES_SHOWN = 5;
+
+/**
+ * Who "Invite the next N" emails, in the order the API picks them
+ * (core-backend WaitlistService.InviteEntries): not yet invited, then by
+ * place, join time and email.
+ */
+function nextInQueue(entries: WaitlistEntryDTO[], count: number): WaitlistEntryDTO[] {
+  return entries
+    .filter((e) => !e.invitedAt)
+    .sort(
+      (a, b) =>
+        a.queuePosition - b.queuePosition ||
+        new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+        (a.email < b.email ? -1 : a.email > b.email ? 1 : 0),
+    )
+    .slice(0, count);
+}
+
+/** The people an invite will email: the first few by name and email, then "and N more". */
+function InviteRecipients({ people }: { people: WaitlistEntryDTO[] }) {
+  if (people.length === 0) return <p className="font-secondary text-sm text-ink-medium">No one: everyone chosen was already invited.</p>;
+  const more = people.length - NAMES_SHOWN;
+  return (
+    <div className="font-secondary text-sm text-ink">
+      <ul className="space-y-1.5 rounded-ui border border-ink-faint bg-paper p-3">
+        {people.slice(0, NAMES_SHOWN).map((e) => (
+          <li key={e.id}>
+            <span className="font-semibold">{e.fullName}</span>
+            <span className="block break-all text-ink-medium">{e.email}</span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="mt-2 text-ink-medium">and {more} more.</p>}
+    </div>
+  );
+}
+
 const stage = (e: WaitlistEntryDTO): Exclude<Chip, "all"> => (e.claimedAt ? "claimed" : e.invitedAt ? "invited" : "waiting");
 
 /** Where someone is in the founding invite: waiting, invited, or has an account. */
@@ -65,7 +104,9 @@ export function WaitlistScreen() {
   const [inviting, setInviting] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   // The invite waiting for "Send the founding-group invite email to …?".
-  const [pendingInvite, setPendingInvite] = useState<{ payload: InvitePayload; label: string } | null>(null);
+  const [pendingInvite, setPendingInvite] = useState<{ payload: InvitePayload; label: string; people: WaitlistEntryDTO[] } | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -100,7 +141,11 @@ export function WaitlistScreen() {
       sellers: list.filter((e) => e.role === "seller" || e.role === "both").length,
       referred: list.filter((e) => e.referredBy).length,
       invited: list.filter((e) => e.invitedAt).length,
-      claimed: list.filter((e) => e.claimedAt).length,
+      // Invited and not signed up yet: the "Invited" chip. Someone who created
+      // an account is counted under "Has an account" only, so the header
+      // uses these two numbers and they match the chips.
+      invitedWaiting: list.filter((e) => stage(e) === "invited").length,
+      claimed: list.filter((e) => stage(e) === "claimed").length,
     };
   }, [entries]);
   const byStage = useMemo(() => {
@@ -173,7 +218,7 @@ export function WaitlistScreen() {
             <>
               {`${people(counts.total)} · ${counts.sellers} want to sell · ${counts.referred} came from an invite link`}
               <br />
-              Founding group: {counts.invited} invited · {counts.claimed} created an account
+              Founding group: {counts.claimed} created an account · {counts.invitedWaiting} invited, not signed up yet
             </>
           )
         }
@@ -192,7 +237,10 @@ export function WaitlistScreen() {
       <InviteNextBox
         disabled={inviting || !entries?.length || counts.invited >= counts.total}
         busy={inviting}
-        onInvite={(count) => setPendingInvite({ payload: { count }, label: `the next ${people(count)} in the queue` })}
+        onInvite={(count) => {
+          const next = nextInQueue(entries ?? [], count);
+          setPendingInvite({ payload: { count }, label: people(next.length), people: next });
+        }}
       />
 
       <AdminList
@@ -243,7 +291,10 @@ export function WaitlistScreen() {
             <Button
               leadingIcon={<Mail />}
               loading={inviting}
-              onClick={() => setPendingInvite({ payload: { ids: [...selected] }, label: `${n} selected ${n === 1 ? "person" : "people"}` })}
+              onClick={() => {
+                const chosen = (entries ?? []).filter((e) => selected.has(e.id) && !e.invitedAt);
+                setPendingInvite({ payload: { ids: [...selected] }, label: people(chosen.length), people: chosen });
+              }}
             >
               Invite {n}…
             </Button>
@@ -272,10 +323,12 @@ export function WaitlistScreen() {
           if (!open) setPendingInvite(null);
         }}
         title={`Send the founding-group invite email to ${pendingInvite?.label ?? "these people"}?`}
-        description="People already invited are skipped."
+        description="Each person gets an email with a link to create their account. People already invited are skipped."
         confirmLabel="Send invites"
         onConfirm={() => (pendingInvite ? sendInvites(pendingInvite.payload) : undefined)}
-      />
+      >
+        {pendingInvite && <InviteRecipients people={pendingInvite.people} />}
+      </ConfirmDialog>
     </div>
   );
 }

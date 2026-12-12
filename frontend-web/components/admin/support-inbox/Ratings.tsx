@@ -8,7 +8,7 @@ import { Stars } from "./shared";
 export function Ratings({ ratings }: { ratings: { agents: SupportAgentRatingDTO[]; all: boolean } }) {
   return (
     <div className="border-t border-ink-faint p-4">
-      <h3 className="font-mono text-micro uppercase tracking-wider text-ink/60 mb-2">
+      <h3 className="mb-2 font-secondary text-sm font-semibold text-ink">
         {ratings.all ? "Customer ratings by agent" : "Your customer ratings"}
       </h3>
       {ratings.agents.length === 0 ? (

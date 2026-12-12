@@ -50,6 +50,13 @@ export function DeliverySettingsFields({
   // listing already set to it keeps showing it so the seller can change it.
   const courierOn = useCourierEnabled();
   const offerCourier = courierOn === true || feeMode === "courier";
+  // Who the buyer pays when delivery is paid on arrival: depends on the ways chosen.
+  const paidOnArrivalTo = [
+    methods.includes("shipping") ? "the courier" : null,
+    methods.includes("park") ? "the driver or park" : null,
+  ]
+    .filter(Boolean)
+    .join(" or ");
   return (
     <>
       {/* Delivery methods */}
@@ -80,21 +87,21 @@ export function DeliverySettingsFields({
                 onClick={() => onToggleMethod(item.id)}
                 className={cn(
                   "p-4 text-left transition-colors",
-                  isSelected ? "bg-ink text-white" : "bg-surface text-ink hover:bg-paper"
+                  isSelected ? "bg-ink text-primary-foreground" : "bg-surface text-ink hover:bg-paper"
                 )}
               >
-                <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center gap-2 text-sm font-semibold">
                   <span
                     className={cn(
                       "flex h-4 w-4 items-center justify-center border",
                       isSelected ? "border-accent-orange bg-accent-orange" : "border-ink/30"
                     )}
                   >
-                    {isSelected && <Check className="h-3 w-3 text-white" />}
+                    {isSelected && <Check className="h-3 w-3 text-ink" aria-hidden="true" />}
                   </span>
                   {DELIVERY_METHOD_LABELS[item.id]}
                 </div>
-                <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                <div className={cn("text-sm font-secondary mt-1", isSelected ? "text-primary-foreground/80" : "text-ink-medium")}>
                   {item.hint}
                 </div>
               </button>
@@ -132,8 +139,8 @@ export function DeliverySettingsFields({
                 },
                 {
                   id: "on_collection",
-                  title: "When collecting it",
-                  hint: "The buyer pays the driver or park directly. No delivery money goes through Scrowpoint.",
+                  title: methods.includes("shipping") ? "When it arrives" : "When collecting it",
+                  hint: `The buyer pays ${paidOnArrivalTo || "for delivery"} directly. No delivery money goes through Scrowpoint.`,
                 },
                 ...(offerCourier
                   ? [
@@ -157,11 +164,11 @@ export function DeliverySettingsFields({
                   onClick={() => onFeeModeChange(item.id)}
                   className={cn(
                     "p-4 text-left border rounded-card transition-colors",
-                    isSelected ? "border-ink bg-ink text-white" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
+                    isSelected ? "border-ink bg-ink text-primary-foreground" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
                   )}
                 >
-                  <div className="font-mono text-xs font-bold uppercase tracking-wider">{item.title}</div>
-                  <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                  <div className="text-sm font-semibold">{item.title}</div>
+                  <div className={cn("text-sm font-secondary mt-1", isSelected ? "text-primary-foreground/80" : "text-ink-medium")}>
                     {item.hint}
                   </div>
                 </button>
@@ -193,13 +200,13 @@ export function DeliverySettingsFields({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               {(
                 [
-                  { id: "fee-same", label: `Within ${stateName || "your state"}`, value: feeSameState, set: onFeeSameStateChange },
-                  { id: "fee-other", label: "To other states", value: feeOtherState, set: onFeeOtherStateChange },
+                  { id: "fee-same", label: `Delivery fee within ${stateName || "your state"}`, value: feeSameState, set: onFeeSameStateChange },
+                  { id: "fee-other", label: "Delivery fee to other states", value: feeOtherState, set: onFeeOtherStateChange },
                 ] as const
               ).map((field) => (
                 <div key={field.id} className="space-y-2">
-                  <label htmlFor={field.id} className="label block !opacity-100 text-ink font-bold">
-                    Delivery fee: {field.label}
+                  <label htmlFor={field.id} className="block text-sm font-medium text-ink">
+                    {field.label}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-ink/60">₦</span>

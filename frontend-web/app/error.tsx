@@ -6,11 +6,7 @@ import { RefreshCw, Home, ShieldAlert } from "lucide-react";
 import { StateFigure } from "@/components/empty-states/StateFigure";
 
 /**
- * Root Error Boundary Component for Scrowpoint.
- *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - 0px sharp architectural cards paired with 999px pill primary CTAs
+ * Root error boundary: what a page shows when it fails to render.
  */
 interface GlobalErrorProps {
   error: Error & { digest?: string };
