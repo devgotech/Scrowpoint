@@ -12,7 +12,9 @@ import {
   type BusinessVerificationDTO,
   type PayoutAccountType,
 } from "@/lib/api";
-import { BUSINESS_TYPES, NIGERIAN_BANKS, businessPrefix } from "./walletUtils";
+import { BankPicker } from "./BankPicker";
+import { useBanks } from "./useBanks";
+import { BUSINESS_TYPES, businessPrefix } from "./walletUtils";
 
 type Step = "owner" | "business" | "bank";
 
@@ -43,6 +45,7 @@ export function AddBankDialog({
   const [accountType, setAccountType] = useState<PayoutAccountType>("personal");
 
   // Bank step
+  const { banks } = useBanks();
   const [bankCode, setBankCode] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [resolving, setResolving] = useState(false);
@@ -255,20 +258,14 @@ export function AddBankDialog({
             )}
 
             <Field label="Bank">
-              <Select
+              <BankPicker
+                banks={banks}
                 value={bankCode}
-                placeholder="Choose your bank"
-                onChange={(e) => {
-                  setBankCode(e.target.value);
-                  void resolveName(accountNumber, e.target.value);
+                onChange={(code) => {
+                  setBankCode(code);
+                  void resolveName(accountNumber, code);
                 }}
-              >
-                {NIGERIAN_BANKS.map((b) => (
-                  <option key={b.code} value={b.code}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
+              />
             </Field>
 
             <Field label="Account number" hint="10 digits" error={bankError ?? undefined}>

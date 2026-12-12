@@ -33,10 +33,14 @@ export const when = (iso?: string) =>
 
 export const shortOrder = (id?: string) => (id ? `#${id.slice(0, 8).toUpperCase()}` : "");
 
-/** "GTBank ••1234" */
-export function accountLabel(a: PayoutAccountDTO): string {
+/**
+ * "GTBank ••1234". `banks` is the full list from GET /api/banks (useBanks),
+ * used for banks outside the built-in 13.
+ */
+export function accountLabel(a: PayoutAccountDTO, banks?: { code: string; name: string }[]): string {
   const bank =
     NIGERIAN_BANKS.find((b) => b.code === a.bankCode)?.short ??
+    (a.bankCode ? banks?.find((b) => b.code === a.bankCode)?.name : undefined) ??
     a.bankName ??
     a.maskedDetails.replace(/\s*•+\s*\d+\s*$/, "");
   return a.accountNumberLast4 ? `${bank} ••${a.accountNumberLast4}` : bank;
