@@ -433,7 +433,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         title={isStaff ? "The listing" : isSeller ? "Your listing" : order?.listingSnapshot ? "What you ordered" : "What you bought"}
                         defaultOpen={viewer === "buyer" && ["in_transit", "inspection_period", "disputed"].includes(room.state)}
                       >
-                        <ListingSnapshot listing={listing} snapshot={order?.listingSnapshot} itemName={itemName} isSeller={isSeller} staff={isStaff} />
+                        <ListingSnapshot listing={listing} snapshot={order?.listingSnapshot} itemName={itemName} isSeller={isSeller} staff={isStaff} orderId={orderId} />
                       </Fold>
                     )}
                     <Fold title="Order and payment">

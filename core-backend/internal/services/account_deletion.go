@@ -329,7 +329,9 @@ func (d *AccountDeletion) eraseAccount(userID uuid.UUID) DeletedAccount {
 }
 
 // takeDownListings removes live and draft listings and the account's saved
-// items. Locked and sold listings stay: their orders point at them.
+// items. Locked and sold listings stay: their orders point at them. The
+// private IMEI photos of all the seller's listings stop being served (every
+// order is settled before an account can be deleted).
 func (d *AccountDeletion) takeDownListings(userID uuid.UUID) {
 	if d.listings == nil {
 		return
@@ -339,6 +341,9 @@ func (d *AccountDeletion) takeDownListings(userID uuid.UUID) {
 	defer s.Mu.Unlock()
 	now := time.Now()
 	for _, l := range s.ListingsByID {
+		if l.SellerID == userID {
+			s.forgetImeiPhotoLocked(l.ID)
+		}
 		if l.SellerID != userID || l.DeletedAt != nil || l.Status == db.ListingLocked || l.Status == db.ListingSold {
 			continue
 		}

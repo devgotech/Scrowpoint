@@ -339,6 +339,7 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
               />
               <EvidenceGallery evidence={dispute.evidence ?? []} dispute={c} issueType={dispute.issueType} now={now} />
               <ListingVsFound
+                orderId={dispute.orderId}
                 listingId={c?.listingId}
                 snapshot={c?.listingSnapshot}
                 videos={c?.listingVideos}

@@ -96,7 +96,17 @@ export type PhotoSlotKind = "front" | "back" | "screen" | "number" | "about" | "
 export interface PhotoSlot {
   kind: PhotoSlotKind;
   label: string;
+  /** The IMEI screen: stored privately, never on the public listing. */
+  private?: boolean;
+  /** A short line under the slot. */
+  hint?: string;
 }
+
+/** Who sees the private IMEI photo, shown under its slot. */
+export const PRIVATE_PHOTO_HINT = "Only the buyer, after paying, and our mediators see this one.";
+
+/** The id the private IMEI photo goes by on the page (it isn't a listing photo). */
+export const IMEI_PHOTO_ID = "imei-photo";
 
 export const SLOT_COUNT = 5;
 
@@ -110,8 +120,8 @@ export function photoSlotsFor(category: ListingCategory): PhotoSlot[] {
       : category === "wearable"
       ? { kind: "about", label: "About screen" }
       : category === "tablet"
-      ? { kind: "number", label: "Serial / IMEI screen" }
-      : { kind: "number", label: "IMEI screen" };
+      ? { kind: "number", label: "Serial / IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
+      : { kind: "number", label: "IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT };
   const fifth: PhotoSlot = category === "wearable" ? { kind: "strap", label: "Strap/sensor" } : { kind: "ports", label: "Ports" };
   return [
     { kind: "front", label: "Front" },
@@ -224,6 +234,10 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const [photoError, setPhotoError] = useState<string | null>(null);
   // Photos that failed to upload, each with its own reason and a way to retry it.
   const [photoFailures, setPhotoFailures] = useState<PhotoFailure[]>([]);
+  // The IMEI screen photo: uploaded to private storage and kept apart from
+  // the listing photos, so it never appears on the public listing. The link
+  // to it lasts a few minutes; empty when it couldn't be made.
+  const [imeiPhoto, setImeiPhoto] = useState<{ id: string; url: string } | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
   // The optional inspection video, recorded in the browser.
   const [draftId, setDraftId] = useState<string | null>(null);
@@ -257,16 +271,31 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   /* ---------------------------- photo order ---------------------------- */
 
   const slots = photoSlotsFor(category);
-  /** The photo in each guided slot, in slot order. */
-  const slotPhotos = useMemo(
-    () => Array.from({ length: SLOT_COUNT }, (_, idx) => photos.find((photo) => slotOf[photo.id] === idx) ?? null),
-    [photos, slotOf],
+  /** The private IMEI slot, or -1 for categories without one. */
+  const privateSlot = slots.findIndex((slot) => slot.private);
+  /** The public listing photo in each guided slot, in slot order (none in the private slot). */
+  const publicSlotPhotos = useMemo(
+    () =>
+      Array.from({ length: SLOT_COUNT }, (_, idx) =>
+        idx === privateSlot ? null : photos.find((photo) => slotOf[photo.id] === idx) ?? null,
+      ),
+    [photos, slotOf, privateSlot],
   );
-  const extraPhotos = useMemo(() => photos.filter((photo) => slotOf[photo.id] === undefined), [photos, slotOf]);
-  /** Slots first, in order, then the extras: the order buyers see, and the first is the cover. */
+  /** The photo in each guided slot, in slot order: the private slot shows the IMEI photo. */
+  const slotPhotos = useMemo(
+    () => publicSlotPhotos.map((photo, idx) => (idx === privateSlot ? imeiPhoto : photo)),
+    [publicSlotPhotos, privateSlot, imeiPhoto],
+  );
+  // A public photo saved in the private slot (a draft started before the IMEI
+  // photo was private) is shown with the extras, where it can be removed.
+  const extraPhotos = useMemo(
+    () => photos.filter((photo) => slotOf[photo.id] === undefined || slotOf[photo.id] === privateSlot),
+    [photos, slotOf, privateSlot],
+  );
+  /** Public slots first, in order, then the extras: the order buyers see, and the first is the cover. */
   const orderedPhotos = useMemo(
-    () => [...slotPhotos.filter((photo): photo is { id: string; url: string } => photo !== null), ...extraPhotos],
-    [slotPhotos, extraPhotos],
+    () => [...publicSlotPhotos.filter((photo): photo is { id: string; url: string } => photo !== null), ...extraPhotos],
+    [publicSlotPhotos, extraPhotos],
   );
   const filledSlots = slotPhotos.filter(Boolean).length;
   const photoOrderKey = orderedPhotos.map((photo) => photo.id).join(",");
@@ -283,6 +312,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       if (!result.ok || !draft) return;
       setDraftId(draft.id);
       setVideo(listingVideo(draft));
+      if (draft.hasImeiPhoto) setImeiPhoto({ id: IMEI_PHOTO_ID, url: draft.imeiPhotoUrl ?? "" });
       const loadedPhotos = [...(draft.media ?? [])]
         .filter((item) => item.mediaType === "photo")
         .sort((a, b) => a.sortOrder - b.sortOrder)
@@ -473,7 +503,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const hasProgress = Boolean(
-    brand || model.trim() || askingPriceKobo > 0 || imei.trim() || description.trim() || pickupCity.trim() || photos.length || video,
+    brand || model.trim() || askingPriceKobo > 0 || imei.trim() || description.trim() || pickupCity.trim() || photos.length || video || imeiPhoto,
   );
 
   const cancel = () => {
@@ -725,7 +755,40 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
   };
 
-  const roomLeft = MAX_PHOTOS - photos.length - photoUploads.length;
+  /**
+   * The IMEI screen photo: resized and cleaned like the others, uploaded to
+   * private storage, and put on the draft apart from the listing photos.
+   */
+  const uploadImeiPhoto = async (file: File, slot: number) => {
+    const uploadId = crypto.randomUUID();
+    setPhotoUploads((current) => [...current, { id: uploadId, name: file.name, progress: 0, slot }]);
+    try {
+      const prepared = await prepareListingPhoto(file);
+      const uploaded = await uploadToPresignedUrl(prepared, "listing-draft", {
+        purpose: "imei_photo",
+        onProgress: (progress) =>
+          setPhotoUploads((current) => current.map((item) => (item.id === uploadId ? { ...item, progress } : item))),
+      });
+      const attached = await listingsApi.setDraftImeiPhoto(uploaded.s3Key);
+      if (!attached.ok || !attached.data) {
+        throw new Error(attached.error || "The photo couldn't be added to your listing.");
+      }
+      setImeiPhoto({ id: IMEI_PHOTO_ID, url: attached.data.imeiPhotoUrl ?? "" });
+    } catch (error) {
+      const message =
+        error instanceof ListingPhotoError
+          ? error.message
+          : error instanceof Error
+          ? error.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
+          : "The photo couldn't be uploaded.";
+      setPhotoFailures((current) => [...current, { id: uploadId, file, message, slot }]);
+    } finally {
+      setPhotoUploads((current) => current.filter((item) => item.id !== uploadId));
+    }
+  };
+
+  // The private IMEI photo doesn't count towards the listing's photos.
+  const roomLeft = MAX_PHOTOS - photos.length - photoUploads.filter((upload) => upload.slot !== privateSlot).length;
 
   /** Extra photos: several at once, one upload at a time. */
   const handleExtraFiles = async (fileList: FileList | null) => {
@@ -746,6 +809,10 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const handleSlotFile = async (slot: number, file: File | undefined) => {
     if (!file) return;
     setPhotoError(null);
+    if (slot === privateSlot) {
+      await uploadImeiPhoto(file, slot);
+      return;
+    }
     const current = slotPhotos[slot];
     if (!current && roomLeft <= 0) {
       setPhotoError(`A listing can have up to ${MAX_PHOTOS} photos. Remove an extra photo first.`);
@@ -763,6 +830,11 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       void uploadOnePhoto(failure.file);
       return;
     }
+    if (slot === privateSlot) {
+      // Never into the public photos: it shows the full IMEI.
+      if (!photoUploads.some((upload) => upload.slot === slot)) void uploadImeiPhoto(failure.file, slot);
+      return;
+    }
     const inSlot = slotPhotos[slot];
     const slotBusy = photoUploads.some((upload) => upload.slot === slot);
     if (!inSlot && !slotBusy) void uploadOnePhoto(failure.file, { slot });
@@ -775,6 +847,15 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
 
   const handleRemovePhoto = async (photoId: string) => {
     setPhotoError(null);
+    if (photoId === IMEI_PHOTO_ID) {
+      const removed = await listingsApi.removeDraftImeiPhoto();
+      if (!removed.ok && removed.status !== 404) {
+        setPhotoError(removed.error || "The photo couldn't be removed.");
+        return;
+      }
+      setImeiPhoto(null);
+      return;
+    }
     const removed = await listingsApi.removeDraftMedia(photoId);
     if (!removed.ok) {
       setPhotoError(removed.error || "The photo couldn't be removed.");

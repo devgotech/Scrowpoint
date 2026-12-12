@@ -91,6 +91,9 @@ func NewRouter(
 	if paymentHandler != nil {
 		paymentHandler.SetMedia(mediaHandler)
 	}
+	if listingHandler != nil {
+		listingHandler.SetMedia(mediaHandler)
+	}
 	return &Router{
 		authHandler:         authHandler,
 		userHandler:         userHandler,
@@ -642,6 +645,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case path == "/api/listings/draft":
 			rt.listingHandler.HandleDraft(w, r, userID)
+		case path == "/api/listings/draft/imei-photo":
+			rt.listingHandler.HandleDraftImeiPhoto(w, r, userID)
 		case path == "/api/listings/draft/media":
 			rt.listingHandler.UploadDraftMedia(w, r, userID)
 		case strings.HasPrefix(path, "/api/listings/draft/media/reorder"):
@@ -658,6 +663,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				rt.listingHandler.HandleSaveListing(w, r, userID)
 			}
+		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "imei-photo":
+			rt.listingHandler.GetListingImeiPhoto(w, r, userID)
 		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "video":
 			rt.listingHandler.HandleListingVideo(w, r, userID)
 		case len(parts) == 4 && parts[1] == "listings" && (parts[3] == "unpublish" || parts[3] == "relist"):
@@ -705,6 +712,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.escrowHandler.MarkReceived(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
 			rt.escrowHandler.ReleasePayment(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "imei-photo":
+			rt.disputeHandler.GetOrderImeiPhoto(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "device-check":
 			rt.disputeHandler.GetDeviceCheck(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
