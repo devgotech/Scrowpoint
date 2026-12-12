@@ -210,6 +210,10 @@ type ListingService struct {
 	// courierReady says whether a seller can offer courier delivery through
 	// Scrowpoint (set by NewCourierService; nil means it's off).
 	courierReady func(sellerID uuid.UUID) error
+	// imeiPhotos is each listing's private IMEI or serial photo
+	// (imei_photo/<seller>/<uuid>.jpg), by listing ID. Kept apart from the
+	// listings so no listing response can carry it (imei_photo.go).
+	imeiPhotos map[uuid.UUID]string
 }
 
 // ErrSellerNotVerified blocks publishing until the seller passes SmileID KYC.
@@ -221,6 +225,7 @@ func NewListingService(authService *AuthService) *ListingService {
 		DraftsBySeller: make(map[uuid.UUID]*db.Listing),
 		MediaByListing: make(map[uuid.UUID][]*db.ListingMedia),
 		SavedListings:  make(map[uuid.UUID]map[uuid.UUID]time.Time),
+		imeiPhotos:     make(map[uuid.UUID]string),
 		AuthService:    authService,
 		MediaBaseURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
 	}
@@ -1162,6 +1167,7 @@ func (s *ListingService) DeleteListing(ctx context.Context, sellerID, listingID 
 	listing.Status = db.ListingRemoved
 	listing.DeletedAt = &now
 	listing.UpdatedAt = now
+	s.forgetImeiPhotoLocked(listing.ID)
 	return nil
 }
 
@@ -1181,6 +1187,7 @@ func (s *ListingService) DiscardDraft(ctx context.Context, sellerID uuid.UUID) e
 	draft.DeletedAt = &now
 	draft.UpdatedAt = now
 	delete(s.DraftsBySeller, sellerID)
+	s.forgetImeiPhotoLocked(draft.ID)
 	return nil
 }
 

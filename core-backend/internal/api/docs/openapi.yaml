@@ -1381,6 +1381,8 @@ paths:
       responses:
         '200':
           description: Draft saved
+      description: Saves the seller's draft. The response (like GET) also has hasImeiPhoto and, when set, imeiPhotoUrl, a
+        5-minute link to the draft's private IMEI photo. No other listing response carries either.
   /api/listings/draft/media:
     post:
       tags:
@@ -1434,6 +1436,65 @@ paths:
       responses:
         '200':
           description: Removed
+  /api/listings/draft/imei-photo:
+    put:
+      tags:
+      - Listings
+      summary: Add or replace the draft's private IMEI or serial photo
+      description: key must be an upload of this seller with purpose imei_photo (POST /api/media/complete; private bucket,
+        imei_photo/{userId}/{uuid}.jpg, checked like a listing photo). At most one per listing; a new one replaces it. The
+        photo is never on a listing, search, order or other public response; only the seller (with the draft, and
+        GET /api/listings/{listingId}/imei-photo), the buyer once paid, admins and the order's mediators
+        (GET /api/orders/{orderId}/imei-photo) get a 5-minute link. Never cached.
+      operationId: setDraftImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  description: From POST /api/media/complete (purpose imei_photo)
+              required:
+              - key
+      responses:
+        '200':
+          description: Photo set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      hasImeiPhoto:
+                        type: boolean
+                      imeiPhotoUrl:
+                        type: string
+                        description: 5-minute link; empty when storage can't sign one
+        '400':
+          description: Not an imei_photo upload of this seller
+        '403':
+          description: Staff accounts can't sell
+    delete:
+      tags:
+      - Listings
+      summary: Remove the draft's IMEI photo
+      operationId: removeDraftImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: Removed
+        '404':
+          description: The draft has no IMEI photo
   /api/listings/my-listings:
     get:
       tags:
@@ -1581,6 +1642,53 @@ paths:
           description: Listing not found
         '409':
           description: A buyer has an open order on the listing, or it is sold
+  /api/listings/{listingId}/imei-photo:
+    get:
+      tags:
+      - Listings
+      summary: Link to the private IMEI photo of one of your own listings
+      description: For the listing's seller only (draft, live, unpublished, in an order or sold). Anyone else's listing
+        answers 404 like one that doesn't exist. A deleted listing no longer serves its photo. Never cached.
+      operationId: listingImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: A 5-minute link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        description: 5-minute signed link to the photo in private storage
+                      expiresIn:
+                        type: integer
+                        description: Seconds the link works (300)
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not a listing id
+        '404':
+          description: No such listing of yours, or it has no IMEI photo
+        '503':
+          description: Storage can't sign a link right now
   /api/listings/{listingId}/unpublish:
     post:
       tags:
@@ -2578,6 +2686,57 @@ paths:
           description: Order not found
         '409':
           description: Order is not waiting for shipment (not `funds_held`)
+  /api/orders/{orderId}/imei-photo:
+    get:
+      tags:
+      - Orders
+      summary: Link to the IMEI photo of the listing an order was made on
+      description: For the order's seller; its buyer once they have paid (403 before payment, or after an unpaid order was
+        cancelled); an admin; and a mediator who can handle a dispute on the order (the assigned mediator, or a senior
+        mediator), the same staff who see its device check and dispute evidence. Anyone else gets 404, like a missing
+        order. Never cached.
+      operationId: orderImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: A 5-minute link, and who is asking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        description: 5-minute signed link to the photo in private storage
+                      expiresIn:
+                        type: integer
+                        description: Seconds the link works (300)
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not an order id
+        '403':
+          description: You're the buyer and haven't paid
+        '404':
+          description: No such order you can see, or the listing has no IMEI photo
+        '503':
+          description: Storage can't sign a link right now
   /api/orders/{orderId}/device-check:
     get:
       tags:
@@ -4656,6 +4815,7 @@ paths:
                   - identity_document
                   - profile_photo
                   - listing_video
+                  - imei_photo
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -4669,7 +4829,9 @@ paths:
         shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/.
         Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/.
         Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to
-        the public bucket, under listing_videos/{userId}/.
+        the public bucket, under listing_videos/{userId}/. IMEI or serial photos for the sell page (purpose imei_photo) are
+        the same kind of JPEG as listing photos but go to the private bucket, under imei_photo/{userId}/; they are never
+        public.
   /api/media/complete:
     post:
       tags:
@@ -4700,6 +4862,7 @@ paths:
                   - identity_document
                   - profile_photo
                   - listing_video
+                  - imei_photo
               required:
               - key
               - fileType
@@ -4709,7 +4872,9 @@ paths:
       description: 'Checks the stored object''s size and type. Listing photos are also read back: they must be JPEGs of 200-4096
         px per side with no EXIF or XMP metadata, or they are deleted and 422 is returned. Listing videos are read back too:
         they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted with 422. Photos and listing
-        videos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media or POST /api/listings/{listingId}/video.'
+        videos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media or POST /api/listings/{listingId}/video.
+        Shipping proof, chat and IMEI photos are checked the same way but stay private: no fileUrl, private true. Pass an
+        IMEI photo''s key to PUT /api/listings/draft/imei-photo.'
   /api/listings/verify-imei:
     post:
       tags:

@@ -9,6 +9,7 @@ import { detailRows, faultLines, repairLines } from "@/components/listing/Listin
 import { caseCard, formatWhen } from "./caseFormat";
 import { PhotoThumbs } from "./EvidenceLightbox";
 import { ListingVideos } from "./ListingVideos";
+import { PrivateImeiPhoto } from "@/components/listing/PrivateImeiPhoto";
 
 type Verdict = "matches" | "differs" | "unknown";
 
@@ -85,6 +86,7 @@ const subhead = "text-sm font-semibold text-ink";
  * listing's details, and the buyer's report with the photos taken on the way.
  */
 export function ListingVsFound({
+  orderId,
   listingId,
   snapshot,
   videos = [],
@@ -92,6 +94,8 @@ export function ListingVsFound({
   issueLabel,
   buyerEvidenceCount,
 }: {
+  /** The case's order, for the listing's private IMEI photo. */
+  orderId?: string;
   listingId?: string;
   snapshot?: ListingSnapshotDTO;
   /** The listing's inspection video(s), from the case (the snapshot's, or the live listing's on older orders). */
@@ -259,6 +263,13 @@ export function ListingVsFound({
               <p className="text-xs text-ink-medium">The seller&apos;s own inspection video of the gadget.</p>
               <ListingVideos videos={videos} className="mt-2" />
             </div>
+          )}
+          {orderId && (
+            <PrivateImeiPhoto
+              source={{ order: orderId }}
+              className="mt-4"
+              note="The seller's photo of the IMEI or serial screen at listing. Not public; compare it with the number packed and returned."
+            />
           )}
         </div>
 

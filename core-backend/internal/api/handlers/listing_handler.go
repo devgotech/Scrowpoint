@@ -16,6 +16,8 @@ import (
 
 type ListingHandler struct {
 	listingService *services.ListingService
+	// media links the seller's private IMEI photo (imei_photo_handler.go).
+	media *MediaHandler
 }
 
 func NewListingHandler(listingService *services.ListingService) *ListingHandler {
@@ -141,7 +143,8 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 			JSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, draft)
+		w.Header().Set("Cache-Control", "no-store")
+		JSONSuccess(w, http.StatusOK, h.draftView(r, sellerID, draft))
 		return
 	}
 
@@ -160,7 +163,8 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, updatedDraft)
+		w.Header().Set("Cache-Control", "no-store")
+		JSONSuccess(w, http.StatusOK, h.draftView(r, sellerID, updatedDraft))
 		return
 	}
 

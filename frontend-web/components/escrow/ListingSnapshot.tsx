@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import type { BackendOrderDTO, ListingSnapshotDTO } from "@/lib/api";
 import { hasListingDetails, ListingDetails } from "@/components/listing/ListingDetails";
+import { PrivateImeiPhoto } from "@/components/listing/PrivateImeiPhoto";
 
 type OrderListing = NonNullable<BackendOrderDTO["listing"]>;
 
@@ -25,6 +26,7 @@ export function ListingSnapshot({
   itemName,
   isSeller,
   staff = false,
+  orderId,
 }: {
   listing: OrderListing;
   /** The listing as it was when ordered (E7); older orders have none and show the live listing. */
@@ -33,6 +35,8 @@ export function ListingSnapshot({
   isSeller: boolean;
   /** Staff reading the order: no "you". */
   staff?: boolean;
+  /** Shows the private IMEI photo to whoever the server allows (the buyer once paid). */
+  orderId?: string;
 }) {
   const source = snapshot ?? listing;
   const photos = snapshot
@@ -91,6 +95,8 @@ export function ListingSnapshot({
       ) : (
         <p className="text-sm text-ink-medium">This listing has no photos.</p>
       )}
+
+      {orderId && <PrivateImeiPhoto source={{ order: orderId }} />}
 
       {facts.length > 0 && (
         <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">

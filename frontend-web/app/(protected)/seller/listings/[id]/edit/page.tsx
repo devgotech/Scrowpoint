@@ -37,6 +37,7 @@ import {
 import { LISTING_CONDITIONS, asCategory, categoryConfig, type ListingCondition } from "@/lib/listingCategories";
 import { listingPhotoUrls } from "@/lib/listingView";
 import ListingVideoField from "@/components/listing/ListingVideoField";
+import { PrivateImeiPhoto } from "@/components/listing/PrivateImeiPhoto";
 import { listingVideo, videoCodeFor } from "@/lib/listingVideo";
 
 /**
@@ -227,6 +228,7 @@ export default function EditListingPage() {
                     </p>
                   )}
                 </div>
+                <PrivateImeiPhoto source={{ listing: listing.id }} className="mt-4" />
               </section>
 
               <form ref={formRef} onSubmit={save} noValidate className="space-y-10 rounded-card border border-ink/15 bg-surface p-5 sm:p-8">

@@ -321,6 +321,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
           "When the seller sends it with their own courier, the name, phone number and delivery address you enter at checkout are shared with that seller only for that order, once you've paid: in the escrow room and in the email telling them to send it. We delete it 14 days after the order ends (later if a dispute is still open), and the seller stops seeing it then; we can't delete the seller's copy of that email.",
           "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
           "A listing's inspection video is public, with its sound. It's recorded in your browser, which doesn't add your location; don't show your face, your address or the IMEI, or say personal details, while recording.",
+          "Listing photos are public too. The photo of the IMEI or serial screen you add when selling is private: only the buyer, once they've paid, and the staff handling that order see it, through links that expire after a few minutes. Don't show the IMEI or serial in your other listing photos.",
         ],
       },
       {
@@ -375,7 +376,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
       {
         title: "10. Security",
         body: [
-          "Passwords are hashed, the sign-in cookie can't be read by page scripts, private photos (ID, packing, returns, dispute evidence) are kept in private storage behind short-lived links, and you can turn on two-step sign-in. No system is perfectly secure: if we learn of a breach that affects you, we'll tell you and the NDPC as the law requires.",
+          "Passwords are hashed, the sign-in cookie can't be read by page scripts, private photos (ID, IMEI screen, packing, returns, dispute evidence) are kept in private storage behind short-lived links, and you can turn on two-step sign-in. No system is perfectly secure: if we learn of a breach that affects you, we'll tell you and the NDPC as the law requires.",
         ],
       },
       {

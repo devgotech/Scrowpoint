@@ -62,6 +62,9 @@ type listingState struct {
 	DraftsBySeller map[uuid.UUID]*db.Listing
 	MediaByListing map[uuid.UUID][]*db.ListingMedia
 	SavedListings  map[uuid.UUID]map[uuid.UUID]time.Time
+	// ImeiPhotos are the listings' private IMEI photo keys, kept apart from
+	// the listings so no response carries them.
+	ImeiPhotos map[uuid.UUID]string `json:",omitempty"`
 }
 
 type orderState struct {
@@ -165,7 +168,8 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyListing.Seller = nil
 		listingCopies[id] = &copyListing
 	}
-	err = collect("listings", listingState{listingCopies, s.Listings.DraftsBySeller, s.Listings.MediaByListing, s.Listings.SavedListings})
+	err = collect("listings", listingState{listingCopies, s.Listings.DraftsBySeller, s.Listings.MediaByListing, s.Listings.SavedListings,
+		s.Listings.imeiPhotosCopyLocked()})
 	s.Listings.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -353,6 +357,12 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if listings.SavedListings != nil {
 		s.Listings.SavedListings = listings.SavedListings
+	}
+	s.Listings.imeiPhotos = map[uuid.UUID]string{}
+	for id, key := range listings.ImeiPhotos {
+		if IsImeiPhotoKey(key) {
+			s.Listings.imeiPhotos[id] = key
+		}
 	}
 
 	var orders orderState

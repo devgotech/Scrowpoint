@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import { Activity, AlertCircle, Hash, Info, Plus, RotateCcw, Sun, Tag, Trash2, Usb } from "lucide-react";
+import { Activity, AlertCircle, Hash, Info, Lock, Plus, RotateCcw, Sun, Tag, Trash2, Usb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import ListingVideoField from "@/components/listing/ListingVideoField";
 import { listingsApi } from "@/lib/api";
@@ -24,10 +24,22 @@ const SLOT_ICONS: Record<Exclude<PhotoSlotKind, "front">, React.ComponentType<{ 
 
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2";
 
+/** The line under a slot that says who sees it (the private IMEI photo). */
+function SlotHint({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <p className="mt-1.5 flex items-start gap-1 text-xs leading-snug text-ink-medium">
+      <Lock className="mt-px size-3 shrink-0" aria-hidden="true" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
 /**
  * Step 3: a checklist of five photos (front, back, screen on, the number and
  * the ports, adapted per category), then extra photos and the optional
- * inspection video. The front photo is the cover.
+ * inspection video. The front photo is the cover. The IMEI screen photo is
+ * private: it is stored apart and never shown on the listing.
  */
 export function PhotosStep({ form }: { form: PostGadgetForm }) {
   const {
@@ -133,35 +145,52 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
 
             if (photo) {
               return (
-                <li key={slot.kind + idx} className="overflow-hidden rounded-card border border-ink/15 bg-surface">
-                  <div className="relative aspect-4/3 bg-paper">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={photo.url} alt={`${slot.label} photo`} className="h-full w-full object-cover" />
-                    <span className="absolute left-2 top-2 rounded-full bg-ink/85 px-2 py-0.5 text-xs font-medium text-surface">
-                      {slot.label}
-                      {isCover ? " · Cover" : ""}
-                    </span>
+                <li key={slot.kind + idx}>
+                  <div className="overflow-hidden rounded-card border border-ink/15 bg-surface">
+                    <div className="relative aspect-4/3 bg-paper">
+                      {photo.url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={photo.url}
+                          alt={`${slot.label} photo`}
+                          className="h-full w-full object-cover"
+                          // A private photo's link expires after a few minutes.
+                          onError={(event) => {
+                            event.currentTarget.style.visibility = "hidden";
+                          }}
+                        />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-sm text-ink-medium">
+                          Photo added
+                        </span>
+                      )}
+                      <span className="absolute left-2 top-2 rounded-full bg-ink/85 px-2 py-0.5 text-xs font-medium text-surface">
+                        {slot.label}
+                        {isCover ? " · Cover" : ""}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 divide-x divide-ink/10 border-t border-ink/10">
+                      <button
+                        type="button"
+                        id={targetId}
+                        onClick={() => pickForSlot(idx)}
+                        disabled={!draftLoaded}
+                        aria-label={`Replace ${slot.label} photo`}
+                        className="min-h-11 text-sm font-medium hover:bg-ink/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink disabled:opacity-45"
+                      >
+                        Replace
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemovePhoto(photo.id)}
+                        aria-label={`Remove ${slot.label} photo`}
+                        className="min-h-11 text-sm font-medium text-state-error-strong hover:bg-state-error-strong/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+                      >
+                        Remove
+                      </button>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 divide-x divide-ink/10 border-t border-ink/10">
-                    <button
-                      type="button"
-                      id={targetId}
-                      onClick={() => pickForSlot(idx)}
-                      disabled={!draftLoaded}
-                      aria-label={`Replace ${slot.label} photo`}
-                      className="min-h-11 text-sm font-medium hover:bg-ink/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink disabled:opacity-45"
-                    >
-                      Replace
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleRemovePhoto(photo.id)}
-                      aria-label={`Remove ${slot.label} photo`}
-                      className="min-h-11 text-sm font-medium text-state-error-strong hover:bg-state-error-strong/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
-                    >
-                      Remove
-                    </button>
-                  </div>
+                  <SlotHint text={slot.hint} />
                 </li>
               );
             }
@@ -187,6 +216,7 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
                   <span className="text-sm font-medium leading-tight">{slot.label}</span>
                   <span className="text-xs text-ink-medium">{idx === 0 ? "Add photo · cover" : "Add photo"}</span>
                 </button>
+                <SlotHint text={slot.hint} />
               </li>
             );
           })}
@@ -325,6 +355,8 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
         <p className="text-sm leading-relaxed text-ink-medium">
           Photograph the {cat.noun} you are selling, not stock images. Photos are resized before upload, and their
           hidden location data is removed.
+          {slots.some((slot) => slot.private) &&
+            " Listing photos are public, so keep the IMEI out of them: only the IMEI screen photo should show it, and that one stays private."}
         </p>
       </section>
 

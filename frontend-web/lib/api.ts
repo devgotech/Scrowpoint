@@ -532,8 +532,18 @@ export interface BackendListingDTO {
   seller?: PublicSellerDTO;
   /** Set when the listing came off sale because its order was refunded: check the device, then relist. */
   refundedBackAt?: string;
+  /** The seller's own draft only: whether it has the private IMEI photo, and a 5-minute link to it. */
+  hasImeiPhoto?: boolean;
+  imeiPhotoUrl?: string;
   createdAt?: string;
   updatedAt?: string;
+}
+
+/** A 5-minute link to a listing's private IMEI or serial photo. */
+export interface ImeiPhotoLinkDTO {
+  url: string;
+  expiresIn: number;
+  viewer: "buyer" | "seller" | "staff";
 }
 
 /** "shipping" is a courier with tracking; "park" is a driver through a motor park. */
@@ -744,6 +754,24 @@ export const listingsApi = {
     apiFetch<{ message: string }>(`/api/listings/${encodeURIComponent(id)}/video`, {
       method: "DELETE",
     }),
+
+  /**
+   * Put the private IMEI or serial photo on the draft (replacing any earlier
+   * one). Upload it first with `uploadToPresignedUrl(..., { purpose: "imei_photo" })`
+   * and pass its key. Never shown on the public listing.
+   */
+  setDraftImeiPhoto: (key: string) =>
+    apiFetch<{ hasImeiPhoto: boolean; imeiPhotoUrl?: string }>("/api/listings/draft/imei-photo", {
+      method: "PUT",
+      body: JSON.stringify({ key }),
+    }),
+
+  removeDraftImeiPhoto: () =>
+    apiFetch<{ message: string }>("/api/listings/draft/imei-photo", { method: "DELETE" }),
+
+  /** The seller's own listing: a link to its private IMEI photo (404 when it has none). */
+  imeiPhoto: (id: string) =>
+    apiFetch<ImeiPhotoLinkDTO>(`/api/listings/${encodeURIComponent(id)}/imei-photo`, { cache: "no-store" }),
 
   removeDraftMedia: (mediaId: string) =>
     apiFetch<{ message: string }>(`/api/listings/draft/media/${encodeURIComponent(mediaId)}`, {
@@ -1547,6 +1575,14 @@ export const ordersApi = {
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
   deviceCheck: (id: string) =>
     apiFetch<DeviceCheckDTO>(`/api/orders/${encodeURIComponent(id)}/device-check`),
+
+  /**
+   * The listing's private IMEI or serial photo: for the seller, the buyer
+   * once paid (403 before), admins and the order's mediators. 404 when the
+   * listing has none.
+   */
+  imeiPhoto: (id: string) =>
+    apiFetch<ImeiPhotoLinkDTO>(`/api/orders/${encodeURIComponent(id)}/imei-photo`, { cache: "no-store" }),
 
   getEscrowStatus: (orderId: string) =>
     apiFetch<{ order_id: string; status: string; locked_kobo: number; ledger_balanced: boolean }>(

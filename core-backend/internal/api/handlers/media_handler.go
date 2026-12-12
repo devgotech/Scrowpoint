@@ -46,6 +46,10 @@ const (
 	// purposeChatPhoto is a photo sent in a trade chat: private, JPEG only
 	// and checked for camera metadata, like shipping proof.
 	purposeChatPhoto = "chat_photo"
+	// purposeImeiPhoto is the photo of a device's IMEI or serial screen on
+	// the sell page: private (it shows the full number public listings
+	// mask), JPEG only and checked like a listing photo.
+	purposeImeiPhoto = "imei_photo"
 
 	// Listing photos are resized in the browser to at most 1600 px; these
 	// bounds leave room for that and reject icons and oversized originals.
@@ -409,6 +413,35 @@ func (h *MediaHandler) ChatPhotoURL(r *http.Request, key string) (string, error)
 	return presigned.URL, nil
 }
 
+// imeiPhotoLinkTTL is how long a link to an IMEI photo works.
+const imeiPhotoLinkTTL = 5 * time.Minute
+
+// ImeiPhotoURL returns a 5-minute link to a listing's private IMEI photo.
+// Callers have already checked the viewer may see it
+// (services.ImeiPhotoKeyForOrder, ImeiPhotoKeyForSeller).
+func (h *MediaHandler) ImeiPhotoURL(r *http.Request, key string) (string, error) {
+	if !services.IsImeiPhotoKey(key) {
+		return "", errors.New("invalid IMEI photo key")
+	}
+	if h.privateBucket == "" {
+		return "", errors.New("S3_PRIVATE_BUCKET_NAME is required")
+	}
+	if err := h.s3Clients(r); err != nil {
+		return "", err
+	}
+	presigned, err := h.presigner.PresignGetObject(r.Context(), &s3.GetObjectInput{
+		Bucket:               aws.String(h.privateBucket),
+		Key:                  aws.String(key),
+		ResponseCacheControl: aws.String("no-store"),
+	}, func(options *s3.PresignOptions) {
+		options.Expires = imeiPhotoLinkTTL
+	})
+	if err != nil {
+		return "", fmt.Errorf("presign IMEI photo: %w", err)
+	}
+	return presigned.URL, nil
+}
+
 // ownPublicURL reports whether url is a file on Scrowpoint's public storage
 // (CDN_BASE_URL), the only stored link an old chat message may still show.
 func (h *MediaHandler) ownPublicURL(url string) bool {
@@ -527,6 +560,16 @@ func (h *MediaHandler) uploadTarget(purpose, contentType string) (mediaTarget, e
 		}
 		return mediaTarget{
 			folder:     services.ChatPhotoFolder,
+			bucket:     h.privateBucket,
+			maxBytes:   h.photoLimitMB * 1024 * 1024,
+			checkPhoto: true,
+		}, nil
+	case purposeImeiPhoto:
+		if !strings.EqualFold(contentType, "image/jpeg") {
+			return mediaTarget{}, errors.New("IMEI photos must be JPEG images")
+		}
+		return mediaTarget{
+			folder:     services.ImeiPhotoFolder,
 			bucket:     h.privateBucket,
 			maxBytes:   h.photoLimitMB * 1024 * 1024,
 			checkPhoto: true,

@@ -22,7 +22,9 @@ export type UploadPurpose =
   | "shipping_proof"
   | "profile_photo"
   | "listing_video"
-  | "chat_photo";
+  | "chat_photo"
+  /** The sell page's IMEI or serial screen photo: private storage, never public. */
+  | "imei_photo";
 
 export interface PresignRequestPayload {
   fileType: string;
