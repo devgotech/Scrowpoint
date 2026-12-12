@@ -1,101 +1,88 @@
-"use client";
-
-import React from "react";
-import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { LegalSidebarNav } from "@/components/marketing/LegalSidebarNav";
-import { ProseTypography } from "@/components/marketing/ProseTypography";
+import { SITE } from "@/components/home/homeContent";
+import { Container } from "@/components/home/parts";
+import { LegalDocumentView } from "@/components/legal/LegalDocumentView";
+import { LegalPhoneMenu } from "@/components/legal/LegalPhoneMenu";
+import { LegalSidebar } from "@/components/legal/LegalSidebar";
+import { getLegalDocument, LEGAL_SLUGS } from "@/lib/legalDocuments";
 
 /**
- * Screen 3: Legal & Trust Shield Documents (Phase 1 §3)
- * Route: app/(marketing)/legal/[slug]/page.tsx
+ * Legal documents (R8). Route: app/(marketing)/legal/[slug]/page.tsx.
+ * Spec: docs/superpowers/specs/2026-12-12-legal-and-support-design.md (Legal).
  *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
+ * The nine documents in lib/legalDocuments.ts, one per slug; any other slug
+ * is the site 404. A server page: the list of documents is a sidebar from lg
+ * up and a small menu (the only client island) below that, then the document
+ * with the page's one h1. Open to signed-out visitors before launch
+ * (lib/launch-mode.ts doesn't close /legal).
  */
 
-export interface LegalPageProps {
-  slug?: string;
-  onNavigateHome?: () => void;
+type Params = { slug: string };
+
+const SHARE_IMAGE = {
+  url: "/og-home.png",
+  width: 1200,
+  height: 630,
+  alt: "Scrowpoint: buy and sell used phones and laptops in Nigeria. 48 hours to check, sellers ID-verified, paid through Paystack.",
+};
+
+export function generateStaticParams(): Params[] {
+  return LEGAL_SLUGS.map((slug) => ({ slug }));
 }
 
-export default function LegalDocumentPage({
-  slug: providedSlug,
-  onNavigateHome,
-}: LegalPageProps) {
-  const routeParams = useParams<{ slug?: string }>();
-  const router = useRouter();
-  const currentSlug = providedSlug ?? routeParams.slug ?? "buyer-protection";
+export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
+  const { slug } = await params;
+  const doc = getLegalDocument(slug);
+  if (!doc) return {};
+
+  const url = `${SITE.url}/legal/${slug}`;
+  const title = `${doc.title} | ${SITE.name}`;
+  return {
+    metadataBase: new URL(SITE.url),
+    title: { absolute: title },
+    description: doc.summary,
+    alternates: { canonical: url },
+    openGraph: {
+      type: "article",
+      url,
+      siteName: SITE.name,
+      title,
+      description: doc.summary,
+      locale: "en_NG",
+      images: [SHARE_IMAGE],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description: doc.summary,
+      images: [SHARE_IMAGE],
+    },
+  };
+}
+
+export default async function LegalDocumentPage({ params }: { params: Promise<Params> }) {
+  const { slug } = await params;
+  const doc = getLegalDocument(slug);
+  if (!doc) notFound();
 
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-white">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
       <Navbar />
 
-      <main className="flex-1 w-full">
-        {/* Breadcrumb Header */}
-        <div className="bg-surface border-b border-ink-faint py-8 sm:py-10">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.12em] mb-3">
-              <Link
-                href="/"
-                onClick={onNavigateHome}
-                className="inline-flex items-center gap-1.5 text-ink/65 hover:text-accent-orange transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Home</span>
-              </Link>
-              <span aria-hidden="true" className="text-ink/25">
-                /
-              </span>
-              <span className="text-ink/65">Trust &amp; Legal</span>
-              <span aria-hidden="true" className="text-ink/25">
-                /
-              </span>
-              <span className="font-bold text-ink">
-                {currentSlug.replaceAll("-", " ")}
-              </span>
-            </div>
+      <main className="w-full flex-1">
+        <Container className="pb-24 pt-8 sm:pb-32 sm:pt-12 lg:pt-16">
+          <div className="lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-16 xl:gap-24">
+            {/* The list of documents: a sidebar from lg up, a menu below that. */}
+            <LegalSidebar activeSlug={slug} className="hidden lg:sticky lg:top-24 lg:block lg:self-start" />
+            <LegalPhoneMenu activeSlug={slug} className="mb-10 lg:hidden" />
 
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <h1 className="font-primary text-3xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                  TRUST &amp; LEGAL
-                  <span className="text-accent-orange">.</span>
-                </h1>
-                <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1.5">
-                  How Scrowpoint protects buyers and sellers, how we use your
-                  data, and the rules for using the marketplace.
-                </p>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-trust-strong/10 px-3.5 py-1.5 text-caption font-mono uppercase tracking-wider font-bold text-trust-strong">
-                <ShieldCheck className="h-3.5 w-3.5 text-trust" />
-                <span>Payments by Paystack</span>
-              </div>
-            </div>
+            {/* The document: the page's only h1, its date, summary and clauses. */}
+            <LegalDocumentView doc={doc} />
           </div>
-        </div>
-
-        {/* Content Body: Sidebar + Document */}
-        <section className="py-8 sm:py-12">
-          <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
-            <div className="flex flex-col md:flex-row gap-8 items-start">
-              {/* Sidebar */}
-              <LegalSidebarNav
-                activeSlug={currentSlug}
-                onSelectSlug={(newSlug) => router.push(`/legal/${newSlug}`)}
-              />
-
-              {/* Document Prose View */}
-              <div className="flex-1 w-full min-w-0">
-                <ProseTypography slug={currentSlug} />
-              </div>
-            </div>
-          </div>
-        </section>
+        </Container>
       </main>
 
       <Footer />

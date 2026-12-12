@@ -53,7 +53,7 @@ const FAQS = [
   },
   {
     q: "How does escrow protect me?",
-    a: "You pay through Paystack and we hold the money; the seller doesn't get it yet. After delivery you have 48 hours to check the device. If it isn't as described, open a dispute and the money stays held while we review it.",
+    a: "You pay through Paystack and we hold the money; the seller doesn't get it yet. After delivery you have 48 hours to check the device. If it isn't as described, report a problem and the money stays held while we review it.",
   },
   {
     q: "What does it cost?",

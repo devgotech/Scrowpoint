@@ -5,7 +5,6 @@ import { Monitor, ShieldCheck, Smartphone, Tablet, User, UserCheck } from "lucid
 
 // Phase 1 Screens
 import WaitlistPage from "../(marketing)/waitlist/page";
-import LegalDocumentPage from "../(marketing)/legal/[slug]/page";
 import MarketplacePage from "../(public)/marketplace/page";
 import GadgetDetailPage from "../(public)/gadget/[id]/page";
 
@@ -576,15 +575,11 @@ function AppInner() {
                   <iframe title="Pricing page" src="/pricing" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
-                {/* 5. Legal & Trust Shield Documents */}
+                {/* 5. Legal documents */}
                 {activeRoute === "phase1_legal" && (
-                  <LegalDocumentPage
-                    slug={selectedLegalSlug}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  // A server component (metadata, notFound for unknown slugs), so the
+                  // gallery shows the real route instead of importing it, as for pricing.
+                  <iframe title="Legal document page" src={`/legal/${selectedLegalSlug}`} className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 6. Auth Login Screen */}

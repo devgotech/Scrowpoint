@@ -365,7 +365,7 @@ export function CheckReturnForm({
       <button type="submit" disabled={busy || uploading} className={primaryButton}>
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4 text-accent-orange" />}
         <span>
-          {busy ? "Saving…" : notArrived ? "Report Not Arrived" : problem ? "Report a Problem" : "Confirm & Refund Buyer"}
+          {busy ? "Saving…" : notArrived ? "Report Not Arrived" : problem ? "Report a problem" : "Confirm & Refund Buyer"}
         </span>
       </button>
     </form>

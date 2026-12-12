@@ -18,7 +18,7 @@ export interface FAQQuickLink {
 export const SUPPORT_FAQ_LINKS: FAQQuickLink[] = [
   { label: "How does the 48-hour inspection work?", href: "/support#inspection" },
   { label: "When does the seller get paid?", href: "/support#payouts" },
-  { label: "How do I open a dispute?", href: "/support#disputes" },
+  { label: "How do I report a problem with an order?", href: "/support#disputes" },
   { label: "Why do I need to verify my identity?", href: "/support#identity" },
 ];
 
@@ -31,7 +31,7 @@ export function FAQQuickLinks({ links = SUPPORT_FAQ_LINKS, className }: FAQQuick
   return (
     <div className={cn("bg-paper border-b border-ink-faint p-3 space-y-2", className)}>
       <div className="flex items-center gap-1.5 label">
-        <HelpCircle className="h-3 w-3 text-trust" />
+        <HelpCircle aria-hidden="true" className="h-3 w-3 text-ink-medium" />
         <span>Quick answers</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
