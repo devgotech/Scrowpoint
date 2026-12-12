@@ -106,6 +106,9 @@ const (
 	EventDisputeReturnAddressReady  EventKind = "dispute_return_address_ready"
 	EventDisputeReturnAddressDue    EventKind = "dispute_return_address_due"
 	EventDisputeReturnAddressMissed EventKind = "dispute_return_address_missed"
+	// EventDisputeReturnAddressExtended: staff gave the seller more time to
+	// give the return address (both sides; ExpiresAt: the new deadline).
+	EventDisputeReturnAddressExtended EventKind = "dispute_return_address_extended"
 	// Partial refund offers (D5). OfferMade goes to the buyer (ExpiresAt:
 	// when to answer by); OfferAccepted and OfferDeclined to the seller
 	// (Reason "declined" or "expired"; ExpiresAt: the return deadline).

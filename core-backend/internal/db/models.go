@@ -881,6 +881,9 @@ type Dispute struct {
 	ReturnAddressDueAt          *time.Time `json:"returnAddressDueAt,omitempty" db:"-"`
 	ReturnAddressReminderSentAt *time.Time `json:"returnAddressReminderSentAt,omitempty" db:"-"`
 	ReturnAddressMissedAt       *time.Time `json:"returnAddressMissedAt,omitempty" db:"-"`
+	// ReturnAddressExtendedAt is when staff gave the seller more time to give
+	// the return address (once per return; who and why are in Staff).
+	ReturnAddressExtendedAt *time.Time `json:"returnAddressExtendedAt,omitempty" db:"-"`
 	MediatorNotes               string     `json:"mediatorNotes,omitempty" db:"mediator_notes"`
 	BuyerNotes                  string     `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
 	SellerResponseNotes         string     `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
@@ -931,6 +934,9 @@ type DisputeStaffState struct {
 	// RulingByRole is the role of whoever made the ruling, which decides
 	// who may decide an appeal of it.
 	RulingByRole UserRole `json:"rulingByRole,omitempty"`
+	// Who gave the seller more time for the return address, and why.
+	ReturnAddressExtendedBy      *uuid.UUID `json:"returnAddressExtendedBy,omitempty"`
+	ReturnAddressExtensionReason string     `json:"returnAddressExtensionReason,omitempty"`
 }
 
 // ProposedRuling is a ruling waiting for a senior mediator's approval.

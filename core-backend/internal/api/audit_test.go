@@ -127,3 +127,17 @@ func TestSellerStrikeRoutesAreForAdminsAndSeniorMediators(t *testing.T) {
 		}
 	}
 }
+
+// An extension of the seller's return-address deadline is recorded with the
+// new deadline only: no reason text or other request values.
+func TestAuditRecordsAReturnAddressExtensionWithoutRequestValues(t *testing.T) {
+	path := "/api/admin/disputes/d1/extend-return-address"
+	spec := auditSpecFor(http.MethodPost, path, splitPath(path))
+	if spec == nil || spec.action != "dispute.return_address_extended" || !spec.noBody {
+		t.Fatalf("spec = %+v", spec)
+	}
+	got := spec.extra(map[string]interface{}{"data": map[string]interface{}{"returnAddressDueAt": "2026-12-16T10:00:00Z", "staff": map[string]interface{}{"returnAddressExtensionReason": "travelling"}}})
+	if len(got) != 1 || got["returnAddressDueAt"] != "2026-12-16T10:00:00Z" {
+		t.Fatalf("details = %v", got)
+	}
+}

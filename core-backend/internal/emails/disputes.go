@@ -452,16 +452,59 @@ func (DisputeReturnAddressDue) Name() string { return "dispute_return_address_du
 
 func (e DisputeReturnAddressDue) Build(links Links) (string, Content) {
 	return "Give the return address for order " + e.Order.ref(), Content{
-		Preheader: "Give it by " + When(e.GiveBy) + ", or the buyer is refunded without sending it back.",
+		Preheader: "Give it by " + When(e.GiveBy) + ", or the buyer is refunded and keeps the gadget.",
 		Heading:   "Where should the buyer send it?",
 		Greeting:  greet(e.UserName),
 		Paragraphs: []string{
 			"The buyer is waiting for your address to send " + e.Order.itemOr("the item") + " back. Give it in the escrow room by " + When(e.GiveBy) + ".",
-			"If you don't, the buyer is refunded without sending it back.",
+			ReturnAddressConsequence(e.GiveBy),
 		},
 		Details: append(e.Order.details(), Detail{Label: "Give it by", Value: When(e.GiveBy)}),
 		Action:  e.Order.room(links),
 		Note:    "You can add a note, for example a park where you'll collect it.",
+	}
+}
+
+// ReturnAddressConsequence is the line every seller ask for the return
+// address carries.
+func ReturnAddressConsequence(by time.Time) string {
+	return "If we don't get a return address by " + When(by) + ", the buyer is refunded and keeps the gadget."
+}
+
+// DisputeReturnAddressExtended tells both sides staff gave the seller more
+// time to give the return address. The buyer's 72 hours still start only
+// once it's in.
+type DisputeReturnAddressExtended struct {
+	disputes
+	UserName string
+	Role     Role
+	Order    Order
+	GiveBy   time.Time
+}
+
+func (DisputeReturnAddressExtended) Name() string { return "dispute_return_address_extended" }
+
+func (e DisputeReturnAddressExtended) Build(links Links) (string, Content) {
+	paras := []string{
+		"We've given the seller until " + When(e.GiveBy) + " to give the address to send " + e.Order.itemOr("the item") + " back to.",
+		"Your 72 hours to send it back start once the address is in the escrow room. We'll email you then. If the seller doesn't give it by " + When(e.GiveBy) + ", you're refunded and keep the gadget.",
+	}
+	note := "Keep the item safe, with every accessory, until you send it."
+	if e.Role == Seller {
+		paras = []string{
+			"We've given you until " + When(e.GiveBy) + " to give the address for " + e.Order.itemOr("the item") + " to come back to. Give it in the escrow room.",
+			ReturnAddressConsequence(e.GiveBy),
+		}
+		note = "This is the only extension. You can add a note, for example a park where you'll collect it."
+	}
+	return "More time for the return address on order " + e.Order.ref(), Content{
+		Preheader:  "The return address is now due by " + When(e.GiveBy) + ".",
+		Heading:    "More time for the return address",
+		Greeting:   greet(e.UserName),
+		Paragraphs: paras,
+		Details:    append(e.Order.details(), Detail{Label: "Address due by", Value: When(e.GiveBy)}),
+		Action:     e.Order.room(links),
+		Note:       note,
 	}
 }
 
@@ -477,14 +520,14 @@ type DisputeReturnAddressMissed struct {
 func (DisputeReturnAddressMissed) Name() string { return "dispute_return_address_missed" }
 
 func (e DisputeReturnAddressMissed) Build(links Links) (string, Content) {
-	lead := "The seller didn't give a return address within 48 hours, so you're refunded without sending " + e.Order.itemOr("the item") + " back."
+	lead := "The seller didn't give a return address in time, so you're refunded and keep " + e.Order.itemOr("the item") + "."
 	note := "The refund goes back the way you paid. It can take a few working days to show."
 	if e.Role == Seller {
-		lead = "You didn't give a return address within 48 hours, so the buyer is refunded without sending " + e.Order.itemOr("the item") + " back."
+		lead = "You didn't give a return address in time, so the buyer is refunded and keeps " + e.Order.itemOr("the item") + "."
 		note = "If you think this is wrong, reply through the help centre."
 	}
 	return "Refund without a return on order " + e.Order.ref(), Content{
-		Preheader:  "No return address came in 48 hours.",
+		Preheader:  "No return address came in time.",
 		Heading:    "Refunded without a return",
 		Greeting:   greet(e.UserName),
 		Paragraphs: []string{lead},

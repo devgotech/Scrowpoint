@@ -48,6 +48,9 @@ type auditSpec struct {
 	targetFromResponse string
 	// targetIndex is the path part that identifies the target (default 3).
 	targetIndex int
+	// noBody leaves every request field out of the entry's details (only
+	// extra adds any).
+	noBody bool
 }
 
 // payoutAccountAuditSpec records a seller's own payout account changes:
@@ -139,6 +142,17 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 				}
 				return nil
 			}}
+		case "disputes/extend-return-address":
+			// The new deadline only: no reason text, no address.
+			return &auditSpec{action: "dispute.return_address_extended", targetType: "dispute", noBody: true,
+				extra: func(resp map[string]interface{}) map[string]interface{} {
+					if data, ok := resp["data"].(map[string]interface{}); ok {
+						if due, ok := data["returnAddressDueAt"].(string); ok {
+							return map[string]interface{}{"returnAddressDueAt": due}
+						}
+					}
+					return nil
+				}}
 		case "return-costs/decide":
 			return &auditSpec{action: "return_cost.decided", targetType: "return_cost"}
 		case "return-costs/waive":
@@ -297,6 +311,9 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 			_ = json.Unmarshal(recorder.body.Bytes(), &response)
 		}
 		details := auditDetails(body)
+		if spec.noBody {
+			details = map[string]interface{}{}
+		}
 		if spec.extra != nil {
 			for k, v := range spec.extra(response) {
 				details[k] = v

@@ -3,6 +3,8 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,7 +47,7 @@ const (
 	MaxReturnAddressNote = 300
 	// ReturnAddressMissedReason is the "no return needed" reason a missed
 	// return address leaves on the dispute.
-	ReturnAddressMissedReason = "The seller didn't give a return address within 48 hours."
+	ReturnAddressMissedReason = "The seller didn't give a return address in time."
 )
 
 var (
@@ -313,7 +315,7 @@ func (s *DisputeService) ForfeitMissingReturnAddresses(now time.Time) bool {
 			// would, with no fee back.
 			d.RulingRefundFee = false
 			d.RulingRefundAmount = 0
-			d.MediatorNotes = "The seller accepted a return but didn't give a return address within 48 hours. The buyer is refunded without sending it back."
+			d.MediatorNotes = "The seller accepted a return but didn't give a return address in time. The buyer is refunded and keeps the item."
 		}
 		outcome := db.MediationOutcomeRefundBuyer
 		d.MediationOutcome = &outcome
@@ -328,7 +330,7 @@ func (s *DisputeService) ForfeitMissingReturnAddresses(now time.Time) bool {
 		d.RulingSettleError = ""
 		d.UpdatedAt = now
 		s.appendTimelineLocked(d.ID, "system", "RETURN_ADDRESS_MISSED",
-			"The seller didn't give a return address within 48 hours, so the buyer is refunded without sending the item back.")
+			"The seller didn't give a return address in time, so the buyer is refunded and keeps the item.")
 		s.emitDisputeEventLocked(EventDisputeReturnAddressMissed, d, partyBuyer)
 		s.emitDisputeEventLocked(EventDisputeReturnAddressMissed, d, partySeller)
 		changed = true
@@ -400,4 +402,111 @@ func (s *DisputeService) ForgetReturnAddressesOf(sellerID uuid.UUID) {
 	for _, id := range mine {
 		delete(s.returnAddr, id)
 	}
+}
+
+// Staff giving the seller more time for the return address: once per
+// return, with a written reason, by staff who can handle the case. The
+// buyer's 72 hours don't move (they start only once the address is in), and
+// the automatic refund still follows if the new deadline passes too.
+const (
+	// DefaultReturnAddressExtension, MinReturnAddressExtension and
+	// MaxReturnAddressExtension bound how much more time staff can give.
+	DefaultReturnAddressExtension = 48 * time.Hour
+	MinReturnAddressExtension     = 24 * time.Hour
+	MaxReturnAddressExtension     = 72 * time.Hour
+	// MinExtensionReason and MaxExtensionReason bound the staff reason.
+	MinExtensionReason = 5
+	MaxExtensionReason = 300
+)
+
+var (
+	// ErrReturnAddressExtended: the seller's deadline was already extended
+	// once on this return.
+	ErrReturnAddressExtended = errors.New("the seller's deadline for the return address has already been extended once")
+	// ErrNoReturnAddressWait: there's no return waiting for the seller's
+	// address (none started, the address is in, or the case moved on).
+	ErrNoReturnAddressWait = errors.New("this dispute isn't waiting for the seller's return address")
+	// ErrExtensionReason: the reason is missing or too long.
+	ErrExtensionReason = fmt.Errorf("say why the seller gets more time, in %d to %d characters", MinExtensionReason, MaxExtensionReason)
+	// ErrExtensionHours: the extra time is out of range.
+	ErrExtensionHours = fmt.Errorf("give the seller between %d and %d more hours", int(MinReturnAddressExtension.Hours()), int(MaxReturnAddressExtension.Hours()))
+)
+
+// ExtendReturnAddressInput is POST /api/admin/disputes/{id}/extend-return-address.
+// Hours defaults to 48.
+type ExtendReturnAddressInput struct {
+	Hours  int    `json:"hours,omitempty"`
+	Reason string `json:"reason"`
+}
+
+// ExtendReturnAddressDeadline gives the seller more time to give the return
+// address. Only staff who can handle the case (canHandleLocked, as for
+// escalating), never someone on the order; only while the return waits for
+// the address; only once. The new deadline counts from the current one, or
+// from now if that has just passed. The reminder may go again for the new
+// deadline. Both sides are told the new deadline.
+func (s *DisputeService) ExtendReturnAddressDeadline(ctx context.Context, disputeID, staffID uuid.UUID, role db.UserRole, in ExtendReturnAddressInput) (*db.Dispute, error) {
+	reason := strings.TrimSpace(in.Reason)
+	if n := len([]rune(reason)); n < MinExtensionReason || n > MaxExtensionReason {
+		return nil, ErrExtensionReason
+	}
+	extra := DefaultReturnAddressExtension
+	if in.Hours != 0 {
+		extra = time.Duration(in.Hours) * time.Hour
+	}
+	if extra < MinReturnAddressExtension || extra > MaxReturnAddressExtension {
+		return nil, ErrExtensionHours
+	}
+	if !db.IsMediatorRole(role) && role != db.RoleAdmin {
+		return nil, ErrDisputeForbidden
+	}
+
+	s.Mu.RLock()
+	first, found := s.DisputesByID[disputeID]
+	var orderID uuid.UUID
+	if found {
+		orderID = first.OrderID
+	}
+	s.Mu.RUnlock()
+	if !found {
+		return nil, ErrDisputeNotFound
+	}
+	if s.isOrderParty(ctx, orderID, staffID) {
+		return nil, ErrOwnDispute
+	}
+
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	d, ok := s.DisputesByID[disputeID]
+	if !ok || d.DeletedAt != nil {
+		return nil, ErrDisputeNotFound
+	}
+	if !canHandleLocked(d, staffID, role) {
+		return nil, ErrDisputeForbidden
+	}
+	if isClosed(d) || !awaitingReturnAddress(d) || s.hasReturnAddressLocked(disputeID) {
+		return nil, ErrNoReturnAddressWait
+	}
+	if d.ReturnAddressExtendedAt != nil {
+		return nil, ErrReturnAddressExtended
+	}
+	now := time.Now()
+	from := *d.ReturnAddressDueAt
+	if from.Before(now) {
+		from = now
+	}
+	due := from.Add(extra)
+	d.ReturnAddressDueAt = &due
+	d.ReturnAddressReminderSentAt = nil
+	extended := now
+	d.ReturnAddressExtendedAt = &extended
+	st := staffStateLocked(d)
+	by := staffID
+	st.ReturnAddressExtendedBy, st.ReturnAddressExtensionReason = &by, reason
+	d.UpdatedAt = now
+	s.appendTimelineLocked(d.ID, "admin", "RETURN_ADDRESS_EXTENDED",
+		fmt.Sprintf("Staff gave the seller until %s to give the return address. The buyer's 72 hours still start only once it's in.", due.Format(time.RFC3339)))
+	s.emitDisputeEventLocked(EventDisputeReturnAddressExtended, d, partySeller)
+	s.emitDisputeEventLocked(EventDisputeReturnAddressExtended, d, partyBuyer)
+	return copyDisputeLocked(d), nil
 }
