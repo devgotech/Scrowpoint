@@ -3,7 +3,7 @@
 import { useRef } from "react";
 import { cn } from "@/lib/utils";
 import { StoryCaption, type StoryLine } from "./StoryCaption";
-import { SCALE_SVG } from "./balance-scale";
+import { SCALE_SVG } from "./balance-scale-art";
 import { useBalanceScale, type BalanceLines } from "./useBalanceScale";
 
 /** The story line for each moment of the loop (the motion is in useBalanceScale). */

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Home, Search, ShieldCheck } from "lucide-react";
-import { StateFigure } from "@/components/empty-states/StateFigure";
+import { LazyStateFigure as StateFigure } from "@/components/empty-states/LazyStateFigure";
 import { ButtonLink } from "@/components/ui/button";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 

@@ -5,7 +5,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { MONEY_FLOW, type MoneyStep } from "../homeContent";
-import { LAST_STEP, MONEY_FLOW_SVG, WINDOW_HOURS, needleAt, poseAt, translate, type Pose } from "./money-flow";
+import { useStaticArt } from "@/components/iso/useStaticArt";
+import { LAST_STEP, WINDOW_HOURS, needleAt, poseAt, translate, type Pose } from "./money-flow-pose";
 import "./money-flow.css";
 import "../figure-ground.css";
 
@@ -39,6 +40,15 @@ function readoutOf(pose: Pose) {
 
 const REST = poseAt(0);
 
+/** The drawing, built on the server only (see useStaticArt); money-flow.ts never reaches the client bundle. */
+const serverArt =
+  typeof window === "undefined"
+    ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+      () => (require("./money-flow") as typeof import("./money-flow")).MONEY_FLOW_SVG
+    : undefined;
+/** After a client-side navigation: the drawing code, in its own chunk. */
+const loadArt = () => import("./money-flow").then((m) => m.MONEY_FLOW_SVG);
+
 /** Legend swatches, the lamps' colours; the mediator's is a ring. */
 const SWATCH: Record<string, string> = {
   buyer: "bg-ink",
@@ -51,6 +61,7 @@ export function MoneyFlow({ steps, children }: { steps: readonly MoneyStep[]; ch
   const rootRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const art = useStaticArt(serverArt, loadArt);
   const readoutRef = useRef<HTMLSpanElement>(null);
   const dotRef = useRef<HTMLSpanElement>(null);
   /** Steps the figure: by a delta from the step shown, or to "first" or "last". */
@@ -283,7 +294,7 @@ export function MoneyFlow({ steps, children }: { steps: readonly MoneyStep[]; ch
       document.removeEventListener("visibilitychange", kick);
       goRef.current = () => {};
     };
-  }, [last, steps]);
+  }, [last, steps, art.svg]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     let to: number | "first" | "last" | null = null;
@@ -330,8 +341,9 @@ export function MoneyFlow({ steps, children }: { steps: readonly MoneyStep[]; ch
             className="mx-auto max-w-3xl px-1 pt-1 sm:px-5 [&_svg]:max-h-[40svh] lg:[&_svg]:max-h-[50svh]"
             // Clip sideways only, so the contact shadow under the bench is not cut off at the bottom.
             // (Inline: the dev server's Tailwind does not generate overflow-x-clip for this file.)
-            style={{ overflowX: "clip" }}
-            dangerouslySetInnerHTML={{ __html: MONEY_FLOW_SVG }}
+            style={art.svg ? { overflowX: "clip" } : { overflowX: "clip", aspectRatio: "800 / 450" }}
+            id={art.id}
+            dangerouslySetInnerHTML={{ __html: art.svg }}
           />
           <div className="mt-6 flex items-center gap-3 border-t border-ink-faint pt-3 sm:pt-4">
             <div className="min-w-0 flex-1">

@@ -4,6 +4,7 @@ import { SOCIAL_LINKS } from "@/lib/social-links";
 import { homeHref, isWaitlistMode } from "@/lib/launch-mode";
 import { LEGAL_TITLES } from "@/lib/legal-slugs";
 import { ThemeSwitch } from "@/components/theme/ThemeSwitch";
+import { CopyrightYear } from "./CopyrightYear";
 
 export interface SiteFooterProps {
   className?: string;
@@ -41,7 +42,7 @@ export function SiteFooter({ className, showHome = true, compact = false }: Site
   return (
     <footer className={cn("border-t border-ink-faint bg-paper px-5 sm:px-8 sm:pr-24", compact ? "py-4" : "py-10", className)}>
       <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 sm:flex-row sm:gap-6">
-        <p className="order-3 font-secondary text-sm text-ink-medium sm:order-1">© {new Date().getFullYear()} Scrowpoint</p>
+        <p className="order-3 font-secondary text-sm text-ink-medium sm:order-1">© <CopyrightYear /> Scrowpoint</p>
         {!compact && SOCIAL_LINKS.some((link) => link.url) && (
           <ul aria-label="Scrowpoint on social media" className="order-1 flex items-center gap-1 sm:order-2">
             {SOCIAL_LINKS.map(({ label, url, icon: Icon }) => (

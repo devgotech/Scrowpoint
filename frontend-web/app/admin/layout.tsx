@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import RouteLoading from "@/components/RouteLoading";
 import type { Metadata } from "next";
 import { AdminRouteGuard } from "@/components/admin/AdminRouteGuard";
 import { AdminShell } from "@/components/admin/AdminShell";
@@ -18,9 +19,12 @@ export const metadata: Metadata = {
 
 /** Every staff page: the guard, then the staff top bar, nav and content width. */
 export default function AdminRoutesLayout({ children }: { children: ReactNode }) {
+  // The boundary the root loading.tsx used to give (it no longer exists, see components/RouteLoading.tsx).
   return (
-    <AdminRouteGuard>
-      <AdminShell>{children}</AdminShell>
-    </AdminRouteGuard>
+    <Suspense fallback={<RouteLoading />}>
+      <AdminRouteGuard>
+        <AdminShell>{children}</AdminShell>
+      </AdminRouteGuard>
+    </Suspense>
   );
 }
