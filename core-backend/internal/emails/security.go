@@ -234,6 +234,34 @@ func (e NewSignInAlert) Build(links Links) (string, Content) {
 	}
 }
 
+// SignInAttemptsAlert tells the owner that someone keeps getting the password
+// (or two-step code) wrong. Sent once per run of failed sign-ins.
+type SignInAttemptsAlert struct {
+	security
+	Failures int
+	At       time.Time
+}
+
+func (SignInAttemptsAlert) Name() string { return "signin_attempts_alert" }
+
+func (e SignInAttemptsAlert) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.Failures > 0 {
+		rows = append(rows, Detail{Label: "Failed tries", Value: itoa(e.Failures)})
+	}
+	return "Someone tried to sign in to your Scrowpoint account", Content{
+		Preheader: "Several sign-in attempts with the wrong password. Your account is safe.",
+		Heading:   "Someone tried to sign in to your account",
+		Paragraphs: []string{
+			"Someone tried to sign in to your Scrowpoint account several times with the wrong password. They didn't get in, and we're slowing down further tries.",
+		},
+		Details: rows,
+		After:   []string{"If this was you, there's nothing to do. You can sign in again in a few minutes, or reset your password now."},
+		Action:  &Action{Label: "Reset your password", URL: links.URL("/forgot-password")},
+		Note:    "If this wasn't you, reset your password and turn on two-step sign-in in Settings, under Security.",
+	}
+}
+
 // GoogleLinked tells the user a Google account can now sign in to theirs.
 type GoogleLinked struct {
 	security
@@ -258,6 +286,31 @@ func (e GoogleLinked) Build(links Links) (string, Content) {
 		Preheader:  "Was this you? A Google account can now sign in to your account.",
 		Heading:    "Google sign-in linked",
 		Paragraphs: []string{para},
+		Details:    rows,
+		After:      []string{"If this was you, there's nothing to do."},
+		Action:     &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
+		Note:       notYou,
+	}
+}
+
+// GoogleUnlinked tells the user Google can no longer sign in to their account.
+type GoogleUnlinked struct {
+	security
+	GoogleEmail string
+	At          time.Time
+}
+
+func (GoogleUnlinked) Name() string { return "google_unlinked" }
+
+func (e GoogleUnlinked) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.GoogleEmail != "" {
+		rows = append(rows, Detail{Label: "Google account", Value: e.GoogleEmail})
+	}
+	return "Google sign-in was removed from your Scrowpoint account", Content{
+		Preheader:  "Was this you? Google can no longer sign in to your account.",
+		Heading:    "Google sign-in removed",
+		Paragraphs: []string{"Google can no longer be used to sign in to your Scrowpoint account. You can still sign in with your password."},
 		Details:    rows,
 		After:      []string{"If this was you, there's nothing to do."},
 		Action:     &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
@@ -294,6 +347,35 @@ func (e TwoFactorChanged) Build(links Links) (string, Content) {
 	}
 }
 
+// PasswordChangeAttemptsAlert tells the owner that someone signed in to their
+// account keeps getting the current password wrong in Settings: whoever has
+// the session is guessing it, to change it and lock the owner out.
+type PasswordChangeAttemptsAlert struct {
+	security
+	Failures int
+	At       time.Time
+}
+
+func (PasswordChangeAttemptsAlert) Name() string { return "password_change_attempts_alert" }
+
+func (e PasswordChangeAttemptsAlert) Build(links Links) (string, Content) {
+	rows := []Detail{{Label: "When", Value: When(e.At)}}
+	if e.Failures > 0 {
+		rows = append(rows, Detail{Label: "Wrong tries", Value: itoa(e.Failures)})
+	}
+	return "Someone tried to change your Scrowpoint password", Content{
+		Preheader: "Several tries with the wrong current password. Your password hasn't changed.",
+		Heading:   "Someone tried to change your password",
+		Paragraphs: []string{
+			"Someone signed in to your Scrowpoint account tried to change its password several times with the wrong current password. Your password hasn't changed, and we're slowing down further tries.",
+		},
+		Details: rows,
+		After:   []string{"If this was you, there's nothing to do. You can try again in a few minutes."},
+		Action:  &Action{Label: "Review account security", URL: links.URL("/settings/profile")},
+		Note:    "If this wasn't you, someone else is signed in to your account. In Settings, under Security, sign out your other devices, change your password and turn on two-step sign-in.",
+	}
+}
+
 // PasswordChanged confirms a password change (other devices are signed out).
 type PasswordChanged struct {
 	security
@@ -309,5 +391,94 @@ func (e PasswordChanged) Build(Links) (string, Content) {
 		Paragraphs: []string{"The password for your Scrowpoint account was changed, and other devices were signed out."},
 		Details:    []Detail{{Label: "Changed", Value: When(e.At)}},
 		Note:       "If you didn't do this, reset your password from the sign-in page and reply to this email straight away.",
+	}
+}
+
+// Payout account changes, for PayoutAccountChanged.
+const (
+	PayoutAccountAdded   = "added"
+	PayoutAccountRemoved = "removed"
+	PayoutAccountDefault = "default"
+)
+
+// securityPage is Settings > Security, where a seller signs other devices
+// out and changes their password.
+const securityPage = "/settings/profile#security"
+
+// PayoutAccountChanged tells the seller at once that a payout bank account
+// was added, removed or made the default, because swapping in their own
+// account is the first thing someone does after taking over a login. Account
+// is the bank name and last 4 digits only ("GTBank •••• 4821").
+type PayoutAccountChanged struct {
+	security
+	UserName string
+	Change   string // PayoutAccountAdded, PayoutAccountRemoved or PayoutAccountDefault
+	Account  string
+	At       time.Time
+	// Default: an added account is now the default for payouts.
+	Default bool
+	// Automatic: it became the default because the default was removed.
+	Automatic bool
+	// HoldUntil: payouts to it start then (a new or newly default account).
+	HoldUntil *time.Time
+}
+
+func (PayoutAccountChanged) Name() string { return "payout_account_changed" }
+
+func (e PayoutAccountChanged) Build(links Links) (string, Content) {
+	subject, heading, para := "A payout account was added to your Scrowpoint account", "Payout account added",
+		e.Account+" was added as a payout bank account on your Scrowpoint account."
+	switch e.Change {
+	case PayoutAccountRemoved:
+		subject, heading = "A payout account was removed from your Scrowpoint account", "Payout account removed"
+		para = e.Account + " was removed from your Scrowpoint account. Payouts won't go to it any more."
+	case PayoutAccountDefault:
+		subject, heading = "Your payouts now go to a different bank account", "Default payout account changed"
+		para = e.Account + " is now the default bank account for your payouts."
+		if e.Automatic {
+			para = "Your default payout account was removed, so " + e.Account + " is now the default bank account for your payouts."
+		}
+	default:
+		if e.Default {
+			para = e.Account + " was added to your Scrowpoint account and is now the default bank account for your payouts."
+		}
+	}
+	paragraphs := []string{para}
+	rows := []Detail{{Label: "Account", Value: e.Account}, {Label: "When", Value: When(e.At)}}
+	if e.HoldUntil != nil && e.Change != PayoutAccountRemoved {
+		paragraphs = append(paragraphs, "For your safety, payouts to it start at "+When(*e.HoldUntil)+". If this was you, you can start them sooner by confirming the account with a code from your wallet.")
+		rows = append(rows, Detail{Label: "Payouts start", Value: When(*e.HoldUntil)})
+	}
+	return subject, Content{
+		Preheader:  "Was this you? " + heading + ".",
+		Heading:    heading,
+		Greeting:   greet(e.UserName),
+		Paragraphs: paragraphs,
+		Details:    rows,
+		After:      []string{"If this was you, there's nothing to do. Wasn't you? Secure your account now: change your password, sign out other devices and remove any account you don't recognise."},
+		Action:     &Action{Label: "Secure your account", URL: links.URL(securityPage)},
+		Note:       notYou,
+	}
+}
+
+// PayoutAccountConfirmCode is the code that confirms a new payout account,
+// so payouts to it start without waiting 24 hours.
+type PayoutAccountConfirmCode struct {
+	security
+	Code    string
+	Account string
+}
+
+func (PayoutAccountConfirmCode) Name() string { return "payout_account_confirm_code" }
+
+func (e PayoutAccountConfirmCode) Build(links Links) (string, Content) {
+	return "Your code to confirm a payout account", Content{
+		Preheader:  "Enter this code in your wallet to confirm " + e.Account + ".",
+		Heading:    "Confirm your payout account",
+		Paragraphs: []string{"Someone asked to confirm " + e.Account + " as a payout account on your Scrowpoint account. If it was you, enter this code in your wallet and payouts to it can start straight away."},
+		Code:       e.Code,
+		CodeNote:   "It expires in 10 minutes.",
+		Note:       "If it wasn't you, don't share this code with anyone, and secure your account in Settings, under Security: someone may be signed in to your account.",
+		Action:     &Action{Label: "Secure your account", URL: links.URL(securityPage)},
 	}
 }

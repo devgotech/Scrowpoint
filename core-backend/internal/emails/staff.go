@@ -1,6 +1,9 @@
 package emails
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // StaffInvitation invites someone to join the Scrowpoint team. The link is
 // single-use and opens the page where they choose their name and password.
@@ -48,5 +51,36 @@ func (e StaffInvitation) Build(Links) (string, Content) {
 			"Button not working? Paste this link into your browser: " + e.URL,
 		},
 		Note: "If you weren't expecting this, ignore this email; no account is created unless you use the link.",
+	}
+}
+
+// StaffRoleChanged tells a staff member an admin changed their role. Role
+// and Previous are "mediator", "senior_mediator" or "support"; Limit is a
+// mediator's ruling limit ("₦500,000").
+type StaffRoleChanged struct {
+	security
+	UserName string
+	Role     string
+	Previous string
+	Limit    string
+}
+
+func (StaffRoleChanged) Name() string { return "staff_role_changed" }
+
+func (e StaffRoleChanged) Build(links Links) (string, Content) {
+	role, about := staffRoleName(e.Role)
+	previous, _ := staffRoleName(e.Previous)
+	paras := []string{"An admin changed your Scrowpoint role from " + previous + " to " + role + ". It applies from your next click in the dashboard.", about}
+	if e.Role == "mediator" && e.Limit != "" {
+		paras = append(paras, "You can rule on cases up to "+e.Limit+" (the item price). A senior mediator approves rulings above that.")
+	}
+	paras = append(paras, "Any open dispute cases your new role can't hold went back to the queue for someone else to take.")
+	return "Your Scrowpoint role is now " + strings.TrimPrefix(strings.TrimPrefix(role, "a "), "an "), Content{
+		Preheader:  "You're now " + role + ".",
+		Heading:    "Your role changed",
+		Greeting:   greet(e.UserName),
+		Paragraphs: paras,
+		Action:     &Action{Label: "Open the dashboard", URL: links.URL("/admin")},
+		Note:       "If you weren't expecting this, reply to this email or ask an admin.",
 	}
 }

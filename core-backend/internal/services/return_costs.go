@@ -167,6 +167,9 @@ func (s *PaymentService) DecideReturnCost(ctx context.Context, staffID, costID u
 	if !ok {
 		return nil, ErrReturnCostNotFound
 	}
+	if cost.BuyerID == staffID || cost.SellerID == staffID {
+		return nil, ErrOwnReturnCost
+	}
 	if cost.Status != db.ReturnCostClaimed {
 		return nil, ErrReturnCostDecided
 	}
@@ -223,6 +226,9 @@ func (s *PaymentService) WaiveReturnCost(adminID, costID uuid.UUID, notes string
 	c, ok := s.returnCosts[costID]
 	if !ok {
 		return nil, ErrReturnCostNotFound
+	}
+	if c.BuyerID == adminID || c.SellerID == adminID {
+		return nil, ErrOwnReturnCost
 	}
 	if c.Status != db.ReturnCostOwed || c.Collected > 0 {
 		return nil, ErrReturnCostWaive

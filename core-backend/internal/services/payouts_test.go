@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,7 +29,7 @@ type fakePaystack struct {
 	refund   string // POST /refund: a status, "refuse" or "conflict" (409)
 	// lookup is what GET /refund?reference= finds: a status, or "" for none.
 	lookup string
-	server   *httptest.Server
+	server *httptest.Server
 }
 
 type fakeRequest struct {
@@ -328,6 +329,9 @@ func TestRefusedTransferWaitsForAnAdminOrANewAccount(t *testing.T) {
 		t.Fatalf("retried on its own to the same account: %d transfers", n)
 	}
 
+	if _, err := f.payments.RetryPayout(p.SellerID, p.ID); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("retrying your own payout = %v, want the self-review refusal", err)
+	}
 	f.paystack.transfer = "success"
 	if _, err := f.payments.RetryPayout(uuid.New(), p.ID); err != nil {
 		t.Fatal(err)

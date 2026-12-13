@@ -1,6 +1,7 @@
 package emails
 
 import (
+	"strconv"
 	"time"
 
 	"core-backend/internal/services"
@@ -247,5 +248,64 @@ func (e PayoutFreeze) Build(links Links) (string, Content) {
 		Details:    []Detail{{Label: "Paused until", Value: When(e.Until)}},
 		Action:     wallet(links),
 		Note:       "If you didn't make this change, reply to this email straight away.",
+	}
+}
+
+// PayoutStatement sends a seller the payout statement they asked for, with a
+// PDF and a spreadsheet attached by the caller.
+type PayoutStatement struct {
+	payments
+	UserName   string
+	Period     string // "1 Dec 2026 to 31 Dec 2026"
+	PaidOut    string // "₦1,240,000"
+	OnTheWay   string
+	Deductions string
+	Count      int // payouts in the period
+}
+
+func (PayoutStatement) Name() string { return "payout_statement" }
+
+func (e PayoutStatement) Build(links Links) (string, Content) {
+	payouts := "payouts"
+	if e.Count == 1 {
+		payouts = "payout"
+	}
+	return "Your payout statement", Content{
+		Preheader: "Your payouts from " + e.Period + ".",
+		Heading:   "Your payout statement",
+		Greeting:  greet(e.UserName),
+		Paragraphs: []string{
+			"Here's the statement you asked for, covering " + e.Period + " (" + strconv.Itoa(e.Count) + " " + payouts + ").",
+			"The statement is attached as a PDF and a spreadsheet (CSV).",
+		},
+		Details: []Detail{
+			{Label: "Period", Value: e.Period},
+			{Label: "Paid out", Value: e.PaidOut},
+			{Label: "Still on its way", Value: e.OnTheWay},
+			{Label: "Return costs kept", Value: e.Deductions},
+		},
+		Action: wallet(links),
+		Note:   "If you didn't ask for this statement, change your password and reply to this email.",
+	}
+}
+
+// PayoutStatementSentElsewhere tells the account's own address that a payout
+// statement went to a different address.
+type PayoutStatementSentElsewhere struct {
+	security
+	UserName string
+	Period   string
+	SentTo   string
+}
+
+func (PayoutStatementSentElsewhere) Name() string { return "payout_statement_sent_elsewhere" }
+
+func (e PayoutStatementSentElsewhere) Build(Links) (string, Content) {
+	return "Your payout statement was sent to another address", Content{
+		Preheader:  "A payout statement was sent to " + e.SentTo + ".",
+		Heading:    "Statement sent to another address",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{"A payout statement for " + e.Period + " was sent to " + e.SentTo + ". If this wasn't you, change your password."},
+		Note:       notYou,
 	}
 }

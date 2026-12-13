@@ -292,6 +292,9 @@ func (s *AuthService) ReviewAccountRecovery(adminID, requestID uuid.UUID, approv
 	if request == nil || request.Status != RecoveryInReview {
 		return nil, ErrRecoveryNotReviewing
 	}
+	if request.UserID == adminID {
+		return nil, ErrOwnRecovery
+	}
 	user := s.UsersByID[request.UserID]
 	if user == nil {
 		return nil, errors.New("user not found")

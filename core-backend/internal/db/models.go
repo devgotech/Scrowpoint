@@ -116,11 +116,78 @@ type ParkDelivery struct {
 
 type EscrowState string
 
-// Why an unpaid order was cancelled (Order.CancelReason).
+// Why an order was cancelled (Order.CancelReason). Buyer and expired are
+// unpaid orders; seller is a paid order the seller cancelled before shipping
+// (it ends refunded, with SellerCancelReason saying why).
 const (
 	CancelReasonBuyer   = "buyer_cancelled"
 	CancelReasonExpired = "payment_window_expired"
+	CancelReasonSeller  = "seller_cancelled"
+	// CancelReasonMutual: both sides agreed to cancel a paid order before it
+	// was sent (it ends refunded, with the fee, and no strike).
+	CancelReasonMutual = "mutual"
 )
+
+// CancelRequest is one side asking the other to cancel a paid order before
+// it is sent. Status is one of the CancelRequest* values.
+type CancelRequest struct {
+	ID      uuid.UUID `json:"id"`
+	OrderID uuid.UUID `json:"orderId"`
+	// From is who asked: "buyer" or "seller".
+	From       string     `json:"from"`
+	FromUserID uuid.UUID  `json:"fromUserId"`
+	Note       string     `json:"note,omitempty"`
+	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	ExpiresAt  time.Time  `json:"expiresAt"`
+	AnsweredAt *time.Time `json:"answeredAt,omitempty"`
+}
+
+const (
+	CancelRequestOpen      = "open"
+	CancelRequestAccepted  = "accepted"
+	CancelRequestDeclined  = "declined"
+	CancelRequestWithdrawn = "withdrawn"
+	// CancelRequestExpired: nobody answered in 24 hours.
+	CancelRequestExpired = "expired"
+	// CancelRequestClosed: the order was sent, cancelled or disputed first.
+	CancelRequestClosed = "closed"
+)
+
+// Why the seller cancelled a paid order (Order.SellerCancelReason). Other
+// needs the seller's own words (Order.SellerCancelNote).
+const (
+	SellerCancelSoldElsewhere = "sold_elsewhere"
+	SellerCancelDamaged       = "damaged_or_faulty"
+	SellerCancelCantShip      = "cant_ship"
+	SellerCancelOther         = "other"
+)
+
+// ValidSellerCancelReason reports whether r is one of the seller's reasons.
+func ValidSellerCancelReason(r string) bool {
+	switch r {
+	case SellerCancelSoldElsewhere, SellerCancelDamaged, SellerCancelCantShip, SellerCancelOther:
+		return true
+	}
+	return false
+}
+
+// SellerStrike is one paid order the seller cancelled. Strikes in the last
+// 90 days that staff haven't removed count towards pausing their listings.
+type SellerStrike struct {
+	ID        uuid.UUID `json:"id"`
+	SellerID  uuid.UUID `json:"sellerId"`
+	OrderID   uuid.UUID `json:"orderId"`
+	Reason    string    `json:"reason"`
+	CreatedAt time.Time `json:"createdAt"`
+	// RemovedAt, RemovedBy and RemovalNote: staff took the strike away.
+	RemovedAt   *time.Time `json:"removedAt,omitempty"`
+	RemovedBy   *uuid.UUID `json:"removedBy,omitempty"`
+	RemovalNote string     `json:"removalNote,omitempty"`
+	// RemovedByName is the staff member's name. Never stored: staff screens
+	// fill it in on a copy (SellerStrikesForStaff).
+	RemovedByName string `json:"removedByName,omitempty"`
+}
 
 const (
 	EscrowStateCreated          EscrowState = "created"
@@ -316,6 +383,10 @@ type User struct {
 	RatingAvg      float64   `json:"ratingAvg" db:"rating_avg"`
 	RatingCount    int       `json:"ratingCount" db:"rating_count"`
 	IsSuspended    bool      `json:"isSuspended" db:"is_suspended"`
+	// ListingsPausedAt: the seller cancelled 3 paid orders in 90 days, so
+	// their listings are hidden and they can't publish until staff remove a
+	// strike. Nil when not paused.
+	ListingsPausedAt *time.Time `json:"listingsPausedAt,omitempty" db:"-"`
 	// RulingLimit is the highest item price a mediator can rule on without
 	// a senior mediator's approval (0 means the default). Mediators only.
 	RulingLimit     float64    `json:"rulingLimit,omitempty" db:"-"`
@@ -330,15 +401,19 @@ type User struct {
 }
 
 type UserVerification struct {
-	ID              uuid.UUID  `json:"id" db:"id"`
-	UserID          uuid.UUID  `json:"userId" db:"user_id"`
-	ProviderRef     string     `json:"providerRef" db:"provider_ref"`
-	Status          KYCStatus  `json:"status" db:"status"`
-	RejectionReason string     `json:"rejectionReason,omitempty" db:"rejection_reason"`
-	Metadata        []byte     `json:"metadata,omitempty" db:"metadata"`
-	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	ID              uuid.UUID `json:"id" db:"id"`
+	UserID          uuid.UUID `json:"userId" db:"user_id"`
+	ProviderRef     string    `json:"providerRef" db:"provider_ref"`
+	Status          KYCStatus `json:"status" db:"status"`
+	RejectionReason string    `json:"rejectionReason,omitempty" db:"rejection_reason"`
+	Metadata        []byte    `json:"metadata,omitempty" db:"metadata"`
+	// ReviewedBy and ReviewedAt say which staff member made the manual
+	// decision on this check, and when. Empty for checks the provider decided.
+	ReviewedBy *uuid.UUID `json:"reviewedBy,omitempty" db:"reviewed_by"`
+	ReviewedAt *time.Time `json:"reviewedAt,omitempty" db:"reviewed_at"`
+	CreatedAt  time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt  time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type SavedPaymentMethod struct {
@@ -359,10 +434,17 @@ type SavedPaymentMethod struct {
 	ResolvedBy      string `json:"resolvedBy,omitempty" db:"resolved_by"`
 	// AccountType is "personal" (in the owner's own name) or "business" (in
 	// the name of a business the owner verified with CAC). Empty means personal.
-	AccountType string     `json:"accountType,omitempty" db:"account_type"`
-	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
-	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
-	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
+	AccountType string `json:"accountType,omitempty" db:"account_type"`
+	// Payout account safety hold (services/payout_account_hold.go). TrustedAt
+	// is when the account became trusted: a payout to it succeeded, the owner
+	// confirmed it with an emailed code, or it was their first bank account.
+	// PayoutHoldUntil is when payouts to an untrusted account may start; it
+	// is set when the account is added or made the default.
+	TrustedAt       *time.Time `json:"trustedAt,omitempty" db:"trusted_at"`
+	PayoutHoldUntil *time.Time `json:"payoutHoldUntil,omitempty" db:"payout_hold_until"`
+	CreatedAt       time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt       time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt       *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 // Business types, as CAC registers them (and Smile ID names them).
@@ -419,6 +501,18 @@ type Listing struct {
 	Storage       string          `json:"storage,omitempty" db:"storage"`
 	Color         string          `json:"color,omitempty" db:"color"`
 	BatteryHealth int             `json:"batteryHealth,omitempty" db:"battery_health"`
+	// Facts buyers see (context_docs/18_listing_details.md). All optional on
+	// older listings. Origin is one of the services.ListingOrigins values;
+	// Faults, Repairs and InTheBox come from fixed lists; WarrantyUntil is
+	// "YYYY-MM"; Specs holds the per-category answers (values are strings,
+	// numbers as digit strings). The lists and their checks live in
+	// services/listing_specs.go.
+	Origin        string            `json:"origin,omitempty" db:"-"`
+	Faults        []string          `json:"faults,omitempty" db:"-"`
+	Repairs       []string          `json:"repairs,omitempty" db:"-"`
+	InTheBox      []string          `json:"inTheBox,omitempty" db:"-"`
+	WarrantyUntil string            `json:"warrantyUntil,omitempty" db:"-"`
+	Specs         map[string]string `json:"specs,omitempty" db:"-"`
 	// IMEI is the full IMEI or serial number. Public listing responses blank
 	// it (see PublicCopy) and show only ImeiLast4; the seller and the buyer of
 	// an order see it in full.
@@ -443,6 +537,10 @@ type Listing struct {
 	// report; the seller sees TakeDownReason and can't relist it.
 	TakenDownAt    *time.Time `json:"takenDownAt,omitempty" db:"taken_down_at"`
 	TakeDownReason string     `json:"takeDownReason,omitempty" db:"take_down_reason"`
+	// RefundedBackAt is set when the listing came off sale because its
+	// order was refunded: the seller checks the device and relists it.
+	// Cleared when it goes back on sale.
+	RefundedBackAt *time.Time `json:"refundedBackAt,omitempty" db:"-"`
 	CreatedAt      time.Time  `json:"createdAt" db:"created_at"`
 	UpdatedAt      time.Time  `json:"updatedAt" db:"updated_at"`
 	DeletedAt      *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
@@ -613,17 +711,38 @@ type Order struct {
 	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty" db:"-"`
 	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty" db:"shipped_imei_last4"`
 	// Park is set when the order went through a motor park.
-	Park        *ParkDelivery `json:"park,omitempty" db:"-"`
-	CompletedAt *time.Time    `json:"completedAt,omitempty" db:"completed_at"`
+	Park *ParkDelivery `json:"park,omitempty" db:"-"`
+	// Courier is set when Scrowpoint books the courier (DeliveryFeeCourier, D6).
+	Courier     *CourierShipment `json:"courier,omitempty" db:"-"`
+	CompletedAt *time.Time       `json:"completedAt,omitempty" db:"completed_at"`
 	// InspectionReminderSentAt is when the buyer was emailed that their
 	// inspection ends soon, so the reminder goes once.
 	InspectionReminderSentAt *time.Time `json:"inspectionReminderSentAt,omitempty" db:"inspection_reminder_sent_at"`
 	// CancelledAt and CancelReason are set when an unpaid order is cancelled
-	// (CancelReasonBuyer or CancelReasonExpired).
+	// (CancelReasonBuyer or CancelReasonExpired), or when the seller cancels
+	// a paid one before shipping (CancelReasonSeller; the order is refunded).
 	CancelledAt  *time.Time `json:"cancelledAt,omitempty" db:"cancelled_at"`
 	CancelReason string     `json:"cancelReason,omitempty" db:"cancel_reason"`
-	Listing      *Listing   `json:"listing,omitempty" db:"-"`
-	Buyer        *User      `json:"buyer,omitempty" db:"-"`
+	// SellerCancelReason is the seller's reason (SellerCancelSoldElsewhere...)
+	// and SellerCancelNote their words for "other", contact details hidden.
+	SellerCancelReason string `json:"sellerCancelReason,omitempty" db:"-"`
+	SellerCancelNote   string `json:"sellerCancelNote,omitempty" db:"-"`
+	// PaidAt is when the payment reached escrow, and ShipBy the seller's
+	// deadline to send it (paid + 3 days, moved by an extension). The two
+	// reminder times are when the seller was told 24 and 6 hours were left,
+	// so each goes once (ship_deadline.go in services).
+	PaidAt              *time.Time `json:"paidAt,omitempty" db:"-"`
+	ShipBy              *time.Time `json:"shipBy,omitempty" db:"-"`
+	ShipByReminded24hAt *time.Time `json:"shipByReminded24hAt,omitempty" db:"-"`
+	ShipByReminded6hAt  *time.Time `json:"shipByReminded6hAt,omitempty" db:"-"`
+	// ShipExtension is the seller's one request for 2 more days; ShipCancel
+	// the cancel for a missed deadline (cancel_pending and how it ended).
+	ShipExtension *ShipExtension `json:"shipExtension,omitempty" db:"-"`
+	ShipCancel    *ShipCancel    `json:"shipCancel,omitempty" db:"-"`
+	Listing       *Listing       `json:"listing,omitempty" db:"-"`
+	// ListingSnapshot is what the seller promised when the order was created (E7); unlike Listing it never changes. Nil on older orders.
+	ListingSnapshot *ListingSnapshot `json:"listingSnapshot,omitempty" db:"-"`
+	Buyer           *User            `json:"buyer,omitempty" db:"-"`
 	// BuyerName is the buyer's first name, which is all the seller is shown.
 	BuyerName string     `json:"buyerName,omitempty" db:"-"`
 	CreatedAt time.Time  `json:"createdAt" db:"created_at"`
@@ -631,10 +750,16 @@ type Order struct {
 	DeletedAt *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
-// SellerAmount is what escrow holds for the seller: the item price plus the
-// delivery fee paid at checkout. It is paid on release and refunded with the
-// item.
-func (o Order) SellerAmount() float64 { return roundToCent(o.ItemPrice + o.DeliveryFee) }
+// SellerAmount is what the seller is paid on release: the item price plus
+// the delivery fee paid at checkout, except when Scrowpoint paid the courier
+// for the label (CourierLabelPaid), when the fee is Scrowpoint's. A refund
+// pays back EscrowHeld.
+func (o Order) SellerAmount() float64 {
+	if o.CourierLabelPaid() {
+		return roundToCent(o.ItemPrice)
+	}
+	return roundToCent(o.ItemPrice + o.DeliveryFee)
+}
 
 type Payment struct {
 	ID                 uuid.UUID     `json:"id" db:"id"`
@@ -690,6 +815,21 @@ type EscrowTransaction struct {
 	CreatedAt       time.Time    `json:"createdAt" db:"created_at"`
 }
 
+// EvidenceRequest is a mediator asking one side of a dispute for a named
+// item, with a deadline. While it is open (until DueAt) that side may add
+// evidence even though the normal evidence window has closed.
+type EvidenceRequest struct {
+	ID uuid.UUID `json:"id"`
+	// Party is "buyer" or "seller": who is asked.
+	Party       string     `json:"party"`
+	Request     string     `json:"request"`
+	RequestedBy uuid.UUID  `json:"requestedBy"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	DueAt       time.Time  `json:"dueAt"`
+	FulfilledAt *time.Time `json:"fulfilledAt,omitempty"` // the asked side added something
+	ClosedAt    *time.Time `json:"closedAt,omitempty"`    // the deadline passed (set by the sweep)
+}
+
 type Dispute struct {
 	ID                     uuid.UUID         `json:"id" db:"id"`
 	OrderID                uuid.UUID         `json:"orderId" db:"order_id"`
@@ -702,19 +842,51 @@ type Dispute struct {
 	EvidenceDeadline       *time.Time        `json:"evidenceDeadline,omitempty" db:"evidence_deadline"`
 	SellerResponseDeadline *time.Time        `json:"sellerResponseDeadline,omitempty" db:"seller_response_deadline"`
 	SellerResponseMissedAt *time.Time        `json:"sellerResponseMissedAt,omitempty" db:"seller_response_missed_at"` // the seller didn't respond in time; a mediator decides
-	ReturnDeadline         *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`
-	ReturnTrackingNumber   string            `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
-	ReturnLabelURL         string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
+	// EvidenceReminderSentAt is when the buyer was reminded the evidence window
+	// is closing. Set once, before the reminder is sent, so it never goes twice.
+	EvidenceReminderSentAt *time.Time `json:"evidenceReminderSentAt,omitempty" db:"-"`
+	// EvidenceRequests are the things a mediator asked one side for, newest
+	// last. Kept with the dispute's saved state.
+	EvidenceRequests     []EvidenceRequest `json:"evidenceRequests,omitempty" db:"-"`
+	ReturnDeadline       *time.Time        `json:"returnDeadline,omitempty" db:"return_deadline"`
+	ReturnTrackingNumber string            `json:"returnTrackingNumber,omitempty" db:"return_tracking_number"`
+	ReturnLabelURL       string            `json:"returnLabelUrl,omitempty" db:"return_label_url"`
 	// The return: where it stands, how the buyer sent it, and what the seller
 	// found when it came back.
-	ReturnStage         ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
-	ReturnCarrier       string       `json:"returnCarrier,omitempty" db:"return_carrier"`
-	ReturnShippedAt     *time.Time   `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
-	ReturnPhotoKeys     []string     `json:"returnPhotoKeys,omitempty" db:"-"`
-	ReturnCheck         *ReturnCheck `json:"returnCheck,omitempty" db:"-"`
-	MediatorNotes       string       `json:"mediatorNotes,omitempty" db:"mediator_notes"`
-	BuyerNotes          string       `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
-	SellerResponseNotes string       `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
+	ReturnStage     ReturnStage  `json:"returnStage,omitempty" db:"return_stage"`
+	ReturnCarrier   string       `json:"returnCarrier,omitempty" db:"return_carrier"`
+	ReturnShippedAt *time.Time   `json:"returnShippedAt,omitempty" db:"return_shipped_at"`
+	ReturnPhotoKeys []string     `json:"returnPhotoKeys,omitempty" db:"-"`
+	ReturnCheck     *ReturnCheck `json:"returnCheck,omitempty" db:"-"`
+	// RulingReturn is set when a mediator's final "refund the buyer" ruling
+	// started the return (not the seller accepting one): the refund waits
+	// for the item to come back. ReturnCheckDueAt is when the seller's
+	// silence after the buyer sent it counts as "arrived as sent", and
+	// ReturnMissedAt when the buyer let the 72 hours pass (the money then
+	// went to the seller).
+	RulingReturn     bool       `json:"rulingReturn,omitempty" db:"-"`
+	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty" db:"-"`
+	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty" db:"-"`
+	// ReturnCheckReminderSentAt is when the seller was reminded their check
+	// is nearly due. Set once, before the reminder goes, so it never goes
+	// twice.
+	ReturnCheckReminderSentAt *time.Time `json:"returnCheckReminderSentAt,omitempty" db:"-"`
+	// ReturnAddressDueAt is when the seller must have given the return
+	// address by (48 hours after the return started). The buyer's 72 hours
+	// (ReturnDeadline) only start once the address is in. The address itself
+	// is never stored on the dispute (DisputeService.returnAddr).
+	// ReturnAddressReminderSentAt is when the seller was reminded, once;
+	// ReturnAddressMissedAt when the seller let the 48 hours pass and the
+	// buyer was refunded without sending it back.
+	ReturnAddressDueAt          *time.Time `json:"returnAddressDueAt,omitempty" db:"-"`
+	ReturnAddressReminderSentAt *time.Time `json:"returnAddressReminderSentAt,omitempty" db:"-"`
+	ReturnAddressMissedAt       *time.Time `json:"returnAddressMissedAt,omitempty" db:"-"`
+	// ReturnAddressExtendedAt is when staff gave the seller more time to give
+	// the return address (once per return; who and why are in Staff).
+	ReturnAddressExtendedAt *time.Time `json:"returnAddressExtendedAt,omitempty" db:"-"`
+	MediatorNotes               string     `json:"mediatorNotes,omitempty" db:"mediator_notes"`
+	BuyerNotes                  string     `json:"buyerNotes,omitempty" db:"buyer_notes"` // the buyer's words when opening; a ruling overwrites MediatorNotes
+	SellerResponseNotes         string     `json:"sellerResponseNotes,omitempty" db:"seller_response_notes"`
 	// Offer is the seller offering part of the item price back so the buyer
 	// keeps the device instead of returning it (D5).
 	Offer *PartialRefundOffer `json:"offer,omitempty" db:"-"`
@@ -727,6 +899,10 @@ type Dispute struct {
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty" db:"-"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty" db:"-"`
 	RulingSettleError  string     `json:"rulingSettleError,omitempty" db:"-"`
+	// RulingNoReturnReason is set when the mediator ruled a full refund with
+	// no return needed (a counterfeit or unsafe item, or one that costs more
+	// to send back than it's worth), and says why.
+	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty" db:"-"`
 	// Staff is what only staff see: escalation, a ruling waiting for a
 	// senior's approval, who approved it. Cleared before a dispute is sent
 	// to the buyer or seller.
@@ -758,6 +934,16 @@ type DisputeStaffState struct {
 	// RulingByRole is the role of whoever made the ruling, which decides
 	// who may decide an appeal of it.
 	RulingByRole UserRole `json:"rulingByRole,omitempty"`
+	// Who gave the seller more time for the return address, and why.
+	ReturnAddressExtendedBy      *uuid.UUID `json:"returnAddressExtendedBy,omitempty"`
+	ReturnAddressExtensionReason string     `json:"returnAddressExtensionReason,omitempty"`
+	// UnassignedSince is when the case's current spell of being unassigned
+	// while waiting on staff (a decision, a ruling to approve, an appeal)
+	// began; nil while it's assigned or waiting on someone else.
+	// UnassignedAlertedAt is when staff were alerted about that spell (once
+	// per spell; cleared with it).
+	UnassignedSince     *time.Time `json:"unassignedSince,omitempty"`
+	UnassignedAlertedAt *time.Time `json:"unassignedAlertedAt,omitempty"`
 }
 
 // ProposedRuling is a ruling waiting for a senior mediator's approval.
@@ -765,9 +951,11 @@ type ProposedRuling struct {
 	Outcome      MediationOutcome `json:"outcome"`
 	RefundAmount float64          `json:"refundAmount,omitempty"`
 	RefundFee    bool             `json:"refundFee,omitempty"`
-	Notes        string           `json:"notes"`
-	By           uuid.UUID        `json:"by"`
-	At           time.Time        `json:"at"`
+	// NoReturnReason is set when the buyer keeps the item on a full refund.
+	NoReturnReason string    `json:"noReturnReason,omitempty"`
+	Notes          string    `json:"notes"`
+	By             uuid.UUID `json:"by"`
+	At             time.Time `json:"at"`
 }
 
 // OfferStatus is where a partial refund offer stands.
@@ -839,6 +1027,9 @@ type ReturnCheck struct {
 	ConditionOK    bool     `json:"conditionOk"`
 	Notes          string   `json:"notes,omitempty"`
 	PhotoKeys      []string `json:"photoKeys,omitempty"`
+	// NotArrived: the seller says the return never reached them (no device
+	// was checked); a mediator decides.
+	NotArrived bool `json:"notArrived,omitempty"`
 	// SubCaseID is the separate case older checks opened; new checks keep
 	// everything on the dispute itself.
 	SubCaseID *uuid.UUID `json:"subCaseId,omitempty"`
@@ -851,15 +1042,18 @@ type DisputeEvidence struct {
 	EvidenceType EvidenceType `json:"evidenceType" db:"evidence_type"`
 	MediaURL     string       `json:"mediaUrl" db:"media_url"`
 	Description  string       `json:"description,omitempty" db:"description"`
+	// RequestID is the mediator's request this item answers, if any. Such
+	// items count against that request's own allowance, not the general cap.
+	RequestID *uuid.UUID `json:"requestId,omitempty" db:"-"`
 	// PosterKey and PlaybackKey are a video's poster image and smaller 720p
 	// copy in the private bucket, once the media service has made them;
 	// DurationSec its measured length.
-	PosterKey   string    `json:"posterKey,omitempty" db:"-"`
-	PlaybackKey string    `json:"playbackKey,omitempty" db:"-"`
-	DurationSec int       `json:"durationSec,omitempty" db:"-"`
-	CreatedAt   time.Time `json:"createdAt" db:"created_at"`
-	UpdatedAt    time.Time    `json:"updatedAt" db:"updated_at"`
-	DeletedAt    *time.Time   `json:"deletedAt,omitempty" db:"deleted_at"`
+	PosterKey   string     `json:"posterKey,omitempty" db:"-"`
+	PlaybackKey string     `json:"playbackKey,omitempty" db:"-"`
+	DurationSec int        `json:"durationSec,omitempty" db:"-"`
+	CreatedAt   time.Time  `json:"createdAt" db:"created_at"`
+	UpdatedAt   time.Time  `json:"updatedAt" db:"updated_at"`
+	DeletedAt   *time.Time `json:"deletedAt,omitempty" db:"deleted_at"`
 }
 
 type Appeal struct {
@@ -871,6 +1065,9 @@ type Appeal struct {
 	ArbitratorID           *uuid.UUID   `json:"arbitratorId,omitempty" db:"arbitrator_id"`
 	ArbitratorVerdictNotes string       `json:"arbitratorVerdictNotes,omitempty" db:"arbitrator_verdict_notes"`
 	DecidedAt              *time.Time   `json:"decidedAt,omitempty" db:"decided_at"`
+	// SelfDecided: decided by the same person who ruled, because no other
+	// active admin or senior mediator could.
+	SelfDecided bool `json:"selfDecided,omitempty" db:"-"`
 	// Party is "buyer" or "seller"; PhotoKeys are new evidence with the
 	// appeal; DecideBy is when staff should answer by.
 	Party     string     `json:"party,omitempty" db:"-"`
@@ -1042,12 +1239,18 @@ type WaitlistEntry struct {
 }
 
 type OrderChatMessage struct {
-	ID                   uuid.UUID `json:"id" db:"id"`
-	OrderID              string    `json:"orderId" db:"order_id"`
-	SenderID             string    `json:"senderId,omitempty" db:"sender_id"`
-	SenderRole           string    `json:"sender" db:"sender_role"`
-	SenderName           string    `json:"senderName" db:"sender_name"`
-	Text                 string    `json:"text" db:"message_text"`
+	ID         uuid.UUID `json:"id" db:"id"`
+	OrderID    string    `json:"orderId" db:"order_id"`
+	SenderID   string    `json:"senderId,omitempty" db:"sender_id"`
+	SenderRole string    `json:"sender" db:"sender_role"`
+	SenderName string    `json:"senderName" db:"sender_name"`
+	Text       string    `json:"text" db:"message_text"`
+	// AttachmentKey is a chat photo in private storage ("chat_photo/<sender>/<id>.jpg").
+	// The API swaps it for a short-lived AttachmentURL when the chat is read.
+	AttachmentKey string `json:"attachmentKey,omitempty" db:"attachment_key"`
+	// AttachmentURL is a 5-minute link to AttachmentKey in API responses.
+	// Messages saved before keys were used may hold a stored URL; it is only
+	// shown when it points at Scrowpoint's own storage.
 	AttachmentURL        string    `json:"attachmentUrl,omitempty" db:"attachment_url"`
 	AttachmentCaption    string    `json:"attachmentCaption,omitempty" db:"attachment_caption"`
 	Sanitized            bool      `json:"sanitized" db:"sanitized"`
@@ -1265,6 +1468,14 @@ var validTransitions = map[EscrowState][]EscrowState{
 		EscrowStateInTransit,
 		EscrowStateDisputed,
 		EscrowStateRefunded,
+		EscrowStateCancelPending,
+	},
+	// A ship-deadline cancel: refunded after 24 hours, or back on its way
+	// when the seller proves it was sent before the cancel (or the buyer got
+	// it and keeps the order).
+	EscrowStateCancelPending: {
+		EscrowStateRefunded,
+		EscrowStateInTransit,
 	},
 	EscrowStateInTransit: {
 		EscrowStateInspectionPeriod,

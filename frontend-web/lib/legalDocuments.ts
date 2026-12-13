@@ -1,5 +1,10 @@
 /**
- * The text of the Trust & Legal pages (/legal/[slug]).
+ * The text of the legal pages (/legal/[slug]), and the one list of their
+ * titles: the page, its sidebar and phone menu all read LEGAL_SLUGS and the
+ * titles here, in that order. The slugs and titles live in lib/legal-slugs.ts.
+ *
+ * Email addresses in the text become mailto links when the page renders
+ * (components/legal/LegalDocumentView.tsx), so write them out plainly.
  *
  * Everything here must match what the product actually does. When a rule
  * changes in code (fees, deadlines, what we store, who we share it with),
@@ -9,6 +14,10 @@
  * These are drafts written from the product, not legal advice: have a Nigerian
  * lawyer review them before launch.
  */
+
+import { isLegalSlug, LEGAL_SLUGS, LEGAL_TITLES, type LegalSlug } from "./legal-slugs";
+
+export { LEGAL_SLUGS, LEGAL_TITLES, isLegalSlug, type LegalSlug };
 
 export interface LegalClause {
   title: string;
@@ -20,23 +29,20 @@ export interface LegalClause {
 }
 
 export interface LegalDocument {
+  /** Sentence case; also the sidebar label and the page title. */
   title: string;
-  docId: string;
+  /** Shown as "Last updated <date>". */
   effectiveDate: string;
-  jurisdiction: string;
   summary: string;
   clauses: LegalClause[];
 }
 
 const EFFECTIVE = "8 December 2026";
-const NIGERIA = "Federal Republic of Nigeria";
 
-export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
+export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
   "buyer-protection": {
-    title: "Buyer Protection",
-    docId: "SPP-POL-2026-001",
+    title: LEGAL_TITLES["buyer-protection"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "When you buy on Scrowpoint, your payment is held until you've received the gadget and had 48 hours to check it. The seller is only paid once you release it, or once the 48 hours pass without you reporting a problem.",
     clauses: [
@@ -72,10 +78,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "seller-guarantee": {
-    title: "Getting Paid as a Seller",
-    docId: "SPP-POL-2026-002",
+    title: LEGAL_TITLES["seller-guarantee"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "The buyer pays before you send anything, so you never ship to someone who hasn't paid. You receive your full asking price (and any delivery fee the buyer paid at checkout) once the trade completes. We don't charge sellers a fee.",
     clauses: [
@@ -110,10 +114,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "dispute-resolution": {
-    title: "Dispute Rules",
-    docId: "SPP-POL-2026-003",
+    title: LEGAL_TITLES["dispute-resolution"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "When a buyer reports a problem, the payment stays held while both sides show their evidence. A Scrowpoint mediator decides based on that evidence.",
     clauses: [
@@ -144,7 +146,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
         title: "3a. Appealing a mediator's decision",
         items: [
           "The money moves 24 hours after a mediator decides. Until then, the buyer or the seller can appeal once from the escrow room, saying what was missed and adding any new photos.",
-          "An appeal keeps the payment held. Someone who didn't make the first decision reviews the case, aiming to decide within 48 hours. They either keep the decision or replace it, and that decision is final: the money then moves straight away.",
+          "An appeal keeps the payment held. Someone who didn't make the first decision reviews the case, where possible, aiming to decide within 48 hours. They either keep the decision or replace it, and that decision is final: the money then moves straight away.",
           "A settlement both sides accepted, and a refund after the seller has checked a returned gadget, can't be appealed.",
         ],
       },
@@ -165,10 +167,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "escrow-agreement": {
-    title: "How Payments Are Held",
-    docId: "SPP-AGR-2026-004",
+    title: LEGAL_TITLES["escrow-agreement"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "Scrowpoint holds the buyer's payment for each order until the trade ends, then pays the seller or refunds the buyer. Payments, payouts and refunds go through Paystack.",
     clauses: [
@@ -197,10 +197,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "escrow-rules": {
-    title: "Checking Your Gadget in 48 Hours",
-    docId: "SPP-POL-2026-005",
+    title: LEGAL_TITLES["escrow-rules"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary: "A checklist for the 48 hours you have to check a used gadget before the payment is released.",
     clauses: [
       {
@@ -228,10 +226,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "kyc-policy": {
-    title: "Identity Verification",
-    docId: "SPP-POL-2026-006",
+    title: LEGAL_TITLES["kyc-policy"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "Sellers must verify their identity before they can list a gadget or receive a payout. Verification is done by our partner Smile ID.",
     clauses: [
@@ -257,10 +253,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   "prohibited-items": {
-    title: "What You Can't Sell",
-    docId: "SPP-POL-2026-007",
+    title: LEGAL_TITLES["prohibited-items"],
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary: "Only list gadgets you own and have the right to sell, described honestly.",
     clauses: [
       {
@@ -286,10 +280,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   privacy: {
-    title: "Privacy Policy",
-    docId: "SPP-POL-2026-008",
+    title: LEGAL_TITLES.privacy,
     effectiveDate: EFFECTIVE,
-    jurisdiction: "Nigeria Data Protection Act 2023",
     summary:
       "This explains what personal data Scrowpoint collects, why, who we share it with, how long we keep it, and your rights under the Nigeria Data Protection Act 2023.",
     clauses: [
@@ -307,7 +299,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
           "Waitlist: your name, email, phone, city, role, the gadgets you're interested in, and referral details.",
           "Identity verification (sellers): see Identity Verification. We keep your verified name, date of birth, ID type, the last 4 digits of the ID number and a hashed copy; the full number and selfie stay with Smile ID. Photos for a manual review are kept in private storage.",
           "Bank account (sellers): bank name, the last 4 digits of the account number, and the account name the bank returns. The full number is sent to Paystack to set up payouts and isn't stored by us.",
-          "Trades: listings (including the device's IMEI or serial), orders, prices and fees, delivery details (courier and tracking, or the parks and the driver's name and phone number), photos taken when packing and returning a device, disputes and their evidence, and your trade chat.",
+          "Trades: listings (including the device's IMEI or serial), orders, prices and fees, delivery details (courier and tracking, the delivery address you enter at checkout, or the parks and the driver's name and phone number), photos taken when packing and returning a device, disputes and their evidence, and your trade chat.",
           "Trade chat: we hide phone numbers, email addresses, links and bank account numbers in messages before saving them, to protect you from scams. Only the hidden version is kept.",
           "Support: your messages and ratings when you contact support, and reports you make about other users.",
           "Security: the device and browser you sign in from, your IP address, and when you signed in, so you can see and end your sessions and we can stop misuse.",
@@ -325,9 +317,11 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
       {
         title: "4. What other users see",
         body: [
-          "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see only the buyer's first name. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email, phone number or bank details.",
+          "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see the buyer's first name, and the delivery details below when they send it with their own courier. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email or bank details, or the phone number on their account.",
+          "When the seller sends it with their own courier, the name, phone number and delivery address you enter at checkout are shared with that seller only for that order, once you've paid: in the escrow room and in the email telling them to send it. We delete it 14 days after the order ends (later if a dispute is still open), and the seller stops seeing it then; we can't delete the seller's copy of that email.",
           "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
           "A listing's inspection video is public, with its sound. It's recorded in your browser, which doesn't add your location; don't show your face, your address or the IMEI, or say personal details, while recording.",
+          "Listing photos are public too. The photo of the IMEI or serial screen you add when selling is private: only the buyer, once they've paid, and the staff handling that order see it, through links that expire after a few minutes. Don't show the IMEI or serial in your other listing photos.",
         ],
       },
       {
@@ -354,6 +348,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
           "Account details: while your account is open.",
           "Reviews: while the seller's account is open. If you close your account, reviews you wrote stay but show \"A Scrowpoint buyer\" instead of your name.",
           "Trades, payments and payouts: as long as the law requires us to keep financial and transaction records, even after you close your account.",
+          "Your delivery address for a seller's own courier: until 14 days after the order ends (longer while a dispute about it is open), or until you close your account.",
           "Backups: we keep hourly copies of our data for 7 days.",
           "When we no longer need data, we delete it or remove what identifies you.",
         ],
@@ -381,7 +376,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
       {
         title: "10. Security",
         body: [
-          "Passwords are hashed, the sign-in cookie can't be read by page scripts, private photos (ID, packing, returns, dispute evidence) are kept in private storage behind short-lived links, and you can turn on two-step sign-in. No system is perfectly secure: if we learn of a breach that affects you, we'll tell you and the NDPC as the law requires.",
+          "Passwords are hashed, the sign-in cookie can't be read by page scripts, private photos (ID, IMEI screen, packing, returns, dispute evidence) are kept in private storage behind short-lived links, and you can turn on two-step sign-in. No system is perfectly secure: if we learn of a breach that affects you, we'll tell you and the NDPC as the law requires.",
         ],
       },
       {
@@ -398,10 +393,8 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
   },
 
   terms: {
-    title: "Terms of Service",
-    docId: "SPP-TOS-2026-009",
+    title: LEGAL_TITLES.terms,
     effectiveDate: EFFECTIVE,
-    jurisdiction: NIGERIA,
     summary:
       "These terms are the agreement between you and Scrowpoint when you use scrowpoint.com. By creating an account you agree to them, and to the policies they link to.",
     clauses: [
@@ -495,3 +488,11 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<string, LegalDocument> = {
     ],
   },
 };
+
+/** The document for a slug, or null for an address that isn't one (the page 404s). */
+export function getLegalDocument(slug: string): LegalDocument | null {
+  return isLegalSlug(slug) ? LEGAL_DOCUMENTS_CONTENT[slug] : null;
+}
+
+/** The sidebar and phone menu list: slug and title, in LEGAL_SLUGS order. */
+export const LEGAL_NAV = LEGAL_SLUGS.map((slug) => ({ slug, title: LEGAL_DOCUMENTS_CONTENT[slug].title }));

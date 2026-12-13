@@ -243,6 +243,7 @@ var openOrderStates = map[db.EscrowState]bool{
 	db.EscrowStateInTransit:        true,
 	db.EscrowStateInspectionPeriod: true,
 	db.EscrowStateDisputed:         true,
+	db.EscrowStateCancelPending:    true,
 }
 
 func (s *ModerationService) activityOf(userID uuid.UUID) AdminUserActivity {

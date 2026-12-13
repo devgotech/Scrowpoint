@@ -42,7 +42,8 @@ func TestDisputeQueueRowShowsTheRealCase(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = f.disputes.QueueSummary(f.ctx, moved)
-	if got.WaitingOn != WaitingOnStaff || got.Stage != "Needs a decision (seller didn't answer)" || got.DueAt != nil {
+	if got.WaitingOn != WaitingOnStaff || got.Stage != "Needs a decision (seller didn't answer)" ||
+		got.DueAt == nil || !got.DueAt.Equal(moved.CreatedAt.Add(CaseDecisionWindow)) {
 		t.Fatalf("after the deadline: %+v", got)
 	}
 }

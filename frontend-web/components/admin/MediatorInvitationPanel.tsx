@@ -3,6 +3,9 @@
 import { FormEvent, useState } from "react";
 import { adminApi, DEFAULT_RULING_LIMIT, type InvitableStaffRole } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { ListNotice } from "@/components/admin/list/parts";
 
 const ROLE_OPTIONS: { value: InvitableStaffRole; label: string; description: string }[] = [
   {
@@ -86,12 +89,10 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
   };
 
   return (
-    <section className="border border-ink-faint bg-surface p-5 space-y-4 rounded-card">
+    <section className="space-y-4 rounded-card border border-ink-faint bg-surface p-4 sm:p-5">
       <div>
-        <h2 className="font-primary text-base font-bold tracking-[-0.03em]">
-          Invite staff
-        </h2>
-        <p className="mt-1 text-xs text-ink/65">
+        <h2 className="font-primary text-lg font-semibold tracking-[-0.02em] text-ink">Invite staff</h2>
+        <p className="mt-0.5 text-sm text-ink/65">
           Each person gets their own account. We email them a single-use link that expires after 24 hours; you can also
           copy it below.
         </p>
@@ -103,8 +104,8 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
           {ROLE_OPTIONS.map((option) => (
             <label
               key={option.value}
-              className={`cursor-pointer border px-3 py-1.5 text-xs font-semibold rounded-full ${
-                role === option.value ? "border-ink bg-ink text-white" : "border-ink/20 text-ink hover:border-ink"
+              className={`inline-flex min-h-11 cursor-pointer items-center rounded-full border px-4 text-sm font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ink has-[:focus-visible]:ring-offset-2 ${
+                role === option.value ? "border-ink bg-ink text-surface" : "border-ink/30 text-ink hover:border-ink/60"
               }`}
             >
               <input
@@ -119,26 +120,21 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
             </label>
           ))}
         </fieldset>
-        <p className="text-xs text-ink/65">{selected.description}</p>
+        <p className="text-sm text-ink/65">{selected.description}</p>
         {role === "mediator" && (
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-ink">Ruling limit (item price, ₦)</span>
-            <input
-              inputMode="numeric"
-              value={limit}
-              onChange={(event) => setLimit(event.target.value)}
-              className="w-48 border border-ink/20 px-3 py-2 text-sm outline-none focus:border-accent-orange"
-            />
-            <span className="block text-meta text-ink/55">
-              Cases above this need a senior mediator to approve the ruling. You can change it later.
-            </span>
-          </label>
+          <Field
+            label="Ruling limit (item price)"
+            hint="Cases above this need a senior mediator to approve the ruling. You can change it later."
+            className="max-w-sm"
+          >
+            <Input inputMode="numeric" leading="₦" value={limit} onChange={(event) => setLimit(event.target.value)} />
+          </Field>
         )}
         <div className="flex flex-col sm:flex-row gap-3">
           <label className="sr-only" htmlFor="staff-invite-email">
             Email of the person to invite
           </label>
-          <input
+          <Input
             id="staff-invite-email"
             type="email"
             autoComplete="email"
@@ -146,29 +142,24 @@ export function MediatorInvitationPanel({ onInvited }: { onInvited?: () => void 
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             placeholder={role === "support" ? "agent@example.com" : "mediator@example.com"}
-            className="min-w-0 flex-1 border border-ink/20 px-3 py-2 text-sm outline-none focus:border-accent-orange"
+            className="min-w-0 flex-1"
           />
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? "Creating…" : `Invite ${selected.label.toLowerCase()}`}
+          <Button type="submit" loading={isSubmitting}>
+            {`Invite ${selected.label.toLowerCase()}`}
           </Button>
         </div>
       </form>
 
-      {message && <p role="status" className="text-xs text-trust-strong">{message}</p>}
-      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+      {message && <ListNotice tone="ok">{message}</ListNotice>}
+      {error && <ListNotice tone="error">{error}</ListNotice>}
 
       {inviteUrl && (
         <div className="flex flex-col sm:flex-row gap-2">
           <label className="sr-only" htmlFor="staff-invite-link">
             One-time invitation link
           </label>
-          <input
-            id="staff-invite-link"
-            readOnly
-            value={inviteUrl}
-            className="min-w-0 flex-1 border border-ink/20 bg-paper px-3 py-2 text-xs rounded-card"
-          />
-          <Button type="button" variant="outline" onClick={copyInvitation}>
+          <Input id="staff-invite-link" readOnly value={inviteUrl} className="min-w-0 flex-1 bg-paper text-sm" />
+          <Button type="button" variant="secondary" onClick={copyInvitation}>
             Copy link
           </Button>
         </div>

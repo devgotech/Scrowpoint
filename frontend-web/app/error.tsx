@@ -3,14 +3,10 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Home, ShieldAlert } from "lucide-react";
-import { StateFigure } from "@/components/empty-states/StateFigure";
+import { LazyStateFigure as StateFigure } from "@/components/empty-states/LazyStateFigure";
 
 /**
- * Root Error Boundary Component for Scrowpoint.
- *
- * Design System Compliance (4_ui_system.md — Design Variation 7):
- * - Warm Editorial Paper (#F8F7F4), Crisp Editorial White (#FFFFFF), Deep Carbon Ink (#111113)
- * - 0px sharp architectural cards paired with 999px pill primary CTAs
+ * Root error boundary: what a page shows when it fails to render.
  */
 interface GlobalErrorProps {
   error: Error & { digest?: string };
@@ -51,7 +47,7 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
           <button
             type="button"
             onClick={() => reset()}
-            className="btn-primary w-full sm:w-auto h-11 px-6 rounded-full bg-ink hover:bg-accent-orange text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2"
+            className="btn-primary w-full sm:w-auto h-11 px-6 rounded-full bg-ink hover:bg-ink/85 text-surface text-xs font-mono uppercase tracking-wider font-bold transition-colors inline-flex items-center justify-center gap-2"
           >
             <RefreshCw className="h-4 w-4" />
             <span>Try Again</span>

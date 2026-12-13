@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,6 +16,52 @@ import (
 
 type OrderHandler struct {
 	orderService *services.OrderService
+	// media turns chat photo keys into short-lived links.
+	media *MediaHandler
+	// disputes adds each disputed order's case to the order list.
+	disputes *services.DisputeService
+}
+
+// SetDisputes lets the order list say where each dispute stands and what a
+// seller's order means for their money.
+func (h *OrderHandler) SetDisputes(d *services.DisputeService) { h.disputes = d }
+
+// orderListItem is an order in the buyer's or seller's order list. Dispute
+// is set on disputed orders: the case as the viewer sees it, for the Next
+// step (no photos, evidence or notes). SellerMoney is set in the seller's
+// list: what the order means for their money.
+type orderListItem struct {
+	db.Order
+	Dispute     *services.DeviceCheckDispute `json:"dispute,omitempty"`
+	SellerMoney *services.SellerMoney        `json:"sellerMoney,omitempty"`
+}
+
+// SetMedia gives the order handler the storage client it needs to show
+// trade-chat photos.
+func (h *OrderHandler) SetMedia(media *MediaHandler) { h.media = media }
+
+// withChatPhotoLinks swaps each chat photo's key for a 5-minute link. A
+// message saved with a stored URL keeps it only when it points at
+// Scrowpoint's own storage; any other link is dropped, so the chat never
+// loads an image from another site. A photo that can't be linked right now
+// is left without a URL.
+func withChatPhotoLinks(media *MediaHandler, r *http.Request, msgs []db.OrderChatMessage) []db.OrderChatMessage {
+	for i := range msgs {
+		m := &msgs[i]
+		switch {
+		case m.AttachmentKey != "":
+			m.AttachmentURL = ""
+			if media != nil {
+				if url, err := media.ChatPhotoURL(r, m.AttachmentKey); err == nil {
+					m.AttachmentURL = url
+				}
+			}
+		case m.AttachmentURL != "" && !media.ownPublicURL(m.AttachmentURL):
+			m.AttachmentURL = ""
+			m.AttachmentCaption = ""
+		}
+	}
+	return msgs
 }
 
 func NewOrderHandler(orderService *services.OrderService) *OrderHandler {
@@ -39,7 +86,8 @@ func (h *OrderHandler) GetOrderQuote(w http.ResponseWriter, r *http.Request, use
 	// An order keeps the fee it was priced at; a listing is priced for this
 	// buyer, with any founding or friend discount and their fee credit.
 	q := r.URL.Query()
-	choice := services.DeliveryChoice{Method: db.FulfillmentMethod(q.Get("delivery")), State: q.Get("state")}
+	choice := services.DeliveryChoice{Method: db.FulfillmentMethod(q.Get("delivery")), State: q.Get("state"),
+		CourierQuote: q.Get("courierQuote"), CourierRate: q.Get("courierRate")}
 	quote, err := h.orderService.QuoteForBuyer(r.Context(), targetID, userID, choice)
 	if err != nil {
 		if order, oErr := h.orderService.GetOrderByID(r.Context(), targetID, userID); oErr == nil {
@@ -68,6 +116,10 @@ func (h *OrderHandler) CreateOrder(w http.ResponseWriter, r *http.Request, buyer
 	}
 
 	order, err := h.orderService.CreateOrder(r.Context(), buyerID, req)
+	if services.IsStaffRefusal(err) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -99,8 +151,20 @@ func (h *OrderHandler) ListOrders(w http.ResponseWriter, r *http.Request, userID
 		limit = 20
 	}
 
+	items := make([]orderListItem, len(orders))
+	for i, o := range orders {
+		items[i].Order = o
+		if o.EscrowState == db.EscrowStateDisputed && h.disputes != nil {
+			items[i].Dispute = h.disputes.DisputeForParty(r.Context(), o.ID, userID)
+		}
+		if role == "seller" {
+			m := services.SellerMoneyFor(o, items[i].Dispute)
+			items[i].SellerMoney = &m
+		}
+	}
+
 	JSONSuccess(w, http.StatusOK, PaginatedData{
-		Items: orders,
+		Items: items,
 		Total: total,
 		Page:  page,
 		Limit: limit,
@@ -149,6 +213,40 @@ func (h *OrderHandler) GetOrderTracking(w http.ResponseWriter, r *http.Request, 
 	}
 
 	JSONSuccess(w, http.StatusOK, tracking)
+}
+
+// GetDeliveryAddress answers GET /api/orders/{id}/delivery-address: the
+// buyer's delivery address when the seller arranges the courier. The buyer,
+// the seller once it's paid, and admins only (services.ShipToFor).
+func (h *OrderHandler) GetDeliveryAddress(w http.ResponseWriter, r *http.Request, userID uuid.UUID, rawOrderID string) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	orderID, err := uuid.Parse(rawOrderID)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid order UUID")
+		return
+	}
+	view, err := h.orderService.ShipToFor(r.Context(), orderID, userID, time.Now())
+	switch {
+	case err == nil:
+	case errors.Is(err, services.ErrShipToNotYet):
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	case errors.Is(err, services.ErrNoShipTo):
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	case strings.HasPrefix(err.Error(), "forbidden"):
+		JSONError(w, http.StatusForbidden, "You can only see the delivery address of your own orders.")
+		return
+	default:
+		JSONError(w, http.StatusNotFound, "Order not found")
+		return
+	}
+	// Personal data: never cached by the browser or a proxy.
+	w.Header().Set("Cache-Control", "no-store")
+	JSONSuccess(w, http.StatusOK, view)
 }
 
 func (h *OrderHandler) ConfirmReceipt(w http.ResponseWriter, r *http.Request, buyerID uuid.UUID) {
@@ -214,7 +312,7 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, msgs)
+		JSONSuccess(w, http.StatusOK, withChatPhotoLinks(h.media, r, msgs))
 		return
 	}
 
@@ -234,7 +332,7 @@ func (h *OrderHandler) HandleOrderMessages(w http.ResponseWriter, r *http.Reques
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusCreated, msg)
+		JSONSuccess(w, http.StatusCreated, withChatPhotoLinks(h.media, r, []db.OrderChatMessage{*msg})[0])
 		return
 	}
 

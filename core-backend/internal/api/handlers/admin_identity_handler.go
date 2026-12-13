@@ -44,15 +44,20 @@ type IdentityLookupData struct {
 	PayoutAccounts []db.SavedPaymentMethod `json:"payoutAccounts"`
 }
 
-// Lookup handles GET /api/admin/identity/lookup?email=...
+// Lookup handles GET /api/admin/identity/lookup?email=... The value may be
+// the account's email or its ID.
 func (h *AdminIdentityHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
 	if email == "" {
 		JSONError(w, http.StatusBadRequest, "email is required")
 		return
 	}
+	accountID, idErr := uuid.Parse(email)
 	h.auth.Mu.RLock()
 	found := h.auth.UsersByEmail[email]
+	if found == nil && idErr == nil {
+		found = h.auth.UsersByID[accountID]
+	}
 	var user *db.User
 	if found != nil {
 		snapshot := *found
@@ -60,6 +65,10 @@ func (h *AdminIdentityHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 	}
 	h.auth.Mu.RUnlock()
 	if user == nil {
+		if idErr == nil {
+			JSONError(w, http.StatusNotFound, "No account has that ID")
+			return
+		}
 		JSONError(w, http.StatusNotFound, "No account uses that email")
 		return
 	}
@@ -101,6 +110,10 @@ func (h *AdminIdentityHandler) ReviewPayoutAccount(w http.ResponseWriter, r *htt
 		return
 	}
 	method, err := h.payments.ReviewPayoutAccount(r.Context(), adminID, methodID, req.Approve, req.Reason)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrPayoutAccountNotFound) {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
@@ -145,6 +158,10 @@ func (h *AdminIdentityHandler) ReviewBusiness(w http.ResponseWriter, r *http.Req
 		return
 	}
 	business, err := h.payments.ReviewBusiness(r.Context(), adminID, businessID, req.Approve, req.BusinessName, req.Reason)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrBusinessReviewMissed) {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
@@ -188,6 +205,10 @@ func (h *AdminIdentityHandler) ReviewRecoveryRequest(w http.ResponseWriter, r *h
 		return
 	}
 	decision, err := h.auth.ReviewAccountRecovery(adminID, requestID, req.Approve, req.Note)
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if errors.Is(err, services.ErrRecoveryNotReviewing) {
 		JSONError(w, http.StatusConflict, err.Error())
 		return
@@ -270,4 +291,11 @@ func (h *AdminIdentityHandler) EmailStats(w http.ResponseWriter, r *http.Request
 		days = parsed
 	}
 	JSONSuccess(w, http.StatusOK, h.emailLog.Stats(days))
+}
+
+// GoogleLinks handles GET /api/admin/google-links: Google links made before
+// the same-email rule whose Google email is unknown or differs from the
+// account's. Emails are masked.
+func (h *AdminIdentityHandler) GoogleLinks(w http.ResponseWriter, r *http.Request) {
+	JSONSuccess(w, http.StatusOK, h.auth.GoogleLinkReview())
 }

@@ -81,6 +81,13 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		t.Fatalf("generate senior token: %v", err)
 	}
 
+	roleSwap, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-roleswap@example.com", Password: "password-123", Name: "Router Roleswap", Role: db.RoleSupport,
+	})
+	if err != nil {
+		t.Fatalf("create role-swap agent: %v", err)
+	}
+
 	listings := services.NewListingService(auth)
 	orders := services.NewOrderService(listings, auth)
 	escrow := services.NewEscrowService(orders, auth)
@@ -119,6 +126,16 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	cases := []routeCase{
 		{"health root", http.MethodGet, "/", "", "", http.StatusOK},
 		{"config", http.MethodGet, "/api/config", "", "", http.StatusOK},
+		// Courier through Scrowpoint (D6) is off without a provider.
+		{"courier status", http.MethodGet, "/api/couriers/status", "", "", http.StatusOK},
+		{"courier webhook while off", http.MethodPost, "/api/couriers/webhooks/terminal", "{}", "", http.StatusNotFound},
+		{"pickup address while off", http.MethodGet, "/api/users/me/pickup-address", "", buyerToken, http.StatusNotFound},
+		{"pickup address needs sign-in", http.MethodGet, "/api/users/me/pickup-address", "", "", http.StatusUnauthorized},
+		{"courier quotes while off", http.MethodPost, "/api/listings/" + id + "/courier-quotes", "{}", buyerToken, http.StatusNotFound},
+		{"order courier while off", http.MethodGet, "/api/orders/" + id + "/courier", "", buyerToken, http.StatusNotFound},
+		{"courier issues are admin only", http.MethodGet, "/api/admin/couriers", "", mediatorToken, http.StatusForbidden},
+		{"courier resolve is admin only", http.MethodPost, "/api/admin/couriers/00000000-0000-0000-0000-000000000001/resolve", "{}", mediatorToken, http.StatusForbidden},
+		{"courier issues while off", http.MethodGet, "/api/admin/couriers", "", adminToken, http.StatusNotFound},
 		{"signup", http.MethodPost, "/api/auth/register", "{}", "", http.StatusBadRequest},
 		{"login", http.MethodPost, "/api/auth/login", "{}", "", http.StatusUnauthorized},
 		{"oauth", http.MethodPost, "/api/auth/oauth/google", "{}", "", http.StatusBadRequest},
@@ -150,13 +167,31 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"support agent pending kyc forbidden", http.MethodGet, "/api/admin/kyc/pending", "", supportToken, http.StatusForbidden},
 		{"support agent waitlist forbidden", http.MethodGet, "/api/admin/waitlist", "", supportToken, http.StatusForbidden},
 		{"support agent email stats forbidden", http.MethodGet, "/api/admin/email-stats", "", supportToken, http.StatusForbidden},
+		{"support agent google links forbidden", http.MethodGet, "/api/admin/google-links", "", supportToken, http.StatusForbidden},
+		{"mediator google links forbidden", http.MethodGet, "/api/admin/google-links", "", mediatorToken, http.StatusForbidden},
+		{"buyer google links forbidden", http.MethodGet, "/api/admin/google-links", "", buyerToken, http.StatusForbidden},
 		{"seniors list mediators to assign", http.MethodGet, "/api/admin/mediators", "", seniorToken, http.StatusOK},
 		{"mediators can't list mediators", http.MethodGet, "/api/admin/mediators", "", mediatorToken, http.StatusForbidden},
 		{"seniors assign cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/assign", "", seniorToken, http.StatusNotFound},
 		{"mediators can't assign cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/assign", "", mediatorToken, http.StatusForbidden},
 		{"mediators escalate", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/escalate", `{"reason":"fraud"}`, mediatorToken, http.StatusNotFound},
+		{"mediators ask for more evidence", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/ask-for-more", `{"party":"buyer","request":"A photo of the IMEI label"}`, mediatorToken, http.StatusNotFound},
+		{"support can't ask for more evidence", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/ask-for-more", `{"party":"buyer","request":"A photo of the IMEI label"}`, supportToken, http.StatusForbidden},
+		{"buyers can't ask for more evidence", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/ask-for-more", `{"party":"buyer","request":"A photo of the IMEI label"}`, buyerToken, http.StatusForbidden},
 		{"seniors review rulings", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/review-ruling", `{"approve":true}`, seniorToken, http.StatusNotFound},
 		{"seniors can't manage staff", http.MethodGet, "/api/admin/staff", "", seniorToken, http.StatusForbidden},
+		{"mediators take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", mediatorToken, http.StatusNotFound},
+		{"seniors take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", seniorToken, http.StatusNotFound},
+		{"support can't take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", supportToken, http.StatusForbidden},
+		{"buyers can't take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", buyerToken, http.StatusForbidden},
+		{"seniors can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, seniorToken, http.StatusForbidden},
+		{"mediators can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, mediatorToken, http.StatusForbidden},
+		{"support can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, supportToken, http.StatusForbidden},
+		{"admins can't change their own role", http.MethodPost, "/api/admin/staff/" + admin.ID.String() + "/role", `{"role":"support"}`, adminToken, http.StatusForbidden},
+		{"role must be a staff role", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"admin"}`, adminToken, http.StatusBadRequest},
+		{"role change needs staff", http.MethodPost, "/api/admin/staff/" + buyer.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusNotFound},
+		{"admins change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusOK},
+		{"same role again", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusBadRequest},
 		{"seniors see the dispute queue", http.MethodGet, "/api/admin/disputes", "", seniorToken, http.StatusOK},
 		{"admins set ruling limits", http.MethodPost, "/api/admin/staff/" + mediator.ID.String() + "/ruling-limit", `{"rulingLimit":250000}`, adminToken, http.StatusOK},
 		{"admins read the audit log", http.MethodGet, "/api/admin/audit?action=staff", "", adminToken, http.StatusOK},
@@ -225,6 +260,12 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"mark received", http.MethodPost, "/api/orders/" + id + "/received", "", buyerToken, http.StatusNotFound},
 		{"release payment", http.MethodPost, "/api/orders/" + id + "/release", "", buyerToken, http.StatusNotFound},
 		{"order device check", http.MethodGet, "/api/orders/" + id + "/device-check", "", buyerToken, http.StatusNotFound},
+		{"order IMEI photo needs sign-in", http.MethodGet, "/api/orders/" + id + "/imei-photo", "", "", http.StatusUnauthorized},
+		{"order IMEI photo", http.MethodGet, "/api/orders/" + id + "/imei-photo", "", buyerToken, http.StatusNotFound},
+		{"listing IMEI photo needs sign-in", http.MethodGet, "/api/listings/" + id + "/imei-photo", "", "", http.StatusUnauthorized},
+		{"listing IMEI photo", http.MethodGet, "/api/listings/" + id + "/imei-photo", "", buyerToken, http.StatusNotFound},
+		{"draft IMEI photo", http.MethodPut, "/api/listings/draft/imei-photo", "{", buyerToken, http.StatusBadRequest},
+		{"remove draft IMEI photo", http.MethodDelete, "/api/listings/draft/imei-photo", "", buyerToken, http.StatusNotFound},
 		{"ship order", http.MethodPost, "/api/orders/" + id + "/ship", `{"carrier":"GIG","trackingNumber":"GIG-1"}`, buyerToken, http.StatusNotFound},
 		{"buyers can't mark an order paid", http.MethodPost, "/api/escrow/fund", `{"orderId":"` + id + `"}`, buyerToken, http.StatusNotFound},
 		{"escrow status", http.MethodGet, "/api/escrow/" + id + "/status", "", buyerToken, http.StatusNotFound},
@@ -246,6 +287,13 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"dispute appeal", http.MethodPost, "/api/disputes/" + id + "/appeal", "{}", buyerToken, http.StatusNotFound},
 		{"admin route forbidden", http.MethodGet, "/api/admin/summary", "", buyerToken, http.StatusForbidden},
 		{"admin summary", http.MethodGet, "/api/admin/summary", "", adminToken, http.StatusOK},
+		{"admin metrics", http.MethodGet, "/api/admin/metrics", "", adminToken, http.StatusOK},
+		{"admin metrics for today", http.MethodGet, "/api/admin/metrics?range=today", "", adminToken, http.StatusOK},
+		{"admin metrics bad range", http.MethodGet, "/api/admin/metrics?range=week", "", adminToken, http.StatusBadRequest},
+		{"admin metrics post", http.MethodPost, "/api/admin/metrics", "{}", adminToken, http.StatusMethodNotAllowed},
+		{"buyer metrics forbidden", http.MethodGet, "/api/admin/metrics", "", buyerToken, http.StatusForbidden},
+		{"mediator metrics forbidden", http.MethodGet, "/api/admin/metrics", "", mediatorToken, http.StatusForbidden},
+		{"support agent metrics forbidden", http.MethodGet, "/api/admin/metrics", "", supportToken, http.StatusForbidden},
 		{"mediator disputes", http.MethodGet, "/api/admin/disputes", "", mediatorToken, http.StatusOK},
 		{"mediator summary forbidden", http.MethodGet, "/api/admin/summary", "", mediatorToken, http.StatusForbidden},
 		{"mediator reports forbidden", http.MethodGet, "/api/admin/reports", "", mediatorToken, http.StatusForbidden},
@@ -303,6 +351,14 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	limit, ok := found["staff.ruling_limit_set "+mediator.ID.String()]
 	if !ok || limit.Details["rulingLimit"] != float64(250000) || limit.TargetType != "user" {
 		t.Fatalf("ruling limit audit entry = %+v", limit)
+	}
+	roleSet, ok := found["staff.role_set "+roleSwap.ID.String()]
+	if !ok || roleSet.Details["oldRole"] != "support" || roleSet.Details["newRole"] != "mediator" ||
+		roleSet.Details["casesReturned"] != float64(0) || roleSet.TargetType != "user" {
+		t.Fatalf("role change audit entry = %+v", roleSet)
+	}
+	if swapped, _ := auth.GetUserByID(context.Background(), roleSwap.ID); swapped.Role != db.RoleMediator || swapped.RulingLimit != services.DefaultRulingLimit {
+		t.Fatalf("after the role change: %s limit %v", swapped.Role, swapped.RulingLimit)
 	}
 	for key := range found {
 		if strings.HasPrefix(key, "account.suspended") {

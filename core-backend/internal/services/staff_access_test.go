@@ -122,8 +122,10 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, mediator.ID, db.RoleMediator, verdict); !errors.Is(err, ErrDisputeForbidden) {
 		t.Fatalf("unassigned mediator issued a verdict: %v", err)
 	}
-	if list, _, _ := disputes.ListDisputesForStaff(ctx, mediator.ID, db.RoleMediator, "", 1, 10); len(list) != 0 {
-		t.Fatalf("unassigned mediator can see %d cases", len(list))
+	// An unassigned case waiting for the buyer's evidence is listed for a
+	// mediator to take, but they can't act on it until they do.
+	if list, _, _ := disputes.ListDisputesForStaff(ctx, mediator.ID, db.RoleMediator, "", 1, 10); len(list) != 1 {
+		t.Fatalf("mediator sees %d unassigned cases, want 1", len(list))
 	}
 
 	if _, err := disputes.AssignDispute(ctx, dispute.ID, mediator.ID); err != nil {
@@ -153,7 +155,7 @@ func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SubmitAppeal: %v", err)
 	}
-	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Upheld"}); !errors.Is(err, ErrDisputeForbidden) {
+	if _, err := disputes.DecideAppeal(ctx, appeal.ID, mediator.ID, db.RoleMediator, AppealDecisionInput{Uphold: true, Notes: "Upheld"}); !errors.Is(err, ErrAppealOwnRuling) {
 		t.Fatalf("a mediator decided the appeal of their own verdict: %v", err)
 	}
 	if _, err := disputes.DecideAppeal(ctx, appeal.ID, fixture.admin.ID, db.RoleAdmin, AppealDecisionInput{Uphold: true, Notes: "Upheld on review"}); err != nil {
@@ -173,9 +175,10 @@ func TestFailedSettlementIsRetried(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	// The fixture escrow is unfunded, so a refund cannot settle.
+	// The fixture escrow is unfunded, so a refund cannot settle. (No return
+	// is needed, so the refund is due as soon as the ruling is final.)
 	if _, err := disputes.IssueMediationVerdict(ctx, dispute.ID, fixture.admin.ID, db.RoleAdmin,
-		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer, Notes: "Refund"}); err != nil {
+		DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer, Notes: "Refund", NoReturn: true, NoReturnReason: "Counterfeit; not to be sent back"}); err != nil {
 		t.Fatalf("ruling: %v", err)
 	}
 	disputes.SweepDisputes(ctx, time.Now().Add(AppealWindow+time.Minute))

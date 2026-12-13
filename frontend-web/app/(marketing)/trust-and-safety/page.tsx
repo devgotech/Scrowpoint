@@ -1,174 +1,112 @@
-"use client";
-
-import React from "react";
-import Link from "next/link";
-import { ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
+import type { Metadata } from "next";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { TrustPillarsGrid } from "@/components/marketing/TrustPillarsGrid";
-import { PolicyAccordion } from "@/components/marketing/PolicyAccordion";
-import { EscrowTimelineExplainer } from "@/components/marketing/EscrowTimelineExplainer";
-import { ProtocolComparisonWidget } from "@/components/marketing/ProtocolComparisonWidget";
+import { ButtonLink } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { SITE } from "@/components/home/homeContent";
+import { FaqSection } from "@/components/home/FaqSection";
+import { HomeSection, PRESS_STEP, SectionHeading } from "@/components/home/parts";
+import { StrangerSection } from "@/components/trust/StrangerSection";
+import { TrustHero } from "@/components/trust/TrustHero";
+import { TRUST_CLOSE, TRUST_FAQ_HEADING, TRUST_FAQ_MORE, TRUST_FAQS, TRUST_META } from "@/components/trust/trustContent";
+import "@/components/iso/iso.css";
 
 /**
- * Screen: Trust & Safety Hub (Phase 1 §3) — Design Variation 7
- * Route: app/(marketing)/trust-and-safety/page.tsx
+ * Trust and safety page (R7). Route: app/(marketing)/trust-and-safety/page.tsx.
+ * Spec: docs/superpowers/specs/2026-12-11-trust-and-safety-design.md.
  *
- * Requirements (5_screen_flows.md & 4_ui_system.md):
- * - Components: ProtocolComparisonWidget, TrustPillarsGrid, EscrowTimelineExplainer, PolicyAccordion.
- * - Architecture Link: Static marketing page outlining 48-hour SLA, anti-fraud measures, and verification rules.
+ * In this order: the h1 with Fig 1 and the three steps of a trade, paying a
+ * stranger with Fig 2, the rules (FaqSection, every answer in the HTML and in
+ * the FAQPage JSON-LD), and one call to action. A server page; only the two
+ * figures run in the browser. Every number in the rules is the backend's
+ * (components/trust/trustContent.ts lists where).
+ * Motion: the opening's entrance once on load, the figures' own motion
+ * (both rest under reduced motion), and the hover and press layer.
  */
 
-export interface TrustAndSafetyPageProps {
-  onNavigateHome?: () => void;
-  onNavigateMarketplace?: () => void;
-  onNavigatePricing?: () => void;
+const PAGE_URL = `${SITE.url}/trust-and-safety`;
+
+const SHARE_IMAGE = {
+  url: "/og-home.png",
+  width: 1200,
+  height: 630,
+  alt: "Scrowpoint: buy and sell used phones and laptops in Nigeria. 48 hours to check, sellers ID-verified, paid through Paystack.",
+};
+
+export const metadata: Metadata = {
+  metadataBase: new URL(SITE.url),
+  title: { absolute: TRUST_META.title },
+  description: TRUST_META.description,
+  alternates: { canonical: PAGE_URL },
+  openGraph: {
+    type: "website",
+    url: PAGE_URL,
+    siteName: SITE.name,
+    title: TRUST_META.title,
+    description: TRUST_META.description,
+    locale: "en_NG",
+    images: [SHARE_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: TRUST_META.title,
+    description: TRUST_META.description,
+    images: [SHARE_IMAGE],
+  },
+};
+
+const FAQ_LD = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: TRUST_FAQS.map(({ q, a }) => ({
+    "@type": "Question",
+    name: q,
+    acceptedAnswer: { "@type": "Answer", text: a },
+  })),
+};
+
+function JsonLd({ data }: { data: object }) {
+  return (
+    <script
+      type="application/ld+json"
+      // "<" escaped so no string in the data can close the script tag.
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }}
+    />
+  );
 }
 
-export default function TrustAndSafetyPage({
-  onNavigateHome,
-  onNavigateMarketplace,
-  onNavigatePricing,
-}: TrustAndSafetyPageProps) {
+export default function TrustAndSafetyPage() {
   return (
-    <div className="min-h-screen bg-paper text-ink flex flex-col font-secondary antialiased selection:bg-accent-orange selection:text-paper">
+    <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
+      <JsonLd data={FAQ_LD} />
+
       <Navbar />
 
-      <main className="flex-1 w-full">
-        {/* Header Breadcrumb & Editorial Hero */}
-        <div className="bg-paper border-b border-ink-faint py-12 sm:py-20">
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8">
-            <div className="flex items-center gap-2 mb-5">
-              <Link
-                href="/"
-                onClick={onNavigateHome}
-                className="inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-ink/60 hover:text-ink transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Home</span>
-              </Link>
-              <span className="text-ink/30 text-xs">/</span>
-              <span className="font-mono text-xs uppercase tracking-wider font-bold text-ink">
-                Trust &amp; Safety Hub
-              </span>
-            </div>
+      <main className="w-full flex-1">
+        {/* 1. The h1, Fig 1 and the three steps of a trade. */}
+        <TrustHero />
 
-            <div className="max-w-3xl space-y-4">
-              <div className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.15em] text-trust-strong font-bold">
-                <ShieldCheck className="h-4 w-4 text-trust" />
-                <span>How Scrowpoint protects a trade</span>
-              </div>
-              <h1 className="font-primary text-4xl sm:text-6xl font-bold tracking-[-0.04em] text-ink leading-[0.95] uppercase">
-                TRUST &amp; SAFETY AT SCROWPOINT<span className="text-accent-orange">.</span>
-              </h1>
-              <p className="font-secondary text-base sm:text-lg text-ink/70 leading-relaxed max-w-2xl">
-                Scrowpoint holds the buyer&apos;s payment until they&apos;ve received the gadget and had 48 hours to check it. Sellers verify their identity with Smile ID before they can list, and if something goes wrong, a mediator decides.
-              </p>
-            </div>
+        {/* 2. Paying a stranger: what goes wrong and what Scrowpoint does, with Fig 2. */}
+        <StrangerSection />
+
+        {/* 3. The rules: native disclosures; the FAQPage JSON-LD reads the same list. */}
+        <FaqSection items={TRUST_FAQS} heading={TRUST_FAQ_HEADING} more={TRUST_FAQ_MORE} />
+
+        {/* 4. The page's one call to action. */}
+        <HomeSection id="close" className="py-28 text-center sm:py-40">
+          <SectionHeading
+            id="close"
+            lead={TRUST_CLOSE.lead}
+            className="mx-auto max-w-4xl leading-[1.02] tracking-[-0.045em] sm:text-6xl"
+          >
+            {TRUST_CLOSE.heading}
+          </SectionHeading>
+          <div className="mt-12 flex flex-col sm:flex-row sm:justify-center">
+            <ButtonLink href={TRUST_CLOSE.browse.href} size="lg" className={cn("sm:min-w-52", PRESS_STEP)}>
+              {TRUST_CLOSE.browse.label}
+            </ButtonLink>
           </div>
-        </div>
-
-        {/* Section 1: Interactive comparison (paying a stranger directly vs. Scrowpoint escrow) */}
-        <section
-          aria-label="Paying directly vs Scrowpoint escrow"
-          className="py-14 sm:py-20 border-b border-ink-faint bg-paper"
-        >
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div>
-                <span className="label block mb-2">Compare</span>
-                <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                  PAYING A STRANGER VS. PAYING THROUGH SCROWPOINT<span className="text-accent-orange">.</span>
-                </h2>
-              </div>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 max-w-md">
-                Pick a stage of the trade to see what changes when the payment is held, compared with paying someone directly from WhatsApp or a classifieds site.
-              </p>
-            </div>
-
-            <ProtocolComparisonWidget />
-          </div>
-        </section>
-
-        {/* Section 2: 4 Core Pillars */}
-        <section
-          aria-label="Trust Pillars"
-          className="py-14 sm:py-20 border-b border-ink-faint bg-paper"
-        >
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
-            <div className="max-w-xl space-y-2">
-              <span className="label block">The four protections</span>
-              <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                HOW WE CUT THE RISK OF BEING SCAMMED<span className="text-accent-orange">.</span>
-              </h2>
-            </div>
-
-            <TrustPillarsGrid />
-          </div>
-        </section>
-
-        {/* Section 3: Escrow Timeline Explainer */}
-        <section
-          aria-label="Escrow Timeline"
-          className="py-14 sm:py-20 bg-surface border-b border-ink-faint"
-        >
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8">
-            <EscrowTimelineExplainer />
-          </div>
-        </section>
-
-        {/* Section 4: Detailed Policy Accordion */}
-        <section aria-label="Policy Details" className="py-14 sm:py-20 bg-paper">
-          <div className="mx-auto max-w-[1600px] px-4 sm:px-8 space-y-8">
-            <div className="max-w-2xl">
-              <span className="label block mb-2">The rules</span>
-              <h2 className="font-primary text-2xl sm:text-4xl font-bold tracking-[-0.04em] text-ink uppercase">
-                COMMON QUESTIONS<span className="text-accent-orange">.</span>
-              </h2>
-              <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-2">
-                Transparent rules governing inspection claims, counterfeit devices, and payment releases.
-              </p>
-            </div>
-
-            <PolicyAccordion />
-
-            {/* Bottom CTA Banner */}
-            <div className="mt-12 v7-card flex flex-col sm:flex-row items-center justify-between gap-6">
-              <div>
-                <span className="label block mb-1">Payment held until checked</span>
-                <h3 className="font-primary text-2xl font-bold tracking-[-0.03em] text-ink">
-                  Ready to buy or sell with escrow?
-                </h3>
-                <p className="font-secondary text-xs sm:text-sm text-ink/70 mt-1">
-                  Browse gadgets from ID-verified sellers, or work out the escrow fee for a price.
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
-                <Link href="/marketplace" className="w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={onNavigateMarketplace}
-                    className="btn-primary w-full sm:w-auto text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2"
-                  >
-                    <span>Browse Marketplace</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </Link>
-
-                <Link href="/pricing" className="w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={onNavigatePricing}
-                    className="w-full sm:w-auto rounded-full border border-ink/20 bg-surface px-6 py-3.5 text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink transition-colors cursor-pointer"
-                  >
-                    <span>Fee Calculator</span>
-                  </button>
-                </Link>
-              </div>
-            </div>
-          </div>
-        </section>
+        </HomeSection>
       </main>
 
       <Footer />

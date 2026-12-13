@@ -12,7 +12,17 @@ function ngn(kobo: number): string {
 export function deliveryCostText(delivery: GadgetDelivery): string {
   const onlyInPerson = delivery.methods.every((m) => m === "local_handoff");
   if (onlyInPerson) return "Meet the seller in person: no delivery fee.";
-  if (delivery.feeMode === "on_collection") return "You pay the driver or park when you collect it.";
+  if (delivery.feeMode === "on_collection") {
+    const to = [
+      delivery.methods.includes("shipping") ? "the courier" : null,
+      delivery.methods.includes("park") ? "the driver or park" : null,
+    ]
+      .filter(Boolean)
+      .join(" or ");
+    return `You pay ${to || "for delivery"} when it reaches you.`;
+  }
+  if (delivery.feeMode === "courier")
+    return "Courier booked by Scrowpoint, with tracking. You see the price for your address at checkout; it's held in escrow.";
   if (delivery.feeMode !== "checkout") return "Agree delivery with the seller in the trade chat.";
   const { feeSameStateKobo: same, feeOtherStateKobo: other, fromState } = delivery;
   if (same === 0 && other === 0) return "Free delivery.";
@@ -23,13 +33,12 @@ export function deliveryCostText(delivery: GadgetDelivery): string {
 /** The delivery methods a listing offers and what delivery costs. */
 export function DeliveryOptionsSummary({ delivery, className }: { delivery: GadgetDelivery; className?: string }) {
   return (
-    <div className={cn("space-y-1.5 font-secondary text-xs", className)}>
-      <div className="flex items-center gap-1.5 font-mono text-meta font-bold uppercase tracking-wider text-ink">
-        <Truck className="h-3.5 w-3.5 text-accent-orange" />
-        <span>Delivery</span>
+    <div className={cn("flex items-start gap-3", className)}>
+      <Truck className="mt-0.5 size-5 shrink-0 text-ink-medium" aria-hidden="true" />
+      <div className="space-y-0.5">
+        <p className="text-base font-medium">{delivery.methods.map((m) => DELIVERY_METHOD_LABELS[m]).join(" · ")}</p>
+        <p className="text-sm text-ink-medium">{deliveryCostText(delivery)}</p>
       </div>
-      <p className="text-ink/75">{delivery.methods.map((m) => DELIVERY_METHOD_LABELS[m]).join(" · ")}</p>
-      <p className="text-ink/65 leading-relaxed">{deliveryCostText(delivery)}</p>
     </div>
   );
 }

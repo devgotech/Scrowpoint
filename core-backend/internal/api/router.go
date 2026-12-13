@@ -30,7 +30,12 @@ type Router struct {
 	queueState          *handlers.AdminQueueStateHandler
 	mediaHandler        *handlers.MediaHandler
 	// healthDetails adds to /health, such as how saving is going.
-	healthDetails  func() map[string]interface{}
+	healthDetails func() map[string]interface{}
+	// healthy says whether the server is fit to take traffic; nil means yes.
+	healthy func() bool
+	// buildCommit and buildBranch say which code is running (see SetBuildInfo).
+	buildCommit    string
+	buildBranch    string
 	staffHandler   *handlers.StaffHandler
 	rewardsHandler *handlers.RewardsHandler
 	jwtMw          *middleware.AuthMiddleware
@@ -40,6 +45,14 @@ type Router struct {
 	emailWebhook *handlers.EmailWebhookHandler
 	// mediaJobs is how the media service gets video jobs.
 	mediaJobs *handlers.MediaJobsHandler
+	// couriers serves courier delivery through Scrowpoint (D6); without one
+	// its routes answer 404 and the status says it's off.
+	couriers *handlers.CourierHandler
+}
+
+// SetCourierHandler turns on the courier routes.
+func (rt *Router) SetCourierHandler(h *handlers.CourierHandler) {
+	rt.couriers = h
 }
 
 // SetMediaJobs turns on /api/internal/media-jobs for the media service.
@@ -72,8 +85,14 @@ func NewRouter(
 	if disputeHandler != nil {
 		disputeHandler.SetMedia(mediaHandler)
 	}
+	if orderHandler != nil {
+		orderHandler.SetMedia(mediaHandler)
+	}
 	if paymentHandler != nil {
 		paymentHandler.SetMedia(mediaHandler)
+	}
+	if listingHandler != nil {
+		listingHandler.SetMedia(mediaHandler)
 	}
 	return &Router{
 		authHandler:         authHandler,
@@ -97,6 +116,54 @@ func NewRouter(
 // SetHealthDetails adds the returned fields to /health.
 func (rt *Router) SetHealthDetails(details func() map[string]interface{}) {
 	rt.healthDetails = details
+}
+
+// SetHealthy makes /health answer 503 "replaced" while healthy returns false,
+// so the host stops sending traffic here. Failing saves must not do this.
+func (rt *Router) SetHealthy(healthy func() bool) {
+	rt.healthy = healthy
+}
+
+// SetBuildInfo records the deployed commit and branch for /health. Values that
+// fail sanitising are dropped, so nothing unexpected is ever published.
+func (rt *Router) SetBuildInfo(commit, branch string) {
+	rt.buildCommit = SanitizeCommit(commit)
+	rt.buildBranch = SanitizeBranch(branch)
+}
+
+// SanitizeCommit returns commit if it is 1 to 40 hex characters, else "".
+func SanitizeCommit(commit string) string {
+	commit = strings.TrimSpace(commit)
+	if commit == "" || len(commit) > 40 {
+		return ""
+	}
+	for _, c := range commit {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return ""
+		}
+	}
+	return commit
+}
+
+// SanitizeBranch returns branch if it is 1 to 100 letters, digits or / . _ -,
+// else "".
+func SanitizeBranch(branch string) string {
+	branch = strings.TrimSpace(branch)
+	if branch == "" || len(branch) > 100 {
+		return ""
+	}
+	for _, c := range branch {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '/' || c == '.' || c == '_' || c == '-') {
+			return ""
+		}
+	}
+	return branch
+}
+
+// BuildInfoFromEnv reads the commit and branch Render sets on every deploy
+// (RENDER_GIT_COMMIT, RENDER_GIT_BRANCH); either is "" when unset or invalid.
+func BuildInfoFromEnv() (commit, branch string) {
+	return SanitizeCommit(os.Getenv("RENDER_GIT_COMMIT")), SanitizeBranch(os.Getenv("RENDER_GIT_BRANCH"))
 }
 
 func (rt *Router) SetStaffHandler(h *handlers.StaffHandler) {
@@ -178,7 +245,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Scrowpoint-Client, x-paystack-signature, Response-Signature, Response-Timestamp")
-	w.Header().Set("Access-Control-Allow-Credentials", "true")
+	// Credentials are only ever allowed for one exact origin, never "*"
+	// (browsers refuse that pair). The answer depends on the Origin header,
+	// so caches must key on it. A cross-origin GET with cookies (the
+	// notifications EventSource) needs no preflight.
+	if allowedOrigin == "*" {
+		w.Header().Del("Access-Control-Allow-Credentials")
+	} else {
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+	}
+	w.Header().Add("Vary", "Origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("X-XSS-Protection", "1; mode=block")
@@ -220,14 +296,30 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				"mode":       paystackMode,
 			},
 		}
+		if rt.buildCommit != "" {
+			short := rt.buildCommit
+			if len(short) > 7 {
+				short = short[:7]
+			}
+			health["commit"] = short
+		}
+		if rt.buildBranch != "" {
+			health["branch"] = rt.buildBranch
+		}
 		if rt.healthDetails != nil {
 			for key, value := range rt.healthDetails() {
 				health[key] = value
 			}
 		}
-		// Always 200: a failing probe gets the server restarted, losing
-		// unsaved state. Monitoring reads the details instead.
-		handlers.JSONSuccess(w, http.StatusOK, health)
+		// 200 even when saves are failing: a failing probe gets the server
+		// restarted, losing unsaved state. Monitoring reads the details instead.
+		// Only a replaced server (it holds nothing worth keeping) answers 503.
+		code := http.StatusOK
+		if rt.healthy != nil && !rt.healthy() {
+			code = http.StatusServiceUnavailable
+			health["status"] = "replaced"
+		}
+		handlers.JSONSuccess(w, code, health)
 		return
 	}
 
@@ -253,6 +345,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if path == "/api/auth/mediator-invitations/accept" {
 		rt.authHandler.AcceptMediatorInvitation(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/auth/staff-invites/") {
+		token := strings.TrimPrefix(path, "/api/auth/staff-invites/")
+		if token == "" || strings.Contains(token, "/") {
+			handlers.JSONError(w, http.StatusNotFound, "Not found")
+			return
+		}
+		rt.authHandler.LookupStaffInvitation(w, r, token)
 		return
 	}
 	if path == "/api/auth/login" {
@@ -355,6 +456,14 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(path, "/api/users/") && strings.HasSuffix(path, "/public-profile") {
 		rt.userHandler.GetPublicProfile(w, r)
+		return
+	}
+	if path == "/api/couriers/status" {
+		rt.couriers.Status(w, r)
+		return
+	}
+	if strings.HasPrefix(path, "/api/couriers/webhooks/") {
+		rt.couriers.Webhook(w, r, strings.TrimPrefix(path, "/api/couriers/webhooks/"))
 		return
 	}
 	if path == "/api/payments/paystack/webhook" || path == "/api/payments/webhook" {
@@ -470,11 +579,15 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/auth/email/change/confirm":
 			rt.authHandler.ConfirmEmailChange(w, r, userID)
 		case path == "/api/users/me/payout-accounts":
+			w, recordAudit := rt.auditRequest(w, r, parts, userID, claims.Role)
 			rt.paymentHandler.AddPayoutAccount(w, r, userID)
+			recordAudit()
 		case path == "/api/users/me/business":
 			rt.paymentHandler.Business(w, r, userID)
 		case path == "/api/auth/link/google":
-			rt.authHandler.LinkGoogle(w, r, userID)
+			rt.authHandler.GoogleLink(w, r, userID)
+		case path == "/api/auth/unlink/google":
+			rt.authHandler.UnlinkGoogle(w, r, userID)
 		case path == "/api/auth/sessions":
 			rt.authHandler.ListSessions(w, r, userID, claims.SessionID)
 		case path == "/api/auth/sessions/revoke-others":
@@ -500,11 +613,20 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case path == "/api/users/me/deletion/confirm":
 			rt.authHandler.ConfirmAccountDeletion(w, r, userID)
 
+		case path == "/api/users/me/pickup-address":
+			rt.couriers.PickupAddress(w, r, userID)
 		case path == "/api/users/me/payment-methods":
 			rt.paymentHandler.HandlePaymentMethods(w, r, userID)
 		case len(parts) >= 5 && parts[1] == "users" && parts[2] == "me" && parts[3] == "payment-methods":
+			// Payout account changes go in the audit log (payoutAccountAuditSpec).
+			w, recordAudit := rt.auditRequest(w, r, parts, userID, claims.Role)
 			rt.paymentHandler.HandleSinglePaymentMethod(w, r, userID)
+			recordAudit()
 
+		case path == services.NotificationStreamPath && r.Method == http.MethodGet:
+			// Live bell (Server-Sent Events). Bypasses the save-after-request
+			// buffer in services.PersistingHandler; see IsNotificationStream.
+			rt.notificationHandler.Stream(w, r, userID)
 		case path == "/api/notifications" && r.Method == http.MethodGet:
 			rt.notificationHandler.ListNotifications(w, r, userID)
 		case path == "/api/notifications/mark-all-read" && r.Method == http.MethodPut:
@@ -528,6 +650,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case path == "/api/listings/draft":
 			rt.listingHandler.HandleDraft(w, r, userID)
+		case path == "/api/listings/draft/imei-photo":
+			rt.listingHandler.HandleDraftImeiPhoto(w, r, userID)
 		case path == "/api/listings/draft/media":
 			rt.listingHandler.UploadDraftMedia(w, r, userID)
 		case strings.HasPrefix(path, "/api/listings/draft/media/reorder"):
@@ -544,6 +668,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			} else {
 				rt.listingHandler.HandleSaveListing(w, r, userID)
 			}
+		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "imei-photo":
+			rt.listingHandler.GetListingImeiPhoto(w, r, userID)
 		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "video":
 			rt.listingHandler.HandleListingVideo(w, r, userID)
 		case len(parts) == 4 && parts[1] == "listings" && (parts[3] == "unpublish" || parts[3] == "relist"):
@@ -553,8 +679,34 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "cancel":
 			rt.paymentHandler.CancelOrder(w, r, userID, parts[2])
+		case (len(parts) == 4 || len(parts) == 5) && parts[1] == "orders" && parts[3] == "cancel-request":
+			action := ""
+			if len(parts) == 5 {
+				action = parts[4]
+			}
+			rt.escrowHandler.CancelRequest(w, r, userID, parts[2], action)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "seller-cancel":
+			rt.escrowHandler.SellerCancel(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship-extension":
+			rt.escrowHandler.RequestShipExtension(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-extension" && parts[4] == "answer":
+			rt.escrowHandler.AnswerShipExtension(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship-cancel":
+			rt.escrowHandler.ShipCancel(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "object":
+			rt.escrowHandler.ObjectToShipCancel(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "keep":
+			rt.escrowHandler.KeepShipCancelledOrder(w, r, userID, parts[2])
+		case len(parts) == 5 && parts[1] == "orders" && parts[3] == "ship-cancel" && parts[4] == "dispute":
+			rt.disputeHandler.DisputeShipProof(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "refund":
 			rt.paymentHandler.OrderRefund(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "listings" && parts[3] == "courier-quotes":
+			rt.couriers.Quote(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "courier":
+			rt.couriers.OrderCourier(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "delivery-address":
+			rt.orderHandler.GetDeliveryAddress(w, r, userID, parts[2])
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "quote":
 			rt.orderHandler.GetOrderQuote(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "tracking":
@@ -565,6 +717,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.escrowHandler.MarkReceived(w, r, userID)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "release":
 			rt.escrowHandler.ReleasePayment(w, r, userID)
+		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "imei-photo":
+			rt.disputeHandler.GetOrderImeiPhoto(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "device-check":
 			rt.disputeHandler.GetDeviceCheck(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "orders" && parts[3] == "ship":
@@ -600,12 +754,18 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.paymentHandler.VerifyPaystack(w, r, userID)
 		case path == "/api/payments/paystack/resolve-account":
 			rt.paymentHandler.ResolveBankAccount(w, r, userID)
+		case path == "/api/seller/strikes":
+			rt.escrowHandler.MyStrikes(w, r, userID)
 		case path == "/api/seller/earnings-summary":
 			rt.paymentHandler.GetEarningsSummary(w, r, userID)
 		case path == "/api/payouts" && r.Method == http.MethodPost:
 			rt.paymentHandler.RequestPayout(w, r, userID)
 		case path == "/api/payouts" && r.Method == http.MethodGet:
 			rt.paymentHandler.GetPayouts(w, r, userID)
+		case path == "/api/payouts/statement":
+			rt.paymentHandler.DownloadStatement(w, r, userID)
+		case path == "/api/payouts/statement/email":
+			rt.paymentHandler.EmailStatement(w, r, userID)
 
 		case path == "/api/disputes" && r.Method == http.MethodPost:
 			rt.disputeHandler.OpenDispute(w, r, userID)
@@ -625,6 +785,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rt.disputeHandler.AnswerOffer(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-cost":
 			rt.paymentHandler.ReturnCost(w, r, userID, parts[2])
+		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-address":
+			rt.disputeHandler.ReturnAddress(w, r, userID, claims.Role)
 		case len(parts) == 4 && parts[1] == "disputes" && parts[3] == "return-shipped":
 			rt.disputeHandler.MarkReturnShipped(w, r, userID)
 		case len(parts) == 4 && parts[1] == "disputes" && (parts[3] == "confirm-return" || parts[3] == "check-return"):
@@ -655,12 +817,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, true)
 				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "ruling-limit":
 					rt.staffHandler.SetRulingLimit(w, r)
+				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "role":
+					rt.staffHandler.SetRole(w, r, userID)
 				case rt.staffHandler != nil && path == "/api/admin/mediators" && r.Method == http.MethodGet:
 					rt.staffHandler.ListAssignable(w, r)
 				case rt.queueState != nil && path == "/api/admin/queue-state":
 					rt.queueState.Get(w, r, userID, claims.Role, middleware.HasPermission(claims.Role, middleware.PermAdmin))
 				case path == "/api/admin/summary":
 					rt.adminHandler.GetSummary(w, r)
+				case path == "/api/admin/metrics":
+					rt.adminHandler.GetMetrics(w, r)
 				case path == "/api/admin/support/tickets":
 					rt.supportHandler.ListTickets(w, r)
 				case len(parts) == 5 && parts[2] == "support" && parts[3] == "tickets":
@@ -677,16 +843,22 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
 					rt.adminHandler.AssignDispute(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "claim":
+					rt.adminHandler.ClaimDispute(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && r.Method == http.MethodGet:
 					rt.adminHandler.GetDisputeEvidence(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict":
 					rt.adminHandler.IssueVerdict(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer":
 					rt.adminHandler.SuggestOffer(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more":
+					rt.adminHandler.AskForMore(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate":
 					rt.adminHandler.Escalate(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling":
 					rt.adminHandler.ReviewRuling(w, r, userID, claims.Role)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "extend-return-address":
+					rt.adminHandler.ExtendReturnAddress(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide":
 					rt.adminHandler.DecideAppeal(w, r, userID, claims.Role)
 				case path == "/api/admin/reports" && r.Method == http.MethodGet:
@@ -703,6 +875,10 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.ReinstateUser(w, r, userID, parts[3])
 				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "kyc" && parts[5] == "reverify":
 					rt.kycHandler.AdminRequestReverification(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes":
+					rt.escrowHandler.AdminStrikes(w, r, parts[3])
+				case len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && parts[5] == "remove":
+					rt.escrowHandler.AdminRemoveStrike(w, r, userID, parts[3])
 				case rt.identityAdmin != nil && path == "/api/admin/identity/lookup" && r.Method == http.MethodGet:
 					rt.identityAdmin.Lookup(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/payout-accounts/review" && r.Method == http.MethodGet:
@@ -715,10 +891,16 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.ReviewBusiness(w, r, userID)
 				case rt.identityAdmin != nil && path == "/api/admin/email-stats" && r.Method == http.MethodGet:
 					rt.identityAdmin.EmailStats(w, r)
+				case rt.identityAdmin != nil && path == "/api/admin/google-links" && r.Method == http.MethodGet:
+					rt.identityAdmin.GoogleLinks(w, r)
 				case rt.identityAdmin != nil && path == "/api/admin/recovery-requests" && r.Method == http.MethodGet:
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case path == "/api/admin/couriers":
+					rt.couriers.AdminIssues(w, r)
+				case len(parts) == 5 && parts[2] == "couriers" && parts[4] == "resolve":
+					rt.couriers.AdminResolve(w, r, userID, parts[3])
 				case path == "/api/admin/payouts":
 					rt.paymentHandler.MoneyQueue(w, r)
 				case path == "/api/admin/return-costs":
@@ -742,7 +924,7 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				case path == "/api/admin/kyc/pending" && r.Method == http.MethodGet:
 					rt.kycHandler.ListPending(w, r)
 				case strings.HasPrefix(path, "/api/admin/kyc/") && strings.HasSuffix(path, "/review"):
-					rt.kycHandler.AdminReview(w, r)
+					rt.kycHandler.AdminReview(w, r, userID)
 				default:
 					handlers.JSONError(w, http.StatusNotFound, "Admin endpoint not found")
 				}
@@ -792,13 +974,19 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "claim" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "extend-return-address" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "appeals" && parts[4] == "decide" && method == http.MethodPost,
 		path == "/api/admin/return-costs" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "return-costs" && parts[4] == "decide" && method == http.MethodPost:
 		return middleware.PermDisputes
 	case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign" && method == http.MethodPost,
-		path == "/api/admin/mediators" && method == http.MethodGet:
+		path == "/api/admin/mediators" && method == http.MethodGet,
+		// Seller strikes: admins and senior mediators see and remove them.
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && method == http.MethodGet,
+		len(parts) == 6 && parts[1] == "admin" && parts[2] == "users" && parts[4] == "strikes" && parts[5] == "remove" && method == http.MethodPost:
 		return middleware.PermCaseRouting
 	default:
 		return middleware.PermAdmin

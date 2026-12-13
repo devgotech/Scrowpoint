@@ -87,31 +87,53 @@ func imeiLast4(imei string) string {
 // device on an order: the IMEI or serial recorded at listing (last 4 only),
 // what the seller recorded when packing it, and the return, if there is one.
 type DeviceCheck struct {
-	OrderID          uuid.UUID           `json:"orderId"`
-	ViewerRole       string              `json:"viewerRole"`
-	ListingIMEILast4 string              `json:"listingImeiLast4,omitempty"`
-	ShippedIMEILast4 string              `json:"shippedImeiLast4,omitempty"`
-	ShippedAt        *time.Time          `json:"shippedAt,omitempty"`
-	PackingPhotoKeys []string            `json:"packingPhotoKeys,omitempty"`
+	OrderID          uuid.UUID  `json:"orderId"`
+	ViewerRole       string     `json:"viewerRole"`
+	ListingIMEILast4 string     `json:"listingImeiLast4,omitempty"`
+	ShippedIMEILast4 string     `json:"shippedImeiLast4,omitempty"`
+	ShippedAt        *time.Time `json:"shippedAt,omitempty"`
+	PackingPhotoKeys []string   `json:"packingPhotoKeys,omitempty"`
+	// WaybillPhotoKeys: the waybill or courier receipt the seller showed to
+	// stop a cancel for late shipping.
+	WaybillPhotoKeys []string            `json:"waybillPhotoKeys,omitempty"`
 	Dispute          *DeviceCheckDispute `json:"dispute,omitempty"`
 }
 
 // DeviceCheckDispute is the order's main dispute, as far as the return goes.
 type DeviceCheckDispute struct {
-	ID                     uuid.UUID            `json:"id"`
-	Status                 db.DisputeStatus     `json:"status"`
-	IssueType              string               `json:"issueType"`
-	SellerResponseDeadline *time.Time           `json:"sellerResponseDeadline,omitempty"`
-	SellerResponseNotes    string               `json:"sellerResponseNotes,omitempty"`
-	SellerResponseMissedAt *time.Time           `json:"sellerResponseMissedAt,omitempty"`
-	ReturnStage            db.ReturnStage       `json:"returnStage,omitempty"`
-	ReturnDeadline         *time.Time           `json:"returnDeadline,omitempty"`
-	ReturnCarrier          string               `json:"returnCarrier,omitempty"`
-	ReturnTrackingNumber   string               `json:"returnTrackingNumber,omitempty"`
-	ReturnShippedAt        *time.Time           `json:"returnShippedAt,omitempty"`
-	ReturnPhotoKeys        []string             `json:"returnPhotoKeys,omitempty"`
-	ReturnCheck            *db.ReturnCheck      `json:"returnCheck,omitempty"`
-	MediationOutcome       *db.MediationOutcome `json:"mediationOutcome,omitempty"`
+	ID                     uuid.UUID        `json:"id"`
+	Status                 db.DisputeStatus `json:"status"`
+	IssueType              string           `json:"issueType"`
+	EvidenceDeadline       *time.Time       `json:"evidenceDeadline,omitempty"` // the end of the buyer's 24 hours for evidence
+	SellerResponseDeadline *time.Time       `json:"sellerResponseDeadline,omitempty"`
+	SellerResponseNotes    string           `json:"sellerResponseNotes,omitempty"`
+	SellerResponseMissedAt *time.Time       `json:"sellerResponseMissedAt,omitempty"`
+	ReturnStage            db.ReturnStage   `json:"returnStage,omitempty"`
+	ReturnDeadline         *time.Time       `json:"returnDeadline,omitempty"`
+	ReturnCarrier          string           `json:"returnCarrier,omitempty"`
+	ReturnTrackingNumber   string           `json:"returnTrackingNumber,omitempty"`
+	ReturnShippedAt        *time.Time       `json:"returnShippedAt,omitempty"`
+	ReturnPhotoKeys        []string         `json:"returnPhotoKeys,omitempty"`
+	ReturnCheck            *db.ReturnCheck  `json:"returnCheck,omitempty"`
+	// RulingReturn: a final refund ruling asked for the item back.
+	// ReturnCheckDueAt is when the seller's silence counts as "arrived as
+	// sent"; ReturnMissedAt when the buyer let the 72 hours pass.
+	RulingReturn     bool       `json:"rulingReturn,omitempty"`
+	ReturnCheckDueAt *time.Time `json:"returnCheckDueAt,omitempty"`
+	ReturnMissedAt   *time.Time `json:"returnMissedAt,omitempty"`
+	// ReturnAddressDueAt is when the seller must give the return address
+	// by; HasReturnAddress whether they have (the address itself is only
+	// served by GET /api/disputes/{id}/return-address).
+	// ReturnAddressMissedAt is when they let the 48 hours pass and the buyer
+	// was refunded without sending it back.
+	ReturnAddressDueAt    *time.Time `json:"returnAddressDueAt,omitempty"`
+	HasReturnAddress      bool       `json:"hasReturnAddress"`
+	ReturnAddressMissedAt *time.Time `json:"returnAddressMissedAt,omitempty"`
+	// RulingDueAt is when a case waiting on a mediator's decision is due
+	// (the same date staff see); buyer and seller only, nil when the case
+	// isn't waiting on that decision.
+	RulingDueAt      *time.Time           `json:"rulingDueAt,omitempty"`
+	MediationOutcome *db.MediationOutcome `json:"mediationOutcome,omitempty"`
 	// Offer is the seller's offer of part of the item price back (D5).
 	Offer *db.PartialRefundOffer `json:"offer,omitempty"`
 	// ItemPrice is the order's item price, which an offer must stay under.
@@ -128,10 +150,19 @@ type DeviceCheckDispute struct {
 	RulingRefundFee    bool       `json:"rulingRefundFee,omitempty"`
 	RulingSettlesAt    *time.Time `json:"rulingSettlesAt,omitempty"`
 	RulingSettledAt    *time.Time `json:"rulingSettledAt,omitempty"`
+	// RulingNoReturnReason: the full refund needs no return, and why.
+	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty"`
 	// Appeal is the case's appeal, if any; CanAppeal says the viewer may
 	// appeal now.
 	Appeal    *DeviceCheckAppeal `json:"appeal,omitempty"`
 	CanAppeal bool               `json:"canAppeal"`
+	// EvidenceRequest is a mediator's request to the viewer that is still open
+	// for answers (buyer or seller only). While there is one, the viewer may
+	// add evidence even though the evidence window has closed.
+	EvidenceRequest *EvidenceRequestView `json:"evidenceRequest,omitempty"`
+	// EvidenceLeft is how many more photos and videos the viewer may add
+	// (buyer or seller only).
+	EvidenceLeft *EvidenceLeft `json:"evidenceLeft,omitempty"`
 	// Evidence is what both sides have added, oldest first. Each item's
 	// MediaKey is turned into a short-lived link by the handler.
 	Evidence []DeviceCheckEvidence `json:"-"`
@@ -192,7 +223,7 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 	var dispute *DeviceCheckDispute
 	if main != nil {
 		dispute = &DeviceCheckDispute{
-			ID: main.ID, Status: main.Status, IssueType: main.IssueType,
+			ID: main.ID, Status: main.Status, IssueType: main.IssueType, EvidenceDeadline: main.EvidenceDeadline,
 			SellerResponseDeadline: main.SellerResponseDeadline, SellerResponseNotes: main.SellerResponseNotes,
 			ReturnStage: main.ReturnStage, ReturnDeadline: main.ReturnDeadline,
 			ReturnCarrier: main.ReturnCarrier, ReturnTrackingNumber: main.ReturnTrackingNumber,
@@ -202,6 +233,12 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			BuyerNotes: main.BuyerNotes, SellerResponseMissedAt: main.SellerResponseMissedAt,
 			MediatorNotes: rulingNotes(main), RulingRefundAmount: main.RulingRefundAmount, RulingRefundFee: main.RulingRefundFee,
 			RulingSettlesAt: main.RulingSettlesAt, RulingSettledAt: main.RulingSettledAt,
+			RulingReturn: main.RulingReturn, ReturnCheckDueAt: main.ReturnCheckDueAt, ReturnMissedAt: main.ReturnMissedAt,
+			ReturnAddressDueAt: main.ReturnAddressDueAt, HasReturnAddress: s.hasReturnAddressLocked(main.ID),
+			ReturnAddressMissedAt: main.ReturnAddressMissedAt,
+		}
+		if main.MediationOutcome != nil {
+			dispute.RulingNoReturnReason = main.RulingNoReturnReason
 		}
 		if a, ok := s.AppealsByDsp[main.ID]; ok {
 			dispute.Appeal = &DeviceCheckAppeal{
@@ -220,6 +257,12 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 				SubmittedBy: item.SubmittedBy, Type: item.EvidenceType, MediaKey: item.MediaURL,
 				Description: item.Description, CreatedAt: item.CreatedAt,
 			})
+		}
+		if viewer == partyBuyer || viewer == partySeller {
+			dispute.RulingDueAt = RulingDueAt(main)
+			dispute.EvidenceRequest = viewerEvidenceRequestLocked(main, viewer, time.Now())
+			left := s.evidenceLeftLocked(main.ID, userID, activeRequestLocked(main, viewer, time.Now()))
+			dispute.EvidenceLeft = &left
 		}
 		if main.ReturnCheck != nil {
 			check := *main.ReturnCheck
@@ -254,6 +297,9 @@ func (s *DisputeService) DeviceCheck(ctx context.Context, orderID, userID uuid.U
 			ShippedAt:        order.ShippedAt,
 			PackingPhotoKeys: append([]string(nil), order.PackingPhotoKeys...),
 			Dispute:          dispute,
+		}
+		if c := order.ShipCancel; c != nil && c.Objection != nil {
+			check.WaybillPhotoKeys = append([]string(nil), c.Objection.PhotoKeys...)
 		}
 	}
 	s.orderService.Mu.RUnlock()

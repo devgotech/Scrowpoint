@@ -33,15 +33,25 @@ var EmailCategories = []EmailCategory{
 // Body is the plain-text version and is always set. HTML and Inline are set by
 // the emails package's templates: when HTML is set the email is sent as
 // multipart/alternative (text and HTML), with Inline attached as images the
-// HTML refers to by "cid:" + ContentID.
+// HTML refers to by "cid:" + ContentID. Attachments are files the reader
+// downloads (a statement PDF, a spreadsheet); with any, the email is sent as
+// multipart/mixed around the text and HTML.
 type EmailMessage struct {
-	Category EmailCategory
-	Template string
-	To       string
-	Subject  string
-	Body     string
-	HTML     string
-	Inline   []InlineFile
+	Category    EmailCategory
+	Template    string
+	To          string
+	Subject     string
+	Body        string
+	HTML        string
+	Inline      []InlineFile
+	Attachments []Attachment
+}
+
+// Attachment is a file attached to an email for the reader to open or save.
+type Attachment struct {
+	Filename    string // e.g. "scrowpoint-statement-2026-12-01_to_2026-12-31.pdf"
+	ContentType string // e.g. "application/pdf"
+	Data        []byte
 }
 
 // InlineFile is an image embedded in an HTML email.

@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Flag, Loader2, MessageSquareReply, Star } from "lucide-react";
+import { Flag, MessageSquareReply, Star } from "lucide-react";
 import { reviewsApi, type OrderReviewDTO, type PublicReviewDTO, type SellerReviewsDTO } from "@/lib/api";
 import { ReportDialog } from "@/components/ReportDialog";
 import { useAuth } from "@/components/providers/AuthContext";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,9 +22,7 @@ const STAR_WORDS = ["", "Very poor", "Poor", "OK", "Good", "Excellent"];
 const shortDate = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "";
 
-const labelClass = "font-mono text-caption uppercase tracking-wider font-bold text-ink/70";
-const primaryButton =
-  "btn-primary w-full h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-60 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2";
+const labelClass = "block text-sm font-medium text-ink";
 
 /** Read-only stars, e.g. 4.5 shows four and a half. */
 export function Stars({ value, className }: { value: number; className?: string }) {
@@ -93,12 +92,12 @@ export function ReviewItem({ review, onReport }: { review: PublicReviewDTO; onRe
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Stars value={review.rating} />
         <span className="font-secondary text-xs font-semibold text-ink">{review.buyerName}</span>
-        <span className="font-mono text-caption uppercase tracking-wider text-trust-strong">Verified purchase</span>
-        <span className="font-secondary text-xs text-ink/55">{shortDate(review.createdAt)}</span>
+        <span className="font-secondary text-xs font-medium text-trust-strong">Verified purchase</span>
+        <span className="font-secondary text-xs text-ink-medium">{shortDate(review.createdAt)}</span>
       </div>
       {review.item && <p className="font-secondary text-xs text-ink/60">Bought: {review.item}</p>}
       {review.hidden ? (
-        <p className="font-secondary text-xs italic text-ink/55">
+        <p className="font-secondary text-xs italic text-ink-medium">
           This review&apos;s comment was removed for breaking our rules. Its rating still counts.
         </p>
       ) : (
@@ -108,7 +107,7 @@ export function ReviewItem({ review, onReport }: { review: PublicReviewDTO; onRe
       )}
       {review.reply && !review.hidden && (
         <div className="ml-3 border-l-2 border-ink-faint pl-3 space-y-1">
-          <span className="flex items-center gap-1.5 font-mono text-caption uppercase tracking-wider font-bold text-ink/60">
+          <span className="flex items-center gap-1.5 font-secondary text-xs font-medium text-ink-medium">
             <MessageSquareReply className="h-3 w-3" aria-hidden="true" />
             Seller&apos;s answer · {shortDate(review.repliedAt)}
           </span>
@@ -119,7 +118,7 @@ export function ReviewItem({ review, onReport }: { review: PublicReviewDTO; onRe
         <button
           type="button"
           onClick={onReport}
-          className="inline-flex items-center gap-1 font-secondary text-xs text-ink/50 underline-offset-2 hover:text-state-error hover:underline"
+          className="inline-flex items-center gap-1 font-secondary text-xs text-ink-medium underline-offset-2 hover:text-state-error-strong hover:underline"
         >
           <Flag className="h-3 w-3" aria-hidden="true" />
           Report this review
@@ -194,15 +193,19 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
   return (
     <section className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card" aria-labelledby="order-review-title">
       <div className="flex items-center gap-2.5 pb-3.5 border-b border-ink-faint">
-        <div className="flex h-8 w-8 items-center justify-center bg-ink text-white">
+        <div className="flex h-8 w-8 items-center justify-center bg-ink">
           <Star className="h-4 w-4 text-accent-orange" aria-hidden="true" />
         </div>
         <div>
           <h2 id="order-review-title" className="font-primary text-sm font-bold tracking-[-0.02em] text-ink block">
             {view.review ? (isSeller ? "The buyer's review" : "Your review") : "Rate the seller"}
           </h2>
-          <span className="font-mono text-caption uppercase tracking-wider text-ink/60">
-            {view.review ? "Shown on the seller's listings" : `Open until ${shortDate(view.reviewableUntil)}`}
+          <span className="font-secondary text-xs text-ink-medium">
+            {view.review
+              ? "Shown on the seller's listings"
+              : view.reviewableUntil
+                ? `You can review until ${shortDate(view.reviewableUntil)}`
+                : ""}
           </span>
         </div>
       </div>
@@ -224,7 +227,7 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
                 placeholder="Thank the buyer, or explain what happened. Everyone who reads the review sees your answer."
                 className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
               />
-              <p className="font-secondary text-xs text-ink/55">
+              <p className="font-secondary text-xs text-ink-medium">
                 You can answer once and can&apos;t change it. If the review is abusive, report it instead.
               </p>
               {error && (
@@ -232,10 +235,9 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
                   {error}
                 </p>
               )}
-              <button type="submit" disabled={busy} className={primaryButton}>
-                {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              <Button type="submit" block loading={busy}>
                 Post answer
-              </button>
+              </Button>
             </form>
           )}
         </>
@@ -265,7 +267,7 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
               placeholder="Was the gadget as described? How was delivery and talking to the seller?"
               className="w-full border border-ink-faint bg-surface p-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui"
             />
-            <p className="font-secondary text-xs text-ink/55">
+            <p className="font-secondary text-xs text-ink-medium">
               Don&apos;t include phone numbers, addresses or anyone&apos;s private details.
             </p>
           </div>
@@ -274,10 +276,9 @@ export function OrderReviewPanel({ orderId, isSeller, refreshKey }: { orderId: s
               {error}
             </p>
           )}
-          <button type="submit" disabled={busy} className={primaryButton}>
-            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          <Button type="submit" block loading={busy}>
             Post review
-          </button>
+          </Button>
         </form>
       )}
 
@@ -363,7 +364,7 @@ export function SellerReviews({ sellerId }: { sellerId: string }) {
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="font-secondary text-xs font-semibold text-ink underline underline-offset-2 hover:text-accent-orange"
+            className="-mx-1 inline-flex min-h-11 items-center px-1 font-secondary text-sm font-semibold text-ink underline underline-offset-4 hover:text-accent-orange-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
           >
             {open ? "Hide reviews" : `Read ${data.ratingCount === 1 ? "the review" : `the ${data.ratingCount} reviews`}`}
           </button>
@@ -395,15 +396,9 @@ export function SellerReviews({ sellerId }: { sellerId: string }) {
                 ))}
               </div>
               {reviews.length < data.total && (
-                <button
-                  type="button"
-                  onClick={loadMore}
-                  disabled={loadingMore}
-                  className="w-full h-10 rounded-full border border-ink-faint bg-surface hover:bg-paper disabled:opacity-60 text-ink text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
-                >
-                  {loadingMore && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                <Button type="button" variant="secondary" block onClick={loadMore} loading={loadingMore}>
                   More reviews
-                </button>
+                </Button>
               )}
             </div>
           )}

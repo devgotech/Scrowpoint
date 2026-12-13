@@ -22,6 +22,16 @@ type CreateOrderInput struct {
 	// DeliveryState is the buyer's state, which sets the delivery fee when
 	// the seller charges different fees within and outside their state.
 	DeliveryState string `json:"deliveryState,omitempty"`
+	// CourierQuoteID and CourierRateID are the buyer's pick from the courier
+	// prices they asked for (courier through Scrowpoint, D6). The price is
+	// read from the stored quote, never from the request.
+	CourierQuoteID string `json:"courierQuoteId,omitempty"`
+	CourierRateID  string `json:"courierRateId,omitempty"`
+	// DeliveryAddress is where the seller sends it, required when the seller
+	// arranges the courier themselves (SellerSendsByCourier). Its state is
+	// the state the delivery fee is priced for. Kept apart from the order
+	// (ship_to.go) and shown to the seller only once the buyer has paid.
+	DeliveryAddress *db.CourierAddress `json:"deliveryAddress,omitempty"`
 }
 
 // DeliveryChoice is how the buyer wants the order delivered: the method and
@@ -29,6 +39,11 @@ type CreateOrderInput struct {
 type DeliveryChoice struct {
 	Method db.FulfillmentMethod
 	State  string
+	// The buyer's courier pick (D6) and who the buyer is: a courier quote
+	// belongs to the buyer who asked for it.
+	CourierQuote string
+	CourierRate  string
+	Buyer        uuid.UUID
 }
 
 // ErrDeliveryChoice is a delivery method or state the listing can't take; the
@@ -73,14 +88,45 @@ func withDelivery(q db.EscrowQuote, listing *db.Listing, method db.FulfillmentMe
 	q.DeliveryFeeMode = listing.DeliveryFeeMode
 	if method == db.FulfillmentLocalHandoff {
 		q.DeliveryFeeMode = ""
+	} else if listing.DeliveryFeeMode == db.DeliveryFeeCourier && method != db.FulfillmentShipping {
+		// A courier listing's park delivery is paid to the driver on collection.
+		q.DeliveryFeeMode = db.DeliveryFeeOnCollection
 	}
 	return db.WithPaymentFee(q)
 }
 
+// resolveDeliveryChoice is resolveDelivery plus courier through Scrowpoint
+// (D6): for a courier listing sent by courier, the fee is the price of the
+// courier the buyer picked, read from the quote kept on the server. It also
+// returns the courier record for the order and the buyer's full address.
+func (s *OrderService) resolveDeliveryChoice(listing *db.Listing, choice DeliveryChoice, requireState bool, now time.Time) (db.FulfillmentMethod, string, float64, *db.CourierShipment, *db.CourierAddress, error) {
+	method, state, fee, err := resolveDelivery(listing, choice, requireState)
+	if err != nil || method != db.FulfillmentShipping || listing.DeliveryFeeMode != db.DeliveryFeeCourier {
+		return method, state, fee, nil, nil, err
+	}
+	if !s.couriers.Enabled() {
+		return "", "", 0, nil, nil, &ErrDeliveryChoice{"courier delivery through Scrowpoint isn't available right now; choose another way to get it"}
+	}
+	if choice.CourierQuote == "" || choice.CourierRate == "" {
+		if requireState {
+			return "", "", 0, nil, nil, &ErrDeliveryChoice{"enter your delivery address and choose a courier"}
+		}
+		return method, "", 0, nil, nil, nil
+	}
+	shipment, addr, err := s.couriers.chosenRate(choice.Buyer, listing.ID, choice.CourierQuote, choice.CourierRate, now)
+	if err != nil {
+		return "", "", 0, nil, nil, err
+	}
+	return method, shipment.DeliveryState, shipment.Amount, shipment, addr, nil
+}
+
 type SendOrderMessageInput struct {
-	SenderRole        string `json:"sender"`
-	SenderName        string `json:"senderName"`
-	Text              string `json:"text"`
+	SenderRole string `json:"sender"`
+	SenderName string `json:"senderName"`
+	Text       string `json:"text"`
+	// AttachmentKey is a photo uploaded with purpose "chat_photo" by the
+	// sender. AttachmentURL is refused: outside links are never stored.
+	AttachmentKey     string `json:"attachmentKey,omitempty"`
 	AttachmentURL     string `json:"attachmentUrl,omitempty"`
 	AttachmentCaption string `json:"attachmentCaption,omitempty"`
 }
@@ -138,7 +184,11 @@ type OrderService struct {
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	// Reviews are buyers' reviews of sellers, by order (see reviews.go).
-	Reviews        map[uuid.UUID]*db.Review
+	Reviews map[uuid.UUID]*db.Review
+	// Strikes are sellers' cancelled paid orders, by seller (seller_cancel.go).
+	Strikes map[uuid.UUID][]*db.SellerStrike
+	// CancelRequests are mutual cancel requests, by order (mutual_cancel.go).
+	CancelRequests map[uuid.UUID][]*db.CancelRequest
 	listingService *ListingService
 	authService    *AuthService
 	events         *Events
@@ -147,6 +197,13 @@ type OrderService struct {
 	escrow *EscrowService
 	// pricer applies founding / friend discounts and fee credit (W6).
 	pricer FeePricer
+	// couriers prices and books courier delivery through Scrowpoint (D6);
+	// nil when it's off.
+	couriers *CourierService
+	// shipTo is the buyer's full delivery address for courier delivery the
+	// seller arranges, by order (ship_to.go). Kept off the order so no order
+	// response carries it; guarded by Mu and saved with the orders.
+	shipTo map[uuid.UUID]*db.CourierAddress
 }
 
 // FeePricer adjusts an escrow quote for the buyer's rewards
@@ -192,6 +249,7 @@ func (s *OrderService) snapshotOrders() map[uuid.UUID]db.Order {
 // QuoteForBuyer is the quote for a listing as this buyer would pay it, with
 // their discount and credit (nothing is held).
 func (s *OrderService) QuoteForBuyer(ctx context.Context, listingID, buyerID uuid.UUID, choice DeliveryChoice) (db.EscrowQuote, error) {
+	choice.Buyer = buyerID
 	quote, err := s.GetQuoteForListing(ctx, listingID, choice)
 	if err != nil || s.pricer == nil || buyerID == uuid.Nil {
 		return quote, err
@@ -237,6 +295,8 @@ func NewOrderService(listingService *ListingService, authService *AuthService) *
 		OrdersBySeller:  make(map[uuid.UUID][]uuid.UUID),
 		MessagesByOrder: make(map[string][]*db.OrderChatMessage),
 		Reviews:         make(map[uuid.UUID]*db.Review),
+		Strikes:         make(map[uuid.UUID][]*db.SellerStrike),
+		shipTo:          make(map[uuid.UUID]*db.CourierAddress),
 		listingService:  listingService,
 		authService:     authService,
 	}
@@ -253,7 +313,7 @@ func (s *OrderService) GetQuoteForListing(ctx context.Context, listingID uuid.UU
 	if err != nil {
 		return db.EscrowQuote{}, err
 	}
-	method, _, fee, err := resolveDelivery(listing, choice, false)
+	method, _, fee, _, _, err := s.resolveDeliveryChoice(listing, choice, false, time.Now())
 	if err != nil {
 		return db.EscrowQuote{}, err
 	}
@@ -311,6 +371,54 @@ func (s *OrderService) listingHeldByOtherOrderLocked(listingID, orderID uuid.UUI
 		return true
 	}
 	return false
+}
+
+// takeListingOffSaleAfterRefund moves a refunded order's listing from
+// locked to off sale (see ListingService.offSaleAfterRefund), unless another
+// open order holds it. Safe on a nil service.
+func (s *OrderService) takeListingOffSaleAfterRefund(order *db.Order) {
+	if s == nil || order == nil {
+		return
+	}
+	s.Mu.RLock()
+	held := s.listingHeldByOtherOrderLocked(order.ListingID, order.ID)
+	s.Mu.RUnlock()
+	if held {
+		return
+	}
+	s.listingService.offSaleAfterRefund(order.ListingID, time.Now())
+}
+
+// RepairRefundedListings takes off sale every listing still locked although
+// its orders all ended in a refund or a cancellation (refunds didn't free the
+// listing before). Run at start-up; once fixed there is nothing left to do,
+// so later runs change nothing. It returns how many listings it moved.
+func (s *OrderService) RepairRefundedListings(now time.Time) int {
+	s.Mu.RLock()
+	ended := map[uuid.UUID]bool{}
+	open := map[uuid.UUID]bool{}
+	for _, o := range s.OrdersByID {
+		if o.DeletedAt != nil {
+			continue
+		}
+		switch o.EscrowState {
+		case db.EscrowStateRefunded, db.EscrowStateCancelled:
+			ended[o.ListingID] = true
+		default:
+			open[o.ListingID] = true
+		}
+	}
+	s.Mu.RUnlock()
+	moved := 0
+	for listingID := range ended {
+		if open[listingID] {
+			continue
+		}
+		if s.listingService.offSaleAfterRefund(listingID, now) {
+			moved++
+		}
+	}
+	return moved
 }
 
 // cancelUnpaid marks an unpaid order cancelled and puts its listing back on
@@ -375,6 +483,9 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	if err != nil {
 		return nil, errors.New("buyer account not found")
 	}
+	if s.authService.userIsStaff(buyerID) {
+		return nil, ErrStaffCannotTrade
+	}
 	if buyer.IsSuspended {
 		return nil, errors.New("buyer account is suspended")
 	}
@@ -387,7 +498,23 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		return nil, ErrSellerSuspended
 	}
 
-	method, deliveryState, deliveryFee, err := resolveDelivery(listing, DeliveryChoice{Method: in.FulfillmentMethod, State: in.DeliveryState}, true)
+	// The seller's own courier needs the buyer's full address; its state
+	// prices the delivery, so it replaces any state sent on its own.
+	var shipTo *db.CourierAddress
+	chosenMethod := in.FulfillmentMethod
+	if chosenMethod == "" {
+		chosenMethod = listing.Methods()[0]
+	}
+	if listing.Accepts(chosenMethod) && SellerSendsByCourier(chosenMethod, listing.DeliveryFeeMode) {
+		if shipTo, err = cleanShipTo(in.DeliveryAddress); err != nil {
+			return nil, err
+		}
+		in.DeliveryState = shipTo.State
+	}
+
+	method, deliveryState, deliveryFee, courierShipment, courierAddress, err := s.resolveDeliveryChoice(listing, DeliveryChoice{
+		Method: in.FulfillmentMethod, State: in.DeliveryState, CourierQuote: in.CourierQuoteID, CourierRate: in.CourierRateID, Buyer: buyerID,
+	}, true, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -397,8 +524,16 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 	// Its price is fixed (Paystack may already hold a payment for it), so a
 	// different delivery choice means cancelling it first.
 	if existing := s.unpaidOrderFor(buyerID, listing.ID, time.Now()); existing != nil {
-		if existing.FulfillmentMethod != method || db.RoundToKobo(existing.DeliveryFee) != db.RoundToKobo(deliveryFee) {
+		sameCourier := (existing.Courier == nil) == (courierShipment == nil) &&
+			(courierShipment == nil || existing.Courier.CourierName == courierShipment.CourierName)
+		if existing.FulfillmentMethod != method || db.RoundToKobo(existing.DeliveryFee) != db.RoundToKobo(deliveryFee) || !sameCourier {
 			return nil, &ErrDeliveryChoice{"you already started paying for this phone with a different delivery choice; cancel that order from your escrow room first, or pay with the same choice"}
+		}
+		if shipTo != nil {
+			// Still unpaid, so the buyer may correct where it goes.
+			s.Mu.Lock()
+			s.setShipToLocked(existing.ID, shipTo)
+			s.Mu.Unlock()
 		}
 		return existing, nil
 	}
@@ -455,9 +590,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, buyerID uuid.UUID, in Cr
 		TotalAmount:       quote.TotalDue,
 		Currency:          quote.Currency,
 		Listing:           listing,
+		ListingSnapshot:   db.NewListingSnapshot(listing, now),
+		Courier:           courierShipment,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}
+	s.couriers.rememberDeliveryAddress(order.ID, courierAddress)
+	s.setShipToLocked(order.ID, shipTo)
 
 	s.OrdersByID[order.ID] = order
 	s.OrdersByBuyer[buyerID] = append(s.OrdersByBuyer[buyerID], order.ID)
@@ -476,8 +615,9 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		return nil, errors.New("order not found")
 	}
 
+	// Read lock only: the listing goes on the copy below, never on the
+	// stored order, or two readers at once would race on it.
 	listing, _ := s.listingService.listingForOrder(ctx, order.ListingID)
-	order.Listing = listing
 
 	if requestorID != uuid.Nil {
 		reqUser, _ := s.authService.GetUserByID(ctx, requestorID)
@@ -486,9 +626,14 @@ func (s *OrderService) GetOrderByID(ctx context.Context, orderID, requestorID uu
 		if order.BuyerID != requestorID && (listing == nil || listing.SellerID != requestorID) && !isAdmin {
 			return nil, errors.New("forbidden: unauthorized access to order")
 		}
+		orderCopy := shareableOrder(ctx, s.authService, order)
+		orderCopy.Listing = listing
+		redactCourierFor(&orderCopy, isAdmin)
+		return &orderCopy, nil
 	}
 
 	orderCopy := shareableOrder(ctx, s.authService, order)
+	orderCopy.Listing = listing
 	return &orderCopy, nil
 }
 
@@ -518,6 +663,7 @@ func (s *OrderService) ListOrders(ctx context.Context, userID uuid.UUID, role st
 		if listing, err := s.listingService.listingForOrder(ctx, o.ListingID); err == nil {
 			orderCopy.Listing = listing
 		}
+		redactCourierFor(&orderCopy, false)
 		results = append(results, orderCopy)
 	}
 
@@ -723,8 +869,9 @@ func (s *OrderService) GetReceipt(ctx context.Context, orderID, requestorID uuid
 var (
 	// Phone numbers and account numbers on their own, not digits inside a
 	// longer code such as a tracking number. RE2 has no lookarounds, so the
-	// characters either side are matched too and put back.
-	tradeChatPhoneRegex = regexp.MustCompile(`(^|[^0-9A-Za-z+-])((?:\+?234|0)[789][01]\d{8})($|[^0-9A-Za-z-])`)
+	// characters either side are matched too and put back. A phone number may
+	// have single spaces, dots or dashes between digits ("0803 123 4567").
+	tradeChatPhoneRegex = regexp.MustCompile(`(^|[^0-9A-Za-z+-])((?:\+?234|0)[\s.-]?[789][01](?:[\s.-]?\d){8})($|[^0-9A-Za-z-])`)
 	tradeChatEmailRegex = regexp.MustCompile(`[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`)
 	tradeChatLinkRegex  = regexp.MustCompile(`(?i)(?:https?://|www\.|wa\.me/|whatsapp\.com/|t\.me/)[^\s]+`)
 	tradeChatNubanRegex = regexp.MustCompile(`(^|[^0-9A-Za-z-])(\d{10})($|[^0-9A-Za-z-])`)
@@ -924,8 +1071,12 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 	if cleanID == "" {
 		return nil, errors.New("orderId is required")
 	}
-	if strings.TrimSpace(in.Text) == "" && strings.TrimSpace(in.AttachmentURL) == "" {
-		return nil, errors.New("message text or attachmentUrl is required")
+	attachmentKey, attachmentCaption, err := checkChatAttachment(in, userID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(in.Text) == "" && attachmentKey == "" {
+		return nil, errors.New("message text or attachmentKey is required")
 	}
 	if err := s.checkOrderChatAccess(ctx, cleanID, userID); err != nil {
 		return nil, err
@@ -988,8 +1139,8 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 		SenderRole:        senderRole,
 		SenderName:        senderName,
 		Text:              maskedText,
-		AttachmentURL:     strings.TrimSpace(in.AttachmentURL),
-		AttachmentCaption: strings.TrimSpace(in.AttachmentCaption),
+		AttachmentKey:     attachmentKey,
+		AttachmentCaption: attachmentCaption,
 		Sanitized:         sanitized,
 		SanitizedReason:   reason,
 		IsMilestone:       false,
@@ -1024,7 +1175,7 @@ func (s *OrderService) notifyCounterpartLocked(orderIDKey string, senderID uuid.
 		return
 	}
 	text := strings.TrimSpace(msg.Text)
-	if text == "" && msg.AttachmentURL != "" {
+	if text == "" && (msg.AttachmentKey != "" || msg.AttachmentURL != "") {
 		text = "Sent a photo."
 	}
 	ev := orderEvent(EventOrderMessage, order)

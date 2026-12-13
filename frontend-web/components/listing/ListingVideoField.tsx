@@ -1,9 +1,11 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Loader2, Trash2, Video } from "lucide-react";
 import InspectionVideoRecorder, { type RecordedVideo } from "@/components/listing/InspectionVideoRecorder";
 import { uploadToPresignedUrl } from "@/lib/s3";
+import { uploadErrorText } from "@/lib/uploadErrors";
 import type { ListingMediaDTO } from "@/lib/api";
 import { MAX_VIDEO_SECONDS, MIN_VIDEO_SECONDS, canRecordVideo, formatVideoTime } from "@/lib/listingVideo";
 
@@ -56,10 +58,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
       if (!attached.ok || !attached.data) throw new Error(attached.error || "The video couldn't be added to your listing.");
       onChange(attached.data);
     } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message.replace(/^(Upload verification failed|Presign Request Failed) ?(\[\d+\])?: ?/, "")
-          : "The video couldn't be uploaded.";
+      const message = uploadErrorText(err, "video", "The video couldn't be uploaded.");
       setError(`${message} Your recording wasn't saved; please record it again.`);
     } finally {
       setProgress(null);
@@ -83,17 +82,17 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
   return (
     <div className="border border-ink/15 bg-surface-muted p-5 sm:p-6 rounded-card space-y-4">
       <div className="flex items-start gap-3">
-        <div className="h-9 w-9 shrink-0 bg-ink text-white flex items-center justify-center">
+        <div className="h-9 w-9 shrink-0 bg-ink text-surface flex items-center justify-center">
           <Video className="h-4 w-4 text-accent-orange" />
         </div>
         <div className="min-w-0">
           <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
-            Inspection video <span className="font-mono text-micro uppercase tracking-wider text-ink/50">Optional</span>
+            Inspection video <span className="font-normal text-ink-medium">(optional)</span>
           </h3>
           <p className="text-xs text-ink/65 font-secondary mt-0.5 leading-relaxed">
-            Record {MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS} seconds showing the phone working: screen, touch, cameras,
-            sound and buttons. You record it here, with code {code} and today&apos;s date stamped on it, so buyers know
-            it&apos;s this phone, filmed for this listing. Listings with a video get a &ldquo;Video inspected&rdquo; badge.
+            Record {MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS} seconds showing the gadget working: screen, buttons, ports,
+            sound and cameras if it has them. You record it here, with code {code} and today&apos;s date stamped on it, so buyers know
+            it&apos;s this gadget, filmed for this listing. Listings with a video get a &ldquo;Has video&rdquo; badge.
           </p>
         </div>
       </div>
@@ -107,7 +106,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
             preload="metadata"
             className="w-full max-h-72 bg-ink border border-ink/20"
           />
-          <p className="font-mono text-micro uppercase tracking-wider text-trust-strong font-bold">
+          <p className="text-sm font-medium text-trust-strong">
             Video added{video.durationSec ? ` · ${formatVideoTime(video.durationSec)}` : ""}
           </p>
         </div>
@@ -122,7 +121,7 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
           <div className="h-1.5 bg-ink/10">
             <div className="h-full bg-accent-orange transition-all" style={{ width: `${progress}%` }} />
           </div>
-          <p className="text-xs text-ink/55">Keep this page open until it finishes.</p>
+          <p className="text-xs text-ink-medium">Keep this page open until it finishes.</p>
         </div>
       )}
 
@@ -134,24 +133,13 @@ export default function ListingVideoField({ video, code, attach, remove, onChang
 
       {!uploading && (
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={openRecorder}
-            className="h-10 px-5 rounded-full bg-ink hover:bg-ink/90 text-white font-primary font-bold text-sm flex items-center gap-2"
-          >
-            <Video className="h-4 w-4" />
+          <Button onClick={openRecorder} leadingIcon={<Video aria-hidden="true" />}>
             {video ? "Record again" : "Record a video"}
-          </button>
+          </Button>
           {video && (
-            <button
-              type="button"
-              onClick={removeVideo}
-              disabled={removing}
-              className="h-10 px-4 rounded-full border border-ink/20 hover:border-ink/40 text-ink/80 font-mono text-micro uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {removing ? "Removing…" : "Remove"}
-            </button>
+            <Button variant="secondary" onClick={removeVideo} loading={removing} leadingIcon={<Trash2 aria-hidden="true" />}>
+              {removing ? "Removing…" : "Remove video"}
+            </Button>
           )}
         </div>
       )}

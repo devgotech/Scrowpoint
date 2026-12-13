@@ -354,6 +354,9 @@ func (s *PaymentService) ReviewBusiness(_ context.Context, adminID, businessID u
 		if b.ID != businessID {
 			continue
 		}
+		if b.UserID == adminID {
+			return nil, ErrOwnBusiness
+		}
 		if b.Status != db.BusinessReview {
 			return nil, errors.New("this business isn't waiting for review")
 		}

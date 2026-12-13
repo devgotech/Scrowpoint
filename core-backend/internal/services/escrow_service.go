@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -82,7 +83,7 @@ func (s *EscrowService) AppendLedgerEntry(
 			currentBalance += entry.Amount
 		case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee:
 			currentBalance -= entry.Amount
-		case db.EscrowTxRelease, db.EscrowTxRefund:
+		case db.EscrowTxRelease, db.EscrowTxRefund, db.EscrowTxCourierFee:
 			currentBalance -= entry.Amount
 		}
 	}
@@ -91,7 +92,7 @@ func (s *EscrowService) AppendLedgerEntry(
 	switch txType {
 	case db.EscrowTxDeposit:
 		newBalance = currentBalance + amount
-	case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee, db.EscrowTxRelease, db.EscrowTxRefund:
+	case db.EscrowTxPlatformFee, db.EscrowTxGatewayFee, db.EscrowTxRelease, db.EscrowTxRefund, db.EscrowTxCourierFee:
 		if amount > currentBalance {
 			return nil, fmt.Errorf("insufficient escrow balance for debit: current %.2f, attempted %.2f", currentBalance, amount)
 		}
@@ -209,10 +210,19 @@ func (s *EscrowService) FundEscrow(
 		return nil, fmt.Errorf("order cannot be funded from current state: %s", storedOrder.EscrowState)
 	}
 	storedOrder.EscrowState = db.EscrowStateFundsHeld
-	storedOrder.UpdatedAt = time.Now()
+	paidAt := time.Now()
+	shipBy := paidAt.Add(ShipByWindow)
+	storedOrder.PaidAt = &paidAt
+	storedOrder.ShipBy = &shipBy
+	storedOrder.UpdatedAt = paidAt
 	orderCopy := *storedOrder
 	s.orderService.Mu.Unlock()
-	s.events.emit(orderEvent(EventOrderFunded, &orderCopy))
+	funded := orderEvent(EventOrderFunded, &orderCopy)
+	if orderNeedsShipTo(&orderCopy) {
+		// Paid now, so the seller may see where to send it.
+		funded.ShipTo = s.orderService.shipToCopy(orderID)
+	}
+	s.events.emit(funded)
 
 	return &orderCopy, nil
 }
@@ -234,6 +244,9 @@ func (s *EscrowService) TransitionToInTransit(
 	// has no seller to check against, so it can't be shipped either.
 	if order.Listing == nil || order.Listing.SellerID != sellerID {
 		return nil, errors.New("forbidden: only seller can initiate shipment")
+	}
+	if order.EscrowState == db.EscrowStateCancelPending {
+		return nil, ErrShipDuringCancel
 	}
 
 	// Proof of what went in the box: a photo of the packed device, and the
@@ -266,6 +279,16 @@ func (s *EscrowService) TransitionToInTransit(
 			carrier = "Handed over in person"
 		}
 	default:
+		// A courier Scrowpoint booked: its name and tracking number are
+		// already known.
+		if c := order.Courier; c != nil && c.BookingStatus == db.CourierBookingBooked {
+			if carrier == "" {
+				carrier = c.CourierName
+			}
+			if trackingNumber == "" {
+				trackingNumber = c.TrackingNo
+			}
+		}
 		if carrier == "" {
 			return nil, &ShipmentProofError{"carrier is required"}
 		}
@@ -279,6 +302,12 @@ func (s *EscrowService) TransitionToInTransit(
 	if !exists || storedOrder.DeletedAt != nil {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
+	}
+	// A ship-deadline cancel is under way: nothing is sent now. A seller
+	// who sent it before the cancel objects with dated proof instead.
+	if storedOrder.EscrowState == db.EscrowStateCancelPending {
+		s.orderService.Mu.Unlock()
+		return nil, ErrShipDuringCancel
 	}
 	if err := db.ValidateStateTransition(storedOrder.EscrowState, db.EscrowStateInTransit); err != nil {
 		s.orderService.Mu.Unlock()
@@ -444,6 +473,23 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	adminTriggered bool,
 	notes string,
 ) (*db.Order, error) {
+	return s.releaseFunds(ctx, orderID, adminTriggered, false, notes)
+}
+
+// AutoReleaseFundsToSeller is the release the worker makes when the buyer's
+// inspection time ran out. It is the same release, and its event says it was
+// automatic so the notices can say why.
+func (s *EscrowService) AutoReleaseFundsToSeller(ctx context.Context, orderID uuid.UUID, notes string) (*db.Order, error) {
+	return s.releaseFunds(ctx, orderID, false, true, notes)
+}
+
+func (s *EscrowService) releaseFunds(
+	ctx context.Context,
+	orderID uuid.UUID,
+	adminTriggered bool,
+	automatic bool,
+	notes string,
+) (*db.Order, error) {
 	targetState := db.EscrowStateCompleted
 	if adminTriggered {
 		targetState = db.EscrowStateReleasedManual
@@ -470,6 +516,7 @@ func (s *EscrowService) ReleaseFundsToSeller(
 		sellerID = listing.SellerID
 	}
 	amount, currency := order.SellerAmount(), order.Currency
+	courierFee := courierFeeKept(order)
 	s.orderService.Mu.Unlock()
 
 	relRef := fmt.Sprintf("REL-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
@@ -491,6 +538,7 @@ func (s *EscrowService) ReleaseFundsToSeller(
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
+	s.recordCourierFee(ctx, orderID, courierFee, currency)
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
@@ -498,6 +546,7 @@ func (s *EscrowService) ReleaseFundsToSeller(
 	order.UpdatedAt = now
 	s.orderService.listingService.markSold(order.ListingID, now)
 	released := orderEvent(EventOrderReleased, order)
+	released.Automatic = automatic
 	orderCopy := *order
 	s.orderService.Mu.Unlock()
 	s.events.emit(released)
@@ -515,27 +564,50 @@ func (s *EscrowService) RefundBuyer(ctx context.Context, orderID uuid.UUID, note
 // item price and delivery fee, or everything they paid when includeFee is set (for example a
 // seller who never shipped). The payment sweep sends it back through Paystack.
 // The state is claimed before the ledger is written, so two refunds at once
-// can't both go through.
+// can't both go through. The listing comes off sale for the seller to check
+// and relist (a seller's own cancel settles its listing itself).
 func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string) (*db.Order, error) {
+	order, err := s.refundBuyer(ctx, orderID, includeFee, notes, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.orderService.takeListingOffSaleAfterRefund(order)
+	s.events.emit(orderEvent(EventOrderRefunded, order))
+	return order, nil
+}
+
+// refundBuyer is RefundBuyerWithFee without the event. claim, when set, runs
+// under the order lock before the state is claimed: it can refuse the refund
+// (its error is returned and nothing changes) or record why on the order (a
+// failed ledger write puts the order back as it was).
+func (s *EscrowService) refundBuyer(ctx context.Context, orderID uuid.UUID, includeFee bool, notes string, claim func(*db.Order) error) (*db.Order, error) {
 	s.orderService.Mu.Lock()
 	order, exists := s.orderService.OrdersByID[orderID]
 	if !exists {
 		s.orderService.Mu.Unlock()
 		return nil, errors.New("order not found")
 	}
+	before := *order
+	if claim != nil {
+		if err := claim(order); err != nil {
+			undoRefundClaim(order, before)
+			s.orderService.Mu.Unlock()
+			return nil, err
+		}
+	}
 	if err := db.ValidateStateTransition(order.EscrowState, db.EscrowStateRefunded); err != nil {
+		undoRefundClaim(order, before)
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
-	previousState := order.EscrowState
-	refund := order.SellerAmount()
+	refund := order.EscrowHeld()
 	if includeFee {
 		refund = order.TotalAmount
 	}
 	order.EscrowState = db.EscrowStateRefunded
 	order.BuyerRefundAmount = db.RoundToKobo(refund)
 	order.RefundIncludesFee = includeFee
-	itemPrice, currency, buyerID := order.SellerAmount(), order.Currency, order.BuyerID
+	itemPrice, currency, buyerID := order.EscrowHeld(), order.Currency, order.BuyerID
 	s.orderService.Mu.Unlock()
 
 	feeNote := "platform fee non-refundable"
@@ -549,9 +621,7 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 		fmt.Sprintf("Refund to buyer. Amount: %.2f %s (%s). %s", refund, currency, feeNote, notes))
 	if err != nil {
 		s.orderService.Mu.Lock()
-		order.EscrowState = previousState
-		order.BuyerRefundAmount = 0
-		order.RefundIncludesFee = false
+		undoRefundClaim(order, before)
 		s.orderService.Mu.Unlock()
 		return nil, err
 	}
@@ -559,11 +629,21 @@ func (s *EscrowService) RefundBuyerWithFee(ctx context.Context, orderID uuid.UUI
 	now := time.Now()
 	s.orderService.Mu.Lock()
 	order.UpdatedAt = now
-	refunded := orderEvent(EventOrderRefunded, order)
 	orderCopy := *order
 	s.orderService.Mu.Unlock()
-	s.events.emit(refunded)
 	return &orderCopy, nil
+}
+
+// undoRefundClaim puts back what refundBuyer and its claim set on an order.
+// The caller holds the order lock.
+func undoRefundClaim(order *db.Order, before db.Order) {
+	order.EscrowState = before.EscrowState
+	order.BuyerRefundAmount = before.BuyerRefundAmount
+	order.RefundIncludesFee = before.RefundIncludesFee
+	order.CancelledAt = before.CancelledAt
+	order.CancelReason = before.CancelReason
+	order.SellerCancelReason = before.SellerCancelReason
+	order.SellerCancelNote = before.SellerCancelNote
 }
 
 // ErrPartialRefundAmount: a partial refund must be above zero and below the
@@ -601,10 +681,14 @@ func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyer
 		return nil, ErrPartialRefundAmount
 	}
 	buyerHalf := db.RoundToKobo(buyerShare)
-	sellerHalf := db.RoundToKobo(order.ItemPrice - buyerHalf + order.DeliveryFee)
+	// The seller gets the rest of the item price and the delivery fee,
+	// unless Scrowpoint paid the courier for the label (then the fee is
+	// Scrowpoint's).
+	courierFee := courierFeeKept(order)
+	sellerHalf := splitSellerShare(order, buyerHalf)
 	refund := buyerHalf
 	if includeFee {
-		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.SellerAmount())
+		refund = db.RoundToKobo(buyerHalf + order.TotalAmount - order.EscrowHeld())
 	}
 	order.EscrowState = db.EscrowStateReleasedManual
 	order.BuyerRefundAmount = refund
@@ -640,6 +724,7 @@ func (s *EscrowService) splitFunds(ctx context.Context, orderID uuid.UUID, buyer
 		fmt.Sprintf("SPLIT-SELLER-%s-%s", short, uuid.New().String()[:8]), sellerNote+notes); err != nil {
 		return undo(err)
 	}
+	s.recordCourierFee(ctx, orderID, courierFee, currency)
 
 	now := time.Now()
 	s.orderService.Mu.Lock()
@@ -697,6 +782,38 @@ func (s *EscrowService) GetLedger(ctx context.Context, orderID, requestorID uuid
 		copyEntries = append(copyEntries, e)
 	}
 	return copyEntries, nil
+}
+
+// courierFeeKept is the delivery fee Scrowpoint keeps when the escrow ends
+// in the seller's favour: all of it when Scrowpoint paid the courier for the
+// label (D6), otherwise nothing. The caller holds the order lock.
+func courierFeeKept(o *db.Order) float64 {
+	if o.CourierLabelPaid() {
+		return db.RoundToKobo(o.DeliveryFee)
+	}
+	return 0
+}
+
+// splitSellerShare is the seller's part when buyerShare of the item price
+// goes back to the buyer (a split ruling or an agreed partial refund): the
+// rest of what escrow holds, less a delivery fee Scrowpoint paid the courier
+// with. The split pays this, and the seller's dashboard shows it.
+func splitSellerShare(o *db.Order, buyerShare float64) float64 {
+	return db.RoundToKobo(o.EscrowHeld() - db.RoundToKobo(buyerShare) - courierFeeKept(o))
+}
+
+// recordCourierFee writes the delivery fee leaving escrow to Scrowpoint, which
+// paid the courier. The release is already recorded, so a failure here is
+// logged for staff and doesn't undo it.
+func (s *EscrowService) recordCourierFee(ctx context.Context, orderID uuid.UUID, amount float64, currency string) {
+	if amount <= 0 {
+		return
+	}
+	ref := fmt.Sprintf("CRF-%s-%s", orderID.String()[:8], uuid.New().String()[:8])
+	if _, err := s.AppendLedgerEntry(ctx, orderID, db.EscrowTxCourierFee, amount, currency, nil, nil, ref,
+		fmt.Sprintf("Delivery fee kept by Scrowpoint, which paid the courier for the label: %.2f %s", amount, currency)); err != nil {
+		log.Print("[COURIER] Could not record the courier fee leaving escrow; the release itself is recorded")
+	}
 }
 
 // MarkReceived is the buyer saying the item has arrived; see OrderService.MarkReceived.

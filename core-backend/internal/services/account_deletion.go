@@ -50,6 +50,9 @@ type AccountDeletion struct {
 	listings *ListingService
 	orders   *OrderService
 	payments *PaymentService
+	// disputes, when set, forgets the return addresses the user gave as a
+	// seller (WithDisputes).
+	disputes *DisputeService
 
 	pending map[uuid.UUID]*pendingDeletion // guarded by auth.Mu
 }
@@ -62,6 +65,13 @@ type pendingDeletion struct {
 
 func NewAccountDeletion(auth *AuthService, listings *ListingService, orders *OrderService, payments *PaymentService) *AccountDeletion {
 	return &AccountDeletion{auth: auth, listings: listings, orders: orders, payments: payments, pending: map[uuid.UUID]*pendingDeletion{}}
+}
+
+// WithDisputes lets account deletion forget the return addresses the user
+// gave as a seller.
+func (d *AccountDeletion) WithDisputes(disputes *DisputeService) *AccountDeletion {
+	d.disputes = disputes
+	return d
 }
 
 // DeletionCheck says whether an account can be deleted now and, if not, why.
@@ -82,6 +92,7 @@ var unsettledOrderStates = map[db.EscrowState]bool{
 	db.EscrowStateInTransit:        true,
 	db.EscrowStateInspectionPeriod: true,
 	db.EscrowStateDisputed:         true,
+	db.EscrowStateCancelPending:    true,
 }
 
 // Check reports what stops the account being deleted.
@@ -235,6 +246,13 @@ func (d *AccountDeletion) Confirm(ctx context.Context, userID uuid.UUID, code, t
 	gone := d.eraseAccount(userID)
 	d.takeDownListings(userID)
 	d.forgetPaymentDetails(userID)
+	if d.orders != nil {
+		// Every order is settled by now; the seller no longer needs them.
+		d.orders.ForgetShipToOf(userID)
+	}
+	if d.disputes != nil {
+		d.disputes.ForgetReturnAddressesOf(userID)
+	}
 	return gone, nil
 }
 
@@ -302,6 +320,7 @@ func (d *AccountDeletion) eraseAccount(userID uuid.UUID) DeletedAccount {
 	for sub, id := range s.GoogleAccounts {
 		if id == userID {
 			delete(s.GoogleAccounts, sub)
+			delete(s.GoogleEmails, sub)
 		}
 	}
 	for sub, id := range s.FacebookAccounts {
@@ -323,7 +342,9 @@ func (d *AccountDeletion) eraseAccount(userID uuid.UUID) DeletedAccount {
 }
 
 // takeDownListings removes live and draft listings and the account's saved
-// items. Locked and sold listings stay: their orders point at them.
+// items. Locked and sold listings stay: their orders point at them. The
+// private IMEI photos of all the seller's listings stop being served (every
+// order is settled before an account can be deleted).
 func (d *AccountDeletion) takeDownListings(userID uuid.UUID) {
 	if d.listings == nil {
 		return
@@ -333,6 +354,9 @@ func (d *AccountDeletion) takeDownListings(userID uuid.UUID) {
 	defer s.Mu.Unlock()
 	now := time.Now()
 	for _, l := range s.ListingsByID {
+		if l.SellerID == userID {
+			s.forgetImeiPhotoLocked(l.ID)
+		}
 		if l.SellerID != userID || l.DeletedAt != nil || l.Status == db.ListingLocked || l.Status == db.ListingSold {
 			continue
 		}

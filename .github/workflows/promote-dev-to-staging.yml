@@ -64,4 +64,81 @@ jobs:
 
           # A merge commit (not squash) keeps dev's history on staging; squashing
           # makes every later dev -> staging promotion conflict.
-          gh pr merge "${pr_number}" --repo "${REPOSITORY}" --auto --merge
+          #
+          # Turning on auto-merge can be refused for a few seconds while the
+          # PR's own checks are only just starting ("unstable status"), so
+          # retry. Calls that may fail are wrapped so set -e does not end the
+          # step early.
+          max_tries=6
+          retry_wait=20
+          enabled=false
+          last_output=""
+          for ((try = 1; try <= max_tries; try++)); do
+            if last_output="$(gh pr merge "${pr_number}" --repo "${REPOSITORY}" --auto --merge 2>&1)"; then
+              echo "${last_output}"
+              echo "Auto-merge is on for PR #${pr_number}."
+              enabled=true
+              break
+            fi
+            echo "Attempt ${try}/${max_tries} to turn on auto-merge failed: ${last_output}"
+
+            if grep -qiE 'already (enabled|merged)|auto-merge is already' <<<"${last_output}"; then
+              enabled=true
+              break
+            fi
+
+            state_info="$(gh pr view "${pr_number}" --repo "${REPOSITORY}" --json state,headRefOid --jq '.state + " " + .headRefOid' || true)"
+            pr_state="${state_info%% *}"
+            pr_head_sha="${state_info##* }"
+            if [[ "${pr_state}" == "MERGED" ]]; then
+              echo "The promotion PR is already merged."
+              enabled=true
+              break
+            fi
+            if [[ -n "${pr_head_sha}" && "${pr_head_sha}" != "${EXPECTED_SHA}" ]]; then
+              echo "The promotion PR head changed; waiting for the newer commit's CI."
+              exit 0
+            fi
+
+            # Only the "checks just started" kind of refusal is worth waiting for.
+            if ! grep -qiE 'unstable|not in a mergeable state|mergeable state' <<<"${last_output}"; then
+              break
+            fi
+            if ((try < max_tries)); then
+              sleep "${retry_wait}"
+            fi
+          done
+
+          if [[ "${enabled}" == "true" ]]; then
+            exit 0
+          fi
+
+          # Auto-merge could not be turned on. Dev's own push checks already
+          # passed for this exact commit, so merge directly if GitHub says the
+          # PR is mergeable and its head is still that commit.
+          pr_info="$(gh pr view "${pr_number}" --repo "${REPOSITORY}" --json mergeable,mergeStateStatus,headRefOid,state --jq '[.mergeable, .mergeStateStatus, .headRefOid, .state] | join(" ")' || true)"
+          read -r pr_mergeable pr_merge_state pr_head_sha pr_state <<<"${pr_info}" || true
+          if [[ "${pr_state:-}" == "MERGED" ]]; then
+            echo "The promotion PR is already merged."
+            exit 0
+          fi
+          if [[ -n "${pr_head_sha:-}" && "${pr_head_sha}" != "${EXPECTED_SHA}" ]]; then
+            echo "The promotion PR head changed; waiting for the newer commit's CI."
+            exit 0
+          fi
+          if [[ "${pr_mergeable:-}" == "MERGEABLE" && "${pr_head_sha:-}" == "${EXPECTED_SHA}" ]]; then
+            echo "Auto-merge unavailable (merge state ${pr_merge_state:-unknown}); merging PR #${pr_number} directly."
+            if gh pr merge "${pr_number}" --repo "${REPOSITORY}" --merge; then
+              exit 0
+            fi
+          fi
+
+          echo "::error::Could not turn on auto-merge or merge PR #${pr_number} (last error: ${last_output})"
+          {
+            echo "### Promotion to staging did not merge"
+            echo
+            echo "Staging is behind dev. PR #${pr_number} (commit ${EXPECTED_SHA}) is open but auto-merge could not be turned on."
+            echo
+            echo "To fix: re-run this job from the Actions tab (Re-run failed jobs), or merge the PR by hand with a merge commit."
+          } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          exit 1

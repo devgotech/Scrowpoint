@@ -4,11 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Monitor, ShieldCheck, Smartphone, Tablet, User, UserCheck } from "lucide-react";
 
 // Phase 1 Screens
-import LandingPage from "../(marketing)/page";
 import WaitlistPage from "../(marketing)/waitlist/page";
-import PricingPage from "../(marketing)/pricing/page";
-import LegalDocumentPage from "../(marketing)/legal/[slug]/page";
-import TrustAndSafetyPage from "../(marketing)/trust-and-safety/page";
 import MarketplacePage from "../(public)/marketplace/page";
 import GadgetDetailPage from "../(public)/gadget/[id]/page";
 
@@ -16,7 +12,6 @@ import GadgetDetailPage from "../(public)/gadget/[id]/page";
 import LoginPage from "../(auth)/login/page";
 import RegisterPage from "../(auth)/register/page";
 import ForgotPasswordPage from "../(auth)/forgot-password/page";
-import VerifyIdentityPage from "../(onboarding)/verify-identity/page";
 import CheckoutPage from "../(protected)/checkout/[order_id]/page";
 
 // Phase 3 Screens
@@ -32,8 +27,8 @@ import SettingsProfilePage from "../(protected)/settings/profile/page";
 import NotificationsPage from "../(protected)/notifications/page";
 
 // Phase 6 Screens
-import AdminDashboardPage from "../(admin)/dashboard/page";
-import ArbitrationRoomPage from "../(admin)/disputes/[case_id]/page";
+import AdminDisputesPage from "../admin/disputes/page";
+import ArbitrationRoomPage from "../admin/disputes/[case_id]/page";
 
 // Design System Sandbox
 import SandboxPage from "../sandbox/page";
@@ -309,14 +304,14 @@ function AppInner() {
       id: "phase6_admin_dashboard",
       phase: "Phase 6: Admin",
       label: "14. Admin Triage",
-      routePath: "app/(admin)/dashboard/page.tsx",
-      urlPath: "/admin/dashboard",
+      routePath: "app/admin/disputes/page.tsx",
+      urlPath: "/admin/disputes",
     },
     {
       id: "phase6_admin_dispute",
       phase: "Phase 6: Admin",
       label: "15. Arbitration Room",
-      routePath: "app/(admin)/disputes/[case_id]/page.tsx",
+      routePath: "app/admin/disputes/[case_id]/page.tsx",
       urlPath: `/admin/disputes/${selectedCaseId}`,
       badge: "Mediation",
     },
@@ -336,6 +331,7 @@ function AppInner() {
 
   return (
     <ToastProvider>
+      {/* Internal screen gallery: its slate chrome stays dark in both themes, so text-white is fixed. */}
       <div className="min-h-screen bg-slate-900 text-slate-50 font-secondary flex flex-col relative">
           {/* =================================================================
               TOP MASTER SCREEN FLOW & RESPONSIVE ARCHITECTURE CONTROLLER
@@ -526,20 +522,9 @@ function AppInner() {
               <div className="flex-1 w-full flex flex-col overflow-y-auto relative pb-16 md:pb-0">
                 {/* 1. Landing Page Screen */}
                 {activeRoute === "phase1_landing" && (
-                  <LandingPage
-                    onNavigateToPricing={() => {
-                      setActiveRoute("phase1_pricing");
-                      navigate("/pricing");
-                    }}
-                    onNavigateToMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateToEscrow={() => {
-                      setActiveRoute("phase4_escrow_room");
-                      navigate(`/escrow/${selectedOrderId}`);
-                    }}
-                  />
+                  // The home page is a server component (it fetches listings on the
+                  // server), so the gallery shows the real route instead of importing it.
+                  <iframe title="Home page" src="/" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 1b. Early Access Waitlist & Founding Cohort Screen */}
@@ -579,121 +564,46 @@ function AppInner() {
 
                 {/* 3. Trust & Safety Hub */}
                 {activeRoute === "phase1_trust_and_safety" && (
-                  <TrustAndSafetyPage
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                    onNavigateMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigatePricing={() => {
-                      setActiveRoute("phase1_pricing");
-                      navigate("/pricing");
-                    }}
-                  />
+                  // A server component (metadata, JSON-LD), so the gallery shows the
+                  // real route instead of importing it, as for pricing.
+                  <iframe title="Trust and safety page" src="/trust-and-safety" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 4. Pricing & Fee Calculator Screen */}
                 {activeRoute === "phase1_pricing" && (
-                  <PricingPage
-                    onBackToHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                    onExploreMarketplace={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onInitiateEscrow={() => {
-                      setActiveRoute("phase4_escrow_room");
-                      navigate(`/escrow/${selectedOrderId}`);
-                    }}
-                  />
+                  // The pricing page is a server component (metadata, JSON-LD), so the
+                  // gallery shows the real route instead of importing it.
+                  <iframe title="Pricing page" src="/pricing" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
-                {/* 5. Legal & Trust Shield Documents */}
+                {/* 5. Legal documents */}
                 {activeRoute === "phase1_legal" && (
-                  <LegalDocumentPage
-                    slug={selectedLegalSlug}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  // A server component (metadata, notFound for unknown slugs), so the
+                  // gallery shows the real route instead of importing it, as for pricing.
+                  <iframe title="Legal document page" src={`/legal/${selectedLegalSlug}`} className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 6. Auth Login Screen */}
                 {activeRoute === "phase2_login" && (
-                  <LoginPage
-                    onSuccess={() => {
-                      setActiveRoute("phase2_kyc");
-                      navigate("/verify-identity");
-                    }}
-                    onNavigateRegister={() => {
-                      setActiveRoute("phase2_register");
-                      navigate("/register");
-                    }}
-                    onNavigateForgotPassword={() => {
-                      setActiveRoute("phase2_forgot_password");
-                      navigate("/forgot-password");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <LoginPage />
                 )}
 
                 {/* 6b. Auth Register & Email OTP Screen */}
                 {activeRoute === "phase2_register" && (
-                  <RegisterPage
-                    onSuccess={() => {
-                      setActiveRoute("phase2_kyc");
-                      navigate("/verify-identity");
-                    }}
-                    onNavigateLogin={() => {
-                      setActiveRoute("phase2_login");
-                      navigate("/login");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <RegisterPage />
                 )}
 
                 {/* 6c. Auth Forgot & Reset Password Screen */}
                 {activeRoute === "phase2_forgot_password" && (
-                  <ForgotPasswordPage
-                    onBackToLogin={() => {
-                      setActiveRoute("phase2_login");
-                      navigate("/login");
-                    }}
-                    onResetSuccess={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  <ForgotPasswordPage />
                 )}
 
-                {/* 7. SmileID KYC Identity Verification Screen */}
+                {/* 7. Verify your ID */}
                 {activeRoute === "phase2_kyc" && (
-                  <VerifyIdentityPage
-                    onCompleteKyc={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_landing");
-                      navigate("/");
-                    }}
-                  />
+                  // The ID check reads its own query string and has its own
+                  // layout (the sign-in frame), so the gallery shows the real
+                  // route, as for pricing.
+                  <iframe title="Verify your ID page" src="/verify-identity" className="h-full min-h-[80vh] w-full border-0" />
                 )}
 
                 {/* 8. Escrow Payment & Checkout */}
@@ -772,7 +682,7 @@ function AppInner() {
                     }}
                     onNavigateDisputes={() => {
                       setActiveRoute("phase6_admin_dashboard");
-                      navigate("/admin/dashboard");
+                      navigate("/admin/disputes");
                     }}
                   />
                 )}
@@ -808,28 +718,12 @@ function AppInner() {
 
                 {/* 14. Dispute Triage & Pending KYC (Admin Dashboard) */}
                 {activeRoute === "phase6_admin_dashboard" && (
-                  <AdminDashboardPage
-                    onSelectCase={(caseId) => {
-                      setSelectedCaseId(caseId);
-                      setActiveRoute("phase6_admin_dispute");
-                      navigate(`/admin/disputes/${caseId}`);
-                    }}
-                    onNavigateHome={() => {
-                      setActiveRoute("phase1_marketplace");
-                      navigate("/marketplace");
-                    }}
-                  />
+                  <AdminDisputesPage />
                 )}
 
                 {/* 15. The Arbitration Room (Case Review) */}
                 {activeRoute === "phase6_admin_dispute" && (
-                  <ArbitrationRoomPage
-                    caseId={selectedCaseId}
-                    onBackToDashboard={() => {
-                      setActiveRoute("phase6_admin_dashboard");
-                      navigate("/admin/dashboard");
-                    }}
-                  />
+                  <ArbitrationRoomPage caseId={selectedCaseId} />
                 )}
 
                 {/* 16. Live Design System & Component Documentation Registry */}

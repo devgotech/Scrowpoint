@@ -35,7 +35,7 @@ func TestCreateOrderLocksListingAndCalculatesQuote(t *testing.T) {
 	service := NewOrderService(listings, auth)
 
 	order, err := service.CreateOrder(ctx, buyer.ID, CreateOrderInput{
-		ListingID: listing.ID, FulfillmentMethod: db.FulfillmentShipping,
+		ListingID: listing.ID, FulfillmentMethod: db.FulfillmentShipping, DeliveryAddress: testShipTo(),
 	})
 	if err != nil {
 		t.Fatalf("CreateOrder returned error: %v", err)
@@ -76,13 +76,13 @@ func TestCreateOrderRejectsOwnOrUnavailableListing(t *testing.T) {
 	service := NewOrderService(listings, auth)
 	ownListing := &db.Listing{ID: uuid.New(), SellerID: buyer.ID, Status: db.ListingLive, Price: 100}
 	listings.ListingsByID[ownListing.ID] = ownListing
-	if _, err := service.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: ownListing.ID}); err == nil {
+	if _, err := service.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: ownListing.ID, DeliveryAddress: testShipTo()}); err == nil {
 		t.Fatal("CreateOrder allowed seller to purchase their own listing")
 	}
 
 	unavailable := &db.Listing{ID: uuid.New(), SellerID: uuid.New(), Status: db.ListingLocked, Price: 100}
 	listings.ListingsByID[unavailable.ID] = unavailable
-	if _, err := service.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: unavailable.ID}); err == nil {
+	if _, err := service.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: unavailable.ID, DeliveryAddress: testShipTo()}); err == nil {
 		t.Fatal("CreateOrder accepted an unavailable listing")
 	}
 }

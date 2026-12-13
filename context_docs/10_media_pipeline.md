@@ -5,6 +5,7 @@
 | Media | Path | Bucket | Who sees it |
 |---|---|---|---|
 | **Listing photos** | Browser resizes (≤1600 px) and re-saves as JPEG → uploads straight to R2 with a 10-minute signed URL → Go API reads it back and checks it → attached to the seller's draft | Public (`S3_PUBLIC_BUCKET_NAME`, served from `CDN_BASE_URL`) | Everyone |
+| **IMEI / serial photo** (sell page, 4th slot "IMEI screen (private)") | Same browser preparation as listing photos → uploads with purpose `imei_photo` → same API checks (seller's folder `imei_photo/<seller id>/<uuid>.jpg`, JPEG, size, 200–4096 px, no EXIF/XMP) → put on the draft with `PUT /api/listings/draft/imei-photo`. Kept apart from the listing (`ListingService.imeiPhotos`, saved with the listings), at most one per listing, never in `media` | Private (`S3_PRIVATE_BUCKET_NAME`) | The seller; the buyer once paid; admins and the mediator handling a dispute on the order (or a senior mediator), via 5-minute links (`GET /api/orders/{id}/imei-photo`, `GET /api/listings/{id}/imei-photo`) |
 | **Dispute videos** | Browser uploads the original straight to R2 with a signed URL → Go API checks size and type | Private (`S3_PRIVATE_BUCKET_NAME`) | Buyer, seller, staff, via 5-minute links |
 | **ID documents** | Handled by Smile ID | Smile ID | Smile ID |
 
@@ -22,7 +23,7 @@ A seller could skip the website and upload an original, so after each listing ph
 
 The listing service then accepts only photo URLs under `CDN_BASE_URL/listing_photos/<seller id>/` (no stock or third-party images), at most 10 per listing. Publishing needs at least one photo, brand, model, price, IMEI or serial, the city it ships from, and an approved identity check.
 
-Public listing responses never include the full IMEI (only `imeiLast4`) or the seller's account details: buyers see `seller.displayName` (store name or first name), `verified`, rating and member-since.
+Public listing responses never include the full IMEI (only `imeiLast4`), the private IMEI photo or a link to it, or the seller's account details: buyers see `seller.displayName` (store name or first name), `verified`, rating and member-since.
 
 ### Known limits
 - **iPhone HEIC photos** open in Safari but not in most other browsers. Sellers there get a message to use Safari or set the camera to "Most Compatible". The Python service (below) can convert HEIC on the server once it's in the path.
@@ -38,8 +39,10 @@ Public listing responses never include the full IMEI (only `imeiLast4`) or the s
 ## Next: Cloudflare image resizing (option D)
 Serve each photo at the size the screen needs, in WebP/AVIF, from Cloudflare's edge.
 
-- **Turn on:** in Cloudflare, enable Images → Transformations for the zone that serves the media domain. Restrict allowed origins to the media domain.
-- **Website:** set `NEXT_PUBLIC_IMAGE_RESIZING=cloudflare` on Vercel. `lib/mediaUrl.ts` then rewrites photo URLs to `/cdn-cgi/image/width=…,format=auto,metadata=none/…`. Cards ask for 640 px, the gadget page 1200 px. Nothing else changes, and turning it off just serves the originals again.
+- **Turn on (do this first):** in Cloudflare, enable Images → Transformations for the zone that serves the media domain. Restrict allowed origins to the media domains (`media.scrowpoint.com`, `media-staging.scrowpoint.com`). Until this is on, every `/cdn-cgi/image/…` address returns 404.
+- **Website (only after the step above):** set `NEXT_PUBLIC_IMAGE_RESIZING=cloudflare` on Vercel. `lib/mediaUrl.ts` then rewrites photo URLs on our two media hosts (and only those; avatars, Google images, signed private links and blob: previews are never touched) to `/cdn-cgi/image/width=…,format=auto,quality=82,metadata=none,fit=scale-down/…`. Turning the variable off just serves the originals again.
+- **Responsive sizes:** public listing photos render through `components/ui/MediaPhoto.tsx`, which sets a `srcset` and `sizes` so each screen downloads about the size it shows. Listing cards: 320/480/640 w (two across on phones, then 3, 4, 5). Gadget page gallery: main photo 640/960/1200/1600 w, thumbnails 160/320 w. Other thumbnails (escrow, checkout, notifications, seller pages): about 2x their size.
+- **Fallback:** if a resized copy fails to load, `MediaPhoto` swaps once to the original photo (no srcset), including when the failure happened before the page's scripts loaded. A photo never goes blank, but if Transformations is not enabled each photo costs one failed request first, so enable it before setting the variable.
 - **Cost:** Cloudflare's free allowance of unique transformations, then a per-use charge; check current pricing before turning it on.
 - **Why it's safe:** originals already have no metadata, and `metadata=none` strips anything Cloudflare would otherwise keep.
 

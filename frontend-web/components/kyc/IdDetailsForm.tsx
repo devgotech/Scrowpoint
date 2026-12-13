@@ -1,6 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { VERIFY_COPY } from "@/components/kyc/verifyContent";
+
+const COPY = VERIFY_COPY.details;
 
 /**
  * Our own ID-details step, shown before Smile ID's selfie flow. The values go
@@ -111,16 +115,14 @@ export function IdDetailsForm({
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4 text-left">
-      <div>
-        <h2 className="font-primary text-base font-bold text-ink">Your ID details</h2>
-        <p className="font-secondary text-xs text-ink/65">
-          Enter them exactly as on your ID. Next, you&apos;ll take a short selfie.
-        </p>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-primary text-base font-semibold text-ink">{COPY.title}</h2>
+        <p className="font-secondary text-sm text-ink-medium">{COPY.lead}</p>
       </div>
 
       {idTypes.length > 1 && (
         <label className="block space-y-1">
-          <span className="text-xs font-bold text-ink">ID type</span>
+          <span className="text-sm font-semibold text-ink">{COPY.idType}</span>
           <select
             className={inputClass}
             value={idType}
@@ -140,8 +142,8 @@ export function IdDetailsForm({
 
       {rule && (
         <label className="block space-y-1">
-          <span className="text-xs font-bold text-ink">
-            {rule.label} <span className="font-normal text-ink/55">({rule.hint})</span>
+          <span className="text-sm font-semibold text-ink">
+            {rule.label} <span className="font-normal text-ink-medium">({rule.hint})</span>
           </span>
           <input
             className={inputClass}
@@ -156,14 +158,14 @@ export function IdDetailsForm({
             aria-invalid={Boolean(show("idNumber"))}
             placeholder={rule.numeric ? "0".repeat(rule.maxLength) : ""}
           />
-          {show("idNumber") && <span className="block text-xs text-state-error-strong">{show("idNumber")}</span>}
-          {hint && <span className="block text-xs text-ink/55">Sandbox test number: {hint}</span>}
+          {show("idNumber") && <span className="block text-sm text-state-error-strong">{show("idNumber")}</span>}
+          {hint && <span className="block text-sm text-ink-medium">{COPY.testNumber(hint)}</span>}
         </label>
       )}
 
       {rule?.needsDob && (
         <label className="block space-y-1">
-          <span className="text-xs font-bold text-ink">Date of birth</span>
+          <span className="text-sm font-semibold text-ink">{COPY.dob}</span>
           <input
             type="date"
             className={inputClass}
@@ -174,14 +176,14 @@ export function IdDetailsForm({
             onBlur={blur("dob")}
             aria-invalid={Boolean(show("dob"))}
           />
-          {show("dob") && <span className="block text-xs text-state-error-strong">{show("dob")}</span>}
+          {show("dob") && <span className="block text-sm text-state-error-strong">{show("dob")}</span>}
         </label>
       )}
 
       {askNames && (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-ink">First name(s)</span>
+            <span className="text-sm font-semibold text-ink">{COPY.firstNames}</span>
             <input
               className={inputClass}
               value={givenNames}
@@ -190,10 +192,10 @@ export function IdDetailsForm({
               autoComplete="given-name"
               aria-invalid={Boolean(show("givenNames"))}
             />
-            {show("givenNames") && <span className="block text-xs text-state-error-strong">{show("givenNames")}</span>}
+            {show("givenNames") && <span className="block text-sm text-state-error-strong">{show("givenNames")}</span>}
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-ink">Last name</span>
+            <span className="text-sm font-semibold text-ink">{COPY.lastName}</span>
             <input
               className={inputClass}
               value={lastName}
@@ -202,26 +204,18 @@ export function IdDetailsForm({
               autoComplete="family-name"
               aria-invalid={Boolean(show("lastName"))}
             />
-            {show("lastName") && <span className="block text-xs text-state-error-strong">{show("lastName")}</span>}
+            {show("lastName") && <span className="block text-sm text-state-error-strong">{show("lastName")}</span>}
           </label>
         </div>
       )}
 
       <div className="flex gap-3 pt-1">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="flex-1 h-11 rounded-full border border-ink/15 text-xs font-mono uppercase tracking-wider font-bold text-ink hover:border-ink"
-        >
-          Back
-        </button>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="flex-1 h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-xs font-mono uppercase tracking-wider font-bold text-white"
-        >
-          {submitting ? "Opening..." : "Continue to selfie"}
-        </button>
+        <Button variant="secondary" className="flex-1" onClick={onCancel}>
+          {COPY.back}
+        </Button>
+        <Button type="submit" className="flex-1" loading={submitting}>
+          {submitting ? COPY.submitBusy : COPY.submit}
+        </Button>
       </div>
     </form>
   );

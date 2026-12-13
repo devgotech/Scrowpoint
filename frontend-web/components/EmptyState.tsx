@@ -1,21 +1,14 @@
 "use client";
 
 import React from "react";
-import Link from "next/link";
 import { type LucideIcon, PackageX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
  * EmptyState Component for Scrowpoint.
- *
- * Requirements (4_ui_system.md & UI Context Spec 3, §3):
- * - Corner Radius: --radius-card (8px -> rounded-ui).
- * - Subtle monochrome Lucide icon sized at `w-12 h-12` with soft circular background.
- * - Bold Heading (font-primary text-lg font-medium text-slate-950).
- * - Descriptive subtext (font-secondary text-sm text-slate-500 max-w-md).
- * - Optional actionable `<Button>` (supports onAction callback or href navigation) with 4px control radius.
- * - Transitions: strict duration-200 ease-out transitions.
+ * A figure or icon, a heading, a line of text and an optional action
+ * (onAction callback or href).
  */
 
 export interface EmptyStateProps {
@@ -53,26 +46,19 @@ export function EmptyState({
   const renderActionButton = () => {
     if (!actionLabel) return null;
 
-    const buttonElement = (
-      <Button
-        onClick={onAction}
-        variant="default"
-        size="default"
-        className="mt-2 font-medium shadow-xs min-w-36"
-      >
-        {actionLabel}
-      </Button>
-    );
-
     if (actionHref) {
       return (
-        <Link href={actionHref} className="inline-block">
-          {buttonElement}
-        </Link>
+        <ButtonLink href={actionHref} onClick={onAction} className="mt-2 min-w-36">
+          {actionLabel}
+        </ButtonLink>
       );
     }
 
-    return buttonElement;
+    return (
+      <Button onClick={onAction} className="mt-2 min-w-36">
+        {actionLabel}
+      </Button>
+    );
   };
 
   return (
@@ -93,12 +79,12 @@ export function EmptyState({
         </div>
       )}
 
-      {/* 2. Heading (Space Grotesk) */}
+      {/* 2. Heading */}
       <h3 className="font-primary text-lg font-bold tracking-[-0.03em] text-ink">
         {title}
       </h3>
 
-      {/* 3. Descriptive Subtext (Plus Jakarta Sans) */}
+      {/* 3. Descriptive subtext */}
       <p className="mt-2 max-w-md font-secondary text-sm text-ink/65 leading-relaxed">
         {description}
       </p>

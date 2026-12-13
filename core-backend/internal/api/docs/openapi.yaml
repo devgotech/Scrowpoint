@@ -41,6 +41,7 @@ tags:
 - name: Support
 - name: Webhooks
 - name: Mediation
+- name: Couriers
 components:
   securitySchemes:
     BearerAuth:
@@ -63,7 +64,62 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: Token from `POST /api/auth/kyc-handoff/redeem`; only KYC routes accept it.
+  responses:
+    TooManyAttempts:
+      description: 'Too many attempts. The error reads "Too many attempts. Try again in N minutes.", the same whether or not the email has an account, and Retry-After gives the wait in seconds.'
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema:
+            type: integer
+            minimum: 1
   schemas:
+    PayoutAccount:
+      type: object
+      description: A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check
+        and the safety hold.
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        maskedDetails:
+          type: string
+        bankName:
+          type: string
+        bankCode:
+          type: string
+        accountNumberLast4:
+          type: string
+        accountName:
+          type: string
+        nameMatchStatus:
+          type: string
+          enum:
+          - matched
+          - review
+          - approved
+          - rejected
+        accountType:
+          type: string
+          enum:
+          - personal
+          - business
+        isDefault:
+          type: boolean
+        trustedAt:
+          type: string
+          format: date-time
+          description: When the account became trusted (paid before, confirmed by code, or the first account ever).
+            Trusted accounts are never held.
+        payoutHoldUntil:
+          type: string
+          format: date-time
+          description: Payouts to this untrusted account start at this time. In the past means the hold has ended.
+        createdAt:
+          type: string
+          format: date-time
     StandardResponse:
       type: object
       properties:
@@ -183,15 +239,77 @@ components:
           items:
             type: string
           description: shipping_proof uploads by the buyer of the device packed for return
+    ReturnAddress:
+      type: object
+      description: Where the buyer sends the item back. Same checks as a delivery address.
+      required:
+      - name
+      - phone
+      - street
+      - city
+      - state
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          example: Tunde Bakare
+        phone:
+          type: string
+          description: Nigerian mobile number; stored as 0XXXXXXXXXX.
+          example: '08031234567'
+        street:
+          type: string
+          maxLength: 160
+          example: 14 Allen Avenue
+        city:
+          type: string
+          maxLength: 60
+          description: City or area.
+          example: Ikeja
+        state:
+          type: string
+          maxLength: 40
+          example: Lagos
+        note:
+          type: string
+          maxLength: 300
+          description: Optional, for example "or send it through Jibowu park, I'll collect".
+    ReturnAddressView:
+      type: object
+      properties:
+        returnAddress:
+          allOf:
+          - $ref: '#/components/schemas/ReturnAddress'
+          nullable: true
+          description: Null until the seller gives it.
+        returnAddressDueAt:
+          type: string
+          format: date-time
+          description: When the seller must give it by (48 hours after the return started).
+        returnDeadline:
+          type: string
+          format: date-time
+          description: When the buyer must send the item by. Set once the address is in.
+        canChange:
+          type: boolean
+          description: The viewer is the seller and may still give or change it.
+        viewer:
+          type: string
+          enum:
+          - buyer
+          - seller
+          - staff
     ReturnCheckRequest:
       type: object
-      required:
-      - imei
-      - conditionOk
       properties:
         imei:
           type: string
-          description: IMEI or serial on the returned device; compared with the one recorded at listing
+          description: IMEI or serial on the returned device; compared with the one recorded at listing. Required
+            unless notArrived is true
+        notArrived:
+          type: boolean
+          description: Only on a return a ruling asked for. True when the parcel never reached the seller; sends the
+            case back to a mediator with the money held
         conditionOk:
           type: boolean
           description: True when it came back in the condition it was sent
@@ -332,9 +450,12 @@ components:
           enum:
           - checkout
           - on_collection
+          - courier
           description: How the buyer pays for delivery. checkout = paid with the order, held in escrow, paid to the
             seller on release and refunded with the item; on_collection = paid to the driver or park, not through
-            Scrowpoint. Required to publish unless the only method is local_handoff.
+            Scrowpoint; courier = Courier via Scrowpoint (card D6, only while couriers are on and the seller has a
+            pickup address), the buyer pays the live courier price at checkout, held in escrow, and Scrowpoint books
+            and pays the courier. Required to publish unless the only method is local_handoff.
         deliveryFeeSameState:
           type: number
           minimum: 0
@@ -407,8 +528,56 @@ components:
             the seller's state. An unpaid order for the same listing with a different delivery choice must be cancelled
             first (400).
           example: Oyo
+        courierQuoteId:
+          type: string
+          description: For a listing with deliveryFeeMode courier sent by courier, the quoteId from
+            POST /api/listings/{listingId}/courier-quotes. The delivery fee is the stored price of the chosen rate; an
+            expired quote is refused (400) and the buyer gets new prices.
+        courierRateId:
+          type: string
+          description: The rateId the buyer chose from that quote.
+        deliveryAddress:
+          allOf:
+          - $ref: '#/components/schemas/CourierAddress'
+          description: Required when the order goes by courier and the seller books it themselves (fulfillmentMethod
+            shipping on a listing whose deliveryFeeMode isn't courier); a missing or invalid address is refused (400)
+            with a plain message. Its state is the state the delivery fee is priced for, replacing deliveryState. Kept
+            apart from the order (never in an order response) and shown by GET /api/orders/{orderId}/delivery-address.
+            Ignored for other delivery methods.
       required:
       - listingId
+    CourierAddress:
+      type: object
+      required:
+      - name
+      - phone
+      - street
+      - city
+      - state
+      properties:
+        name:
+          type: string
+          maxLength: 80
+          example: Tunde Bakare
+        phone:
+          type: string
+          description: Nigerian mobile number; stored as 0XXXXXXXXXX.
+          example: '08031234567'
+        street:
+          type: string
+          maxLength: 160
+          example: 4 Aminu Kano Crescent
+        city:
+          type: string
+          maxLength: 60
+          example: Wuse
+        state:
+          type: string
+          maxLength: 40
+          example: FCT
+        postcode:
+          type: string
+          maxLength: 12
     InitializePaymentRequest:
       type: object
       properties:
@@ -501,6 +670,151 @@ components:
           type: string
         location:
           type: string
+    AdminMetricsTotals:
+      type: object
+      description: One period summed up. Amounts are in naira.
+      properties:
+        salesValue:
+          type: number
+          description: Order totals (what buyers paid, fees included) for orders paid in the period
+        orders:
+          type: integer
+          description: Orders paid in the period
+        feesEarned:
+          type: number
+          description: The escrow fee on orders completed in the period
+        newUsers:
+          type: integer
+          description: Buyer and seller accounts created in the period
+        newBuyers:
+          type: integer
+        newSellers:
+          type: integer
+        disputesOpened:
+          type: integer
+        disputeRate:
+          type: number
+          description: Disputes opened divided by orders paid, as a fraction. Left out when no order was paid.
+        identityPassRate:
+          type: number
+          description: Share of first ID checks started in the period and finished that Smile ID approved with no staff review,
+            as a fraction. Left out when none finished.
+        identityChecksFinished:
+          type: integer
+          description: How many first ID checks the pass rate is out of
+    AdminMetricsQueue:
+      type: object
+      properties:
+        count:
+          type: integer
+        oldestWaitingSince:
+          type: string
+          format: date-time
+          description: Left out when the queue is empty
+        pastDeadline:
+          type: integer
+          description: Disputes only. Cases whose current step is past its deadline.
+        amountHeld:
+          type: number
+          description: Payouts only. The total of the failed and held payouts and refunds.
+        unassigned:
+          type: integer
+          description: Support only. Open tickets nobody has taken.
+    AdminMetrics:
+      type: object
+      properties:
+        range:
+          type: string
+          enum:
+          - today
+          - 30d
+          - 90d
+        timezone:
+          type: string
+          example: Africa/Lagos
+        currency:
+          type: string
+          example: NGN
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        previousFrom:
+          type: string
+          format: date-time
+        previousTo:
+          type: string
+          format: date-time
+        series:
+          type: array
+          description: One entry per Lagos day, oldest first
+          items:
+            type: object
+            properties:
+              date:
+                type: string
+                example: '2026-12-10'
+              salesValue:
+                type: number
+              orders:
+                type: integer
+              newUsers:
+                type: integer
+              newBuyers:
+                type: integer
+              newSellers:
+                type: integer
+              disputesOpened:
+                type: integer
+        totals:
+          $ref: '#/components/schemas/AdminMetricsTotals'
+        previous:
+          $ref: '#/components/schemas/AdminMetricsTotals'
+        stages:
+          type: object
+          description: Where orders stand now, plus those completed in the period
+          properties:
+            awaitingShipment:
+              type: integer
+            shipped:
+              type: integer
+            buyerChecking:
+              type: integer
+            inDispute:
+              type: integer
+            completedInRange:
+              type: integer
+        queues:
+          type: object
+          properties:
+            disputes:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            identity:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            payouts:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            support:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+            reports:
+              $ref: '#/components/schemas/AdminMetricsQueue'
+        topCategories:
+          type: array
+          description: Up to six listing categories by sales value in the period, highest first
+          items:
+            type: object
+            properties:
+              category:
+                type: string
+                example: phones
+              salesValue:
+                type: number
+              orders:
+                type: integer
+        generatedAt:
+          type: string
+          format: date-time
 paths:
   /health:
     get:
@@ -577,6 +891,7 @@ paths:
       - Auth
       summary: Login and obtain JWT
       operationId: login
+      description: 'Limits: after 5 wrong passwords for one email (whether or not it has an account) each further try waits 1, 2, 4, 8, then 15 minutes; a complete sign-in clears the count, and a run is forgotten after 15 quiet minutes. Wrong two-step codes count too. One address can try 30 times in 15 minutes. At 10 failures in one run the account owner is emailed once (signin_attempts_alert). Limited tries get 429 with Retry-After before the password is checked.'
       requestBody:
         required: true
         content:
@@ -587,7 +902,9 @@ paths:
         '200':
           description: 'Session (`data.token`, cookie set), or `{mfaRequired: true, mfaToken}` when two-step sign-in is on'
         '401':
-          description: Invalid credentials
+          description: Wrong email or password (the same answer whether or not the email has an account)
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/verify-email:
     post:
       tags:
@@ -618,9 +935,12 @@ paths:
       - Auth
       summary: Request password reset email
       operationId: requestPasswordReset
+      description: 'Always answers the same whether or not the email has an account (also when the email can''t be sent). Limited to 3 per email per hour and 20 per address per hour (429 with Retry-After).'
       responses:
         '200':
           description: Reset initiated
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/reset-password:
     post:
       tags:
@@ -665,12 +985,15 @@ paths:
       - Auth
       summary: Resend email verification
       operationId: resendVerification
+      description: 'Limited to 5 per account per hour and 20 per address per hour (429 with Retry-After).'
       security:
       - BearerAuth: []
       - CookieAuth: []
       responses:
         '200':
           description: Verification resent
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/change-password:
     post:
       tags:
@@ -723,6 +1046,8 @@ paths:
       responses:
         '200':
           description: Code sent
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/set-password:
     post:
       tags:
@@ -886,6 +1211,8 @@ paths:
           description: Code sent; says whether a 2FA code is needed too
         '409':
           description: Something still blocks deletion
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/users/me/deletion/confirm:
     post:
       tags:
@@ -946,7 +1273,13 @@ paths:
       - CookieAuth: []
       responses:
         '200':
-          description: Payment methods
+          description: Payment methods. Bank payout accounts carry trustedAt and payoutHoldUntil (see PayoutAccount).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PayoutAccount'
     post:
       tags:
       - Payments
@@ -968,6 +1301,7 @@ paths:
       tags:
       - Payments
       summary: Delete payment method
+      description: Removes a saved method. If it was the default bank account, the most recently added bank account whose name is matched or approved becomes the default (if any; promotedDefaultId in the answer). An untrusted account promoted this way is held 24 hours unless a hold is already running. The owner is emailed and notified in-app at once. Bank accounts can't be removed during the 72-hour payout pause after an account recovery.
       operationId: deletePaymentMethod
       security:
       - BearerAuth: []
@@ -982,6 +1316,21 @@ paths:
       responses:
         '200':
           description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  promotedDefaultId:
+                    type: string
+                    format: uuid
+                    description: The account that became the default in its place, if any
+        '400':
+          description: Not found (or already removed)
+        '403':
+          description: A bank account during the payout pause after an account recovery
   /api/kyc/verify:
     post:
       tags:
@@ -1155,6 +1504,8 @@ paths:
       responses:
         '200':
           description: Draft saved
+      description: Saves the seller's draft. The response (like GET) also has hasImeiPhoto and, when set, imeiPhotoUrl, a
+        5-minute link to the draft's private IMEI photo. No other listing response carries either.
   /api/listings/draft/media:
     post:
       tags:
@@ -1208,6 +1559,65 @@ paths:
       responses:
         '200':
           description: Removed
+  /api/listings/draft/imei-photo:
+    put:
+      tags:
+      - Listings
+      summary: Add or replace the draft's private IMEI or serial photo
+      description: key must be an upload of this seller with purpose imei_photo (POST /api/media/complete; private bucket,
+        imei_photo/{userId}/{uuid}.jpg, checked like a listing photo). At most one per listing; a new one replaces it. The
+        photo is never on a listing, search, order or other public response; only the seller (with the draft, and
+        GET /api/listings/{listingId}/imei-photo), the buyer once paid, admins and the order's mediators
+        (GET /api/orders/{orderId}/imei-photo) get a 5-minute link. Never cached.
+      operationId: setDraftImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  description: From POST /api/media/complete (purpose imei_photo)
+              required:
+              - key
+      responses:
+        '200':
+          description: Photo set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      hasImeiPhoto:
+                        type: boolean
+                      imeiPhotoUrl:
+                        type: string
+                        description: 5-minute link; empty when storage can't sign one
+        '400':
+          description: Not an imei_photo upload of this seller
+        '403':
+          description: Staff accounts can't sell
+    delete:
+      tags:
+      - Listings
+      summary: Remove the draft's IMEI photo
+      operationId: removeDraftImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: Removed
+        '404':
+          description: The draft has no IMEI photo
   /api/listings/my-listings:
     get:
       tags:
@@ -1355,6 +1765,53 @@ paths:
           description: Listing not found
         '409':
           description: A buyer has an open order on the listing, or it is sold
+  /api/listings/{listingId}/imei-photo:
+    get:
+      tags:
+      - Listings
+      summary: Link to the private IMEI photo of one of your own listings
+      description: For the listing's seller only (draft, live, unpublished, in an order or sold). Anyone else's listing
+        answers 404 like one that doesn't exist. A deleted listing no longer serves its photo. Never cached.
+      operationId: listingImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: A 5-minute link
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        description: 5-minute signed link to the photo in private storage
+                      expiresIn:
+                        type: integer
+                        description: Seconds the link works (300)
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not a listing id
+        '404':
+          description: No such listing of yours, or it has no IMEI photo
+        '503':
+          description: Storage can't sign a link right now
   /api/listings/{listingId}/unpublish:
     post:
       tags:
@@ -1418,6 +1875,203 @@ paths:
       responses:
         '200':
           description: Saved
+  /api/couriers/status:
+    get:
+      tags:
+      - Couriers
+      summary: Whether courier through Scrowpoint is on
+      description: Card D6. Public. `enabled` is false (and `provider` empty) unless the server has COURIER_PROVIDER set.
+        The listing form offers "Courier via Scrowpoint" and checkout asks for an address only when it is on.
+      operationId: courierStatus
+      responses:
+        '200':
+          description: '{"enabled": bool, "provider": "terminal" or ""}'
+  /api/couriers/webhooks/{provider}:
+    post:
+      tags:
+      - Couriers
+      summary: Courier provider webhook
+      description: 'Called by the courier provider (Terminal Africa: X-Terminal-Signature, hex HMAC-SHA512 of the raw
+        body with the API secret key). Bad signature 401; events older than 7 days or malformed 400; an event already
+        applied, or for a shipment we don''t know, 200 and nothing changes. Pickup completed marks the order sent;
+        delivered starts the 48-hour inspection and never releases money; returned, failed pickup and cancelled tell
+        both sides and staff and move no money. 404 while couriers are off. Request bodies are never logged.'
+      operationId: courierWebhook
+      parameters:
+      - name: provider
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - terminal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Received
+        '400':
+          description: Too old or not a courier event
+        '401':
+          description: Invalid signature
+        '404':
+          description: Couriers are off, or another provider
+        '503':
+          description: Not applied; the provider should send it again
+  /api/users/me/pickup-address:
+    get:
+      tags:
+      - Couriers
+      summary: My courier pickup address
+      description: Where the courier collects the seller's gadgets (card D6). Only the seller sees it; it is sent to
+        the courier provider, never to a buyer. 404 while couriers are off.
+      operationId: getPickupAddress
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: '{"enabled": bool, "address": CourierAddress or null}'
+    put:
+      tags:
+      - Couriers
+      summary: Save my courier pickup address
+      description: Needed before a listing can use "Courier via Scrowpoint". Staff accounts are refused (403).
+      operationId: setPickupAddress
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourierAddress'
+      responses:
+        '200':
+          description: Saved, tidied (phone written 0XXXXXXXXXX)
+        '400':
+          description: A field is missing or the phone isn't a Nigerian mobile number
+  /api/listings/{listingId}/courier-quotes:
+    post:
+      tags:
+      - Couriers
+      summary: Live courier prices for a listing
+      description: The buyer's delivery address in, prices out (cheapest first, at most 8). The prices are kept on the
+        server for about 15 minutes (expiresAt); checkout sends quoteId and rateId and the order is priced from the
+        stored quote, never from the request. At most 30 price checks an hour per buyer (429). Only for listings with
+        deliveryFeeMode courier.
+      operationId: courierQuotes
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: listingId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourierAddress'
+      responses:
+        '200':
+          description: '{"quoteId", "expiresAt", "rates": [{"rateId", "courier", "logo", "amount", "currency", "deliveryTime",
+            "pickupTime", "expiresAt"}]}'
+        '400':
+          description: Bad address, no courier for this route, or the listing doesn't use courier through Scrowpoint
+        '404':
+          description: Couriers are off, or no such listing
+        '429':
+          description: Too many price checks
+        '502':
+          description: The courier provider didn't answer
+  /api/orders/{orderId}/courier:
+    get:
+      tags:
+      - Couriers
+      summary: The courier part of an order
+      description: Courier, tracking number and link, timeline and status, for the order's buyer, seller or staff
+        (anyone else 404). The buyer and staff see the full delivery address; the seller and staff the label link;
+        staff also see the provider's ids, Scrowpoint's cost and any alert. `refresh=1` reads the latest tracking from
+        the provider first (at most every 2 minutes).
+      operationId: orderCourier
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: refresh
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+      responses:
+        '200':
+          description: Courier view
+        '404':
+          description: Not found, not yours, or the order doesn't use a courier booked through Scrowpoint
+  /api/orders/{orderId}/delivery-address:
+    get:
+      tags:
+      - Orders
+      summary: Where the seller sends it (the seller's own courier)
+      description: The buyer's delivery address for an order sent by courier that the seller books themselves. Same
+        access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only
+        once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later
+        while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).
+      operationId: orderDeliveryAddress
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The address, and who is asking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      deliveryAddress:
+                        $ref: '#/components/schemas/CourierAddress'
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not an order id
+        '403':
+          description: Not your order, or you're the seller and the buyer hasn't paid yet
+        '404':
+          description: No such order, another delivery method, courier through Scrowpoint, or deleted after the order
+            ended
   /api/orders:
     get:
       tags:
@@ -1429,7 +2083,7 @@ paths:
       - CookieAuth: []
       responses:
         '200':
-          description: Orders
+          description: 'Orders, newest first. Disputed orders carry dispute: the case as the viewer sees it (no photos, evidence or notes). In the seller''s list (role=seller) each order carries sellerMoney: stage (awaiting_payment, held, cancel_pending, in_dispute, returning, refund_ruled, split_ruled, release_ruled, paid, split, refunded, cancelled), amount (what the seller gets or got; 0 when nothing is owed or promised), atStake (held in an undecided dispute) and appealUntil (while the seller can appeal the ruling).'
     post:
       tags:
       - Orders
@@ -1481,6 +2135,19 @@ paths:
           type: string
         description: The buyer's state, for a delivery fee that depends on it. Without it, such a fee is left out
           (deliveryFee 0).
+      - name: courierQuote
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Courier via Scrowpoint (D6) only, with courierRate; the quoteId from the courier-quotes call.
+          Without them a courier listing's delivery fee is left out.
+      - name: courierRate
+        in: query
+        required: false
+        schema:
+          type: string
+        description: The chosen rateId from that quote.
       responses:
         '200':
           description: Tiered fee quote with deliveryFee, deliveryFeeMode and fulfillmentMethod. The escrow fee is on
@@ -1608,6 +2275,468 @@ paths:
           description: Paystack says it was paid (now funded), or the order was already paid or ended
         '502':
           description: Paystack couldn't be asked whether the order was paid; nothing was cancelled
+  /api/orders/{orderId}/seller-cancel:
+    post:
+      tags:
+      - Orders
+      summary: Seller cancels a paid order before sending it (full refund, a strike)
+      operationId: sellerCancelOrder
+      description: "The order's seller only, while it is paid and not sent: `funds_held`, with no shipment or tracking
+        recorded (a dispute can't be open in that state). Staff accounts are refused (403). Body: `reason` is one of
+        `sold_elsewhere`, `damaged_or_faulty`, `cant_ship`, `other`; `note` (5 to 300 characters, contact details
+        hidden) is required for `other` and ignored otherwise. The buyer is refunded everything they paid, our escrow
+        fee and the payment processing fee included: the order becomes `refunded` with `buyerRefundAmount` = `totalAmount`,
+        `refundIncludesFee`, `cancelReason` `seller_cancelled`, `sellerCancelReason`, `sellerCancelNote` and
+        `cancelledAt`, and the money sweep sends the refund through Paystack. The listing comes off sale (status
+        `removed`, not deleted) for `sold_elsewhere` and `damaged_or_faulty`, and goes back on sale for `cant_ship` and
+        `other`. The seller gets a strike; 3 strikes in 90 days pause their listings (hidden from buyers, can't be
+        bought, publish and relist refused with 403) until staff remove one. The buyer is emailed
+        `order_seller_cancelled` and the seller `order_cancel_confirmed` (with the strike count), and both get a bell
+        entry. The check and the state change happen under the order lock, so a double tap, or the seller marking it
+        shipped at the same moment, lets exactly one through."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  enum:
+                  - sold_elsewhere
+                  - damaged_or_faulty
+                  - cant_ship
+                  - other
+                note:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+      responses:
+        '200':
+          description: "order (now `refunded`), strike, activeStrikes, strikesToPause (3), listingsPaused, listingBackOnSale"
+        '400':
+          description: Invalid order ID, no or unknown reason, or `other` without a 5 to 300 character note
+        '403':
+          description: Caller is the buyer, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent (unpaid, sent, disputed, already cancelled or settled)
+  /api/orders/{orderId}/ship-extension:
+    post:
+      tags:
+      - Orders
+      summary: Seller asks once for 2 more days to send a paid order
+      operationId: requestShipExtension
+      description: The order's seller only, while it is paid and not sent (`funds_held`) and before `shipBy` (paid time + 3
+        days). Once per order. `reason` is `holiday`, `courier_closed`, `waiting_on_stock` or `other`; `note` (5 to 300 characters,
+        contact details hidden) is required for `other`. Sets `shipExtension` (`status` `pending`, `answerBy` 12 hours on, `oldShipBy`,
+        `newShipBy` = `shipBy` + 2 days). The buyer is emailed `order_ship_extension_requested` and both get a bell entry. If
+        the buyer doesn't answer by `answerBy`, the escrow worker grants it (`auto_granted`). Staff accounts are refused (403).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  enum:
+                  - holiday
+                  - courier_closed
+                  - waiting_on_stock
+                  - other
+                note:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+      responses:
+        '200':
+          description: The order, with `shipExtension`
+        '400':
+          description: Invalid order ID, unknown reason, or `other` without a note
+        '403':
+          description: Caller is the buyer, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: Not paid-and-unsent, already asked once, or `shipBy` has passed
+  /api/orders/{orderId}/ship-extension/answer:
+    post:
+      tags:
+      - Orders
+      summary: Buyer accepts or declines the seller's request for 2 more days
+      operationId: answerShipExtension
+      description: The order's buyer only, while the request is `pending`. Accepting moves `shipBy` to `newShipBy` (and the
+        24-hour and 6-hour reminders go again for the new deadline); declining keeps it. The seller is emailed `order_ship_extension_answered`;
+        both get a bell entry.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - accept
+              properties:
+                accept:
+                  type: boolean
+      responses:
+        '200':
+          description: The order, with `shipExtension.status` `accepted` or `declined`
+        '400':
+          description: '`accept` missing'
+        '403':
+          description: Caller is the seller, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: No request waiting for an answer
+  /api/orders/{orderId}/ship-cancel:
+    post:
+      tags:
+      - Orders
+      summary: Buyer cancels a paid order the seller didn't send by the deadline
+      operationId: shipDeadlineCancel
+      description: 'The order''s buyer only, once `shipBy` has passed with nothing sent (`funds_held`, no `shippedAt` or tracking).
+        The order becomes `cancel_pending` with `shipCancel` (`startedAt`, `objectBy` = 24 hours on). The money stays held in
+        escrow for those 24 hours (there is no buyer wallet yet, so escrow is the lock), while the seller can show proof it
+        was sent before the cancel. A request for more time still waiting is declined. If the buyer doesn''t cancel, the escrow
+        worker starts the same cancel 2 days after `shipBy` (`shipCancel.automatic`). After 24 hours with no valid proof the
+        worker refunds everything the buyer paid, our fee included (`refunded`, `cancelReason` `ship_deadline_missed`, `refundIncludesFee`),
+        takes the listing off sale and gives the seller a strike (`ship_deadline_missed`; 3 in 90 days pause their listings).
+        While `cancel_pending`, `POST /ship` is refused (409). Emails: `order_ship_cancel_started` to both sides, then `order_ship_cancel_refunded`
+        to both. The check and the change happen under the order lock, so the buyer cancelling as the seller marks it shipped
+        lets exactly one through.'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The order, now `cancel_pending`
+        '403':
+          description: Caller is the seller, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: '`shipBy` hasn''t passed, or the order isn''t paid-and-unsent'
+  /api/orders/{orderId}/ship-cancel/object:
+    post:
+      tags:
+      - Orders
+      summary: Seller shows proof a cancelled order was sent before the cancel
+      operationId: objectToShipCancel
+      description: The order's seller only, while it is `cancel_pending` and before `shipCancel.objectBy`. `photoKeys` are 1
+        to 6 private uploads of the waybill or courier receipt (purpose `shipping_proof`, uploaded by the seller); `courierDate`
+        (RFC 3339) is the date and time on it and must be before `shipCancel.startedAt`, after payment and not in the future.
+        Accepted proof moves the order back to `in_transit` (`shippedAt` = `courierDate`, `trackingCarrier`/`trackingNumber`
+        when given, `shipCancel.outcome` `seller_shipped`, `shipCancel.objection`), with no strike; the buyer is emailed `order_ship_cancel_objected`
+        and can answer "This isn't right" (`POST .../ship-cancel/dispute`). Proof dated at or after the cancel is refused (409)
+        and the refund stands. The waybill photos appear as `waybillPhotos` in `GET /api/orders/{id}/device-check`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - photoKeys
+              - courierDate
+              properties:
+                photoKeys:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+                  maxItems: 6
+                courierDate:
+                  type: string
+                  format: date-time
+                carrier:
+                  type: string
+                  maxLength: 60
+                trackingNumber:
+                  type: string
+                  maxLength: 64
+      responses:
+        '200':
+          description: The order, now `in_transit`
+        '400':
+          description: No photo, someone else's photo, or a missing, unreadable, pre-payment or future date
+        '403':
+          description: Caller is the buyer, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: Not `cancel_pending`, the 24 hours have passed, or the proof is dated after the cancel
+  /api/orders/{orderId}/ship-cancel/keep:
+    post:
+      tags:
+      - Orders
+      summary: Buyer got the gadget after the cancel and keeps the order
+      operationId: keepShipCancelledOrder
+      description: The order's buyer only, while it is `cancel_pending`. The cancel ends (`shipCancel.outcome` `buyer_kept`),
+        the order moves to `inspection_period` with the normal 48-hour inspection (`deliveredAt`, `inspectionExpiresAt`), and
+        the seller gets no strike. The seller is emailed `order_ship_cancel_kept` and the buyer `order_delivered`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The order, now `inspection_period`
+        '403':
+          description: Caller is the seller, or a staff account
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't `cancel_pending`
+  /api/orders/{orderId}/ship-cancel/dispute:
+    post:
+      tags:
+      - Orders
+      summary: Buyer says the seller's proof of sending isn't right
+      operationId: disputeShipProof
+      description: The order's buyer only, while the order is `in_transit` after the seller's proof was accepted (`shipCancel.outcome`
+        `seller_shipped`). Opens a `not_received` dispute (the buyer needs no photos; the seller answers with proof of delivery)
+        and the order becomes `disputed`; the money stays held until a mediator decides. Optional `note` (contact details hidden).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 300
+      responses:
+        '201':
+          description: The dispute
+        '403':
+          description: Caller is the seller
+        '404':
+          description: Order not found
+        '409':
+          description: No accepted proof to question, or a dispute is already open
+  /api/orders/{orderId}/cancel-request:
+    get:
+      tags:
+      - Orders
+      summary: "The order's latest cancel request and whether the caller can ask"
+      operationId: getCancelRequest
+      description: "Between the order's buyer and its seller (staff accounts are refused with 403), while the order is paid and not sent: `funds_held`, with no shipment or tracking recorded. One open request per order; each side can ask at most 3 times per order. A request lapses after 24 hours with no answer (a sweep marks it `expired`), and closes at once when the order is sent, cancelled or disputed. `GET` returns the latest request (`from` buyer or seller, `mine`, `note`, `status` `open`, `declined`, `withdrawn`, `expired` or `accepted`, `createdAt`, `expiresAt`) or null, and `canAsk`. `POST` asks the other side, with an optional `note` of up to 300 characters (contact details hidden); the other side is emailed `order_cancel_requested` and gets a bell entry. `POST .../accept` (the other side only; you can't answer your own request) cancels the order: instant full refund including our escrow fee and the payment processing fee (`refundIncludesFee`, `buyerRefundAmount` = `totalAmount`, `cancelReason` `mutual`), NO strike, the listing goes back on sale, and both sides get `order_mutual_cancelled`. The check and the state change happen under the order lock, so accepting at the same moment the seller marks it sent lets exactly one through. `POST .../decline` (the other side) tells the asker (`order_cancel_request_answered`). `POST .../withdraw` (the asker) tells the other side. Lapsing also tells the asker."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "`request` (or null) and `canAsk`"
+        '400':
+          description: Invalid order ID, malformed body, or a note over 300 characters
+        '403':
+          description: Staff account, answering your own request, or withdrawing the other side's
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent any more, a request is already open, 3 requests already made, or no open request to answer
+    post:
+      tags:
+      - Orders
+      summary: "Ask the other side to cancel a paid order before it is sent"
+      operationId: requestCancel
+      description: "Between the order's buyer and its seller (staff accounts are refused with 403), while the order is paid and not sent: `funds_held`, with no shipment or tracking recorded. One open request per order; each side can ask at most 3 times per order. A request lapses after 24 hours with no answer (a sweep marks it `expired`), and closes at once when the order is sent, cancelled or disputed. `GET` returns the latest request (`from` buyer or seller, `mine`, `note`, `status` `open`, `declined`, `withdrawn`, `expired` or `accepted`, `createdAt`, `expiresAt`) or null, and `canAsk`. `POST` asks the other side, with an optional `note` of up to 300 characters (contact details hidden); the other side is emailed `order_cancel_requested` and gets a bell entry. `POST .../accept` (the other side only; you can't answer your own request) cancels the order: instant full refund including our escrow fee and the payment processing fee (`refundIncludesFee`, `buyerRefundAmount` = `totalAmount`, `cancelReason` `mutual`), NO strike, the listing goes back on sale, and both sides get `order_mutual_cancelled`. The check and the state change happen under the order lock, so accepting at the same moment the seller marks it sent lets exactly one through. `POST .../decline` (the other side) tells the asker (`order_cancel_request_answered`). `POST .../withdraw` (the asker) tells the other side. Lapsing also tells the asker."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note:
+                  type: string
+                  maxLength: 300
+      responses:
+        '201':
+          description: The open request (`request`) and `canAsk` false
+        '400':
+          description: Invalid order ID, malformed body, or a note over 300 characters
+        '403':
+          description: Staff account, answering your own request, or withdrawing the other side's
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent any more, a request is already open, 3 requests already made, or no open request to answer
+  /api/orders/{orderId}/cancel-request/accept:
+    post:
+      tags:
+      - Orders
+      summary: "Accept the other side's cancel request (instant full refund, no strike)"
+      operationId: acceptCancelRequest
+      description: "Between the order's buyer and its seller (staff accounts are refused with 403), while the order is paid and not sent: `funds_held`, with no shipment or tracking recorded. One open request per order; each side can ask at most 3 times per order. A request lapses after 24 hours with no answer (a sweep marks it `expired`), and closes at once when the order is sent, cancelled or disputed. `GET` returns the latest request (`from` buyer or seller, `mine`, `note`, `status` `open`, `declined`, `withdrawn`, `expired` or `accepted`, `createdAt`, `expiresAt`) or null, and `canAsk`. `POST` asks the other side, with an optional `note` of up to 300 characters (contact details hidden); the other side is emailed `order_cancel_requested` and gets a bell entry. `POST .../accept` (the other side only; you can't answer your own request) cancels the order: instant full refund including our escrow fee and the payment processing fee (`refundIncludesFee`, `buyerRefundAmount` = `totalAmount`, `cancelReason` `mutual`), NO strike, the listing goes back on sale, and both sides get `order_mutual_cancelled`. The check and the state change happen under the order lock, so accepting at the same moment the seller marks it sent lets exactly one through. `POST .../decline` (the other side) tells the asker (`order_cancel_request_answered`). `POST .../withdraw` (the asker) tells the other side. Lapsing also tells the asker."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "order (now `refunded`) and listingBackOnSale"
+        '400':
+          description: Invalid order ID, malformed body, or a note over 300 characters
+        '403':
+          description: Staff account, answering your own request, or withdrawing the other side's
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent any more, a request is already open, 3 requests already made, or no open request to answer
+  /api/orders/{orderId}/cancel-request/decline:
+    post:
+      tags:
+      - Orders
+      summary: "Decline the other side's cancel request"
+      operationId: declineCancelRequest
+      description: "Between the order's buyer and its seller (staff accounts are refused with 403), while the order is paid and not sent: `funds_held`, with no shipment or tracking recorded. One open request per order; each side can ask at most 3 times per order. A request lapses after 24 hours with no answer (a sweep marks it `expired`), and closes at once when the order is sent, cancelled or disputed. `GET` returns the latest request (`from` buyer or seller, `mine`, `note`, `status` `open`, `declined`, `withdrawn`, `expired` or `accepted`, `createdAt`, `expiresAt`) or null, and `canAsk`. `POST` asks the other side, with an optional `note` of up to 300 characters (contact details hidden); the other side is emailed `order_cancel_requested` and gets a bell entry. `POST .../accept` (the other side only; you can't answer your own request) cancels the order: instant full refund including our escrow fee and the payment processing fee (`refundIncludesFee`, `buyerRefundAmount` = `totalAmount`, `cancelReason` `mutual`), NO strike, the listing goes back on sale, and both sides get `order_mutual_cancelled`. The check and the state change happen under the order lock, so accepting at the same moment the seller marks it sent lets exactly one through. `POST .../decline` (the other side) tells the asker (`order_cancel_request_answered`). `POST .../withdraw` (the asker) tells the other side. Lapsing also tells the asker."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "`status` declined"
+        '400':
+          description: Invalid order ID, malformed body, or a note over 300 characters
+        '403':
+          description: Staff account, answering your own request, or withdrawing the other side's
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent any more, a request is already open, 3 requests already made, or no open request to answer
+  /api/orders/{orderId}/cancel-request/withdraw:
+    post:
+      tags:
+      - Orders
+      summary: "Withdraw your own cancel request"
+      operationId: withdrawCancelRequest
+      description: "Between the order's buyer and its seller (staff accounts are refused with 403), while the order is paid and not sent: `funds_held`, with no shipment or tracking recorded. One open request per order; each side can ask at most 3 times per order. A request lapses after 24 hours with no answer (a sweep marks it `expired`), and closes at once when the order is sent, cancelled or disputed. `GET` returns the latest request (`from` buyer or seller, `mine`, `note`, `status` `open`, `declined`, `withdrawn`, `expired` or `accepted`, `createdAt`, `expiresAt`) or null, and `canAsk`. `POST` asks the other side, with an optional `note` of up to 300 characters (contact details hidden); the other side is emailed `order_cancel_requested` and gets a bell entry. `POST .../accept` (the other side only; you can't answer your own request) cancels the order: instant full refund including our escrow fee and the payment processing fee (`refundIncludesFee`, `buyerRefundAmount` = `totalAmount`, `cancelReason` `mutual`), NO strike, the listing goes back on sale, and both sides get `order_mutual_cancelled`. The check and the state change happen under the order lock, so accepting at the same moment the seller marks it sent lets exactly one through. `POST .../decline` (the other side) tells the asker (`order_cancel_request_answered`). `POST .../withdraw` (the asker) tells the other side. Lapsing also tells the asker."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: "`status` withdrawn"
+        '400':
+          description: Invalid order ID, malformed body, or a note over 300 characters
+        '403':
+          description: Staff account, answering your own request, or withdrawing the other side's
+        '404':
+          description: Order not found, or not the caller's
+        '409':
+          description: The order isn't paid-and-not-sent any more, a request is already open, 3 requests already made, or no open request to answer
   /api/orders/{orderId}/release:
     post:
       tags:
@@ -1680,6 +2809,57 @@ paths:
           description: Order not found
         '409':
           description: Order is not waiting for shipment (not `funds_held`)
+  /api/orders/{orderId}/imei-photo:
+    get:
+      tags:
+      - Orders
+      summary: Link to the IMEI photo of the listing an order was made on
+      description: For the order's seller; its buyer once they have paid (403 before payment, or after an unpaid order was
+        cancelled); an admin; and a mediator who can handle a dispute on the order (the assigned mediator, or a senior
+        mediator), the same staff who see its device check and dispute evidence. Anyone else gets 404, like a missing
+        order. Never cached.
+      operationId: orderImeiPhoto
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: A 5-minute link, and who is asking
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      url:
+                        type: string
+                        description: 5-minute signed link to the photo in private storage
+                      expiresIn:
+                        type: integer
+                        description: Seconds the link works (300)
+                      viewer:
+                        type: string
+                        enum:
+                        - buyer
+                        - seller
+                        - staff
+        '400':
+          description: Not an order id
+        '403':
+          description: You're the buyer and haven't paid
+        '404':
+          description: No such order you can see, or the listing has no IMEI photo
+        '503':
+          description: Storage can't sign a link right now
   /api/orders/{orderId}/device-check:
     get:
       tags:
@@ -1691,7 +2871,13 @@ paths:
         links to the packing, return and return-check photos, and the order's dispute as far as the return goes. While
         a dispute is open it also has the buyer's notes (`dispute.buyerNotes`), `dispute.sellerResponseMissedAt` when the
         seller let the 24 hours pass, and `evidence`, what each side added (`party`, `evidenceType`, `description`,
-        `createdAt`, and a 5-minute `url`).
+        `createdAt`, and a 5-minute `url`). For the buyer and the seller only, `dispute.rulingDueAt` is when a case
+        waiting on a mediator's decision is due (7 days after it opened, the same date staff see); it is absent when
+        the case isn't waiting on that decision (the seller hasn't answered, an offer is pending, a return is in
+        progress, or it has been decided). During a return, `dispute.returnAddressDueAt` is when the seller must give
+        the return address by, `dispute.hasReturnAddress` whether they have (read it with GET
+        /api/disputes/{disputeId}/return-address), and `dispute.returnAddressMissedAt` when they let the 48 hours pass
+        and the buyer was refunded without sending it back.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -1808,7 +2994,7 @@ paths:
         '201':
           description: The review as the public sees it
         '400':
-          description: Rating not 1 to 5
+          description: Rating not 1 to 5, or the comment has a phone number, email, link or bank account number (reviews are public)
         '403':
           description: Not the order's buyer
         '409':
@@ -1845,6 +3031,8 @@ paths:
       responses:
         '200':
           description: The review with the answer
+        '400':
+          description: Empty answer, or it has a phone number, email, link or bank account number
         '403':
           description: Not the seller
         '404':
@@ -1896,6 +3084,9 @@ paths:
       responses:
         '200':
           description: authorizationUrl, accessCode, reference
+        '400':
+          description: Can't be paid as it is, e.g. the seller books the courier and the order has no delivery address
+            (cancel it and check out again with one)
   /api/payments/initialize:
     post:
       tags:
@@ -1994,20 +3185,62 @@ paths:
       - CookieAuth: []
       responses:
         '200':
-          description: Balances
+          description: 'Balances in naira: pendingBalance (escrow money on its way to the seller: held with no open problem, or ruled their way and not yet paid; not money in an undecided dispute or ruled back to the buyer), inDisputeBalance (held while a dispute is undecided), availableBalance (released, not in the bank yet) and totalPaidOut.'
+  /api/seller/strikes:
+    get:
+      tags:
+      - Orders
+      summary: The seller's own strikes and whether their listings are paused
+      operationId: getMyStrikes
+      description: "Every strike (newest first: orderId, reason, createdAt, and removedAt / removalNote when staff took
+        it away), activeStrikes (not removed, from the last 90 days), strikesToPause (3), windowDays (90) and
+        listingsPausedAt when the listings are paused."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: The seller's strike record
   /api/payouts:
     get:
       tags:
       - Payments
       summary: List payouts
       operationId: listPayouts
-      description: "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes)."
+      description: "Each order's payout, newest first. Sellers are paid per order automatically: status is pending, processing (sent, waiting for the bank), completed, held (can't be sent yet; failureReason says what to do) or failed (the bank refused; sent again when the bank account changes). With no query parameters the answer is the full list (an array). With any of limit, cursor, status or q it is one page: {payouts, nextCursor?, needsAction, months}. Pages are newest first by createdAt, then id; nextCursor continues strictly after the last item, so new payouts never shift or repeat later pages. needsAction (first page only) is every held or failed payout, whatever the filter. months totals each month on the page (Africa/Lagos time) over every payout matching the filter: {month: \"2026-12\", paidAmount (completed only), count}."
       security:
       - BearerAuth: []
       - CookieAuth: []
+      parameters:
+      - name: limit
+        in: query
+        description: Page size, 1 to 50 (default 20).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 20
+      - name: cursor
+        in: query
+        description: nextCursor from the previous page.
+        schema:
+          type: string
+      - name: status
+        in: query
+        description: "all, paid (completed), waiting (held or failed) or sending (pending or processing)."
+        schema:
+          type: string
+          enum: [all, paid, waiting, sending]
+      - name: q
+        in: query
+        description: "Order number as shown (#B58F953A, any part) or payment reference, ignoring case."
+        schema:
+          type: string
       responses:
         '200':
-          description: Payouts
+          description: Payouts (an array), or one page when any query parameter is given
+        '400':
+          description: Bad limit, status or cursor
     post:
       tags:
       - Payments
@@ -2020,6 +3253,86 @@ paths:
       responses:
         '410':
           description: Payouts are automatic
+  /api/payouts/statement:
+    get:
+      tags:
+      - Payments
+      summary: Download a payout statement
+      operationId: downloadPayoutStatement
+      description: "The seller's payouts dated in the period (paid date, or created date if not paid yet), as a file: a CSV (UTF-8 with a byte order mark, amounts as plain numbers) or an A4 PDF. Bank accounts show only their last 4 digits. Dates are whole days in Africa/Lagos time, inclusive; the period may be at most 366 days and may not end after today."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: from
+        in: query
+        required: true
+        description: First day, YYYY-MM-DD.
+        schema:
+          type: string
+          format: date
+      - name: to
+        in: query
+        required: true
+        description: Last day, YYYY-MM-DD.
+        schema:
+          type: string
+          format: date
+      - name: format
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [csv, pdf]
+      responses:
+        '200':
+          description: "The file, with Content-Disposition attachment; filename=scrowpoint-statement-YYYY-MM-DD_to_YYYY-MM-DD.csv or .pdf"
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Bad period or format, with a plain-English message
+  /api/payouts/statement/email:
+    post:
+      tags:
+      - Payments
+      summary: Email a payout statement
+      operationId: emailPayoutStatement
+      description: "Emails the statement for the period as a PDF and a CSV attached. At most 5 a day per seller. When email isn't the account's own address, the account's address also gets a short notice saying where it went."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, email]
+              properties:
+                from:
+                  type: string
+                  format: date
+                to:
+                  type: string
+                  format: date
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: "{message, sentTo}"
+        '400':
+          description: Bad period or email address
+        '429':
+          description: More than 5 statement emails in 24 hours
+        '502':
+          description: The email couldn't be sent
   /api/orders/{id}/refund:
     get:
       tags:
@@ -2144,7 +3457,7 @@ paths:
       - Disputes
       summary: Submit evidence
       operationId: submitEvidence
-      description: Buyer or seller on the order, while evidence is being collected.
+      description: Buyer or seller on the order, while evidence is being collected. Each side can have at most 12 photos (proof-of-delivery photos count as photos) and 4 videos on a dispute, in total across everything they add; more is refused (400). Once a mediator has the case, only a side the mediator asked for more through `/api/admin/disputes/{disputeId}/ask-for-more` can add evidence, and only until that request's deadline; adding something marks the request fulfilled.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2266,8 +3579,10 @@ paths:
       summary: Seller accepts a return or contests the claim
       operationId: disputeRespond
       description: Seller only, while the dispute is in `seller_review` (24 hours after the buyer finishes their evidence;
-        after that the case goes to a mediator on its own). `accept_fault` opens a 72-hour return window (`returnStage`
-        `awaiting_return`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are
+        after that the case goes to a mediator on its own). `accept_fault` starts a return (`returnStage`
+        `awaiting_return`). The seller has 48 hours (`returnAddressDueAt`) to give the return address with PUT
+        /api/disputes/{disputeId}/return-address, and the buyer's 72 hours (`returnDeadline`) start once it's in. If no
+        address comes in time, the buyer is refunded without sending it back (`returnAddressMissedAt`); `contest` routes the case to mediation and needs notes of at least 10 characters. Photos are
         added to the dispute's evidence as the seller's.
       security:
       - BearerAuth: []
@@ -2314,7 +3629,9 @@ paths:
       - Disputes
       summary: Return deadline and stage
       operationId: returnLabel
-      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`, `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).
+      description: Buyer or seller on the order, an admin, or the assigned mediator; anyone else gets 404. Returns `deadline`
+        (absent while the return waits for the seller's address), `returnAddressDueAt` (when the seller must give it),
+        `returnStage` and `returnLabelUrl` (empty; no labels are issued yet).
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2335,8 +3652,9 @@ paths:
       - Disputes
       summary: Buyer sends the item back
       operationId: returnShipped
-      description: Buyer only, while `returnStage` is `awaiting_return` and before `returnDeadline`. Needs the courier, the
-        tracking number and 1-6 photos of the device packed for return.
+      description: Buyer only, while `returnStage` is `awaiting_return`, once the seller has given the return address
+        (409 before), and before `returnDeadline`. Needs the courier, the tracking number and 1-6 photos of the device
+        packed for return.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2361,6 +3679,76 @@ paths:
           description: Caller is not the buyer
         '404':
           description: Dispute not found
+        '409':
+          description: The seller hasn't given the return address yet
+  /api/disputes/{disputeId}/return-address:
+    get:
+      tags:
+      - Disputes
+      summary: Where to send the item back
+      operationId: getReturnAddress
+      description: The seller's return address. Served only to the order's buyer once the return has started, the seller,
+        and staff who may see the case (admins, senior mediators, the assigned mediator); anyone else gets 404, as for
+        the dispute. `returnAddress` is null until the seller gives it. Never cached. Deleted 14 days after the order
+        ends, or when the seller deletes their account. The address is never in the dispute, the case, the queue, the
+        timeline, chat, notifications or emails.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The return address, or null and when it is due
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnAddressView'
+        '404':
+          description: No return yet (the buyer), or the caller may not see the dispute
+    put:
+      tags:
+      - Disputes
+      summary: Seller gives or corrects the return address
+      operationId: setReturnAddress
+      description: Seller only, while `returnStage` is `awaiting_return` and the item hasn't been sent. The buyer's 72 hours
+        to send it start now (`returnDeadline` becomes the later of its current value and now + 72 hours), and the buyer
+        is told the address is ready (the notice and email don't carry it). Give it within 48 hours of the return
+        starting (`returnAddressDueAt`), or the buyer is refunded without sending it back.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReturnAddress'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnAddressView'
+        '400':
+          description: A field is missing or not valid (the message says which)
+        '403':
+          description: Caller is not the seller
+        '404':
+          description: Dispute not found
+        '409':
+          description: No return waiting for the item to be sent
   /api/disputes/{disputeId}/return-cost:
     get:
       tags:
@@ -2442,6 +3830,9 @@ paths:
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
         (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
         (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        For a return a ruling asked for, `notArrived` true says the parcel never reached the seller (no IMEI needed).
+        The dispute goes back to a mediator with the ruling's outcome cleared, the refund stays held, `returnStage`
+        becomes `rejected` and the seller's silence no longer refunds the buyer.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2461,7 +3852,7 @@ paths:
         '200':
           description: Dispute with `returnCheck` recorded
         '400':
-          description: Missing IMEI, notes or photos, or no return waiting to be checked
+          description: "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
         '403':
           description: Caller is not the seller
         '404':
@@ -2476,6 +3867,9 @@ paths:
         the one recorded at listing. A match with `conditionOk` true refunds the buyer and resolves the dispute
         (`returnStage` `accepted`). Otherwise notes and photos are required; the dispute goes back to a mediator
         (`admin_mediation`), the refund is held and `returnStage` becomes `rejected`. `check-return` is the same endpoint.
+        For a return a ruling asked for, `notArrived` true says the parcel never reached the seller (no IMEI needed).
+        The dispute goes back to a mediator with the ruling's outcome cleared, the refund stays held, `returnStage`
+        becomes `rejected` and the seller's silence no longer refunds the buyer.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -2495,7 +3889,7 @@ paths:
         '200':
           description: Dispute with `returnCheck` recorded
         '400':
-          description: Missing IMEI, notes or photos, or no return waiting to be checked
+          description: "Missing IMEI, notes or photos, or no return waiting to be checked. With `conditionOk` true, no notes and an IMEI that isn't the listing's, the error says so: that IMEI doesn't match the one on your listing (it ends in 1234), check it for typos."
         '403':
           description: Caller is not the seller
         '404':
@@ -2569,6 +3963,28 @@ paths:
       responses:
         '200':
           description: All marked read
+  /api/notifications/stream:
+    get:
+      tags:
+      - Notifications
+      summary: Live bell stream (Server-Sent Events)
+      description: "Server-Sent Events stream for the in-app bell. It carries no notification content: on each change to your notifications (a new one, one marked read, all marked read) it sends `event: notification` with `data: {}`, and the client fetches GET /api/notifications again. It starts with `retry: 5000` and `event: ready`, sends a `: keep-alive` comment every 25 seconds, and ends when the client disconnects or the server shuts down (EventSource reconnects by itself). At most 5 open streams per account."
+      operationId: streamNotifications
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: 'Event stream (Cache-Control: no-cache, X-Accel-Buffering: no)'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                example: "retry: 5000\n\nevent: ready\ndata: {}\n\nevent: notification\ndata: {}\n\n: keep-alive\n\n"
+        '401':
+          description: Not signed in (JSON error)
+        '429':
+          description: This account already has 5 open streams (JSON error)
   /api/notifications/{notificationId}/read:
     put:
       tags:
@@ -2647,6 +4063,44 @@ paths:
           description: Dashboard summary
         '403':
           description: Admin role required
+  /api/admin/metrics:
+    get:
+      tags:
+      - Admin
+      summary: Numbers for the staff overview
+      description: 'Sales, orders, new people, disputes and the staff queues for a period, counted in Africa/Lagos days. An order counts on the day it was paid (its first escrow deposit), not the day it was created; `salesValue` is the order total the buyer paid. `feesEarned` is the escrow fee on orders completed in the period. New people are buyer and seller accounts (staff are left out). `disputeRate` is disputes opened divided by orders paid, as a fraction, and is left out when no order was paid. `identityPassRate` is the share of first ID checks started in the period and finished that Smile ID approved with no staff review, and is left out when none finished. `previous` is the same stretch one period earlier (for `today`, yesterday up to the same time). `series` has one entry per day: 30 or 90 days, or the last 14 days for `today`. `queues` match the queue pages: every case not resolved, the identity review list, payouts and refunds that failed or are held, open support tickets and open reports. Amounts are in naira.'
+      operationId: adminMetrics
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: range
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - today
+          - 30d
+          - 90d
+          default: 30d
+      responses:
+        '200':
+          description: The metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/AdminMetrics'
+                  error:
+                    type: string
+                    nullable: true
+        '400':
+          description: range must be today, 30d or 90d
+        '403':
+          description: Admin role required
   /api/admin/queue-state:
     get:
       tags:
@@ -2676,7 +4130,7 @@ paths:
       tags:
       - Admin
       summary: List all disputes
-      description: The staff dispute queue, newest first. Admins see every case; mediators only the cases assigned to them. Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any) and assigneeName.
+      description: The staff dispute queue, newest first. Admins and senior mediators see every case; mediators see the cases assigned to them plus unassigned, undecided cases they could take (not ones that need a senior, are about their own trade, or are an appeal of their own ruling). Each item is the dispute plus a `summary` for its queue row - gadget, buyerName, sellerName, currency, amountHeld (what the buyer paid, held until the case is decided), issue (in words), stage (in words; "Waiting for the seller's return address" while a return waits for it), waitingOn (buyer, seller or staff), dueAt (deadline of the current stage, if any; for a case needing a decision, its 7-day ruling deadline) assigneeName, flags and needsSenior, and unassignedSince (RFC 3339; when a case waiting on staff became unassigned, omitted otherwise).
       operationId: adminListDisputes
       parameters:
       - name: status
@@ -2684,7 +4138,7 @@ paths:
         required: false
         schema:
           type: string
-        description: A dispute status, or `active` for every case not yet resolved.
+        description: A dispute status; `active` for every case not yet resolved plus ruled cases still in the appeal window or whose payout failed; `appeal_window` for only those ruled cases.
       - name: page
         in: query
         required: false
@@ -2877,6 +4331,54 @@ paths:
           description: Session
         '404':
           description: Disabled in production
+  /api/auth/staff-invites/{token}:
+    get:
+      tags:
+      - Auth
+      summary: Look up a staff invitation before accepting it
+      description: Public; the token is the credential. Returns the masked email, the role, when the invite lapses and whether it is valid, used or expired. An unknown token is 404 with the same message as an invalid invite. Limited to 30 lookups a minute per address.
+      operationId: lookupStaffInvitation
+      security: []
+      parameters:
+      - name: token
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      email:
+                        type: string
+                        example: j***@scrowpoint.com
+                      role:
+                        type: string
+                        enum:
+                        - mediator
+                        - senior_mediator
+                        - support
+                        - admin
+                      expiresAt:
+                        type: string
+                        format: date-time
+                      status:
+                        type: string
+                        enum:
+                        - valid
+                        - used
+                        - expired
+        '404':
+          description: No invitation matches the token
+        '429':
+          description: Too many lookups from this address
   /api/auth/mediator-invitations/accept:
     post:
       tags:
@@ -2911,6 +4413,7 @@ paths:
       - Security
       summary: Finish sign-in with an authenticator or recovery code
       operationId: completeLogin2FA
+      description: 'Wrong codes count against the account like wrong passwords (see sign-in); while the account must wait, 429 with Retry-After.'
       security:
       - MfaChallenge: []
       requestBody:
@@ -2930,6 +4433,8 @@ paths:
           description: Session (cookie set)
         '401':
           description: Wrong, already-used or expired code
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/2fa/setup:
     post:
       tags:
@@ -3023,6 +4528,8 @@ paths:
       responses:
         '200':
           description: OK
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/recovery/verify:
     post:
       tags:
@@ -3091,6 +4598,8 @@ paths:
       responses:
         '200':
           description: OK
+        '429':
+          $ref: '#/components/responses/TooManyAttempts'
   /api/auth/email/change/confirm:
     post:
       tags:
@@ -3121,13 +4630,29 @@ paths:
         '200':
           description: OK
   /api/auth/link/google:
+    get:
+      tags:
+      - Auth
+      summary: Whether Google is linked to the signed-in account
+      operationId: googleLinkStatus
+      description: The linked Google email is masked (`a...@gmail.com`), never returned in full. `needsPassword` and `needsTwoFactor`
+        say which proofs linking or unlinking asks for; `canUnlink` is false when Google is the only way to sign in.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: OK
     post:
       tags:
       - Auth
       summary: Link a Google identity to the signed-in account
       operationId: linkGoogle
-      description: Replaces any Google account linked before. The account is emailed (`google_linked`) when the linked
-        Google account changes. 400 if that Google account is linked to another Scrowpoint account.
+      description: Needs the account password (if it has one) and the two-step code (if two-step sign-in is on); a live
+        session alone is refused (400). Only a Google account with the same email as this account can be linked (400). 429
+        after 5 wrong passwords or codes in 15 minutes. Replaces any Google account linked before. The account is emailed
+        (`google_linked`) and the change is audit-logged (`account.google_linked`). 400 if that Google account is linked
+        to another Scrowpoint account.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3141,8 +4666,37 @@ paths:
                 credential:
                   type: string
                   description: Google ID token
+                password:
+                  type: string
+                twoFactorCode:
+                  type: string
               required:
               - credential
+      responses:
+        '200':
+          description: OK
+  /api/auth/unlink/google:
+    post:
+      tags:
+      - Auth
+      summary: Unlink the Google account from the signed-in account
+      operationId: unlinkGoogle
+      description: Same confirmation as linking. 409 if nothing is linked, or if Google is the only way to sign in (set a
+        password first). The account is emailed (`google_unlinked`) and the change is audit-logged (`account.google_unlinked`).
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                twoFactorCode:
+                  type: string
       responses:
         '200':
           description: OK
@@ -3256,7 +4810,7 @@ paths:
       description: A personal account must be in the seller's verified legal name; a business account in the name of
         their CAC-verified business (see /api/users/me/business). Other names are saved with nameMatchStatus "review"
         for an admin. Errors say why a bank name check failed (account not found, Paystack test-mode daily limit, too
-        many checks, or verification unavailable).
+        many checks, or verification unavailable). Each bank payout account has a safety hold. payoutHoldUntil is when payouts to it may start, and trustedAt is set once it is trusted (a payout to it succeeded, the owner confirmed it with an emailed code, or it was their first bank account ever). An account added when the seller has had one before is held 24 hours; an untrusted account made the default is held 24 hours unless a hold is already running. Every add, removal and default change emails the owner (security alert) and adds a bell notice.
       operationId: addPayoutAccount
       security:
       - BearerAuth: []
@@ -3285,8 +4839,13 @@ paths:
               - accountNumber
               - bankCode
       responses:
-        '200':
-          description: Saved; nameMatchStatus is matched or review
+        '201':
+          description: Saved; nameMatchStatus is matched or review. The account includes trustedAt (first account
+            ever) or payoutHoldUntil (24 hours from now).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutAccount'
         '400':
           description: Invalid input, bank name check failed, or a business account without a verified business
         '403':
@@ -3353,6 +4912,7 @@ paths:
       tags:
       - Users
       summary: Make a payment method the default
+      description: A bank account can be the default only when its name is matched or approved, and not during the 72-hour payout pause after an account recovery. Removed methods can't be made the default. An untrusted bank account made the default is held 24 hours (an active hold is not extended); a trusted one is not held. The owner is emailed and notified in-app at once.
       operationId: setDefaultPaymentMethod
       security:
       - BearerAuth: []
@@ -3367,6 +4927,93 @@ paths:
       responses:
         '200':
           description: OK
+        '400':
+          description: Not found (or removed), or a bank account whose name isn't confirmed
+        '403':
+          description: The payout pause after an account recovery
+  /api/users/me/payment-methods/{methodId}/confirm-code:
+    post:
+      tags:
+      - Payouts
+      summary: Email a code that confirms a held payout account
+      description: Emails a 6-digit code to the account's own email address. It works for 10 minutes, once, for this
+        user and this payout account only, and 5 wrong tries end it. Limited to 5 a hour per account (and per
+        address). In development without email, codePreview holds the code.
+      operationId: sendPayoutAccountCode
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: methodId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Code emailed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  codePreview:
+                    type: string
+                    description: Development only
+        '400':
+          description: Already confirmed, or not a bank account
+        '403':
+          description: The payout pause after an account recovery
+        '404':
+          description: Not one of the user's payout accounts
+        '429':
+          description: Too many codes (Retry-After)
+        '502':
+          description: The email couldn't be sent
+  /api/users/me/payment-methods/{methodId}/confirm:
+    post:
+      tags:
+      - Payouts
+      summary: Confirm a held payout account with the emailed code
+      description: With the right code the account is trusted and its hold ends, so payouts to it start at once.
+      operationId: confirmPayoutAccount
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: methodId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+              required:
+              - code
+      responses:
+        '200':
+          description: Confirmed; the account with trustedAt set and no payoutHoldUntil
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutAccount'
+        '400':
+          description: Wrong or expired code (or too many tries), or already confirmed
+        '403':
+          description: The payout pause after an account recovery
+        '404':
+          description: Not one of the user's payout accounts
   /api/payments/paystack/resolve-account:
     get:
       tags:
@@ -3459,6 +5106,7 @@ paths:
                   - identity_document
                   - profile_photo
                   - listing_video
+                  - imei_photo
                   description: Omitted means dispute_evidence
               required:
               - fileType
@@ -3472,7 +5120,9 @@ paths:
         shipping_proof) are the same kind of JPEG as listing photos but go to the private bucket, under shipping_proof/{userId}/.
         Profile photos (purpose profile_photo) are the same kind of JPEG and go to the public bucket, under profile_photos/{userId}/.
         Listing inspection videos (purpose listing_video; video/mp4 or video/webm, up to MAX_LISTING_VIDEO_MB, 60 MB) go to
-        the public bucket, under listing_videos/{userId}/.
+        the public bucket, under listing_videos/{userId}/. IMEI or serial photos for the sell page (purpose imei_photo) are
+        the same kind of JPEG as listing photos but go to the private bucket, under imei_photo/{userId}/; they are never
+        public.
   /api/media/complete:
     post:
       tags:
@@ -3503,6 +5153,7 @@ paths:
                   - identity_document
                   - profile_photo
                   - listing_video
+                  - imei_photo
               required:
               - key
               - fileType
@@ -3512,7 +5163,9 @@ paths:
       description: 'Checks the stored object''s size and type. Listing photos are also read back: they must be JPEGs of 200-4096
         px per side with no EXIF or XMP metadata, or they are deleted and 422 is returned. Listing videos are read back too:
         they must be a valid MP4 or WebM, and an MP4 whose metadata holds a location is deleted with 422. Photos and listing
-        videos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media or POST /api/listings/{listingId}/video.'
+        videos return fileUrl (under CDN_BASE_URL), to pass to POST /api/listings/draft/media or POST /api/listings/{listingId}/video.
+        Shipping proof, chat and IMEI photos are checked the same way but stay private: no fileUrl, private true. Pass an
+        IMEI photo''s key to PUT /api/listings/draft/imei-photo.'
   /api/listings/verify-imei:
     post:
       tags:
@@ -3805,7 +5458,10 @@ paths:
       summary: Assign a dispute (admin or senior mediator)
       operationId: assignDispute
       description: Admins and senior mediators. The assignee must be an active mediator, senior mediator or admin who
-        isn't the buyer or seller. 404 when the dispute doesn't exist.
+        isn't the buyer or seller. A mediator can't be given a case that needs a senior (403 "This case needs a senior
+        mediator or an admin."), and an appeal can't go to whoever made or approved its ruling (403) unless they are the
+        only admin who could decide it. The answer adds `previousAssigneeId` when someone held the case. Audited as
+        `dispute.assigned` or `dispute.reassigned`. 404 when the dispute doesn't exist; 409 if the case changed meanwhile.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3830,13 +5486,43 @@ paths:
       responses:
         '200':
           description: OK
+  /api/admin/disputes/{disputeId}/claim:
+    post:
+      tags:
+      - Mediation
+      summary: Take an unassigned dispute
+      operationId: claimDispute
+      description: Mediators, senior mediators and admins take an unassigned, undecided case themselves. A mediator can't
+        take a case that needs a senior. Nobody takes a case about their own trade, or the appeal of a ruling they made or
+        approved (unless they are the only admin who could decide it). Taking a case already yours changes nothing. Audited
+        as `dispute.claimed`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The dispute, now assigned to the caller
+        '403':
+          description: '"This case needs a senior mediator or an admin.", "Someone who didn''t make the ruling has to decide
+            this appeal." or own trade'
+        '404':
+          description: Dispute not found
+        '409':
+          description: '"Someone else has already taken this case.", already decided, or the case changed in the meantime'
   /api/admin/disputes/{disputeId}/evidence:
     get:
       tags:
       - Mediation
       summary: Dispute evidence with private download links (admin or assigned mediator)
       operationId: disputeEvidence
-      description: "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines, the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`."
+      description: "Everything a mediator needs to rule: the evidence with private download links and `party` (`buyer`, `seller`, or empty for staff), `buyerNotes` (the buyer's words when opening), `mediatorNotes`, `sellerResponseNotes`, the device check, and `case`: status, outcome, deadlines (including `rulingDueAt`, when a case waiting on a mediator's decision becomes overdue: 7 days after it opened), the gadget, `itemPrice`, `deliveryFee`, `fees` and `totalAmount`, the buyer's first name and the seller's public name, the dispute `timeline`, and the trade `chat`."
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3858,9 +5544,16 @@ paths:
       operationId: issueVerdict
       description: An ordinary mediator can't rule on an escalated or flagged case (403), and their ruling on a case above
         their ruling limit is saved as staff.proposedRuling for a senior mediator to approve, with status unchanged.
-        Otherwise it records the ruling (`status` `resolved`). The money moves 24 hours later (`rulingSettlesAt`) unless
-        the buyer or seller appeals first; both are emailed the decision and the deadline. A ruling closes any offer
-        still waiting.
+        Otherwise it records the ruling (`status` `resolved`). The ruling becomes final 24 hours later (`rulingSettlesAt`)
+        unless the buyer or seller appeals first; both are emailed the decision and the deadline. Then the money moves,
+        except for a full refund (`refund_buyer`) that needs the item back. For that one the dispute returns to `admin_mediation`
+        with `rulingReturn` true and `returnStage` `awaiting_return`. The seller has 48 hours (`returnAddressDueAt`) to
+        give the return address; if they don't, the buyer is refunded without sending it back (`returnAddressMissedAt`,
+        with the ruling's fee choice). Once it's in, the buyer has 72 hours (`returnDeadline`) to send
+        it back with tracking, the seller then has until `returnCheckDueAt` (tracking time + 72 hours to arrive + 48
+        hours to check) to record what came back, and the refund follows once it is accepted or that time passes. If
+        the buyer doesn't send it, the money goes to the seller (`returnMissedAt`). No return is needed for "not
+        received", or when `noReturn` is set with `noReturnReason`. A ruling closes any offer still waiting.
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -3889,13 +5582,73 @@ paths:
                 refundAmount:
                   type: number
                   description: For split, the part of the item price back to the buyer, above 0 and below the item price. Our fees aren't refunded.
+                noReturn:
+                  type: boolean
+                  description: "refund_buyer only: refund as soon as the ruling is final, without the item coming back first (a counterfeit or unsafe item, or one that costs more to return than it's worth). Needs noReturnReason. Default false."
+                noReturnReason:
+                  type: string
+                  description: Why no return is needed, 5 to 300 characters. Required when noReturn is true; shown on the case and its history and kept in the audit log.
               required:
               - outcome
       responses:
         '200':
           description: OK
         '400':
-          description: A split without an amount above 0 and below the item price
+          description: A split without an amount above 0 and below the item price, or noReturn without a 5 to 300 character noReturnReason
+  /api/admin/disputes/{disputeId}/extend-return-address:
+    post:
+      tags:
+      - Mediation
+      summary: Give the seller more time for the return address
+      operationId: extendReturnAddress
+      description: "Staff who can handle the case (admins, senior mediators, or the mediator assigned to it; never someone
+        on the order) give the seller more time to give the return address, once per return, with a reason. Only while
+        the return is waiting for the address. The new deadline counts from the current one (or from now if it has just
+        passed); `hours` is 24 to 72, default 48. The buyer's 72 hours don't move: they start only once the address is
+        in. Both sides are told the new deadline (email and in-app), the seller may be reminded again a day before it,
+        and the automatic refund (the buyer keeps the item) follows if it passes too. The audit log records
+        `dispute.return_address_extended` with the new `returnAddressDueAt` only, no request values. The reason is kept
+        in `staff.returnAddressExtensionReason` (staff only)."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - reason
+              properties:
+                hours:
+                  type: integer
+                  minimum: 24
+                  maximum: 72
+                  default: 48
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+                  description: Why the seller gets more time (staff only)
+      responses:
+        '200':
+          description: Dispute with the new `returnAddressDueAt` and `returnAddressExtendedAt`
+        '400':
+          description: Missing or too long reason, or hours out of range
+        '403':
+          description: Not staff who can handle the case, or on the order
+        '404':
+          description: Dispute not found
+        '409':
+          description: Not waiting for the seller's return address, or already extended once
   /api/admin/disputes/{disputeId}/escalate:
     post:
       tags:
@@ -4026,17 +5779,71 @@ paths:
           description: Not staff, or a mediator not assigned to the case
         '409':
           description: A suggestion can't be made now
+  /api/admin/disputes/{disputeId}/ask-for-more:
+    post:
+      tags:
+      - Mediation
+      summary: Ask the buyer or the seller for more evidence
+      operationId: askForMoreEvidence
+      description: Admin, senior mediator, or the mediator assigned to the case, while it is in `admin_mediation` with no
+        ruling. Asks one side (`buyer` or `seller`) for one named item, in free text, due in 24 hours. That side is emailed
+        (`dispute_evidence_requested`) and gets a notification, and may add photos and/or video through
+        `/api/disputes/{disputeId}/evidence` until `dueAt`, though the normal evidence window has closed. One open request
+        per side at a time. A sweep closes requests whose deadline has passed; the mediator then decides with what is there.
+        Requests and their `state` (`open`, `fulfilled`, `lapsed`) are in the case's `evidenceRequests`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: disputeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - party
+              - request
+              properties:
+                party:
+                  type: string
+                  enum:
+                  - buyer
+                  - seller
+                request:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+                  description: What is needed, e.g. A screenshot of Settings > Battery > Battery Health
+      responses:
+        '201':
+          description: The request, with `id`, `party`, `request`, `createdAt`, `dueAt` and `state`
+        '400':
+          description: Unknown side, or the wording is too short or too long
+        '403':
+          description: Not staff on this case, or a party to the order
+        '404':
+          description: Dispute not found
+        '409':
+          description: The case isn't with a mediator (or is already ruled), or that side already has an open request
   /api/admin/appeals/{appealId}/decide:
     post:
       tags:
       - Mediation
       summary: Decide an appeal (admin, senior mediator, or a mediator who didn't make the ruling)
       operationId: decideAppeal
-      description: Nobody but an admin decides the appeal of a ruling they made or approved. An appeal of a ruling a
+      description: 'Nobody decides the appeal of a ruling they made or approved (403 "Someone who didn''t make the ruling has to decide this appeal."), except an admin when no other active admin or senior mediator exists; the appeal is then marked `selfDecided` true, the audit entry records it, and the case''s `canDecideAppeal` says whether the viewer may decide it. An appeal of a ruling a
         senior made or approved, or of an escalated or flagged case, is for a senior mediator or admin (403 for a
         mediator). Final. `uphold` true keeps the ruling; false replaces it with `ruling` (`outcome`, and `refundAmount`
-        for a partial refund or `refundFee` for a full refund). The money then moves at once. `notes` are shown to
-        both sides.
+        for a partial refund or `refundFee` and `noReturn`/`noReturnReason` for a full refund). The money then moves at
+        once, except a full refund that needs the item back, whose 72-hour return starts now (see the verdict route).
+        `notes` are shown to both sides.'
       security:
       - BearerAuth: []
       - CookieAuth: []
@@ -4069,6 +5876,12 @@ paths:
                       type: number
                     refundFee:
                       type: boolean
+                    noReturn:
+                      type: boolean
+                      description: refund_buyer only; needs noReturnReason
+                    noReturnReason:
+                      type: string
+                      description: 5 to 300 characters
               required:
               - uphold
               - notes
@@ -4076,7 +5889,7 @@ paths:
         '200':
           description: The decided appeal
         '403':
-          description: A mediator deciding the appeal of their own ruling, or not assigned
+          description: Someone who made or approved the ruling (unless the only admin who can decide), or not assigned
         '404':
           description: No such appeal
         '409':
@@ -4472,11 +6285,14 @@ paths:
       - name: email
         in: query
         required: true
+        description: The account's email, or its ID
         schema:
           type: string
       responses:
         '200':
           description: OK
+        '404':
+          description: No account uses that email or has that ID
   /api/admin/business-verifications/review:
     get:
       tags:
@@ -4743,6 +6559,50 @@ paths:
           description: '{"staff": member}'
         '400':
           description: Not a mediator, or the limit is out of range
+  /api/admin/staff/{userId}/role:
+    post:
+      tags:
+      - Admin
+      summary: Change a staff member's role
+      operationId: setStaffRole
+      description: Admins only. Moves a mediator, senior mediator or support agent to another of those roles; applies from
+        their next request, and they are emailed. An admin can't change their own role, and an admin's role isn't changed
+        here. Undecided cases the new role can't hold go back to the queue (all of them for support, those needing a senior
+        for a mediator). Leaving mediator clears the ruling limit; becoming one sets the default. Audited as `staff.role_set`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - role
+              properties:
+                role:
+                  type: string
+                  enum:
+                  - mediator
+                  - senior_mediator
+                  - support
+      responses:
+        '200':
+          description: '{"staff": member, "oldRole": string, "newRole": string, "casesReturned": integer}'
+        '400':
+          description: Invalid role, or "They already have that role."
+        '403':
+          description: Your own role, or an admin's
+        '404':
+          description: Staff member not found
   /api/admin/staff/{userId}/deactivate:
     post:
       tags:
@@ -4832,6 +6692,77 @@ paths:
           description: "cancelled (amount) and the new balance"
         '400':
           description: "No reason given"
+  /api/admin/users/{id}/strikes:
+    get:
+      tags:
+      - Admin
+      summary: A seller's strikes (cancelled paid orders)
+      operationId: adminSellerStrikes
+      description: Admins and senior mediators. Same shape as `GET /api/seller/strikes`.
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: The seller's strike record
+        '403':
+          description: Not an admin or senior mediator
+        '404':
+          description: User not found
+  /api/admin/users/{id}/strikes/remove:
+    post:
+      tags:
+      - Admin
+      summary: Remove one of a seller's strikes
+      operationId: adminRemoveSellerStrike
+      description: "Admins and senior mediators. The strike is kept, marked removed with the staff member and the note
+        (5 to 300 characters). If the seller then has fewer than 3 active strikes, their listings are unpaused.
+        Recorded in the staff audit log as `strike.removed`."
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - strikeId
+              - note
+              properties:
+                strikeId:
+                  type: string
+                  format: uuid
+                note:
+                  type: string
+                  minLength: 5
+                  maxLength: 300
+      responses:
+        '200':
+          description: The seller's strike record after the removal
+        '400':
+          description: No strike ID, or a note that isn't 5 to 300 characters
+        '403':
+          description: Not an admin or senior mediator, or their own account
+        '404':
+          description: User or strike not found
+        '409':
+          description: The strike was already removed
   /api/admin/rewards/summary:
     get:
       tags:
@@ -4852,6 +6783,48 @@ paths:
       responses:
         '200':
           description: "month, completedOrders, feesCollected, foundingWaivers, friendDiscounts, creditUsed, totalRewards, rewardsShare (percent), overBudget, creditEarned"
+  /api/admin/couriers:
+    get:
+      tags:
+      - Admin
+      summary: Courier problems for staff
+      description: Admin only. Courier orders needing a look, newest first; booking failed, a label not cancelled
+        after a refund, a return, a failed pickup, a pickup or delivery after a ship-by cancel. Each has the alert, the
+        provider's shipment id, the tracking number and link (once booked), the delivery fee the buyer paid and what
+        Scrowpoint paid the courier.
+      operationId: adminCourierIssues
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      responses:
+        '200':
+          description: '{"enabled": bool, "items": [...]}'
+  /api/admin/couriers/{orderId}/resolve:
+    post:
+      tags:
+      - Admin
+      summary: Mark a courier problem dealt with
+      description: Admin only. Optional body with a note (at most 500 characters). The order keeps what the
+        problem said, who resolved it, when and the note (shown to staff in GET /api/orders/{id}/courier as
+        staff.resolvedAlert, resolvedBy, resolvedAt, resolvedNote), and the audit log records courier.problem_resolved.
+      operationId: adminResolveCourierIssue
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      parameters:
+      - name: orderId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Resolved
+        '400':
+          description: Invalid order id or body, or the note is over 500 characters
+        '404':
+          description: No courier issue on that order
   /api/admin/payouts:
     get:
       tags:

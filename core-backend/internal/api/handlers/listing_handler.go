@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,8 @@ import (
 
 type ListingHandler struct {
 	listingService *services.ListingService
+	// media links the seller's private IMEI photo (imei_photo_handler.go).
+	media *MediaHandler
 }
 
 func NewListingHandler(listingService *services.ListingService) *ListingHandler {
@@ -49,7 +52,30 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 	page, _ := strconv.Atoi(q.Get("page"))
 	limit, _ := strconv.Atoi(q.Get("limit"))
 
+	origin := strings.TrimSpace(q.Get("origin"))
+	if origin != "" && !slices.Contains(services.ListingOrigins, origin) {
+		JSONError(w, http.StatusBadRequest, "origin isn't a valid filter")
+		return
+	}
+	storage := strings.TrimSpace(q.Get("storage"))
+	if len(storage) > 20 {
+		JSONError(w, http.StatusBadRequest, "storage isn't a valid filter")
+		return
+	}
+	minRAM := 0
+	if v := strings.TrimSpace(q.Get("minRam")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 128 {
+			JSONError(w, http.StatusBadRequest, "minRam isn't a valid filter (1 to 128 GB)")
+			return
+		}
+		minRAM = n
+	}
+
 	filter := services.ListingFilter{
+		Origin:       origin,
+		Storage:      storage,
+		MinRAM:       minRAM,
 		Category:     q.Get("category"),
 		Brand:        q.Get("brand"),
 		Condition:    db.DeviceCondition(q.Get("condition")),
@@ -93,8 +119,11 @@ func (h *ListingHandler) getSellerListings(w http.ResponseWriter, r *http.Reques
 
 func (h *ListingHandler) publishListing(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
 	liveListing, err := h.listingService.PublishListing(r.Context(), sellerID)
+	if refuseStaff(w, err) {
+		return
+	}
 	if err != nil {
-		if errors.Is(err, services.ErrSellerNotVerified) {
+		if errors.Is(err, services.ErrSellerNotVerified) || errors.Is(err, services.ErrListingsPaused) {
 			JSONError(w, http.StatusForbidden, err.Error())
 			return
 		}
@@ -107,11 +136,15 @@ func (h *ListingHandler) publishListing(w http.ResponseWriter, r *http.Request, 
 func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
 	if r.Method == http.MethodGet {
 		draft, err := h.listingService.GetOrCreateDraft(r.Context(), sellerID)
+		if refuseStaff(w, err) {
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, draft)
+		w.Header().Set("Cache-Control", "no-store")
+		JSONSuccess(w, http.StatusOK, h.draftView(r, sellerID, draft))
 		return
 	}
 
@@ -123,11 +156,28 @@ func (h *ListingHandler) HandleDraft(w http.ResponseWriter, r *http.Request, sel
 		}
 
 		updatedDraft, err := h.listingService.UpdateDraft(r.Context(), sellerID, in)
+		if refuseStaff(w, err) {
+			return
+		}
 		if err != nil {
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, updatedDraft)
+		w.Header().Set("Cache-Control", "no-store")
+		JSONSuccess(w, http.StatusOK, h.draftView(r, sellerID, updatedDraft))
+		return
+	}
+
+	if r.Method == http.MethodDelete {
+		err := h.listingService.DiscardDraft(r.Context(), sellerID)
+		if refuseStaff(w, err) {
+			return
+		}
+		if err != nil {
+			JSONError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Draft discarded"})
 		return
 	}
 
@@ -142,6 +192,9 @@ func (h *ListingHandler) UploadDraftMedia(w http.ResponseWriter, r *http.Request
 	}
 
 	media, err := h.listingService.AddDraftMedia(r.Context(), sellerID, in)
+	if refuseStaff(w, err) {
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
@@ -163,7 +216,11 @@ func (h *ListingHandler) DeleteDraftMedia(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := h.listingService.DeleteDraftMedia(r.Context(), sellerID, mediaID); err != nil {
+	err = h.listingService.DeleteDraftMedia(r.Context(), sellerID, mediaID)
+	if refuseStaff(w, err) {
+		return
+	}
+	if err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -178,7 +235,11 @@ func (h *ListingHandler) ReorderDraftMedia(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if err := h.listingService.ReorderDraftMedia(r.Context(), sellerID, in); err != nil {
+	err := h.listingService.ReorderDraftMedia(r.Context(), sellerID, in)
+	if refuseStaff(w, err) {
+		return
+	}
+	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -264,7 +325,7 @@ func (h *ListingHandler) HandleListingVisibility(w http.ResponseWriter, r *http.
 		listing, err := h.listingService.RelistListing(r.Context(), userID, listingID)
 		if err != nil {
 			status := http.StatusBadRequest
-			if errors.Is(err, services.ErrSellerNotVerified) {
+			if errors.Is(err, services.ErrSellerNotVerified) || errors.Is(err, services.ErrListingsPaused) {
 				status = http.StatusForbidden
 			}
 			JSONError(w, status, err.Error())

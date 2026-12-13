@@ -4,6 +4,9 @@
  * using the httpOnly session cookie and graceful offline/preview fallback.
  */
 
+import { friendlyApiError, tooManyAttemptsMessage } from "@/lib/apiErrors";
+import type { ListingOrigin } from "@/lib/listingSpecs";
+
 export interface ApiEnvelope<T> {
   status?: string;
   message?: string;
@@ -100,11 +103,12 @@ export async function apiFetch<T = unknown>(
     const payload = await res.json();
 
     if (!res.ok) {
+      const limited = res.status === 429 ? tooManyAttemptsMessage(res.headers.get("Retry-After")) : null;
       return {
         ok: false,
         status: res.status,
         data: null,
-        error: payload?.error || payload?.message || `HTTP ${res.status}`,
+        error: limited ?? friendlyApiError(payload?.error || payload?.message || `HTTP ${res.status}`, res.status),
       };
     }
 
@@ -123,7 +127,7 @@ export async function apiFetch<T = unknown>(
       ok: false,
       status: 0,
       data: null,
-      error: err instanceof Error ? err.message : "Network unreachable",
+      error: friendlyApiError(err instanceof Error ? err.message : "Network unreachable", 0),
     };
   }
 }
@@ -255,6 +259,12 @@ export const authApi = {
     apiFetch<{ message: string; verificationCodePreview?: string }>("/api/auth/resend-verification", {
       method: "POST",
     }),
+
+  /** What a staff invite link is for: masked email, role and whether it still works. */
+  lookupStaffInvite: (token: string) =>
+    apiFetch<{ email: string; role: string; expiresAt: string; status: "valid" | "used" | "expired" }>(
+      `/api/auth/staff-invites/${encodeURIComponent(token)}`,
+    ),
 
   acceptMediatorInvitation: (payload: {
     token: string;
@@ -494,6 +504,15 @@ export interface BackendListingDTO {
   storage?: string;
   color?: string;
   batteryHealth?: number;
+  /** Where it's from; unset on listings published before E6. See `lib/listingSpecs.ts`. */
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  /** Warranty end as "YYYY-MM". */
+  warrantyUntil?: string;
+  /** Answers per type of gadget; values are strings (numbers as digits, or "not_sure"). */
+  specs?: Record<string, string>;
   imei?: string;
   imeiLast4?: string;
   imeiVerified?: boolean;
@@ -511,14 +530,29 @@ export interface BackendListingDTO {
   deliveryFeeOtherState?: number;
   media?: ListingMediaDTO[];
   seller?: PublicSellerDTO;
+  /** Set when the listing came off sale because its order was refunded: check the device, then relist. */
+  refundedBackAt?: string;
+  /** The seller's own draft only: whether it has the private IMEI photo, and a 5-minute link to it. */
+  hasImeiPhoto?: boolean;
+  imeiPhotoUrl?: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
+/** A 5-minute link to a listing's private IMEI or serial photo. */
+export interface ImeiPhotoLinkDTO {
+  url: string;
+  expiresIn: number;
+  viewer: "buyer" | "seller" | "staff";
+}
+
 /** "shipping" is a courier with tracking; "park" is a driver through a motor park. */
 export type DeliveryMethod = "shipping" | "park" | "local_handoff";
-/** "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park. */
-export type DeliveryFeeMode = "checkout" | "on_collection";
+/**
+ * "checkout": the fee is paid with the order and held in escrow. "on_collection": the buyer pays the driver or park.
+ * "courier": Courier via Scrowpoint (D6): the buyer pays the live courier price at checkout and Scrowpoint books the courier.
+ */
+export type DeliveryFeeMode = "checkout" | "on_collection" | "courier";
 
 export const DELIVERY_METHOD_LABELS: Record<DeliveryMethod, string> = {
   shipping: "Courier",
@@ -572,6 +606,16 @@ export interface ListingDraftInput {
   /** Naira, used when deliveryFeeMode is "checkout". */
   deliveryFeeSameState?: number;
   deliveryFeeOtherState?: number;
+  /**
+   * Listing details (E6). A list or `specs` sent here replaces the whole
+   * answer (send [] or {} to clear); `warrantyUntil: ""` clears the warranty.
+   */
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  warrantyUntil?: string;
+  specs?: Record<string, string>;
 }
 
 interface PaginatedDTO<T> {
@@ -601,6 +645,12 @@ export const listingsApi = {
     category?: string;
     brand?: string;
     condition?: string;
+    /** Where it's from: new_sealed, open_box, foreign_used or nigerian_used. */
+    origin?: string;
+    /** Whole storage size, e.g. "256GB". */
+    storage?: string;
+    /** RAM in GB: listings with at least this much (1 to 128). */
+    minRam?: number;
     search?: string;
     maxPrice?: number;
     verifiedOnly?: boolean;
@@ -611,6 +661,9 @@ export const listingsApi = {
     if (params?.category && params.category !== "all") qs.set("category", params.category);
     if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
+    if (params?.origin && params.origin !== "all") qs.set("origin", params.origin);
+    if (params?.storage && params.storage !== "all") qs.set("storage", params.storage);
+    if (params?.minRam && params.minRam > 0) qs.set("minRam", String(params.minRam));
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
     if (params?.verifiedOnly) qs.set("verified", "true");
@@ -661,10 +714,15 @@ export const listingsApi = {
   /** The seller's draft, created on first use; it keeps its photos between visits. */
   getDraft: () => apiFetch<BackendListingDTO>("/api/listings/draft"),
 
-  updateDraft: (input: ListingDraftInput) =>
+  /** Throw away the seller's unfinished listing; the sell page then starts empty. */
+  discardDraft: () => apiFetch<{ message: string }>("/api/listings/draft", { method: "DELETE" }),
+
+  /** `keepalive` lets the save finish when the page is closing. */
+  updateDraft: (input: ListingDraftInput, options: { keepalive?: boolean } = {}) =>
     apiFetch<BackendListingDTO>("/api/listings/draft", {
       method: "POST",
       body: JSON.stringify(input),
+      keepalive: options.keepalive,
     }),
 
   /** Attach a photo uploaded with `uploadToPresignedUrl(..., { purpose: "listing_photo" })`. */
@@ -697,9 +755,34 @@ export const listingsApi = {
       method: "DELETE",
     }),
 
+  /**
+   * Put the private IMEI or serial photo on the draft (replacing any earlier
+   * one). Upload it first with `uploadToPresignedUrl(..., { purpose: "imei_photo" })`
+   * and pass its key. Never shown on the public listing.
+   */
+  setDraftImeiPhoto: (key: string) =>
+    apiFetch<{ hasImeiPhoto: boolean; imeiPhotoUrl?: string }>("/api/listings/draft/imei-photo", {
+      method: "PUT",
+      body: JSON.stringify({ key }),
+    }),
+
+  removeDraftImeiPhoto: () =>
+    apiFetch<{ message: string }>("/api/listings/draft/imei-photo", { method: "DELETE" }),
+
+  /** The seller's own listing: a link to its private IMEI photo (404 when it has none). */
+  imeiPhoto: (id: string) =>
+    apiFetch<ImeiPhotoLinkDTO>(`/api/listings/${encodeURIComponent(id)}/imei-photo`, { cache: "no-store" }),
+
   removeDraftMedia: (mediaId: string) =>
     apiFetch<{ message: string }>(`/api/listings/draft/media/${encodeURIComponent(mediaId)}`, {
       method: "DELETE",
+    }),
+
+  /** Put the draft's photos in this order (the first is the cover). The video stays last. */
+  reorderDraftMedia: (mediaOrder: string[]) =>
+    apiFetch<{ message: string }>("/api/listings/draft/media/reorder", {
+      method: "PUT",
+      body: JSON.stringify({ mediaOrder }),
     }),
 
   /** Publish the draft. Needs photos, brand, model, price, IMEI, city and an approved identity check. */
@@ -713,6 +796,43 @@ export const listingsApi = {
 // ============================================================================
 // 4. ORDERS & ESCROW VAULT STATE MACHINE API
 // ============================================================================
+/** A listing's inspection video, as a mediator plays it. Public links, never storage keys. */
+export interface ListingVideoDTO {
+  url: string;
+  /** The poster image and the smaller 720p copy, once the media service has made them. */
+  posterUrl?: string;
+  playbackUrl?: string;
+  durationSec?: number;
+}
+
+/** The listing as it was when an order was made; never holds the full IMEI. */
+export interface ListingSnapshotDTO {
+  category?: string;
+  brand: string;
+  model: string;
+  storage?: string;
+  color?: string;
+  condition: "mint" | "good" | "fair" | "salvage";
+  batteryHealth?: number;
+  price: number;
+  currency?: string;
+  description?: string;
+  origin?: ListingOrigin;
+  faults?: string[];
+  repairs?: string[];
+  inTheBox?: string[];
+  warrantyUntil?: string;
+  specs?: Record<string, string>;
+  imeiLast4?: string;
+  imeiVerified?: boolean;
+  /** Photo URLs in display order. */
+  photos?: string[];
+  /** The inspection video(s); absent on orders made before videos were kept. */
+  videos?: ListingVideoDTO[];
+  /** When the snapshot was taken (the order was made). */
+  takenAt: string;
+}
+
 export interface BackendOrderDTO {
   id: string;
   listing_id: string;
@@ -732,6 +852,8 @@ export interface BackendOrderDTO {
   created_at?: string;
   // Fields as the Go API sends them (camelCase).
   listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
   buyerId?: string;
   /** The buyer's first name: all the seller is shown of them. */
   buyerName?: string;
@@ -744,11 +866,17 @@ export interface BackendOrderDTO {
   deliveryState?: string;
   /** Park delivery details: shown only to the buyer and seller. */
   park?: ParkDeliveryDTO;
+  /** Set when Scrowpoint books the courier (deliveryFeeMode "courier"). */
+  courier?: OrderCourierDTO;
   platformFee?: number;
   gatewayFee?: number;
   totalAmount?: number;
   /** Paid to the seller when escrow ended. */
   sellerPayoutAmount?: number;
+  /** In the seller's order list: what the order means for their money. */
+  sellerMoney?: SellerMoneyDTO;
+  /** In the order list, on disputed orders: the case as the viewer sees it (no photos or notes). */
+  dispute?: DeviceCheckDTO["dispute"];
   /** Rewards fixed when the order was made: platformFee is after them. */
   feeBeforeDiscount?: number;
   feeDiscount?: number;
@@ -761,9 +889,25 @@ export interface BackendOrderDTO {
   inspectionExpiresAt?: string;
   completedAt?: string;
   createdAt?: string;
-  /** Set when an unpaid order was cancelled: "buyer_cancelled" or "payment_window_expired". */
+  /**
+   * Set when an unpaid order was cancelled ("buyer_cancelled" or
+   * "payment_window_expired"), or when the seller cancelled a paid order
+   * before sending it ("seller_cancelled": the order is refunded in full).
+   */
   cancelledAt?: string;
-  cancelReason?: "buyer_cancelled" | "payment_window_expired";
+  cancelReason?: "buyer_cancelled" | "payment_window_expired" | "seller_cancelled" | "mutual" | "ship_deadline_missed";
+  /** When the payment reached escrow, and the seller's deadline to send it (paid + 3 days, or later after an extension). */
+  paidAt?: string;
+  shipBy?: string;
+  /** The seller's one request for 2 more days to send it. */
+  shipExtension?: ShipExtensionDTO;
+  /** A cancel for a missed ship-by deadline: cancel_pending, and how it ended. */
+  shipCancel?: ShipCancelDTO;
+  /** Why the seller cancelled, and their own words for "other". */
+  sellerCancelReason?: SellerCancelReason;
+  sellerCancelNote?: string;
+  /** The refund includes our escrow fee and the payment processing fee. */
+  refundIncludesFee?: boolean;
   /** What the buyer is being refunded, e.g. a charge that arrived after cancelling. */
   buyerRefundAmount?: number;
   /** When the seller marked it shipped, with photos of it packed. */
@@ -780,10 +924,173 @@ export interface BackendOrderDTO {
     storage?: string;
     color?: string;
     condition?: string;
-    media?: { mediaUrl: string; mediaType?: string }[];
+    batteryHealth?: number;
+    description?: string;
+    media?: { mediaUrl: string; mediaType?: string; sortOrder?: number }[];
     seller?: { displayName?: string };
   };
 }
+
+/** The courier on an order booked through Scrowpoint, as the order carries it. */
+export interface OrderCourierDTO {
+  provider?: string;
+  courierName: string;
+  courierLogo?: string;
+  amount: number;
+  deliveryTime?: string;
+  deliveryCity?: string;
+  deliveryState?: string;
+  /** "" before booking, then "booking", "booked", "failed", "cancelled" ... */
+  bookingStatus?: string;
+  bookedAt?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  status?: string;
+  pickedUpAt?: string;
+  deliveredAt?: string;
+  returnedAt?: string;
+}
+
+/** An address for the courier: the seller's pickup address or the buyer's delivery address. */
+/** Where the buyer sends a return, and the seller's note (for example a park they collect from). */
+export interface ReturnAddressDTO {
+  name: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  note?: string;
+}
+
+/** GET/PUT /api/disputes/{id}/return-address. */
+export interface ReturnAddressViewDTO {
+  /** Null until the seller gives it. */
+  returnAddress: ReturnAddressDTO | null;
+  /** When the seller must give it by. */
+  returnAddressDueAt?: string;
+  /** When the buyer must send the item by (set once the address is in). */
+  returnDeadline?: string;
+  /** The viewer is the seller and may still give or change it. */
+  canChange: boolean;
+  viewer: "buyer" | "seller" | "staff";
+}
+
+export interface CourierAddressDTO {
+  name: string;
+  phone: string;
+  street: string;
+  city: string;
+  state: string;
+  postcode?: string;
+}
+
+/** One courier's live price for the buyer's address. */
+export interface CourierRateDTO {
+  rateId: string;
+  courier: string;
+  logo?: string;
+  amount: number;
+  currency: string;
+  deliveryTime?: string;
+  pickupTime?: string;
+  expiresAt: string;
+}
+
+/** POST /api/listings/{id}/courier-quotes: prices kept on the server until expiresAt. */
+export interface CourierQuoteDTO {
+  quoteId: string;
+  expiresAt: string;
+  rates: CourierRateDTO[];
+}
+
+export interface CourierEventDTO {
+  at: string;
+  status: string;
+  description?: string;
+  location?: string;
+}
+
+/** What only staff see in GET /api/orders/{id}/courier: the booking, the costs and the open or last problem. */
+export interface CourierStaffDetailDTO {
+  shipmentId?: string;
+  rateId?: string;
+  courierCost: number;
+  deliveryFee: number;
+  bookingError?: string;
+  alert?: string;
+  alertAt?: string;
+  /** The last problem marked dealt with, who did it, when, and their note. */
+  resolvedAlert?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolvedNote?: string;
+}
+
+/** GET /api/orders/{id}/courier. The full address for the buyer and staff; the label for the seller and staff. */
+export interface CourierOrderViewDTO {
+  provider: string;
+  courier: string;
+  courierLogo?: string;
+  deliveryTime?: string;
+  bookingStatus: string;
+  status?: string;
+  trackingNumber?: string;
+  trackingUrl?: string;
+  labelUrl?: string;
+  deliveryCity?: string;
+  deliveryState?: string;
+  deliveryAddress?: CourierAddressDTO;
+  bookedAt?: string;
+  pickedUpAt?: string;
+  deliveredAt?: string;
+  returnedAt?: string;
+  events: CourierEventDTO[];
+  /** Staff only. */
+  staff?: CourierStaffDetailDTO;
+}
+
+/** One row of GET /api/admin/couriers: a courier problem the system can't settle itself. Amounts in naira. */
+export interface AdminCourierIssueDTO {
+  orderId: string;
+  escrowState: string;
+  courier: string;
+  shipmentId?: string;
+  bookingStatus: string;
+  /** The problem, as one sentence. */
+  alert: string;
+  alertAt?: string;
+  deliveryFee: number;
+  courierCost: number;
+  trackingNumber?: string;
+  trackingUrl?: string;
+}
+
+/** GET /api/admin/couriers. */
+export interface AdminCourierIssuesDTO {
+  enabled: boolean;
+  items: AdminCourierIssueDTO[] | null;
+}
+
+/** Courier via Scrowpoint (D6). Everything answers 404 while it's switched off. */
+export const couriersApi = {
+  status: () => apiFetch<{ enabled: boolean; provider: string }>("/api/couriers/status", { cache: "no-store" }),
+  pickupAddress: () =>
+    apiFetch<{ enabled: boolean; address: CourierAddressDTO | null }>("/api/users/me/pickup-address", { cache: "no-store" }),
+  savePickupAddress: (address: CourierAddressDTO) =>
+    apiFetch<{ enabled: boolean; address: CourierAddressDTO }>("/api/users/me/pickup-address", {
+      method: "PUT",
+      body: JSON.stringify(address),
+    }),
+  quotes: (listingId: string, address: CourierAddressDTO) =>
+    apiFetch<CourierQuoteDTO>(`/api/listings/${encodeURIComponent(listingId)}/courier-quotes`, {
+      method: "POST",
+      body: JSON.stringify(address),
+    }),
+  forOrder: (orderId: string, refresh = false) =>
+    apiFetch<CourierOrderViewDTO>(`/api/orders/${encodeURIComponent(orderId)}/courier${refresh ? "?refresh=1" : ""}`, {
+      cache: "no-store",
+    }),
+};
 
 export interface ParkDeliveryDTO {
   departPark: string;
@@ -807,6 +1114,8 @@ export interface ReturnCheckDTO {
   imeiMatches: boolean;
   conditionOk: boolean;
   notes?: string;
+  /** The seller said a ruling's return never reached them. */
+  notArrived?: boolean;
   subCaseId?: string;
 }
 
@@ -849,10 +1158,14 @@ export interface DeviceCheckDTO {
   returnCheckPhotos: ProofPhotoDTO[];
   /** Photos sent with an appeal. */
   appealPhotos?: ProofPhotoDTO[];
+  /** The waybill or courier receipt the seller showed to stop a late-shipping cancel. */
+  waybillPhotos?: ProofPhotoDTO[];
   dispute?: {
     id: string;
     status: string;
     issueType: string;
+    /** When the buyer's 24 hours to add evidence end. */
+    evidenceDeadline?: string;
     sellerResponseDeadline?: string;
     sellerResponseNotes?: string;
     returnStage?: ReturnStage;
@@ -878,14 +1191,40 @@ export interface DeviceCheckDTO {
     rulingRefundAmount?: number;
     /** A full refund ruling includes our fee. */
     rulingRefundFee?: boolean;
+    /**
+     * When a case waiting on a mediator's decision is due (7 days after it opened; the date staff see).
+     * Only for the buyer and seller, and only while the wait is on that decision.
+     */
+    rulingDueAt?: string;
     /** When a mediator's ruling moves the money unless appealed (set only for rulings). */
     rulingSettlesAt?: string;
     /** When the ruling's money moved. */
     rulingSettledAt?: string;
+    /** A full refund ruled with no return needed, and why. */
+    rulingNoReturnReason?: string;
+    /** The return was asked for by a final refund ruling (not the seller accepting one). */
+    rulingReturn?: boolean;
+    /** A ruling's return: when the seller's silence counts as "arrived as sent" and the buyer is refunded. */
+    returnCheckDueAt?: string;
+    /** A ruling's return the buyer didn't send in time; the money went to the seller. */
+    returnMissedAt?: string;
+    /** When the seller must give the return address by. The buyer's 72 hours start once it's in. */
+    returnAddressDueAt?: string;
+    /** The seller has given the return address (read it with disputesApi.returnAddress). */
+    hasReturnAddress?: boolean;
+    /** The seller gave no return address in time; the buyer was refunded and keeps the item. */
+    returnAddressMissedAt?: string;
     /** The case's appeal, if any. */
     appeal?: DisputeAppealDTO;
     /** The viewer may appeal the ruling now. */
     canAppeal?: boolean;
+    /**
+     * A mediator's request to the viewer (buyer or seller) that is still open for
+     * answers. While it is, the viewer can add evidence though the 24 hours have ended.
+     */
+    evidenceRequest?: EvidenceRequestDTO;
+    /** How many more photos and videos the viewer can add to this dispute. */
+    evidenceLeft?: { photos: number; videos: number };
   };
   /** What the buyer and seller added to the dispute, oldest first. */
   evidence?: DisputeEvidenceItemDTO[];
@@ -919,9 +1258,37 @@ export interface AdminAppealDTO {
   decidedAt?: string;
   arbitratorId?: string;
   arbitratorVerdictNotes?: string;
+  /** Decided by the same person who ruled, because no one else could. */
+  selfDecided?: boolean;
   newOutcome?: MediationOutcome;
   newRefundAmount?: number;
   createdAt: string;
+}
+
+/**
+ * The most evidence one side can have on a dispute, in total across everything they add.
+ * Match core-backend services.MaxEvidencePhotos and MaxEvidenceVideos.
+ */
+export const EVIDENCE_MAX_PHOTOS = 12;
+export const EVIDENCE_MAX_VIDEOS = 4;
+/** What one side can add to answer one mediator request, apart from the totals above (services.MaxRequestPhotos, MaxRequestVideos). */
+export const EVIDENCE_REQUEST_MAX_PHOTOS = 6;
+export const EVIDENCE_REQUEST_MAX_VIDEOS = 2;
+/** The mediator's wording for "ask for more"; match services.MinEvidenceRequestLength and MaxEvidenceRequestLength. */
+export const EVIDENCE_REQUEST_MIN_LENGTH = 5;
+export const EVIDENCE_REQUEST_MAX_LENGTH = 300;
+
+/** A mediator asking one side for a named item, due in 24 hours. */
+export interface EvidenceRequestDTO {
+  id: string;
+  party: "buyer" | "seller";
+  request: string;
+  createdAt: string;
+  dueAt: string;
+  fulfilledAt?: string;
+  closedAt?: string;
+  /** open: waiting; fulfilled: the asked side added something; lapsed: the deadline passed with nothing. */
+  state: "open" | "fulfilled" | "lapsed";
 }
 
 /** A piece of dispute evidence, with a 5-minute link to it. */
@@ -971,12 +1338,107 @@ export interface EscrowQuoteDTO {
   creditUsed?: number;
 }
 
+/** Why a seller cancels a paid order before sending it. */
+export type SellerCancelReason = "sold_elsewhere" | "damaged_or_faulty" | "cant_ship" | "other";
+
+/** Why a seller asks for 2 more days to send a paid order. */
+export type ShipExtensionReason = "holiday" | "courier_closed" | "waiting_on_stock" | "other";
+
+/** The seller's one request for 2 more days. With no answer by answerBy it's granted. */
+export interface ShipExtensionDTO {
+  reason: ShipExtensionReason;
+  note?: string;
+  status: "pending" | "accepted" | "declined" | "auto_granted";
+  requestedAt: string;
+  answerBy: string;
+  answeredAt?: string;
+  oldShipBy: string;
+  newShipBy: string;
+}
+
+/**
+ * A cancel for a missed ship-by deadline. While the order is cancel_pending
+ * the money stays held until objectBy, for the seller to show proof it was
+ * sent before startedAt.
+ */
+export interface ShipCancelDTO {
+  startedAt: string;
+  /** It started on its own 2 days after the deadline. */
+  automatic?: boolean;
+  objectBy: string;
+  outcome?: "refunded" | "seller_shipped" | "buyer_kept";
+  endedAt?: string;
+  objection?: { photoKeys: string[]; courierDate: string; carrier?: string; trackingNumber?: string; submittedAt: string };
+  /** The buyer said the seller's proof isn't right and opened a dispute. */
+  disputed?: boolean;
+}
+
+/** What POST /api/orders/{id}/seller-cancel answers. */
+export interface SellerCancelResultDTO {
+  order: BackendOrderDTO;
+  activeStrikes: number;
+  strikesToPause: number;
+  listingsPaused: boolean;
+  listingBackOnSale: boolean;
+}
+
+/** One strike: a paid order the seller cancelled. Staff can remove it with a note. */
+export interface SellerStrikeDTO {
+  id: string;
+  sellerId: string;
+  orderId: string;
+  /** Why they cancelled, or "ship_deadline_missed" when the order wasn't sent in time. */
+  reason: SellerCancelReason | "ship_deadline_missed";
+  createdAt: string;
+  removedAt?: string;
+  /** Staff screens only. */
+  removedByName?: string;
+  removalNote?: string;
+}
+
+/** GET /api/seller/strikes, and the staff view of one seller. */
+export interface SellerStrikesDTO {
+  sellerId: string;
+  strikes: SellerStrikeDTO[];
+  /** Not removed, from the last windowDays. */
+  activeStrikes: number;
+  strikesToPause: number;
+  windowDays: number;
+  /** When the listings were paused; absent when they aren't. */
+  listingsPausedAt?: string;
+}
+
+/** A cancel request on a paid order that hasn't been sent (either side can ask). */
+export interface CancelRequestDTO {
+  id: string;
+  from: "buyer" | "seller";
+  /** The viewer asked it. */
+  mine: boolean;
+  note?: string;
+  status: "open" | "declined" | "withdrawn" | "expired" | "accepted" | "closed";
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** What GET /api/orders/{id}/cancel-request answers. */
+export interface CancelRequestStateDTO {
+  request: CancelRequestDTO | null;
+  canAsk: boolean;
+}
+
 export const ordersApi = {
   /** The price for this buyer of a listing (or of an existing order), with rewards. */
-  quote: (listingOrOrderId: string, delivery?: { method?: DeliveryMethod; state?: string }) => {
+  quote: (
+    listingOrOrderId: string,
+    delivery?: { method?: DeliveryMethod; state?: string; courierQuote?: string; courierRate?: string }
+  ) => {
     const params = new URLSearchParams();
     if (delivery?.method) params.set("delivery", delivery.method);
     if (delivery?.state) params.set("state", delivery.state);
+    if (delivery?.courierQuote && delivery.courierRate) {
+      params.set("courierQuote", delivery.courierQuote);
+      params.set("courierRate", delivery.courierRate);
+    }
     const qs = params.toString();
     return apiFetch<EscrowQuoteDTO>(
       `/api/orders/${encodeURIComponent(listingOrOrderId)}/quote${qs ? `?${qs}` : ""}`,
@@ -989,11 +1451,27 @@ export const ordersApi = {
     fulfillmentMethod: DeliveryMethod;
     /** The buyer's state, when the delivery fee depends on it. */
     deliveryState?: string;
+    /** Courier via Scrowpoint: the quote and the courier the buyer picked. */
+    courierQuoteId?: string;
+    courierRateId?: string;
+    /** The seller's own courier: where to send it. Its state prices the delivery. */
+    deliveryAddress?: CourierAddressDTO;
   }) =>
     apiFetch<BackendOrderDTO>("/api/orders", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  /**
+   * The buyer's delivery address when the seller sends it with their own
+   * courier: for the buyer, the seller once it's paid (403 before), and
+   * admins. 404 for other delivery methods and after the order has ended.
+   */
+  deliveryAddress: (id: string) =>
+    apiFetch<{ deliveryAddress: CourierAddressDTO; viewer: "buyer" | "seller" | "staff" }>(
+      `/api/orders/${encodeURIComponent(id)}/delivery-address`,
+      { cache: "no-store" }
+    ),
 
   /** GET /api/orders: one page of the user's orders, newest first. */
   list: (role?: "buyer" | "seller", limit = 50) =>
@@ -1047,9 +1525,99 @@ export const ordersApi = {
       method: "POST",
     }),
 
+  /**
+   * Seller only, while the order is paid and not sent: cancel it. The buyer
+   * gets everything back, our fee included, and the seller gets a strike
+   * (3 in 90 days pauses their listings). note is required for "other"
+   * (5 to 300 characters). 409 once it's sent, disputed or already ended.
+   */
+  /** Seller only, once, before shipBy: ask the buyer for 2 more days. note is required for "other". */
+  requestShipExtension: (id: string, payload: { reason: ShipExtensionReason; note?: string }) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-extension`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only: accept or decline the seller's request for 2 more days. */
+  answerShipExtension: (id: string, accept: boolean) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-extension/answer`, {
+      method: "POST",
+      body: JSON.stringify({ accept }),
+    }),
+
+  /** Buyer only, once shipBy has passed with nothing sent: cancel. The money stays held 24 hours (cancel_pending). */
+  shipCancel: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel`, { method: "POST" }),
+
+  /** Seller only, within 24 hours of a late-shipping cancel: the waybill, dated before the cancel. */
+  objectToShipCancel: (
+    id: string,
+    payload: { photoKeys: string[]; courierDate: string; carrier?: string; trackingNumber?: string }
+  ) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/object`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Buyer only, during cancel_pending: it arrived, keep the order (the 48-hour check starts). */
+  keepShipCancelledOrder: (id: string) =>
+    apiFetch<BackendOrderDTO>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/keep`, { method: "POST" }),
+
+  /** Buyer only, after the seller's proof was accepted: "This isn't right" opens a dispute. */
+  disputeShipProof: (id: string, note?: string) =>
+    apiFetch<{ id: string }>(`/api/orders/${encodeURIComponent(id)}/ship-cancel/dispute`, {
+      method: "POST",
+      body: JSON.stringify(note ? { note } : {}),
+    }),
+
+  sellerCancel: (id: string, payload: { reason: SellerCancelReason; note?: string }) =>
+    apiFetch<SellerCancelResultDTO>(`/api/orders/${encodeURIComponent(id)}/seller-cancel`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** The signed-in seller's own strikes and whether their listings are paused. */
+  myStrikes: () => apiFetch<SellerStrikesDTO>("/api/seller/strikes"),
+
+  /** Buyer or seller: the order's latest cancel request, and whether you can ask now. */
+  cancelRequest: (id: string) =>
+    apiFetch<CancelRequestStateDTO>(`/api/orders/${encodeURIComponent(id)}/cancel-request`),
+
+  /**
+   * Ask the other side to cancel a paid order before it's sent. note is
+   * optional (300 characters at most). 409 when one is already open or the
+   * order has moved on.
+   */
+  askToCancel: (id: string, note?: string) =>
+    apiFetch<CancelRequestStateDTO>(`/api/orders/${encodeURIComponent(id)}/cancel-request`, {
+      method: "POST",
+      body: JSON.stringify({ note: note ?? "" }),
+    }),
+
+  /** The other side agrees: a full refund including our fee, and no strike. */
+  acceptCancel: (id: string) =>
+    apiFetch<{ order: BackendOrderDTO; listingBackOnSale: boolean }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/accept`, {
+      method: "POST",
+    }),
+
+  declineCancel: (id: string) =>
+    apiFetch<{ status: string }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/decline`, { method: "POST" }),
+
+  /** The asker takes their request back. */
+  withdrawCancel: (id: string) =>
+    apiFetch<{ status: string }>(`/api/orders/${encodeURIComponent(id)}/cancel-request/withdraw`, { method: "POST" }),
+
   /** Buyer, seller or mediator: the IMEI checks, packing photos and the return. */
   deviceCheck: (id: string) =>
     apiFetch<DeviceCheckDTO>(`/api/orders/${encodeURIComponent(id)}/device-check`),
+
+  /**
+   * The listing's private IMEI or serial photo: for the seller, the buyer
+   * once paid (403 before), admins and the order's mediators. 404 when the
+   * listing has none.
+   */
+  imeiPhoto: (id: string) =>
+    apiFetch<ImeiPhotoLinkDTO>(`/api/orders/${encodeURIComponent(id)}/imei-photo`, { cache: "no-store" }),
 
   getEscrowStatus: (orderId: string) =>
     apiFetch<{ order_id: string; status: string; locked_kobo: number; ledger_balanced: boolean }>(
@@ -1066,9 +1634,38 @@ export const ordersApi = {
 /** Seller earnings, in naira, as returned by /api/seller/earnings-summary. */
 export interface SellerEarningsSummaryDTO {
   availableBalance: number;
+  /** Escrow money on its way to the seller: not money in an undecided dispute or ruled back to the buyer. */
   pendingBalance: number;
+  /** Money held while a dispute is undecided; it may or may not reach the seller. */
+  inDisputeBalance?: number;
   totalPaidOut: number;
   currency: string;
+}
+
+/**
+ * What an order means for the seller's money, from the escrow state and the
+ * dispute and its ruling (sent in the seller's order list).
+ */
+export interface SellerMoneyDTO {
+  stage:
+    | "awaiting_payment"
+    | "held"
+    | "cancel_pending"
+    | "in_dispute"
+    | "returning"
+    | "refund_ruled"
+    | "split_ruled"
+    | "release_ruled"
+    | "paid"
+    | "split"
+    | "refunded"
+    | "cancelled";
+  /** What the seller gets or got, in naira; 0 when nothing is owed or promised. */
+  amount: number;
+  /** Held while a dispute is undecided. */
+  atStake?: number;
+  /** Set while the seller can still appeal the ruling. */
+  appealUntil?: string;
 }
 
 export const paymentsApi = {
@@ -1107,10 +1704,85 @@ export const paymentsApi = {
   /** The seller's payouts, newest first. One per order; sent automatically when the order is released. */
   listPayouts: () => apiFetch<PayoutDTO[]>("/api/payouts"),
 
+  /**
+   * One page of the seller's payouts, newest first. Pass the previous page's
+   * nextCursor to continue; new payouts never shift later pages. needsAction
+   * (held or failed, whatever the filter) comes with the first page only.
+   */
+  listPayoutsPage: (params: { limit?: number; cursor?: string; status?: PayoutStatusFilter; q?: string } = {}) => {
+    const query = new URLSearchParams({ limit: String(params.limit ?? 20) });
+    if (params.cursor) query.set("cursor", params.cursor);
+    if (params.status && params.status !== "all") query.set("status", params.status);
+    if (params.q?.trim()) query.set("q", params.q.trim());
+    return apiFetch<PayoutPageDTO>(`/api/payouts?${query.toString()}`);
+  },
+
+  /**
+   * The payout statement for a period (YYYY-MM-DD, inclusive) as a file.
+   * Resolves to the file and its name, or an error in plain words.
+   */
+  downloadStatement: async (params: {
+    from: string;
+    to: string;
+    format: "pdf" | "csv";
+  }): Promise<{ ok: true; blob: Blob; filename: string } | { ok: false; error: string }> => {
+    const query = new URLSearchParams({ from: params.from, to: params.to, format: params.format });
+    try {
+      const res = await fetch(`/api/payouts/statement?${query.toString()}`, {
+        headers: { ...CLIENT_HEADERS },
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        let message = "";
+        if ((res.headers.get("content-type") || "").includes("application/json")) {
+          const body = await res.json().catch(() => null);
+          message = body?.error || body?.message || "";
+        }
+        return { ok: false, error: friendlyApiError(message || `HTTP ${res.status}`, res.status) };
+      }
+      const disposition = res.headers.get("content-disposition") || "";
+      const filename =
+        /filename="([^"]+)"/.exec(disposition)?.[1] ??
+        `scrowpoint-statement-${params.from}_to_${params.to}.${params.format}`;
+      return { ok: true, blob: await res.blob(), filename };
+    } catch (err) {
+      return { ok: false, error: friendlyApiError(err instanceof Error ? err.message : "Network unreachable", 0) };
+    }
+  },
+
+  /** Emails the statement (a PDF and a CSV) to `email`. At most 5 a day. */
+  emailStatement: (payload: { from: string; to: string; email: string }) =>
+    apiFetch<{ message: string; sentTo: string }>("/api/payouts/statement/email", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   /** Buyer only: the refund for one of their orders (404 when there is none). */
   getOrderRefund: (orderId: string) =>
     apiFetch<RefundDTO>(`/api/orders/${encodeURIComponent(orderId)}/refund`),
 };
+
+/** all | paid (completed) | waiting (held or failed) | sending (pending or processing) */
+export type PayoutStatusFilter = "all" | "paid" | "waiting" | "sending";
+
+/** One month (Lagos time) of the payouts that match the filter, across all pages. */
+export interface PayoutMonthDTO {
+  /** "2026-12" */
+  month: string;
+  /** Completed payouts only. */
+  paidAmount: number;
+  count: number;
+}
+
+/** GET /api/payouts?limit=…: one page of payout history. */
+export interface PayoutPageDTO {
+  payouts: PayoutDTO[];
+  nextCursor?: string;
+  /** Every held or failed payout, whatever the filter. First page only (empty after). */
+  needsAction: PayoutDTO[];
+  /** Totals for the months on this page. */
+  months: PayoutMonthDTO[];
+}
 
 /** pending | processing | completed | failed | held */
 export type MoneyStatus = "pending" | "processing" | "completed" | "failed" | "held";
@@ -1258,6 +1930,8 @@ export interface BackendDisputeDTO {
   /** Staff member who issued the verdict. */
   verdictIssuedBy?: string;
   mediationOutcome?: MediationOutcome;
+  /** When the seller must give the return address by. */
+  returnAddressDueAt?: string;
   evidence?: Array<{
     id: string;
     disputeId: string;
@@ -1293,6 +1967,8 @@ export interface DisputeQueueSummaryDTO {
   flags?: SeniorFlag[];
   /** Flagged, a ruling to approve, or an appeal for a senior. */
   needsSenior?: boolean;
+  /** Since when nobody holds a case that is waiting on staff (ISO). Absent once someone has it. */
+  unassignedSince?: string;
 }
 
 /** Why a case needs a senior mediator. */
@@ -1321,6 +1997,8 @@ export interface ProposedRulingDTO {
   outcome: MediationOutcome;
   refundAmount?: number;
   refundFee?: boolean;
+  /** A full refund with no return needed: why. */
+  noReturnReason?: string;
   notes: string;
   by: string;
   at: string;
@@ -1339,6 +2017,12 @@ export interface DisputeStaffStateDTO {
   rulingApprovedBy?: string;
   rulingApprovedAt?: string;
   rulingByRole?: StaffRole;
+  /** Who gave the seller more time for the return address, and why. */
+  returnAddressExtendedBy?: string;
+  returnAddressExtensionReason?: string;
+  /** Staff only: since when nobody holds the case (ISO), and when staff were last alerted about it. */
+  unassignedSince?: string;
+  unassignedAlertedAt?: string;
 }
 
 export const disputesApi = {
@@ -1373,12 +2057,20 @@ export const disputesApi = {
 
   /**
    * Seller only: accept a return ("accept_fault") or contest the claim.
-   * Contesting needs a reason (10+ characters). photoKeys are the seller's
-   * own photos, uploaded with purpose "shipping_proof".
+   * Contesting needs a reason (10+ characters). photoKeys and
+   * trackingPhotoKeys (proof of delivery) are the seller's own photos,
+   * uploaded with purpose "shipping_proof"; videoKeys (at most 2) their own
+   * videos, uploaded with purpose "dispute_evidence".
    */
   respond: (
     id: string,
-    payload: { decision: "accept_fault" | "contest"; notes: string; photoKeys?: string[] }
+    payload: {
+      decision: "accept_fault" | "contest";
+      notes: string;
+      photoKeys?: string[];
+      videoKeys?: string[];
+      trackingPhotoKeys?: string[];
+    }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/respond`, {
       method: "POST",
@@ -1420,6 +2112,21 @@ export const disputesApi = {
       body: JSON.stringify(payload),
     }),
 
+  /**
+   * Where the buyer sends the item back: for the buyer once the return has
+   * started, the seller, and staff on the case. `returnAddress` is null
+   * until the seller gives it. Never cached.
+   */
+  returnAddress: (id: string) =>
+    apiFetch<ReturnAddressViewDTO>(`/api/disputes/${encodeURIComponent(id)}/return-address`, { cache: "no-store" }),
+
+  /** Seller only: give or correct the return address while the item hasn't been sent. */
+  setReturnAddress: (id: string, payload: ReturnAddressDTO) =>
+    apiFetch<ReturnAddressViewDTO>(`/api/disputes/${encodeURIComponent(id)}/return-address`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
   /** Buyer only: the item is on its way back, with a photo of it packed. */
   returnShipped: (
     id: string,
@@ -1437,7 +2144,10 @@ export const disputesApi = {
    */
   checkReturn: (
     id: string,
-    payload: { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+    payload:
+      | { imei: string; conditionOk: boolean; notes?: string; photoKeys?: string[] }
+      // A ruling's return only: the parcel never arrived; a mediator decides.
+      | { notArrived: true; notes?: string }
   ) =>
     apiFetch<BackendDisputeDTO>(`/api/disputes/${encodeURIComponent(id)}/check-return`, {
       method: "POST",
@@ -1472,6 +2182,74 @@ export interface AdminSummaryDTO {
   /** Our fee on completed orders. */
   platformFeeEarned: number;
   currency: string;
+}
+
+export type AdminMetricsRange = "today" | "30d" | "90d";
+
+/** One Africa/Lagos day of GET /api/admin/metrics. */
+export interface AdminMetricsDayDTO {
+  /** "2026-12-10" */
+  date: string;
+  salesValue: number;
+  orders: number;
+  newUsers: number;
+  newBuyers: number;
+  newSellers: number;
+  disputesOpened: number;
+}
+
+export interface AdminMetricsTotalsDTO {
+  /** Order totals (what buyers paid) for orders paid in the period. */
+  salesValue: number;
+  orders: number;
+  /** Our fee on orders completed in the period. */
+  feesEarned: number;
+  newUsers: number;
+  newBuyers: number;
+  newSellers: number;
+  disputesOpened: number;
+  /** A fraction. Left out when no order was paid. */
+  disputeRate?: number;
+  /** A fraction: first ID checks Smile ID approved with no staff review. Left out when none finished. */
+  identityPassRate?: number;
+  identityChecksFinished: number;
+}
+
+export interface AdminMetricsQueueDTO {
+  count: number;
+  oldestWaitingSince?: string;
+  /** Disputes: cases whose current step is past its deadline. */
+  pastDeadline?: number;
+  /** Payouts: the total of the failed and held items. */
+  amountHeld?: number;
+  /** Support: open tickets nobody has taken. */
+  unassigned?: number;
+}
+
+/** GET /api/admin/metrics: the numbers behind the staff overview (amounts in naira, days in Lagos time). */
+export interface AdminMetricsDTO {
+  range: AdminMetricsRange;
+  timezone: string;
+  currency: string;
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+  /** One entry per day, oldest first: 30 or 90 days, or the last 14 for "today". */
+  series: AdminMetricsDayDTO[];
+  totals: AdminMetricsTotalsDTO;
+  /** The same stretch one period earlier. */
+  previous: AdminMetricsTotalsDTO;
+  stages: {
+    awaitingShipment: number;
+    shipped: number;
+    buyerChecking: number;
+    inDispute: number;
+    completedInRange: number;
+  };
+  queues: Record<"disputes" | "identity" | "payouts" | "support" | "reports", AdminMetricsQueueDTO>;
+  topCategories: { category: string; salesValue: number; orders: number }[];
+  generatedAt: string;
 }
 
 /** What happened to an email: sent or not by us, then what Resend reported. */
@@ -1543,7 +2321,11 @@ export interface AdminDisputeEvidenceDTO {
   party?: "buyer" | "seller" | "";
   evidenceType: "photo" | "video" | "tracking";
   mediaUrl: string;
-  downloadUrl: string;
+  /** A 5-minute link to the file; missing when it can't be opened. */
+  downloadUrl?: string;
+  /** The file couldn't be opened (not in our storage, or storage is down); the rest of the case still loads. */
+  unavailable?: boolean;
+  unavailableReason?: string;
   /** A video's poster and smaller 720p copy (5-minute links), once processed. */
   posterUrl?: string;
   playbackUrl?: string;
@@ -1576,7 +2358,10 @@ export interface OrderChatMessageDTO {
   sender: string;
   senderName: string;
   text: string;
+  /** A 5-minute link to the chat photo, made from attachmentKey. */
   attachmentUrl?: string;
+  /** The photo in private storage (uploaded with purpose "chat_photo"). */
+  attachmentKey?: string;
   attachmentCaption?: string;
   /** Contact details were hidden from this message. */
   sanitized: boolean;
@@ -1604,6 +2389,27 @@ export interface AdminDisputeCaseDTO {
   sellerResponseDeadline?: string;
   returnDeadline?: string;
   returnStage?: string;
+  /** The return was asked for by a final refund ruling. */
+  rulingReturn?: boolean;
+  returnShippedAt?: string;
+  /** A ruling's return: when the seller's silence counts as "arrived as sent". */
+  returnCheckDueAt?: string;
+  /** A ruling's return the buyer didn't send in time. */
+  returnMissedAt?: string;
+  /** When the seller must give the return address by. */
+  returnAddressDueAt?: string;
+  /** The seller has given the return address. */
+  hasReturnAddress?: boolean;
+  /** The seller gave no return address in time; the buyer was refunded and keeps the item. */
+  returnAddressMissedAt?: string;
+  /** When staff gave the seller more time for the return address (once). */
+  returnAddressExtendedAt?: string;
+  /** The seller said a ruling's return never reached them. */
+  returnNotArrived?: boolean;
+  /** A full refund ruled with no return needed, and why. */
+  rulingNoReturnReason?: string;
+  /** When a case waiting on a mediator's decision becomes overdue (7 days after it opened). */
+  rulingDueAt?: string;
   /** The latest partial refund offer or suggestion. */
   offer?: PartialRefundOfferDTO;
   /** The ruling: a partial refund's amount, our fee back on a full refund, and when the money moves. */
@@ -1623,8 +2429,18 @@ export interface AdminDisputeCaseDTO {
   flags?: SeniorFlag[];
   /** An appeal of this case goes to a senior mediator. */
   appealNeedsSenior?: boolean;
+  /** The viewer may decide the appeal: false if they made or approved the ruling (unless no one else could). */
+  canDecideAppeal?: boolean;
   /** The viewer's ruling limit (item price); 0 means none. A ruling above it waits for a senior. */
   viewerRulingLimit?: number;
+  /** The listing behind the order, to show what the seller declared. */
+  listingId?: string;
+  /** The listing as it was when the buyer ordered; absent on older orders. */
+  listingSnapshot?: ListingSnapshotDTO;
+  /** The listing's inspection video(s): the snapshot's, or the live listing's on older orders. */
+  listingVideos?: ListingVideoDTO[];
+  /** What mediators asked each side for, oldest first. */
+  evidenceRequests?: EvidenceRequestDTO[];
   /** "Apple iPhone 13 Pro 256GB". */
   gadget: string;
   escrowState: string;
@@ -1839,6 +2655,10 @@ export const reportsApi = {
 export const adminApi = {
   getSummary: () => apiFetch<AdminSummaryDTO>("/api/admin/summary", { cache: "no-store" }),
 
+  /** Admin only: sales, orders, new people and the staff queues for a period. */
+  getMetrics: (range: AdminMetricsRange = "30d") =>
+    apiFetch<AdminMetricsDTO>(`/api/admin/metrics?range=${range}`, { cache: "no-store" }),
+
   /** Admin only: emails sent, delivered, bounced and complained about, and blocked addresses. */
   getEmailStats: (days = 30) =>
     apiFetch<EmailStatsDTO>(`/api/admin/email-stats?days=${encodeURIComponent(String(days))}`, { cache: "no-store" }),
@@ -1874,7 +2694,8 @@ export const adminApi = {
 
   /**
    * Admins see every case; mediators only the cases assigned to them.
-   * `status: "active"` leaves out resolved cases. At most 100 per page.
+   * `status: "active"` leaves out resolved cases, except ruled ones still in
+   * their appeal window; `status: "appeal_window"` returns only those. At most 100 per page.
    */
   listDisputes: (opts: { status?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();
@@ -1895,6 +2716,17 @@ export const adminApi = {
         method: "POST",
         body: JSON.stringify(assigneeId ? { assigneeId } : {}),
       }
+    ),
+
+  /** Admins, senior mediators and mediators: take an unassigned case. 409 if someone got there first. */
+  claimDispute: (disputeId: string) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/claim`, { method: "POST" }),
+
+  /** Admin only: change a mediator, senior mediator or support member's role. Their open cases may go back to the queue. */
+  setStaffRole: (staffId: string, role: InvitableStaffRole) =>
+    apiFetch<{ staff: StaffMemberDTO; oldRole: StaffRole; newRole: StaffRole; casesReturned: number }>(
+      `/api/admin/staff/${encodeURIComponent(staffId)}/role`,
+      { method: "POST", body: JSON.stringify({ role }) }
     ),
 
   /** Admin only: staff accounts (admins, mediators, support agents) and pending invitations. */
@@ -1930,6 +2762,13 @@ export const adminApi = {
   /** A mediator hands a case (or its appeal) to a senior mediator. */
   escalateDispute: (disputeId: string, payload: { reason: EscalationReason; note?: string }) =>
     apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/escalate`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Staff on the case: give the seller more time to give the return address, once, with a reason. */
+  extendReturnAddress: (disputeId: string, payload: { hours: number; reason: string }) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/extend-return-address`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1974,7 +2813,13 @@ export const adminApi = {
     payload: {
       uphold: boolean;
       notes: string;
-      ruling?: { outcome: "refund_buyer" | "release_to_seller" | "split"; refundAmount?: number; refundFee?: boolean };
+      ruling?: {
+        outcome: "refund_buyer" | "release_to_seller" | "split";
+        refundAmount?: number;
+        refundFee?: boolean;
+        noReturn?: boolean;
+        noReturnReason?: string;
+      };
     }
   ) =>
     apiFetch<AdminAppealDTO>(`/api/admin/appeals/${encodeURIComponent(appealId)}/decide`, {
@@ -1988,6 +2833,13 @@ export const adminApi = {
       body: JSON.stringify(payload),
     }),
 
+  /** Ask the buyer or seller for one named item, due in 24 hours. */
+  askForMore: (disputeId: string, payload: { party: "buyer" | "seller"; request: string }) =>
+    apiFetch<EvidenceRequestDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/ask-for-more`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   resolveDispute: (
     disputeId: string,
     payload: {
@@ -1997,6 +2849,9 @@ export const adminApi = {
       refundFee?: boolean;
       /** Partial refund ("split"): how much of the item price the buyer gets back. */
       refundAmount?: number;
+      /** Full refund with no return needed (refund_buyer only), with a 5 to 300 character reason. */
+      noReturn?: boolean;
+      noReturnReason?: string;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
@@ -2064,6 +2919,25 @@ export const adminApi = {
       { method: "POST" }
     ),
 
+  /**
+   * Admin only: courier problems staff must deal with, newest first. Answers
+   * 404 while courier delivery isn't set up; `items` may be null.
+   */
+  listCouriers: () => apiFetch<AdminCourierIssuesDTO>("/api/admin/couriers", { cache: "no-store" }),
+
+  /**
+   * Admin only: mark an order's courier problem as dealt with, with an
+   * optional note for the record (at most 500 characters, else 400). 404 if
+   * it has none open. The body is sent only when there is a note.
+   */
+  resolveCourier: (orderId: string, note?: string) => {
+    const trimmed = note?.trim();
+    return apiFetch<{ resolved: boolean }>(`/api/admin/couriers/${encodeURIComponent(orderId)}/resolve`, {
+      method: "POST",
+      ...(trimmed ? { body: JSON.stringify({ note: trimmed }) } : {}),
+    });
+  },
+
   /** Admin only: customer accounts (no staff), newest first. */
   listUsers: (params: { q?: string; status?: "active" | "suspended"; role?: "buyer" | "seller"; page?: number; limit?: number } = {}) => {
     const qs = new URLSearchParams();
@@ -2090,6 +2964,19 @@ export const adminApi = {
     apiFetch<AdminUserDetailDTO>(`/api/admin/users/${encodeURIComponent(userId)}/suspend`, {
       method: "POST",
       body: JSON.stringify({ reason }),
+    }),
+
+  /** Admin and senior mediator: a seller's strikes, with who removed each one. */
+  userStrikes: (userId: string) => apiFetch<SellerStrikesDTO>(`/api/admin/users/${encodeURIComponent(userId)}/strikes`),
+
+  /**
+   * Admin and senior mediator: remove one strike, with a note of 5 to 300
+   * characters. Under 3 active strikes, the seller's listings are live again.
+   */
+  removeStrike: (userId: string, strikeId: string, note: string) =>
+    apiFetch<SellerStrikesDTO>(`/api/admin/users/${encodeURIComponent(userId)}/strikes/remove`, {
+      method: "POST",
+      body: JSON.stringify({ strikeId, note }),
     }),
 
   /** Admin only: lifts a suspension; the user is emailed. */
@@ -2169,14 +3056,31 @@ export const securityApi = {
   /** Signs every other device out. */
   endOtherSessions: () =>
     apiFetch<{ signedOut: number }>("/api/auth/sessions/revoke-others", { method: "POST" }),
+  /** Whether Google is linked (as a masked email) and which proofs linking asks for. */
+  googleLinkStatus: () =>
+    apiFetch<{
+      linked: boolean;
+      /** Masked, like a...@gmail.com. May be empty for older links. */
+      email?: string;
+      needsPassword: boolean;
+      needsTwoFactor: boolean;
+      canUnlink: boolean;
+    }>("/api/auth/link/google"),
   /**
-   * Lets the Google account behind this ID token sign in to the account,
-   * replacing any Google account linked before. The account is emailed.
+   * Lets the Google account behind this ID token sign in to the account. Needs
+   * the password (and the two-step code if it's on); the Google account must
+   * have the same email as this one. The account is emailed.
    */
-  linkGoogle: (credential: string) =>
+  linkGoogle: (credential: string, proof: { password?: string; twoFactorCode?: string } = {}) =>
     apiFetch<{ message: string }>("/api/auth/link/google", {
       method: "POST",
-      body: JSON.stringify({ credential }),
+      body: JSON.stringify({ credential, ...proof }),
+    }),
+  /** Removes the linked Google account. Same confirmation as linking. */
+  unlinkGoogle: (proof: { password?: string; twoFactorCode?: string }) =>
+    apiFetch<{ message: string }>("/api/auth/unlink/google", {
+      method: "POST",
+      body: JSON.stringify(proof),
     }),
   setSessionIdleLock: (sessionIdleLock: boolean) =>
     apiFetch<AuthUserDTO>("/api/auth/security", {
@@ -2236,10 +3140,24 @@ export interface PayoutAccountDTO {
   /** personal (in the seller's own name) or business (their verified business). */
   accountType?: PayoutAccountType;
   isDefault: boolean;
+  /**
+   * When the account became trusted: paid before, confirmed with an emailed
+   * code, or the seller's first bank account. Trusted accounts are never held.
+   */
+  trustedAt?: string;
+  /** Payouts to this untrusted account start at this time (in the past: the hold has ended). */
+  payoutHoldUntil?: string;
   createdAt: string;
 }
 
 export type PayoutAccountType = "personal" | "business";
+
+/** A bank a seller can be paid into, from GET /api/banks (Paystack's Nigerian list). */
+export interface BankDTO {
+  code: string;
+  name: string;
+  slug?: string;
+}
 
 /** CAC business types: business name, limited company, incorporated trustees. */
 export type BusinessType = "bn" | "co" | "it";
@@ -2263,11 +3181,35 @@ export interface BusinessVerificationDTO {
 }
 
 export const payoutAccountsApi = {
+  /** Every bank Paystack can pay into, sorted by name. Signed in. */
+  banks: () => apiFetch<{ banks: BankDTO[] }>("/api/banks"),
   list: () => apiFetch<PayoutAccountDTO[]>("/api/users/me/payment-methods"),
   add: (payload: { accountNumber: string; bankCode: string; isDefault?: boolean; accountType?: PayoutAccountType }) =>
     apiFetch<PayoutAccountDTO>("/api/users/me/payout-accounts", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  /** Make an account the default for payouts. Only accounts whose name is matched or approved. */
+  setDefault: (id: string) =>
+    apiFetch<{ message: string }>(`/api/users/me/payment-methods/${encodeURIComponent(id)}/default`, {
+      method: "PUT",
+    }),
+  /** Remove an account. If it was the default, the newest confirmed account becomes the default. */
+  remove: (id: string) =>
+    apiFetch<{ message: string }>(`/api/users/me/payment-methods/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  /** Email a code that confirms a held account, so payouts to it start now. */
+  sendConfirmCode: (id: string) =>
+    apiFetch<{ message: string; codePreview?: string }>(
+      `/api/users/me/payment-methods/${encodeURIComponent(id)}/confirm-code`,
+      { method: "POST" }
+    ),
+  /** Confirm a held account with the emailed code; it's trusted and its hold ends. */
+  confirm: (id: string, code: string) =>
+    apiFetch<PayoutAccountDTO>(`/api/users/me/payment-methods/${encodeURIComponent(id)}/confirm`, {
+      method: "POST",
+      body: JSON.stringify({ code }),
     }),
   /** Preview the bank's account name and whether it matches the seller (or their business). */
   resolve: (payload: { accountNumber: string; bankCode: string; accountType?: PayoutAccountType }) =>
@@ -2395,7 +3337,32 @@ export interface EscrowTradeDTO {
   currency: string;
   createdAt: string;
   updatedAt?: string;
-  listing?: { id: string; brand?: string; model?: string; sellerId?: string };
+  /** The list sends whole orders; these are the parts the orders list uses. */
+  fulfillmentMethod?: DeliveryMethod;
+  itemPrice?: number;
+  deliveryFee?: number;
+  inspectionExpiresAt?: string;
+  buyerName?: string;
+  cancelReason?: string;
+  sellerCancelReason?: string;
+  sellerCancelNote?: string;
+  buyerRefundAmount?: number;
+  shipBy?: string;
+  shipExtension?: ShipExtensionDTO;
+  shipCancel?: ShipCancelDTO;
+  /** On disputed orders: the case as the viewer sees it (no photos or notes). */
+  dispute?: DeviceCheckDTO["dispute"];
+  /** In the seller's list: what the order means for their money. */
+  sellerMoney?: SellerMoneyDTO;
+  listing?: {
+    id: string;
+    brand?: string;
+    model?: string;
+    storage?: string;
+    sellerId?: string;
+    media?: { mediaUrl: string; mediaType?: string; sortOrder?: number }[];
+    seller?: { displayName?: string };
+  };
 }
 
 export interface ActivityNotificationDTO {
@@ -2430,6 +3397,7 @@ export const OPEN_ESCROW_STATES = [
   "in_transit",
   "inspection_period",
   "disputed",
+  "cancel_pending",
 ];
 
 export const activityApi = {

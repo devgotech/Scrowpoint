@@ -52,7 +52,7 @@ No trailing slash and no `/api`. Vercel login protection is on for staging previ
 | `lib/api.ts` | Typed API client (`apiFetch`) and every API call the site makes |
 | `components/providers/AuthContext.tsx` | Signed-in user, sign-in/sign-out, 2FA step |
 | `components/` | UI: auth (sign-in, 2FA, account recovery), settings (security, email change), admin panels, escrow, KYC |
-| `app/globals.css`, `app/tokens.css` | Design tokens: colours, radius, font sizes in one `@theme` |
+| `app/globals.css` | Design tokens: colours (light and dark), radius, font sizes in one `@theme` |
 
 ## Environment variables
 

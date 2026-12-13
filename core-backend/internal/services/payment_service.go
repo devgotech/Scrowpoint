@@ -105,7 +105,13 @@ type AddPaymentMethodInput struct {
 
 type EarningsSummaryDTO struct {
 	AvailableBalance float64 `json:"availableBalance"`
-	PendingBalance   float64 `json:"pendingBalance"`
+	// PendingBalance is money on its way to the seller from escrow (see
+	// SellerMoney.OnItsWay): not money in an undecided dispute or ruled back
+	// to the buyer.
+	PendingBalance float64 `json:"pendingBalance"`
+	// InDisputeBalance is money held while a dispute is undecided, which may
+	// or may not reach the seller.
+	InDisputeBalance float64 `json:"inDisputeBalance"`
 	TotalPaidOut     float64 `json:"totalPaidOut"`
 	Currency         string  `json:"currency"`
 }
@@ -151,7 +157,18 @@ type PaymentService struct {
 	returnCosts map[uuid.UUID]*db.ReturnCost
 	// disputes is read to check return cost claims.
 	disputes *DisputeService
+	// couriers books the courier label once a payment is confirmed (D6).
+	couriers *CourierService
+	// payoutConfirms are emailed codes that confirm a held payout account,
+	// by account ID (payout_account_hold.go; not saved).
+	payoutConfirms map[uuid.UUID]*pendingPayoutConfirm
+	// now is the clock for payout account holds; nil is time.Now (tests set it).
+	now func() time.Time
 }
+
+// SetCouriers books courier labels for courier orders as their payment is
+// confirmed, never before.
+func (s *PaymentService) SetCouriers(c *CourierService) { s.couriers = c }
 
 // SetEvents makes the service report payout events (for customer emails).
 func (s *PaymentService) SetEvents(events *Events) { s.events = events }
@@ -226,6 +243,10 @@ func (s *PaymentService) InitializePaystackTransaction(ctx context.Context, orde
 	// Its discount or credit has been released for other orders.
 	if OrderCheckoutExpired(*order, time.Now()) {
 		return nil, ErrCheckoutExpired
+	}
+	// The seller's own courier can't send it without the buyer's address.
+	if orderNeedsShipTo(order) && !s.orderService.hasShipTo(order.ID) {
+		return nil, ErrShipToMissing
 	}
 
 	if s.paystackSecret == "" {
@@ -456,6 +477,8 @@ func (s *PaymentService) confirmChargeLocked(ctx context.Context, reference stri
 	if _, err := s.escrowService.FundEscrow(ctx, order.ID, order.BuyerID, payment.Method, gatewayRef); err != nil {
 		return fmt.Errorf("failed to transition escrow to funds_held: %w", err)
 	}
+	// Paystack has confirmed the money: only now is the courier booked.
+	s.couriers.OrderFunded(order.ID)
 
 	now := time.Now()
 	s.mu.Lock()
@@ -751,47 +774,134 @@ func (s *PaymentService) ListPaymentMethods(ctx context.Context, userID uuid.UUI
 	return out, nil
 }
 
+// ErrDefaultNeedsConfirmedName: only a bank account whose name check passed
+// (or an admin approved) can receive payouts, so only it can be the default.
+var ErrDefaultNeedsConfirmedName = errors.New("only an account whose name has been confirmed can be your default")
+
+// SetDefaultPaymentMethod makes one of the user's saved methods the default.
+// A bank account must have a confirmed name, and bank accounts can't be
+// changed during the payout hold after an account recovery. An untrusted
+// bank account made the default is held for 24 hours (unless it already is),
+// and the owner is told at once.
 func (s *PaymentService) SetDefaultPaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
+	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
+	hold := s.authService.PayoutRecoveryHold(userID)
+	now := s.clock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	methods := s.paymentMethods[userID]
-	found := false
+	var target *db.SavedPaymentMethod
 	for _, m := range methods {
-		if m.ID == methodID {
-			m.IsDefault = true
-			found = true
-		} else {
-			m.IsDefault = false
+		if m.ID == methodID && m.DeletedAt == nil {
+			target = m
 		}
 	}
-
-	if !found {
+	if target == nil {
 		return errors.New("payment method not found")
+	}
+	if target.Type == db.PaymentMethodTypeBank {
+		if hold != nil {
+			return ErrPayoutRecoveryHold
+		}
+		if !payoutAccountUsable(target) {
+			return ErrDefaultNeedsConfirmedName
+		}
+	}
+	if target.IsDefault {
+		return nil // nothing changes, so nothing to tell
+	}
+	for _, m := range methods {
+		if m.DeletedAt != nil {
+			continue
+		}
+		isTarget := m == target
+		if m.IsDefault != isTarget {
+			m.IsDefault = isTarget
+			m.UpdatedAt = now
+		}
+	}
+	if target.Type == db.PaymentMethodTypeBank {
+		holdUntrustedLocked(target, now)
+		s.events.emit(accountEvent(EventPayoutAccountDefault, target))
 	}
 	return nil
 }
 
+// DeletePaymentMethod removes one of the user's saved methods. When it was
+// the default bank account, the most recently added bank account with a
+// confirmed name becomes the default instead (if there is one).
 func (s *PaymentService) DeletePaymentMethod(ctx context.Context, userID, methodID uuid.UUID) error {
+	_, err := s.RemovePaymentMethod(ctx, userID, methodID)
+	return err
+}
+
+// RemovePaymentMethod is DeletePaymentMethod, also returning the account that
+// became the default in its place (nil if none). The owner is told about
+// both at once; an untrusted account made the default is held for 24 hours
+// (unless it already is).
+func (s *PaymentService) RemovePaymentMethod(ctx context.Context, userID, methodID uuid.UUID) (*db.SavedPaymentMethod, error) {
+	// Before s.mu, as AddPayoutAccount does: it takes the auth service's lock.
+	hold := s.authService.PayoutRecoveryHold(userID)
+	now := s.clock()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	methods := s.paymentMethods[userID]
-	now := time.Now()
+	var target *db.SavedPaymentMethod
 	for _, m := range methods {
-		if m.ID == methodID {
-			m.DeletedAt = &now
-			return nil
+		if m.ID == methodID && m.DeletedAt == nil {
+			target = m
 		}
 	}
-	return errors.New("payment method not found")
+	if target == nil {
+		return nil, errors.New("payment method not found")
+	}
+	if target.Type == db.PaymentMethodTypeBank && hold != nil {
+		return nil, ErrPayoutRecoveryHold
+	}
+	wasDefault := target.IsDefault
+	target.DeletedAt = &now
+	target.IsDefault = false
+	target.UpdatedAt = now
+	delete(s.payoutConfirms, target.ID)
+	if target.Type != db.PaymentMethodTypeBank {
+		return nil, nil
+	}
+	s.events.emit(accountEvent(EventPayoutAccountRemoved, target))
+	if !wasDefault {
+		return nil, nil
+	}
+	var next *db.SavedPaymentMethod
+	for _, m := range methods {
+		if m.DeletedAt != nil || !payoutAccountUsable(m) {
+			continue
+		}
+		if next == nil || !m.CreatedAt.Before(next.CreatedAt) {
+			next = m
+		}
+	}
+	if next == nil {
+		return nil, nil
+	}
+	next.IsDefault = true
+	next.UpdatedAt = now
+	holdUntrustedLocked(next, now)
+	ev := accountEvent(EventPayoutAccountDefault, next)
+	ev.Automatic = true
+	s.events.emit(ev)
+	promoted := *next
+	return &promoted, nil
 }
 
-// calculateEarningsSummaryLocked: PendingBalance is money still in escrow,
-// AvailableBalance is money owed from settled orders that hasn't reached the
-// seller's bank yet (queued, being sent, held or failed), and TotalPaidOut is
-// what has. The caller holds s.mu.
-func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, sellerID uuid.UUID) *EarningsSummaryDTO {
+// calculateEarningsSummaryLocked: PendingBalance is escrow money on its way
+// to the seller and InDisputeBalance money held in an undecided dispute (both
+// from money, SellerOrderMoney by order), AvailableBalance is money owed from
+// settled orders that hasn't reached the seller's bank yet (queued, being
+// sent, held or failed), and TotalPaidOut is what has. The caller holds s.mu.
+func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, money map[uuid.UUID]SellerMoney, sellerID uuid.UUID) *EarningsSummaryDTO {
 	paid := map[uuid.UUID]bool{}
 	totalPaidOut := 0.0
 	for _, p := range s.payouts[sellerID] {
@@ -802,12 +912,13 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 			}
 		}
 	}
-	owed, pending := 0.0, 0.0
+	owed, pending, disputed := 0.0, 0.0, 0.0
 	for _, o := range orders {
-		switch o.EscrowState {
-		case db.EscrowStateFundsHeld, db.EscrowStateInTransit, db.EscrowStateInspectionPeriod, db.EscrowStateDisputed:
-			pending += o.SellerAmount()
+		m := money[o.ID]
+		if m.OnItsWay() {
+			pending += m.Amount
 		}
+		disputed += m.AtStake
 		if o.SellerPayoutAmount > 0 && !paid[o.ID] {
 			owed += o.SellerPayoutAmount
 		}
@@ -815,20 +926,31 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, selle
 	return &EarningsSummaryDTO{
 		AvailableBalance: db.RoundToKobo(owed),
 		PendingBalance:   db.RoundToKobo(pending),
+		InDisputeBalance: db.RoundToKobo(disputed),
 		TotalPaidOut:     db.RoundToKobo(totalPaidOut),
 		Currency:         "NGN",
 	}
 }
 
 func (s *PaymentService) GetSellerEarningsSummary(ctx context.Context, sellerID uuid.UUID) (*EarningsSummaryDTO, error) {
-	orders, _, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", 1, 1000)
-	if err != nil {
-		return nil, err
+	// Every order: the list pages at 100.
+	var orders []db.Order
+	for page := 1; ; page++ {
+		batch, total, err := s.orderService.ListOrders(ctx, sellerID, "seller", "", page, 100)
+		if err != nil {
+			return nil, err
+		}
+		orders = append(orders, batch...)
+		if len(batch) == 0 || len(orders) >= total {
+			break
+		}
 	}
+	// Read before taking s.mu: the dispute service takes its own locks.
+	money := SellerOrderMoney(ctx, s.disputes, orders, sellerID)
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.calculateEarningsSummaryLocked(orders, sellerID), nil
+	return s.calculateEarningsSummaryLocked(orders, money, sellerID), nil
 }
 
 // RequestPayout was the seller's "withdraw" button. Payouts are now sent per

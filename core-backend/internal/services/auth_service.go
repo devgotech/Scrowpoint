@@ -46,13 +46,13 @@ type VerificationToken struct {
 // historical: Role says which staff role it grants (empty means mediator, as
 // every invitation saved before support roles existed was for a mediator).
 type MediatorInvitation struct {
-	Email      string      `json:"email"`
-	Role       db.UserRole `json:"role,omitempty"`
+	Email string      `json:"email"`
+	Role  db.UserRole `json:"role,omitempty"`
 	// RulingLimit is the new mediator's ruling limit (0: the default).
-	RulingLimit float64 `json:"rulingLimit,omitempty"`
-	InvitedBy  uuid.UUID   `json:"invitedBy"`
-	ExpiresAt  time.Time   `json:"expiresAt"`
-	AcceptedAt *time.Time  `json:"acceptedAt,omitempty"`
+	RulingLimit float64    `json:"rulingLimit,omitempty"`
+	InvitedBy   uuid.UUID  `json:"invitedBy"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
+	AcceptedAt  *time.Time `json:"acceptedAt,omitempty"`
 }
 
 type AuthService struct {
@@ -66,6 +66,12 @@ type AuthService struct {
 	// GoogleAccounts maps a Google account's stable subject ID to the user it
 	// signs in as.
 	GoogleAccounts map[string]uuid.UUID
+	// GoogleEmails is the email each linked Google account had when it was
+	// linked, by subject ID. Links made before this was kept have none.
+	GoogleEmails map[string]string
+	// reconfirmFailures are recent wrong passwords or codes when confirming a
+	// Google link or unlink (not saved).
+	reconfirmFailures map[uuid.UUID][]time.Time
 	// FacebookAccounts maps a Facebook user ID (app-scoped) to its user.
 	FacebookAccounts map[string]uuid.UUID
 	// passwordSets are codes emailed for Settings > Set a password (not saved).
@@ -84,7 +90,16 @@ type AuthService struct {
 	// Signing in to an existing account never goes through it. It's called
 	// with Mu held, so it must not call back into AuthService.
 	SignupGate func(email, inviteCode string) error
+	// OnBecameStaff, when set, runs (without Mu held) after an account's role
+	// changes to a staff role, so its fee credit can be cleared.
+	OnBecameStaff func(userID uuid.UUID)
+	// events, when set, gets staff role changes (to email the person).
+	events *Events
 }
+
+// SetEvents reports staff role changes (EventStaffRoleChanged), so the
+// person is emailed.
+func (s *AuthService) SetEvents(events *Events) { s.events = events }
 
 func NewAuthService() *AuthService {
 	return &AuthService{
@@ -95,6 +110,7 @@ func NewAuthService() *AuthService {
 		TokensByValue:       make(map[string]*VerificationToken),
 		MediatorInvitations: make(map[string]*MediatorInvitation),
 		GoogleAccounts:      make(map[string]uuid.UUID),
+		GoogleEmails:        make(map[string]string),
 		FacebookAccounts:    make(map[string]uuid.UUID),
 		KYCHandoffs:         make(map[string]*KYCHandoff),
 		TwoFactor:           make(map[uuid.UUID]*TwoFactorState),
@@ -371,6 +387,61 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	return user, nil
 }
 
+// ErrStaffInviteUnknown means no staff invitation matches the token. It reads
+// the same as the accept path's message for an invalid link.
+var ErrStaffInviteUnknown = errors.New("this invitation link is invalid or has already been used")
+
+// Staff invitation lookup statuses.
+const (
+	StaffInviteValid   = "valid"
+	StaffInviteUsed    = "used"
+	StaffInviteExpired = "expired"
+)
+
+// StaffInviteInfo is all a staff invite link reveals before it is accepted:
+// a masked email, the role, when it lapses and whether it can still be used.
+type StaffInviteInfo struct {
+	Email     string      `json:"email"`
+	Role      db.UserRole `json:"role"`
+	ExpiresAt time.Time   `json:"expiresAt"`
+	Status    string      `json:"status"`
+}
+
+// MaskInviteEmail keeps the first letter and the domain: j***@scrowpoint.com.
+func MaskInviteEmail(email string) string {
+	at := strings.LastIndex(email, "@")
+	if at <= 0 {
+		return "***"
+	}
+	return email[:1] + "***" + email[at:]
+}
+
+// LookupStaffInvitation describes the invitation a token belongs to, found the
+// same way AcceptMediatorInvitation finds it (the token's hash). It changes
+// nothing. An unknown token returns ErrStaffInviteUnknown.
+func (s *AuthService) LookupStaffInvitation(_ context.Context, token string) (*StaffInviteInfo, error) {
+	tokenHash := hashInvitationToken(strings.TrimSpace(token))
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	invitation, exists := s.MediatorInvitations[tokenHash]
+	if !exists {
+		return nil, ErrStaffInviteUnknown
+	}
+	status := StaffInviteValid
+	switch {
+	case invitation.AcceptedAt != nil:
+		status = StaffInviteUsed
+	case time.Now().After(invitation.ExpiresAt):
+		status = StaffInviteExpired
+	}
+	return &StaffInviteInfo{
+		Email:     MaskInviteEmail(invitation.Email),
+		Role:      invitationRole(invitation),
+		ExpiresAt: invitation.ExpiresAt,
+		Status:    status,
+	}, nil
+}
+
 // DefaultRulingLimit is the highest item price a mediator can rule on
 // without a senior mediator's approval, unless an admin sets another.
 const DefaultRulingLimit = 500000
@@ -520,6 +591,71 @@ func (s *AuthService) SetStaffActive(_ context.Context, actorID, targetID uuid.U
 	}, nil
 }
 
+// Staff role changes (SetStaffRole).
+var (
+	ErrOwnRole          = errors.New("You can't change your own role. Ask another admin.")
+	ErrAdminRoleFixed   = errors.New("An admin's role isn't changed here.")
+	ErrStaffNotFound    = errors.New("staff member not found")
+	ErrSameRole         = errors.New("They already have that role.")
+	ErrInvalidStaffRole = errors.New("role must be mediator, senior_mediator or support")
+)
+
+// ChangeableStaffRole checks a role an admin may give a staff member.
+func ChangeableStaffRole(role string) (db.UserRole, error) {
+	switch r := db.UserRole(strings.ToLower(strings.TrimSpace(role))); r {
+	case db.RoleMediator, db.RoleSeniorMediator, db.RoleSupport:
+		return r, nil
+	}
+	return "", ErrInvalidStaffRole
+}
+
+// SetStaffRole changes a mediator's, senior mediator's or support agent's
+// role to another of those. An admin can't change their own role, and an
+// admin's role isn't changed here. Giving the same role again is refused
+// (ErrSameRole). Leaving the mediator role clears the ruling limit; becoming
+// a mediator sets DefaultRulingLimit unless one is stored. The new role
+// applies from the person's next request (ValidateSession reads it each
+// time). The caller returns the cases the new role can't hold to the queue
+// (DisputeService.ReturnCasesAfterRoleChange). It returns the member as now
+// and their previous role.
+func (s *AuthService) SetStaffRole(_ context.Context, actorID, targetID uuid.UUID, role db.UserRole) (*StaffMember, db.UserRole, error) {
+	if role != db.RoleMediator && role != db.RoleSeniorMediator && role != db.RoleSupport {
+		return nil, "", ErrInvalidStaffRole
+	}
+	if actorID == targetID {
+		return nil, "", ErrOwnRole
+	}
+	s.Mu.Lock()
+	target, ok := s.UsersByID[targetID]
+	if !ok || target.DeletedAt != nil || !db.IsStaffRole(target.Role) {
+		s.Mu.Unlock()
+		return nil, "", ErrStaffNotFound
+	}
+	if target.Role == db.RoleAdmin {
+		s.Mu.Unlock()
+		return nil, "", ErrAdminRoleFixed
+	}
+	old := target.Role
+	if old == role {
+		s.Mu.Unlock()
+		return nil, "", ErrSameRole
+	}
+	target.Role = role
+	if role == db.RoleMediator {
+		if target.RulingLimit <= 0 {
+			target.RulingLimit = DefaultRulingLimit
+		}
+	} else {
+		target.RulingLimit = 0
+	}
+	target.UpdatedAt = time.Now()
+	member := staffMember(target)
+	s.Mu.Unlock()
+
+	s.events.emit(Event{Kind: EventStaffRoleChanged, UserID: targetID, Item: string(old), Reason: string(role), Amount: member.RulingLimit})
+	return &member, old, nil
+}
+
 // RevokeMediatorInvitation cancels any pending invitation for the email.
 func (s *AuthService) RevokeMediatorInvitation(_ context.Context, email string) bool {
 	cleanEmail := strings.ToLower(strings.TrimSpace(email))
@@ -540,6 +676,10 @@ func hashInvitationToken(token string) string {
 	return hex.EncodeToString(hash[:])
 }
 
+// ErrInvalidCredentials is the one answer to a wrong password, whether or not
+// the email has an account.
+var ErrInvalidCredentials = errors.New("invalid email or password")
+
 func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip string) (*db.User, *Session, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -547,18 +687,47 @@ func (s *AuthService) Login(ctx context.Context, email, password, userAgent, ip 
 	cleanEmail := strings.ToLower(strings.TrimSpace(email))
 	user, exists := s.UsersByEmail[cleanEmail]
 	if !exists {
-		return nil, nil, errors.New("invalid email or password")
+		return nil, nil, ErrInvalidCredentials
+	}
+
+	// The password is checked first, so a suspension is only revealed to
+	// someone who knows it.
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		return nil, nil, ErrInvalidCredentials
 	}
 
 	if user.IsSuspended {
 		return nil, nil, errors.New("account is suspended")
 	}
 
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
-		return nil, nil, errors.New("invalid email or password")
-	}
-
 	return user, s.createSessionLocked(user.ID, userAgent, ip, SessionTTL), nil
+}
+
+// AccountEmail returns the stored email of the account signing in with email
+// (any case and spacing), and whether there is one.
+func (s *AuthService) AccountEmail(email string) (string, bool) {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	user, ok := s.UsersByEmail[strings.ToLower(strings.TrimSpace(email))]
+	if !ok || user == nil {
+		return "", false
+	}
+	return user.Email, true
+}
+
+// PasswordResetEmail returns the email of the account a reset token belongs
+// to ("" if the token is unknown).
+func (s *AuthService) PasswordResetEmail(token string) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	record, ok := s.TokensByValue[token]
+	if !ok || record.TokenType != "password_reset" {
+		return ""
+	}
+	if user := s.UsersByID[record.UserID]; user != nil {
+		return user.Email
+	}
+	return ""
 }
 
 // RepairAdminPassword sets the password on an existing admin account that has
@@ -739,7 +908,16 @@ func (s *AuthService) GoogleLogin(identity *GoogleIdentity, userAgent, ip string
 	if s.GoogleAccounts == nil {
 		s.GoogleAccounts = make(map[string]uuid.UUID)
 	}
-	return s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+	user, session, err := s.socialLoginLocked(s.GoogleAccounts, identity, userAgent, ip, termsAccepted, termsVersion)
+	if err == nil {
+		// Links made before the same-email rule have no stored Google email.
+		// The verified identity of this real sign-in fills it in; a stored
+		// email is never overwritten.
+		if s.GoogleEmails[identity.Subject] == "" && s.GoogleAccounts[identity.Subject] == user.ID {
+			s.setGoogleEmailLocked(identity.Subject, identity.Email)
+		}
+	}
+	return user, session, err
 }
 
 // FacebookLogin signs in with a verified Facebook identity. See socialLoginLocked.
@@ -801,6 +979,9 @@ func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdenti
 	}
 	if owner, linked := s.GoogleAccounts[identity.Subject]; linked {
 		if owner == userID {
+			if identity.Email != "" {
+				s.setGoogleEmailLocked(identity.Subject, identity.Email)
+			}
 			return nil
 		}
 		return errors.New("this Google account is already linked to another Scrowpoint account")
@@ -808,10 +989,19 @@ func (s *AuthService) LinkGoogleAccount(userID uuid.UUID, identity *GoogleIdenti
 	for sub, owner := range s.GoogleAccounts {
 		if owner == userID {
 			delete(s.GoogleAccounts, sub)
+			delete(s.GoogleEmails, sub)
 		}
 	}
 	s.GoogleAccounts[identity.Subject] = userID
+	s.setGoogleEmailLocked(identity.Subject, identity.Email)
 	return nil
+}
+
+func (s *AuthService) setGoogleEmailLocked(subject, email string) {
+	if s.GoogleEmails == nil {
+		s.GoogleEmails = make(map[string]string)
+	}
+	s.GoogleEmails[subject] = strings.ToLower(strings.TrimSpace(email))
 }
 
 // claimUnverifiedAccountLocked runs when a sign-in provider proves ownership of an email

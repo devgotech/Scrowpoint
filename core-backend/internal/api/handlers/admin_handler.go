@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -99,13 +101,47 @@ func (h *AdminHandler) AssignDispute(w http.ResponseWriter, r *http.Request, adm
 		assigneeID = parsed
 	}
 
-	dispute, err := h.disputeService.AssignDispute(r.Context(), disputeID, assigneeID)
+	dispute, previous, err := h.disputeService.AssignDisputeFrom(r.Context(), disputeID, assigneeID)
 	if err != nil {
 		writeDisputeError(w, err)
 		return
 	}
 
-	JSONSuccess(w, http.StatusOK, dispute)
+	JSONSuccess(w, http.StatusOK, assignedCase{Dispute: dispute, PreviousAssigneeID: previous})
+}
+
+// assignedCase is the answer to assigning or taking a case: the case, and
+// who held it before (absent if nobody), which the audit log records.
+type assignedCase struct {
+	*db.Dispute
+	PreviousAssigneeID *uuid.UUID `json:"previousAssigneeId,omitempty"`
+}
+
+// ClaimDispute handles POST /api/admin/disputes/{id}/claim: the caller takes
+// an unassigned, undecided case themselves. 409 if someone else holds it or
+// it's decided; 403 if it needs a senior and they're an ordinary mediator,
+// it's about their own trade, or it's the appeal of their own ruling.
+func (h *AdminHandler) ClaimDispute(w http.ResponseWriter, r *http.Request, actorID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusBadRequest, "Dispute ID is required")
+		return
+	}
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	dispute, err := h.disputeService.ClaimDispute(r.Context(), disputeID, actorID, role)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, assignedCase{Dispute: dispute})
 }
 
 func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request, actorID uuid.UUID, role db.UserRole) {
@@ -132,11 +168,6 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 
 	evidence := make([]map[string]interface{}, 0, len(dispute.Evidence))
 	for _, item := range dispute.Evidence {
-		downloadURL, err := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.MediaURL)
-		if err != nil {
-			JSONError(w, http.StatusServiceUnavailable, "Private dispute evidence could not be accessed")
-			return
-		}
 		entry := map[string]interface{}{
 			"id":           item.ID,
 			"disputeId":    item.DisputeID,
@@ -144,10 +175,19 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 			"party":        h.disputeService.EvidenceParty(dispute.OrderID, item.SubmittedBy),
 			"evidenceType": item.EvidenceType,
 			"mediaUrl":     item.MediaURL,
-			"downloadUrl":  downloadURL,
 			"description":  item.Description,
 			"createdAt":    item.CreatedAt,
 		}
+		// One file that can't be opened (a bad key, storage down) is marked
+		// unavailable; the rest of the case still loads.
+		downloadURL, err := h.mediaHandler.PrivateEvidenceDownloadURL(r, item.MediaURL)
+		if err != nil {
+			entry["unavailable"] = true
+			entry["unavailableReason"] = evidenceUnavailableReason(err)
+			evidence = append(evidence, entry)
+			continue
+		}
+		entry["downloadUrl"] = downloadURL
 		// A video's poster and smaller copy, once the media service has
 		// made them. The original stays available as downloadUrl.
 		if item.PosterKey != "" && item.PlaybackKey != "" {
@@ -176,6 +216,7 @@ func (h *AdminHandler) GetDisputeEvidence(w http.ResponseWriter, r *http.Request
 	// The case: the gadget, the money held, the two sides, deadlines, the
 	// dispute timeline and the trade chat.
 	if c, err := h.disputeService.Case(r.Context(), disputeID, actorID, role); err == nil {
+		c.Chat = withChatPhotoLinks(h.mediaHandler, r, c.Chat)
 		response["case"] = c
 	}
 	// The device check: IMEI/serial at listing, at packing and on the
@@ -242,6 +283,27 @@ func (h *AdminHandler) GetSummary(w http.ResponseWriter, r *http.Request) {
 	JSONSuccess(w, http.StatusOK, summary)
 }
 
+// GetMetrics handles GET /api/admin/metrics?range=today|30d|90d: the numbers
+// behind the staff overview (sales, orders, new people, queues), in
+// Africa/Lagos days.
+func (h *AdminHandler) GetMetrics(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	metrics, err := h.moderationService.GetAdminMetrics(r.Context(), r.URL.Query().Get("range"), time.Now())
+	if err != nil {
+		if errors.Is(err, services.ErrBadMetricsRange) {
+			JSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		JSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	JSONSuccess(w, http.StatusOK, metrics)
+}
+
 // Escalate handles POST /api/admin/disputes/{id}/escalate: a mediator hands
 // the case to a senior mediator ({"reason": "complex|fraud|legal|other",
 // "note": "..."}).
@@ -262,6 +324,33 @@ func (h *AdminHandler) Escalate(w http.ResponseWriter, r *http.Request, staffID 
 		return
 	}
 	dispute, err := h.disputeService.Escalate(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// ExtendReturnAddress handles POST /api/admin/disputes/{id}/extend-return-address:
+// staff give the seller more time to give the return address, once, with a
+// reason ({"hours": 48, "reason": "..."}).
+func (h *AdminHandler) ExtendReturnAddress(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.ExtendReturnAddressInput
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	dispute, err := h.disputeService.ExtendReturnAddressDeadline(r.Context(), disputeID, staffID, role, req)
 	if err != nil {
 		writeDisputeError(w, err)
 		return
@@ -320,4 +409,40 @@ func (h *AdminHandler) SuggestOffer(w http.ResponseWriter, r *http.Request, admi
 		return
 	}
 	JSONSuccess(w, http.StatusOK, dispute)
+}
+
+// AskForMore handles POST /api/admin/disputes/{id}/ask-for-more: a mediator
+// asks the buyer or seller for a named item ({"party": "buyer"|"seller",
+// "request": "..."}), due in 24 hours.
+func (h *AdminHandler) AskForMore(w http.ResponseWriter, r *http.Request, staffID uuid.UUID, role db.UserRole) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	disputeID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid dispute UUID")
+		return
+	}
+	var req services.EvidenceRequestInput
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	created, err := h.disputeService.RequestEvidence(r.Context(), disputeID, staffID, role, req)
+	if err != nil {
+		writeDisputeError(w, err)
+		return
+	}
+	JSONSuccess(w, http.StatusCreated, created)
+}
+
+// evidenceUnavailableReason says, in plain words, why a piece of evidence
+// can't be opened.
+func evidenceUnavailableReason(err error) string {
+	if errors.Is(err, errInvalidEvidenceKey) {
+		return "This file isn't in Scrowpoint's storage, so it can't be opened."
+	}
+	return "This file couldn't be opened right now. Try again shortly."
 }

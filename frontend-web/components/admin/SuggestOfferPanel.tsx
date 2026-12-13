@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import { HandCoins } from "lucide-react";
+import React, { useId, useState } from "react";
+import { ChevronDown, HandCoins } from "lucide-react";
 import { adminApi, type PartialRefundOfferDTO } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 
 const naira = (n: number) => `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 const when = (iso?: string) =>
@@ -12,6 +16,7 @@ const when = (iso?: string) =>
  * The latest offer on a case, and the mediator's way to suggest a partial refund that
  * both sides can accept in the escrow room (the buyer keeps the device). It's
  * a suggestion, not a ruling: a no or no answer in 48 hours leaves it here.
+ * The form stays folded away until "Suggest an offer" is pressed.
  */
 export function SuggestOfferPanel({
   caseId,
@@ -26,6 +31,8 @@ export function SuggestOfferPanel({
   canSuggest: boolean;
   onDone: () => void | Promise<void>;
 }) {
+  const uid = useId();
+  const [open, setOpen] = useState(false);
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -47,75 +54,77 @@ export function SuggestOfferPanel({
     }
     setAmount("");
     setNote("");
+    setOpen(false);
     await onDone();
   };
 
   if (!offer && !canSuggest) return null;
 
   return (
-    <div className="border border-ink-faint bg-surface p-6 space-y-4 rounded-card">
-      <div className="flex items-center gap-2 pb-3 border-b border-ink-faint">
-        <HandCoins className="h-4 w-4 text-ink" />
-        <h4 className="font-primary text-sm font-bold text-ink tracking-[-0.02em]">Settlement offer</h4>
-      </div>
-
+    <div className="space-y-3">
       {offer && (
-        <p className="font-secondary text-xs text-ink/80">
-          <span className="font-bold text-ink">
+        <div className="rounded-ui border border-ink-faint bg-paper px-4 py-3 text-sm leading-relaxed text-ink">
+          <p className="font-semibold tabular-nums">
             {offer.from === "mediator" ? "Suggested" : "Seller offered"} {naira(offer.amount)}
-          </span>{" "}
-          · {when(offer.offeredAt)} ·{" "}
-          {offer.status === "pending"
-            ? `waiting (buyer ${offer.buyerAcceptedAt ? "yes" : "?"}, seller ${offer.sellerAcceptedAt ? "yes" : "?"}) until ${when(offer.expiresAt)}`
-            : offer.status === "declined"
-              ? `declined by the ${offer.declinedBy || "buyer"}`
-              : offer.status === "expired"
-                ? "no answer in 48 hours"
-                : offer.status}
-          {offer.notes ? <span className="text-ink/60"> · &ldquo;{offer.notes}&rdquo;</span> : null}
-        </p>
+          </p>
+          <p className="text-ink-medium tabular-nums">
+            {when(offer.offeredAt)} ·{" "}
+            {offer.status === "pending"
+              ? `waiting (buyer ${offer.buyerAcceptedAt ? "yes" : "?"}, seller ${offer.sellerAcceptedAt ? "yes" : "?"}) until ${when(offer.expiresAt)}`
+              : offer.status === "declined"
+                ? `declined by the ${offer.declinedBy || "buyer"}`
+                : offer.status === "expired"
+                  ? "no answer in 48 hours"
+                  : offer.status}
+          </p>
+          {offer.notes ? <p className="mt-1 break-words">&ldquo;{offer.notes}&rdquo;</p> : null}
+        </div>
       )}
 
       {canSuggest && !pending && (
-        <form onSubmit={send} className="space-y-2">
-          <p className="font-secondary text-xs text-ink/65 leading-relaxed">
-            Suggest an amount back to the buyer, who keeps the device. If both sides accept within 48 hours, the money moves
-            and the case closes without a ruling. You can still rule if they don&apos;t.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              value={amount}
-              onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
-              inputMode="numeric"
-              placeholder={`₦ amount, less than ${naira(itemPrice)}`}
-              aria-label="Amount back to the buyer"
-              className="flex-1 h-10 px-3 border border-ink-faint bg-paper font-mono text-xs text-ink rounded-ui focus:outline-none focus:border-ink"
-            />
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value.slice(0, 500))}
-              placeholder="Why this amount (shown to both sides)"
-              aria-label="Note for both sides"
-              className="flex-[2] h-10 px-3 border border-ink-faint bg-paper font-secondary text-xs text-ink rounded-ui focus:outline-none focus:border-ink"
-            />
-            <button
-              type="submit"
-              disabled={!valid || busy}
-              className="h-10 px-4 bg-ink text-white font-primary text-xs font-bold rounded-ui disabled:opacity-50"
+        <>
+          <Button
+            variant="secondary"
+            block
+            aria-expanded={open}
+            aria-controls={`${uid}-form`}
+            onClick={() => setOpen((v) => !v)}
+            leadingIcon={<HandCoins aria-hidden="true" />}
+            trailingIcon={<ChevronDown aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", open && "rotate-180")} />}
+          >
+            Suggest an offer
+          </Button>
+          <form id={`${uid}-form`} onSubmit={send} hidden={!open} className="space-y-3 rounded-ui border border-ink-faint p-4">
+            <p className="text-sm leading-relaxed text-ink-medium">
+              Suggest an amount back to the buyer, who keeps the device. If both sides accept within 48 hours, the money moves
+              and the case closes without a ruling. You can still rule if they don&apos;t.
+            </p>
+            <Field
+              label="Amount back to the buyer"
+              hint={`Less than ${naira(itemPrice)}.`}
+              error={amount && !valid ? `Enter more than ₦0 and less than ${naira(itemPrice)}.` : undefined}
             >
-              {busy ? "Sending…" : "Suggest"}
-            </button>
-          </div>
-          {amount && !valid && (
-            <p className="font-secondary text-meta text-state-error-strong">More than ₦0 and less than {naira(itemPrice)}.</p>
-          )}
-        </form>
-      )}
-
-      {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
-          {error}
-        </p>
+              <Input
+                value={amount}
+                onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
+                inputMode="numeric"
+                autoComplete="off"
+                leading="₦"
+              />
+            </Field>
+            <Field label="Why this amount" hint="Shown to both sides." optional>
+              <Input value={note} onChange={(e) => setNote(e.target.value.slice(0, 500))} autoComplete="off" />
+            </Field>
+            {error && (
+              <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+                {error}
+              </p>
+            )}
+            <Button type="submit" block disabled={!valid} loading={busy}>
+              Send the suggestion
+            </Button>
+          </form>
+        </>
       )}
     </div>
   );

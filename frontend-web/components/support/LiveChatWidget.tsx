@@ -3,10 +3,10 @@
 import React, { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { SupportChatWindow } from "./SupportChatWindow";
+import { SupportChatWindow } from "./chat-window/SupportChatWindow";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/components/providers/AuthContext";
-import { hidesBottomBar, hidesChatButton } from "@/lib/app-chrome";
+import { hasBuyBar, hasStepActionBar, hidesBottomBar, hidesChatButton, hidesSupportBubble } from "@/lib/app-chrome";
 
 /**
  * LiveChatWidget Component (Phase 5 §3 - Customer Support)
@@ -14,7 +14,6 @@ import { hidesBottomBar, hidesChatButton } from "@/lib/app-chrome";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Floating Action Button (FAB) + Collapsible Support Chat Window.
  * - Components: SupportChatWindow, FAQQuickLinks.
- * - Token Compliance: 8px container radius, 4px controls, anti-pill discipline.
  * - Responsive: Placed bottom-20 on mobile to not obscure MobileBottomNav, bottom-6 on desktop.
  */
 
@@ -40,13 +39,22 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
 
   // Hidden on landing, sign-in and admin screens (lib/app-chrome.ts).
   if (hidesChatButton(pathname)) return null;
+  // On an order page the bubble is hidden, but a "Talk to support" link can still open the window.
+  const bubbleHidden = hidesSupportBubble(pathname);
+  if (bubbleHidden && !isOpen) return null;
 
   return (
     <div
       className={cn(
-        "fixed right-4 sm:bottom-6 sm:right-6 z-50 flex flex-col items-end",
-        // Sit above the mobile bottom bar only where that bar shows.
-        hidesBottomBar(pathname) ? "bottom-6" : "bottom-20",
+        "fixed right-4 z-50 flex flex-col items-end sm:right-6",
+        // Sit above the mobile bottom bar or a listing's buy bar, only where they show.
+        hasBuyBar(pathname)
+          ? "bottom-28 lg:bottom-6"
+          : hasStepActionBar(pathname)
+          ? "bottom-[calc(5.25rem+env(safe-area-inset-bottom))] lg:bottom-6"
+          : hidesBottomBar(pathname)
+          ? "bottom-6"
+          : "bottom-20 sm:bottom-6",
         className
       )}
     >
@@ -55,7 +63,7 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-white shadow-xl hover:bg-accent-orange transition-all duration-200 ease-out hover:scale-105 active:scale-95 border border-white/15 cursor-pointer"
+          className="flex h-12 w-12 items-center justify-center rounded-full bg-ink text-surface shadow-xl hover:bg-ink/85 transition-all duration-200 ease-out hover:scale-105 active:scale-95 border border-surface/15 cursor-pointer"
           title="Live Escrow Support Chat"
           aria-label="Open Escrow Support Chat"
         >

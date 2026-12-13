@@ -80,12 +80,12 @@ func TestKYCReviewListLinksPhotosAndDecisionsNeedAReason(t *testing.T) {
 
 	id := review["id"].(string)
 	recorder = httptest.NewRecorder()
-	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(`{"approve":false}`)))
+	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(`{"approve":false}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review",
-		strings.NewReader(`{"approve":true,"legalName":"Ada Chioma Obi"}`)))
+		strings.NewReader(`{"approve":true,"legalName":"Ada Chioma Obi"}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	if user.KYCStatus != db.KYCApproved || user.LegalName != "Ada Chioma Obi" {
 		t.Errorf("after approval: status %q, legal name %q", user.KYCStatus, user.LegalName)

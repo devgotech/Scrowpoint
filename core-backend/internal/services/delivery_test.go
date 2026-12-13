@@ -79,7 +79,7 @@ func TestDeliveryFeeIsPricedByMethodAndState(t *testing.T) {
 	if err != nil || again.ID != order.ID {
 		t.Fatalf("same choice again = %v, %v; want the same order", again, err)
 	}
-	if _, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, FulfillmentMethod: db.FulfillmentShipping, DeliveryState: "Lagos"}); !errors.As(err, &choiceErr) {
+	if _, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, FulfillmentMethod: db.FulfillmentShipping, DeliveryAddress: testShipToIn("Lagos")}); !errors.As(err, &choiceErr) {
 		t.Fatalf("different choice on an unpaid order = %v, want a delivery choice error", err)
 	}
 }
@@ -100,7 +100,7 @@ func TestDeliveryMethodMustBeOffered(t *testing.T) {
 		t.Fatalf("unknown method = %v, want a delivery choice error", err)
 	}
 	// Paid on collection: no state needed and nothing extra at checkout.
-	order, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := f.orders.CreateOrder(f.ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil || order.DeliveryFee != 0 || order.DeliveryFeeMode != db.DeliveryFeeOnCollection || order.FulfillmentMethod != db.FulfillmentShipping {
 		t.Fatalf("on-collection order = %+v, %v", order, err)
 	}

@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -72,6 +73,9 @@ func TestAccountRecoveryApproval(t *testing.T) {
 	if len(queue) != 1 || queue[0].Request.ID != view.ID || queue[0].User.Email != "lost@example.com" || queue[0].Request.RequestIP != "1.2.3.4" {
 		t.Fatalf("queue = %+v", queue)
 	}
+	if _, err := auth.ReviewAccountRecovery(seller.ID, view.ID, true, "Confirmed by phone call and ID on file"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("reviewing your own recovery = %v, want the self-review refusal", err)
+	}
 	admin := uuid.New()
 	if _, err := auth.ReviewAccountRecovery(admin, view.ID, true, "ok"); err != ErrRecoveryReviewNote {
 		t.Fatalf("short note = %v", err)
@@ -97,7 +101,7 @@ func TestAccountRecoveryApproval(t *testing.T) {
 	if _, err := payments.AddPayoutAccount(ctx, seller.ID, AddPayoutAccountInput{AccountNumber: "0123456789", BankCode: "058"}); err != ErrPayoutRecoveryHold {
 		t.Fatalf("add during hold = %v", err)
 	}
-	if got := payments.payoutTargetFor(ctx, seller.ID).reason; got != reasonRecoveryHold {
+	if got := payments.payoutTargetFor(ctx, seller.ID, time.Now()).reason; got != reasonRecoveryHold {
 		t.Fatalf("payout during hold: reason = %q, want the recovery hold", got)
 	}
 	past := time.Now().Add(-time.Minute)

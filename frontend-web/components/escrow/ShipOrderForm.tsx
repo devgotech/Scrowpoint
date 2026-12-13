@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Loader2, Truck } from "lucide-react";
+import { Check, Loader2, Truck } from "lucide-react";
 import { ProofPhotoPicker, type ProofPhoto } from "@/components/escrow/ProofPhotoPicker";
 import {
   ordersApi,
@@ -79,7 +79,7 @@ export function ShipOrderForm({ orderId, listingImeiLast4, method = "shipping", 
       return;
     }
     if (photos.length === 0) {
-      setError("Add a photo of the device packed, showing its IMEI label or *#06# screen.");
+      setError("Add at least one photo of the gadget showing its IMEI or serial (step 1).");
       return;
     }
     const last4 = imeiLast4.trim().toUpperCase();
@@ -89,7 +89,7 @@ export function ShipOrderForm({ orderId, listingImeiLast4, method = "shipping", 
     }
     if (listingImeiLast4 && last4 !== listingImeiLast4.toUpperCase()) {
       setError(
-        `Those digits don't match your listing, which ends ${listingImeiLast4}. Check you're packing the right device.`
+        "Those digits don't match the gadget you listed. Check you're sending the right one, and read the IMEI again (dial *#06# on a phone)."
       );
       return;
     }
@@ -116,174 +116,221 @@ export function ShipOrderForm({ orderId, listingImeiLast4, method = "shipping", 
   };
 
   const inputClass =
-    "w-full h-11 border border-ink-faint bg-paper px-3 text-sm text-ink placeholder:text-ink/40 focus:outline-none focus:border-ink rounded-ui";
+    "h-12 w-full rounded-ui border border-ink/30 bg-surface px-4 text-base text-ink placeholder:text-ink/50 focus:border-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink";
+  const labelClass = "block text-sm font-medium text-ink";
+
+  // Numbered so the seller can see how many steps there are and where they are.
+  let n = 0;
+  const step = () => ++n;
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      <p className="font-secondary text-xs text-ink/75 leading-relaxed">
-        {isInPerson ? (
-          <>
-            The buyer&apos;s payment is held in escrow. Before you hand it over, photograph the device with its
-            IMEI label or <span className="font-mono">*#06#</span> screen showing.
-          </>
-        ) : (
-          <>
-            The buyer&apos;s payment is held in escrow. Before you seal the box,
-            photograph the device with its IMEI label or <span className="font-mono">*#06#</span>{" "}
-            screen showing. If it ever comes back, you&apos;ll check the return against it.
-          </>
-        )}
-      </p>
-
-      {isPark && (
-        <p className="border border-state-warning/40 bg-state-warning/15 p-3 font-secondary text-xs text-state-warning-strong leading-relaxed rounded-card">
-          Use a reliable driver. Scrowpoint holds the buyer&apos;s payment until the phone arrives and is checked,
-          but we aren&apos;t responsible for a phone that is lost or damaged on the way. If it goes missing, the
-          buyer is refunded and you&apos;ll need to take it up with the driver or park. Add a photo of the waybill
-          and of the sealed parcel with the driver.
-        </p>
-      )}
-
-      <ProofPhotoPicker
-        referenceId={orderId}
-        photos={photos}
-        onChange={setPhotos}
-        onBusyChange={setPhotosUploading}
-        label="Packing photos"
-        hint={
-          isPark
-            ? "At least one showing the device and its IMEI or serial, plus the waybill and the sealed parcel with the driver. Only the buyer and a mediator see them."
-            : "At least one, showing the device and its IMEI or serial. Only the buyer and a mediator see them."
-        }
-      />
+    <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+      <ShipStep
+        number={step()}
+        title={isInPerson ? "Take photos before you meet" : "Take photos before you seal the box"}
+        why="These photos protect you. If the buyer says it's faulty, or sends back a different gadget, a mediator compares them with what you sent. Only the buyer and a mediator can see them."
+      >
+        <ul className="space-y-1.5 text-sm text-ink">
+          <li className="flex gap-2">
+            <Check className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+            <span>
+              The gadget switched on, showing its IMEI. On a phone, dial <span className="font-mono">*#06#</span>; on
+              anything else, photograph the serial label.
+            </span>
+          </li>
+          <li className="flex gap-2">
+            <Check className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+            <span>{isInPerson ? "The front and back, so its condition is on record." : "The gadget in the box, before you close it."}</span>
+          </li>
+          {isPark && (
+            <li className="flex gap-2">
+              <Check className="mt-0.5 size-4 shrink-0 text-ink-medium" aria-hidden="true" />
+              <span>The sealed parcel with the driver, and the waybill if you got one.</span>
+            </li>
+          )}
+        </ul>
+        <ProofPhotoPicker
+          referenceId={orderId}
+          photos={photos}
+          onChange={setPhotos}
+          onBusyChange={setPhotosUploading}
+          label="Your photos"
+          hint="At least one is needed: the one showing the IMEI or serial."
+        />
+      </ShipStep>
 
       {listingImeiLast4 && (
-        <div className="space-y-1.5">
-          <label
-            htmlFor="ship-imei-last4"
-            className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
-          >
-            Last 4 of the IMEI or serial in the box
-          </label>
-          <input
-            id="ship-imei-last4"
-            name="imeiLast4"
-            type="text"
-            inputMode="text"
-            required
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={4}
-            placeholder="e.g. 7518"
-            value={imeiLast4}
-            onChange={(e) => setImeiLast4(e.target.value.replace(/[^0-9A-Za-z]/g, ""))}
-            className={`${inputClass.replace("w-full", "w-32")} font-mono tracking-[0.3em]`}
-          />
-          <p className="font-secondary text-meta text-ink/65">
-            Dial <span className="font-mono">*#06#</span> on the phone, or read the label. It must match
-            your listing.
-          </p>
-        </div>
+        <ShipStep
+          number={step()}
+          title="Confirm it's the gadget you listed"
+          why="Read the IMEI or serial off the gadget in your hand and type its last 4 characters. We check them against your listing, so the buyer knows it's the same gadget."
+        >
+          <div>
+            <label htmlFor="ship-imei-last4" className={`${labelClass} mb-2`}>
+              Last 4 of the IMEI or serial
+            </label>
+            <input
+              id="ship-imei-last4"
+              name="imeiLast4"
+              type="text"
+              inputMode="text"
+              required
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={4}
+              placeholder="7518"
+              value={imeiLast4}
+              onChange={(e) => setImeiLast4(e.target.value.replace(/[^0-9A-Za-z]/g, ""))}
+              className={`${inputClass.replace("w-full", "w-40")} font-mono tracking-[0.3em]`}
+            />
+          </div>
+        </ShipStep>
       )}
 
       {isPark && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {(
-            [
-              { field: "departPark", label: "Departure park", placeholder: "e.g. Jibowu, Lagos", type: "text" },
-              { field: "arrivalPark", label: "Arrival park", placeholder: "e.g. Iwo Road, Ibadan", type: "text" },
-              { field: "driverName", label: "Driver's name", placeholder: "e.g. Musa Bello", type: "text" },
-              { field: "driverPhone", label: "Driver's phone", placeholder: "e.g. 08031234567", type: "tel" },
-            ] as const
-          ).map((item) => (
-            <div key={item.field} className="space-y-1.5">
-              <label
-                htmlFor={`ship-${item.field}`}
-                className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
-              >
-                {item.label}
+        <ShipStep
+          number={step()}
+          title="Add the park and driver"
+          why="The buyer needs these to collect it. Use a driver you trust: if it's lost on the way, the buyer is refunded and you'd have to take it up with the driver or park."
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {(
+              [
+                { field: "departPark", label: "Park you're sending from", placeholder: "e.g. Jibowu, Lagos", type: "text" },
+                { field: "arrivalPark", label: "Park the buyer collects from", placeholder: "e.g. Iwo Road, Ibadan", type: "text" },
+                { field: "driverName", label: "Driver's name", placeholder: "e.g. Musa Bello", type: "text" },
+                { field: "driverPhone", label: "Driver's phone", placeholder: "e.g. 08031234567", type: "tel" },
+              ] as const
+            ).map((item) => (
+              <div key={item.field}>
+                <label htmlFor={`ship-${item.field}`} className={`${labelClass} mb-2`}>
+                  {item.label}
+                </label>
+                <input
+                  id={`ship-${item.field}`}
+                  type={item.type}
+                  required
+                  autoComplete="off"
+                  maxLength={80}
+                  placeholder={item.placeholder}
+                  value={park[item.field]}
+                  onChange={setParkField(item.field)}
+                  className={inputClass}
+                />
+              </div>
+            ))}
+            <div className="sm:col-span-2">
+              <label htmlFor="ship-tracking" className={`${labelClass} mb-2`}>
+                Waybill number <span className="font-normal text-ink-medium">(if you got one)</span>
               </label>
               <input
-                id={`ship-${item.field}`}
-                type={item.type}
-                required
+                id="ship-tracking"
+                name="trackingNumber"
+                type="text"
                 autoComplete="off"
-                maxLength={80}
-                placeholder={item.placeholder}
-                value={park[item.field]}
-                onChange={setParkField(item.field)}
-                className={inputClass}
+                spellCheck={false}
+                maxLength={SHIP_TRACKING_MAX_LENGTH}
+                value={trackingNumber}
+                onChange={(e) => setTrackingNumber(e.target.value)}
+                className={`${inputClass} font-mono`}
               />
             </div>
-          ))}
-        </div>
+          </div>
+        </ShipStep>
       )}
 
       {!isPark && !isInPerson && (
-      <div className="space-y-1.5">
-        <label
-          htmlFor="ship-carrier"
-          className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
+        <ShipStep
+          number={step()}
+          title="Add the courier and tracking number"
+          why="You'll find both on the courier's receipt. We send them to the buyer so they can follow the parcel."
         >
-          Courier
-        </label>
-        <input
-          id="ship-carrier"
-          name="carrier"
-          type="text"
-          required
-          autoComplete="off"
-          maxLength={SHIP_CARRIER_MAX_LENGTH}
-          placeholder="e.g. GIG Logistics"
-          value={carrier}
-          onChange={(e) => setCarrier(e.target.value)}
-          className={inputClass}
-        />
-      </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label htmlFor="ship-carrier" className={`${labelClass} mb-2`}>
+                Courier
+              </label>
+              <input
+                id="ship-carrier"
+                name="carrier"
+                type="text"
+                required
+                autoComplete="off"
+                maxLength={SHIP_CARRIER_MAX_LENGTH}
+                placeholder="e.g. GIG Logistics"
+                value={carrier}
+                onChange={(e) => setCarrier(e.target.value)}
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label htmlFor="ship-tracking" className={`${labelClass} mb-2`}>
+                Tracking number
+              </label>
+              <input
+                id="ship-tracking"
+                name="trackingNumber"
+                type="text"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={SHIP_TRACKING_MAX_LENGTH}
+                placeholder="e.g. GIG-48213377"
+                value={trackingNumber}
+                onChange={(e) => setTrackingNumber(e.target.value)}
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+          </div>
+        </ShipStep>
       )}
 
-      {!isInPerson && (
-      <div className="space-y-1.5">
-        <label
-          htmlFor="ship-tracking"
-          className="font-mono text-caption uppercase tracking-wider font-bold text-ink/70"
-        >
-          {isPark ? "Waybill number (if there is one)" : "Tracking number"}
-        </label>
-        <input
-          id="ship-tracking"
-          name="trackingNumber"
-          type="text"
-          required={!isPark}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={SHIP_TRACKING_MAX_LENGTH}
-          placeholder={isPark ? "Optional" : "e.g. GIG-48213377"}
-          value={trackingNumber}
-          onChange={(e) => setTrackingNumber(e.target.value)}
-          className={`${inputClass} font-mono`}
-        />
-      </div>
-      )}
-
-      {error && (
-        <p role="alert" className="font-secondary text-xs text-state-error-strong">
-          {error}
-        </p>
-      )}
-
-      <button
-        type="submit"
-        disabled={isSubmitting || photosUploading}
-        className="btn-primary w-full h-12 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-60 text-white text-xs font-mono uppercase tracking-wider font-bold transition-colors flex items-center justify-center gap-2"
-      >
-        {isSubmitting ? (
-          <Loader2 className="h-4 w-4 animate-spin" />
-        ) : (
-          <Truck className="h-4 w-4 text-accent-orange" />
+      <div className="space-y-3 border-t border-ink/10 pt-5">
+        {error && (
+          <p role="alert" className="text-sm text-state-error-strong">
+            {error}
+          </p>
         )}
-        <span>{isSubmitting ? "Saving…" : isInPerson ? "Mark as Handed Over" : isPark ? "Mark as Sent" : "Mark as Shipped"}</span>
-      </button>
+        <button
+          type="submit"
+          disabled={isSubmitting || photosUploading}
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-semibold text-surface transition-colors hover:bg-ink/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 disabled:opacity-45"
+        >
+          {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Truck className="size-4" aria-hidden="true" />}
+          <span>
+            {isSubmitting ? "Saving…" : photosUploading ? "Waiting for photos to upload…" : isInPerson ? "I've handed it over" : "I've sent it"}
+          </span>
+        </button>
+        <p className="text-center text-sm text-ink-medium">
+          {isInPerson
+            ? "The buyer then confirms they have it and gets 48 hours to check it."
+            : "We tell the buyer it's on the way. Once it arrives, they have 48 hours to check it."}
+        </p>
+      </div>
     </form>
+  );
+}
+
+/** One numbered step of sending the order: what to do, and why it matters. */
+function ShipStep({ number, title, why, children }: { number: number; title: string; why: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={`ship-step-${number}`} className="flex gap-3 sm:gap-4">
+      <span
+        aria-hidden="true"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full bg-ink text-sm font-semibold tabular-nums text-surface"
+      >
+        {number}
+      </span>
+      <div className="min-w-0 flex-1 space-y-3">
+        <div>
+          <h3 id={`ship-step-${number}`} className="text-base font-semibold text-ink">
+            <span className="sr-only">Step {number}: </span>
+            {title}
+          </h3>
+          <p className="mt-1 text-sm leading-relaxed text-ink-medium">{why}</p>
+        </div>
+        {children}
+      </div>
+    </section>
   );
 }

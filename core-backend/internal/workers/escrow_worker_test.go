@@ -49,6 +49,11 @@ func TestProcessInspectionAutoReleasesOnlyExpiredInspectionOrders(t *testing.T) 
 		t.Fatalf("AppendLedgerEntry returned error: %v", err)
 	}
 
+	var released []services.Event
+	events := services.NewEvents()
+	events.Listen(func(ev services.Event) { released = append(released, ev) })
+	escrowService.SetEvents(events)
+
 	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
 	if got := worker.ProcessInspectionAutoReleases(ctx); got != 1 {
 		t.Fatalf("released count = %d, want 1", got)
@@ -67,7 +72,12 @@ func TestProcessInspectionAutoReleasesOnlyExpiredInspectionOrders(t *testing.T) 
 	if err != nil {
 		t.Fatalf("ListNotifications(buyer) returned error: %v", err)
 	}
-	if len(sellerNotifications) != 2 || len(buyerNotifications) != 1 {
+	// The worker adds no bell entries itself: the order_released event, which
+	// the notifier turns into one entry per side, is the only notice.
+	if len(released) != 1 || released[0].Kind != services.EventOrderReleased || !released[0].Automatic {
+		t.Errorf("events = %+v, want one automatic order_released", released)
+	}
+	if len(sellerNotifications) != 0 || len(buyerNotifications) != 0 {
 		t.Errorf("unexpected auto-release notifications: seller=%d buyer=%d", len(sellerNotifications), len(buyerNotifications))
 	}
 }
@@ -134,7 +144,7 @@ func TestEscrowWorkerStartAndStopAreIdempotent(t *testing.T) {
 	}
 }
 
-func TestProcessDisputeDeadlinesReleasesExpiredReturnAndSkipsEvidenceCases(t *testing.T) {
+func TestProcessDisputeDeadlinesReleasesExpiredReturnAndFinalizesEvidenceCases(t *testing.T) {
 	orderService, escrowService, disputeService, notifications := newWorkerServices()
 	ctx := context.Background()
 
@@ -161,17 +171,81 @@ func TestProcessDisputeDeadlinesReleasesExpiredReturnAndSkipsEvidenceCases(t *te
 	disputeService.EvidenceByDsp[withEvidence.ID] = []db.DisputeEvidence{{ID: uuid.New(), DisputeID: withEvidence.ID}}
 
 	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
-	if got := worker.ProcessDisputeDeadlines(ctx); got != 1 {
-		t.Fatalf("processed count = %d, want 1", got)
+	if got := worker.ProcessDisputeDeadlines(ctx); got != 2 {
+		t.Fatalf("processed count = %d, want 2", got)
 	}
 	if expiredReturn.Status != db.DisputeStatusResolved || order.EscrowState != db.EscrowStateReleasedManual {
 		t.Fatalf("expired return was not resolved and released: dispute=%+v order=%+v", expiredReturn, order)
 	}
-	if withEvidence.Status != db.DisputeStatusEvidenceCollection {
-		t.Fatalf("dispute with submitted evidence was changed: %+v", withEvidence)
+	// Evidence uploaded but never submitted: the deadline submits it for
+	// the buyer, so the case doesn't sit in evidence collection forever.
+	if withEvidence.Status != db.DisputeStatusSellerReview || withEvidence.SellerResponseDeadline == nil {
+		t.Fatalf("dispute with uploaded evidence was not sent to the seller: %+v", withEvidence)
+	}
+	if got := worker.ProcessDisputeDeadlines(ctx); got != 0 {
+		t.Fatalf("second run processed %d, want 0", got)
+	}
+}
+
+// TestProcessDisputeDeadlinesRacesWithEvidence runs the worker while the buyer
+// adds evidence. With -race it fails if the worker reads the dispute
+// service's maps or disputes without its lock.
+func TestProcessDisputeDeadlinesRacesWithEvidence(t *testing.T) {
+	orderService, escrowService, disputeService, notifications := newWorkerServices()
+	ctx := context.Background()
+	buyerID := uuid.New()
+	orderID := uuid.New()
+	orderService.OrdersByID[orderID] = &db.Order{ID: orderID, BuyerID: buyerID, EscrowState: db.EscrowStateInspectionPeriod, Currency: "NGN"}
+	dispute, err := disputeService.OpenDispute(ctx, buyerID, services.OpenDisputeInput{OrderID: orderID, IssueType: "dead_on_arrival"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Due now, so the worker acts on it while evidence comes in.
+	disputeService.Mu.Lock()
+	disputeService.DisputesByID[dispute.ID].EvidenceDeadline = timePtr(time.Now().Add(-time.Minute))
+	disputeService.Mu.Unlock()
+
+	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 50; i++ {
+			key := "dispute_evidence/" + buyerID.String() + "/" + uuid.NewString() + ".mp4"
+			_, _ = disputeService.SubmitEvidence(ctx, dispute.ID, buyerID, services.SubmitEvidenceInput{EvidenceType: db.EvidenceTypeVideo, MediaURL: key})
+		}
+	}()
+	for i := 0; i < 50; i++ {
+		worker.ProcessDisputeDeadlines(ctx)
+	}
+	<-done
+	worker.ProcessDisputeDeadlines(ctx)
+
+	got, err := disputeService.GetDisputeByID(ctx, dispute.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Either the first video arrived before a run (sent to the seller) or
+	// a run found none (dismissed); never stuck collecting evidence.
+	if got.Status != db.DisputeStatusSellerReview && got.Status != db.DisputeStatusResolved {
+		t.Fatalf("dispute is %s after its deadline, want seller review or resolved", got.Status)
 	}
 }
 
 func timePtr(value time.Time) *time.Time {
 	return &value
+}
+
+func TestWorkerStartsTheCancelForAnOrderNotSentByDay5(t *testing.T) {
+	orderService, escrowService, disputeService, notifications := newWorkerServices()
+	shipBy := time.Now().Add(-services.ShipCancelAutoAfter - time.Minute)
+	late := &db.Order{ID: uuid.New(), BuyerID: uuid.New(), EscrowState: db.EscrowStateFundsHeld, ItemPrice: 100, Currency: "NGN",
+		ShipBy: &shipBy, Listing: &db.Listing{SellerID: uuid.New()}}
+	orderService.OrdersByID[late.ID] = late
+	worker := NewEscrowWorker(orderService, escrowService, disputeService, notifications, time.Second)
+	if run := worker.ProcessShipDeadlines(context.Background()); run.AutoCancelled != 1 {
+		t.Fatalf("run = %+v, want one cancel started", run)
+	}
+	if late.EscrowState != db.EscrowStateCancelPending || late.ShipCancel == nil || !late.ShipCancel.Automatic {
+		t.Fatalf("order = %s %+v", late.EscrowState, late.ShipCancel)
+	}
 }

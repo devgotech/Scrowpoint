@@ -40,6 +40,10 @@ var (
 	ErrReviewReplyText  = errors.New("write your answer")
 	ErrReviewHidden     = errors.New("this review has been hidden")
 	ErrReviewHideReason = errors.New("write at least 10 characters about why the review is hidden")
+	// ErrReviewContact: reviews and answers are public, so they can't carry
+	// what the trade chat hides (phone numbers, emails, links, bank account
+	// numbers).
+	ErrReviewContact = errors.New("take out phone numbers, email addresses, links and bank account numbers: reviews are public, and trades stay inside Scrowpoint")
 )
 
 // reviewableStates are the ends of a paid order: the money was released to
@@ -158,7 +162,7 @@ func (s *OrderService) OrderReview(ctx context.Context, orderID, userID uuid.UUI
 		}
 		return view, nil
 	}
-	public := review.Public(s.buyerDisplayName(ctx, review.BuyerID))
+	public := publicReview(*review, s.buyerDisplayName(ctx, review.BuyerID))
 	view.Review = &public
 	view.CanReply = isSeller && review.Reply == "" && review.HiddenAt == nil
 	return view, nil
@@ -171,6 +175,9 @@ func (s *OrderService) ReviewOrder(ctx context.Context, orderID, buyerID uuid.UU
 		return nil, ErrReviewRating
 	}
 	comment := clipRunes(strings.TrimSpace(in.Comment), maxReviewComment)
+	if hasContactDetails(comment) {
+		return nil, ErrReviewContact
+	}
 
 	s.Mu.RLock()
 	o, ok := s.OrdersByID[orderID]
@@ -221,7 +228,7 @@ func (s *OrderService) ReviewOrder(ctx context.Context, orderID, buyerID uuid.UU
 	snapshot := *o
 	s.Mu.Unlock()
 
-	public := saved.Public(s.buyerDisplayName(ctx, buyerID))
+	public := publicReview(saved, s.buyerDisplayName(ctx, buyerID))
 	if s.events != nil {
 		snapshot.Listing, _ = s.listingService.listingForOrder(ctx, snapshot.ListingID)
 		s.events.emit(Event{Kind: EventReviewPosted, Order: &snapshot, UserID: sellerID, Amount: float64(in.Rating), Text: comment})
@@ -233,6 +240,9 @@ func (s *OrderService) ReviewOrder(ctx context.Context, orderID, buyerID uuid.UU
 // their order.
 func (s *OrderService) ReplyToReview(ctx context.Context, orderID, sellerID uuid.UUID, text string) (*db.PublicReview, error) {
 	text = clipRunes(strings.TrimSpace(text), maxReviewReply)
+	if hasContactDetails(text) {
+		return nil, ErrReviewContact
+	}
 	if text == "" {
 		return nil, ErrReviewReplyText
 	}
@@ -259,7 +269,7 @@ func (s *OrderService) ReplyToReview(ctx context.Context, orderID, sellerID uuid
 	saved := *r
 	s.Mu.Unlock()
 
-	public := saved.Public(s.buyerDisplayName(ctx, saved.BuyerID))
+	public := publicReview(saved, s.buyerDisplayName(ctx, saved.BuyerID))
 	return &public, nil
 }
 
@@ -347,7 +357,7 @@ func (s *OrderService) SellerReviews(ctx context.Context, sellerID uuid.UUID, pa
 	start := min((page-1)*sellerReviewsPage, len(list))
 	end := min(start+sellerReviewsPage, len(list))
 	for _, r := range list[start:end] {
-		view.Reviews = append(view.Reviews, r.Public(s.buyerDisplayName(ctx, r.BuyerID)))
+		view.Reviews = append(view.Reviews, publicReview(r, s.buyerDisplayName(ctx, r.BuyerID)))
 	}
 	return view, nil
 }
@@ -411,4 +421,21 @@ func clipRunes(s string, n int) string {
 		return strings.TrimSpace(string(r[:n]))
 	}
 	return s
+}
+
+// hasContactDetails reports whether text carries anything the trade chat
+// would hide.
+func hasContactDetails(text string) bool {
+	_, found, _ := SanitizeTradeChatMessage(text)
+	return found
+}
+
+// publicReview is a review as everyone sees it. Reviews saved before
+// contact details were refused have them hidden here, the way the trade
+// chat hides them.
+func publicReview(r db.Review, buyerName string) db.PublicReview {
+	out := r.Public(buyerName)
+	out.Comment, _, _ = SanitizeTradeChatMessage(out.Comment)
+	out.Reply, _, _ = SanitizeTradeChatMessage(out.Reply)
+	return out
 }

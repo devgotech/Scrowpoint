@@ -48,6 +48,7 @@ type evidenceItem struct {
 type deviceCheckView struct {
 	*services.DeviceCheck
 	PackingPhotos     []proofPhoto `json:"packingPhotos"`
+	WaybillPhotos     []proofPhoto `json:"waybillPhotos"`
 	ReturnPhotos      []proofPhoto `json:"returnPhotos"`
 	ReturnCheckPhotos []proofPhoto `json:"returnCheckPhotos"`
 	AppealPhotos      []proofPhoto `json:"appealPhotos"`
@@ -59,6 +60,7 @@ func newDeviceCheckView(media *MediaHandler, r *http.Request, check *services.De
 	view := deviceCheckView{
 		DeviceCheck:       check,
 		PackingPhotos:     proofPhotos(media, r, check.PackingPhotoKeys),
+		WaybillPhotos:     proofPhotos(media, r, check.WaybillPhotoKeys),
 		ReturnPhotos:      []proofPhoto{},
 		ReturnCheckPhotos: []proofPhoto{},
 		AppealPhotos:      []proofPhoto{},

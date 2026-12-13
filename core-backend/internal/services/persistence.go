@@ -35,6 +35,9 @@ type PersistentServices struct {
 	Rewards *RewardService
 	// MediaJobs is optional too: videos waiting for the media service.
 	MediaJobs *MediaJobQueue
+	// Couriers is optional too: pickup and delivery addresses and courier
+	// webhooks already applied (D6).
+	Couriers *CourierService
 }
 
 type authState struct {
@@ -44,6 +47,7 @@ type authState struct {
 	TokensByValue       map[string]*VerificationToken
 	MediatorInvitations map[string]*MediatorInvitation
 	GoogleAccounts      map[string]uuid.UUID
+	GoogleEmails        map[string]string
 	TwoFactor           map[uuid.UUID]*TwoFactorState
 	FacebookAccounts    map[string]uuid.UUID
 	Recoveries          map[uuid.UUID]*AccountRecovery
@@ -58,6 +62,9 @@ type listingState struct {
 	DraftsBySeller map[uuid.UUID]*db.Listing
 	MediaByListing map[uuid.UUID][]*db.ListingMedia
 	SavedListings  map[uuid.UUID]map[uuid.UUID]time.Time
+	// ImeiPhotos are the listings' private IMEI photo keys, kept apart from
+	// the listings so no response carries them.
+	ImeiPhotos map[uuid.UUID]string `json:",omitempty"`
 }
 
 type orderState struct {
@@ -66,6 +73,13 @@ type orderState struct {
 	OrdersBySeller  map[uuid.UUID][]uuid.UUID
 	MessagesByOrder map[string][]*db.OrderChatMessage
 	Reviews         map[uuid.UUID]*db.Review `json:",omitempty"`
+	// Strikes are sellers' cancelled paid orders (seller_cancel.go).
+	Strikes map[uuid.UUID][]*db.SellerStrike `json:",omitempty"`
+	// CancelRequests are mutual cancel requests, by order (mutual_cancel.go).
+	CancelRequests map[uuid.UUID][]*db.CancelRequest `json:",omitempty"`
+	// ShipTo is the buyer's delivery address for the seller's own courier,
+	// by order (ship_to.go); deleted after the order ends.
+	ShipTo map[uuid.UUID]*db.CourierAddress `json:",omitempty"`
 }
 
 type paymentState struct {
@@ -89,6 +103,9 @@ type disputeState struct {
 	EvidenceByDsp map[uuid.UUID][]db.DisputeEvidence
 	AppealsByDsp  map[uuid.UUID]*db.Appeal
 	Timelines     map[uuid.UUID][]DisputeTimelineItem
+	// ReturnAddresses are sellers' return addresses, by dispute
+	// (dispute_return_address.go); deleted after the order ends.
+	ReturnAddresses map[uuid.UUID]*ReturnAddress `json:",omitempty"`
 }
 
 type kycState struct {
@@ -135,6 +152,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		TokensByValue:       s.Auth.TokensByValue,
 		MediatorInvitations: s.Auth.MediatorInvitations,
 		GoogleAccounts:      s.Auth.GoogleAccounts,
+		GoogleEmails:        s.Auth.GoogleEmails,
 		TwoFactor:           s.Auth.TwoFactor,
 		FacebookAccounts:    s.Auth.FacebookAccounts,
 		Recoveries:          s.Auth.Recoveries,
@@ -153,7 +171,8 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyListing.Seller = nil
 		listingCopies[id] = &copyListing
 	}
-	err = collect("listings", listingState{listingCopies, s.Listings.DraftsBySeller, s.Listings.MediaByListing, s.Listings.SavedListings})
+	err = collect("listings", listingState{listingCopies, s.Listings.DraftsBySeller, s.Listings.MediaByListing, s.Listings.SavedListings,
+		s.Listings.imeiPhotosCopyLocked()})
 	s.Listings.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -167,7 +186,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		copyOrder.Buyer = nil
 		orderCopies[id] = &copyOrder
 	}
-	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews})
+	err = collect("orders", orderState{orderCopies, s.Orders.OrdersByBuyer, s.Orders.OrdersBySeller, s.Orders.MessagesByOrder, s.Orders.Reviews, s.Orders.Strikes, s.Orders.CancelRequests, s.Orders.shipTo})
 	s.Orders.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -197,7 +216,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 	}
 
 	s.Disputes.Mu.RLock()
-	err = collect("disputes", disputeState{s.Disputes.DisputesByID, s.Disputes.EvidenceByDsp, s.Disputes.AppealsByDsp, s.Disputes.Timelines})
+	err = collect("disputes", disputeState{s.Disputes.DisputesByID, s.Disputes.EvidenceByDsp, s.Disputes.AppealsByDsp, s.Disputes.Timelines, s.Disputes.returnAddr})
 	s.Disputes.Mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -256,6 +275,11 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 			return nil, err
 		}
 	}
+	if s.Couriers != nil {
+		if err := collect("couriers", s.Couriers.exportState()); err != nil {
+			return nil, err
+		}
+	}
 
 	return states, nil
 }
@@ -301,6 +325,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if auth.GoogleAccounts != nil {
 		s.Auth.GoogleAccounts = auth.GoogleAccounts
 	}
+	if auth.GoogleEmails != nil {
+		s.Auth.GoogleEmails = auth.GoogleEmails
+	}
 	if auth.TwoFactor != nil {
 		s.Auth.TwoFactor = auth.TwoFactor
 	}
@@ -334,6 +361,12 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if listings.SavedListings != nil {
 		s.Listings.SavedListings = listings.SavedListings
 	}
+	s.Listings.imeiPhotos = map[uuid.UUID]string{}
+	for id, key := range listings.ImeiPhotos {
+		if IsImeiPhotoKey(key) {
+			s.Listings.imeiPhotos[id] = key
+		}
+	}
 
 	var orders orderState
 	if err := restore("orders", &orders); err != nil {
@@ -358,6 +391,15 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	if orders.Reviews != nil {
 		s.Orders.Reviews = orders.Reviews
 	}
+	if orders.Strikes != nil {
+		s.Orders.Strikes = orders.Strikes
+	}
+	if orders.CancelRequests != nil {
+		s.Orders.CancelRequests = orders.CancelRequests
+	}
+	if orders.ShipTo != nil {
+		s.Orders.shipTo = orders.ShipTo
+	}
 	// Ratings come from reviews: accounts saved before reviews existed showed
 	// 5.00 from none.
 	s.Orders.RecountSellerRatings()
@@ -378,6 +420,7 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		s.Payments.payments = payments.Payments
 	}
 	if payments.PaymentMethods != nil {
+		trustExistingPayoutAccounts(payments.PaymentMethods)
 		s.Payments.paymentMethods = payments.PaymentMethods
 	}
 	if payments.Refunds != nil {
@@ -400,6 +443,17 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 			}
 		}
 	}
+	// Paid, unsent orders saved before the ship-by deadline existed get one
+	// now (3 days, counted from now: their sellers were never told).
+	paidAt := map[uuid.UUID]time.Time{}
+	for _, p := range s.Payments.payments {
+		if p != nil && p.PaidAt != nil {
+			paidAt[p.OrderID] = *p.PaidAt
+		}
+	}
+	if n := s.Orders.BackfillShipBy(time.Now(), paidAt); n > 0 {
+		log.Printf("[ORDER] Gave %d paid, unsent orders a ship-by deadline", n)
+	}
 
 	var disputes disputeState
 	if err := restore("disputes", &disputes); err != nil {
@@ -416,6 +470,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if disputes.Timelines != nil {
 		s.Disputes.Timelines = disputes.Timelines
+	}
+	if disputes.ReturnAddresses != nil {
+		s.Disputes.returnAddr = disputes.ReturnAddresses
 	}
 
 	var kyc kycState
@@ -514,6 +571,13 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 		}
 		s.Rewards.restoreState(rewards)
 	}
+	if s.Couriers != nil {
+		var couriers courierState
+		if err := restore("couriers", &couriers); err != nil {
+			return err
+		}
+		s.Couriers.restoreState(couriers)
+	}
 
 	return nil
 }
@@ -545,12 +609,30 @@ func (w *persistErrorResponseWriter) Write(data []byte) (int, error) {
 	return w.body.Write(data)
 }
 
+// NotificationStreamPath is the live bell stream (Server-Sent Events).
+const NotificationStreamPath = "/api/notifications/stream"
+
+// IsNotificationStream is true for exactly GET /api/notifications/stream.
+func IsNotificationStream(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == NotificationStreamPath
+}
+
 func PersistingHandler(next http.Handler, persist func(context.Context) error) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Health probes change nothing, and must answer even while saves
 		// fail: a failing probe gets the server restarted, losing whatever
 		// is in memory and not yet saved. /health reports the saves instead.
 		if IsHealthPath(r.URL.Path) && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The live bell stream stays open for minutes and must reach the
+		// browser as it is written, so it gets the real writer instead of the
+		// buffer below (which holds the whole answer until the request ends).
+		// Skipping the save is correct: the stream changes no state. The
+		// sign-in check may bump the session's last-seen time; the next save
+		// (any other request or a background sweep) picks that up.
+		if IsNotificationStream(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

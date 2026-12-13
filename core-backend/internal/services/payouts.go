@@ -50,6 +50,7 @@ var ErrPayoutsAutomatic = errors.New("payouts are automatic now: each completed 
 // Reasons shown to the seller on a held or failed payout.
 const (
 	reasonNeedsKYC      = "Verify your identity so we can pay you."
+	reasonStaffAccount  = "This is a staff account, and staff accounts aren't paid out."
 	reasonRecoveryHold  = "Payouts are paused for a few days after your account was recovered."
 	reasonNoAccount     = "Add a bank account in your own name so we can pay you."
 	reasonReaddAccount  = "Add your bank account again so we can pay you (we need to re-check it with Paystack)."
@@ -298,14 +299,21 @@ type payoutTarget struct {
 	reason    string
 }
 
-func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID) payoutTarget {
+// payoutTargetFor picks the account a seller's payout goes to at now, or says
+// why it has to wait. Pending and held payouts bind no account until they're
+// sent, so removing or switching accounts changes where they go.
+func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID, now time.Time) payoutTarget {
 	seller, err := s.authService.GetUserByID(ctx, sellerID)
 	if err != nil {
 		return payoutTarget{reason: reasonNoAccount}
 	}
 	s.authService.Mu.RLock()
-	kyc := seller.KYCStatus
+	kyc, staff := seller.KYCStatus, db.IsStaffRole(seller.Role)
 	s.authService.Mu.RUnlock()
+	if staff {
+		// Staff accounts are never paid out. Held, an admin sees why.
+		return payoutTarget{reason: reasonStaffAccount}
+	}
 	if kyc != db.KYCApproved {
 		return payoutTarget{reason: reasonNeedsKYC}
 	}
@@ -335,6 +343,10 @@ func (s *PaymentService) payoutTargetFor(ctx context.Context, sellerID uuid.UUID
 			return payoutTarget{reason: reasonAccountReview}
 		}
 		return payoutTarget{reason: reasonNoAccount}
+	}
+	if payoutAccountHeld(chosen, now) {
+		// A new or newly default account: the first payout to it waits.
+		return payoutTarget{method: *chosen, reason: reasonNewAccountHold(*chosen.PayoutHoldUntil)}
 	}
 	if s.devMockMoney() {
 		return payoutTarget{method: *chosen}
@@ -384,7 +396,7 @@ func (s *PaymentService) sendPayouts(ctx context.Context, now time.Time) bool {
 }
 
 func (s *PaymentService) sendPayout(ctx context.Context, p db.Payout, now time.Time) bool {
-	target := s.payoutTargetFor(ctx, p.SellerID)
+	target := s.payoutTargetFor(ctx, p.SellerID, now)
 	if target.reason == "" && !s.hasLivePaystackKey() && !s.devMockMoney() {
 		target.reason = reasonNotSwitchedOn
 	}
@@ -505,6 +517,14 @@ func (s *PaymentService) finishPayout(reference, status, transferCode, reason st
 		stored.FailureReason = ""
 		stored.PaidAt = &now
 		s.markReturnCostRepaidLocked(stored, now)
+		// Paid once, the account is trusted: no more holds on it.
+		if stored.PaymentMethodID != nil {
+			for _, m := range s.paymentMethods[stored.SellerID] {
+				if m.ID == *stored.PaymentMethodID && m.TrustedAt == nil {
+					trustLocked(m, now)
+				}
+			}
+		}
 		emit = EventPayoutSent
 	case "failed", "reversed", "abandoned", "rejected", "blocked":
 		if stored.Status == db.PayoutStatusFailed {
@@ -883,6 +903,9 @@ func (s *PaymentService) RetryPayout(adminID, id uuid.UUID) (*db.Payout, error) 
 	if p == nil || (p.OrderID == nil && p.ReturnCostID == nil) {
 		return nil, errors.New("payout not found")
 	}
+	if p.SellerID == adminID {
+		return nil, ErrOwnMoney
+	}
 	if p.Status != db.PayoutStatusFailed && p.Status != db.PayoutStatusHeld {
 		return nil, ErrNothingToRetry
 	}
@@ -903,6 +926,9 @@ func (s *PaymentService) RetryRefund(adminID, id uuid.UUID) (*db.Refund, error) 
 	r, ok := s.refunds[id]
 	if !ok {
 		return nil, errors.New("refund not found")
+	}
+	if r.BuyerID == adminID {
+		return nil, ErrOwnMoney
 	}
 	if r.Status != db.RefundStatusFailed && r.Status != db.RefundStatusHeld {
 		return nil, ErrNothingToRetry

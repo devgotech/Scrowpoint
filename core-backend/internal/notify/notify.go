@@ -7,6 +7,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"math"
@@ -37,6 +38,13 @@ type InApp interface {
 	SendNotification(ctx context.Context, userID uuid.UUID, channel db.NotificationChannel, triggerEvent, title, message string, data map[string]interface{}) (*db.Notification, error)
 }
 
+// UnreadLister lists a person's unread notices (services.NotificationService).
+// If the in-app notifier also has it, a chat message adds a bell entry only
+// when that person has no unread one for the same order (see postInApp).
+type UnreadLister interface {
+	ListNotifications(ctx context.Context, userID uuid.UUID, recentOnly bool) ([]db.Notification, error)
+}
+
 // Notifier sends the emails for services events.
 type Notifier struct {
 	mailer      Mailer
@@ -47,6 +55,10 @@ type Notifier struct {
 	wg          sync.WaitGroup
 	inApp       InApp
 	reviewInbox string
+
+	// chatNoticeMu makes "is there an unread chat notice?" and "add one"
+	// one step, so two quick messages add one bell entry, not two.
+	chatNoticeMu sync.Mutex
 
 	// chatEmailed: when each person was last emailed about each order's
 	// chat, so they get at most one such email every chatEmailEvery.
@@ -140,7 +152,30 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		// Their first email is OrderFundsHeld, once Paystack confirms payment.
 		case services.EventOrderFunded:
 			add(buyer, func(name string) emails.Email { return emails.OrderFundsHeld{BuyerName: name, Order: buyerView} })
-			add(seller, func(name string) emails.Email { return emails.OrderShipNow{SellerName: name, Order: sellerView} })
+			add(seller, func(name string) emails.Email {
+				e := emails.OrderShipNow{SellerName: name, Order: sellerView}
+				if order.ShipBy != nil {
+					e.ShipBy = *order.ShipBy
+				}
+				// The buyer's address goes to the seller only, now that it's paid.
+				if a := ev.ShipTo; a != nil {
+					e.ShipTo = &emails.Address{Name: a.Name, Phone: a.Phone, Street: a.Street, City: a.City, State: a.State}
+				}
+				return e
+			})
+		case services.EventOrderShipByDue, services.EventOrderShipExtensionAsked, services.EventOrderShipExtensionAnswered,
+			services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
+			services.EventOrderShipCancelRefunded:
+			shipDeadlineEmails(ev, order, buyerView, sellerView, buyer, seller, add)
+		case services.EventDisputeUnassigned:
+			// Staff only (the service never alerts someone on the order).
+			if ev.UserID != uuid.Nil && ev.UserID != buyer && ev.UserID != seller {
+				add(ev.UserID, func(string) emails.Email {
+					return emails.DisputeEscalatedAlert{CaseID: ev.DisputeID.String(), Order: buyerView, Unassigned: true, Why: UnassignedWhy(ev)}
+				})
+			}
+		case services.EventOrderCourierBooked, services.EventOrderCourierBookingFailed, services.EventOrderCourierUpdate:
+			courierEmails(ev, order, buyerView, sellerView, buyer, seller, add)
 		case services.EventOrderShipped:
 			add(buyer, func(name string) emails.Email {
 				e := emails.OrderShipped{BuyerName: name, Order: buyerView, Courier: order.TrackingCarrier, Tracking: order.TrackingNumber, IMEILast4: order.ShippedIMEILast4,
@@ -195,6 +230,30 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					return emails.DisputeOpened{UserName: name, Role: emails.Seller, Order: sellerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
 				})
 			}
+		case services.EventDisputeStarted:
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeOpened{UserName: name, Role: emails.Buyer, Order: buyerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
+				})
+			}
+		case services.EventDisputeEvidenceDue:
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeEvidenceDue{UserName: name, Order: buyerView, Reason: ev.Reason, Due: *ev.ExpiresAt}
+				})
+			}
+		case services.EventDisputeEvidenceRequested:
+			// Only the side asked, and only with a deadline.
+			to, view := buyer, buyerView
+			if ev.UserID == seller {
+				to, view = seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) || ev.ExpiresAt == nil {
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeEvidenceRequested{UserName: name, Order: view, Request: ev.Text, Due: *ev.ExpiresAt}
+			})
 		case services.EventDisputeContested, services.EventDisputeResponseMissed:
 			to, role, view := buyer, emails.Buyer, buyerView
 			if ev.UserID == seller {
@@ -208,16 +267,82 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				return emails.DisputeSentToMediator{UserName: name, Role: role, Order: view, Missed: missed}
 			})
 		case services.EventDisputeReturnAccepted:
-			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.AddressBy != nil {
+				by := *ev.AddressBy
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, AddressBy: by}
+				})
+			} else if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
 				due := *ev.ExpiresAt
 				add(buyer, func(name string) emails.Email {
 					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due}
 				})
 			}
+		case services.EventDisputeReturnAddressReady:
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				due, changed := *ev.ExpiresAt, ev.Reason == "changed"
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturnAddressReady{UserName: name, Order: buyerView, ReturnBy: due, Changed: changed}
+				})
+			}
+		case services.EventDisputeReturnAddressDue:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				by := *ev.ExpiresAt
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeReturnAddressDue{UserName: name, Order: sellerView, GiveBy: by}
+				})
+			}
+		case services.EventDisputeReturnAddressExtended:
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || ev.ExpiresAt == nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			by := *ev.ExpiresAt
+			add(to, func(name string) emails.Email {
+				return emails.DisputeReturnAddressExtended{UserName: name, Role: role, Order: view, GiveBy: by}
+			})
+		case services.EventDisputeReturnAddressMissed:
+			to, role, view := buyer, emails.Buyer, buyerView
+			if ev.UserID == seller {
+				to, role, view = seller, emails.Seller, sellerView
+			}
+			if to == uuid.Nil || (ev.UserID != buyer && ev.UserID != seller) {
+				break
+			}
+			add(to, func(name string) emails.Email {
+				return emails.DisputeReturnAddressMissed{UserName: name, Role: role, Order: view}
+			})
 		case services.EventDisputeReturnShipped:
 			if ev.UserID == seller && seller != uuid.Nil {
+				var checkBy time.Time
+				if ev.ExpiresAt != nil {
+					checkBy = *ev.ExpiresAt
+				}
 				add(seller, func(name string) emails.Email {
-					return emails.DisputeReturnShipped{UserName: name, Order: sellerView, Carrier: ev.Item, Tracking: ev.Text}
+					return emails.DisputeReturnShipped{UserName: name, Order: sellerView, Carrier: ev.Item, Tracking: ev.Text, CheckBy: checkBy}
+				})
+			}
+		case services.EventDisputeReturnCheckDue:
+			if ev.UserID == seller && seller != uuid.Nil && ev.ExpiresAt != nil {
+				due := *ev.ExpiresAt
+				add(seller, func(name string) emails.Email {
+					return emails.DisputeReturnCheckDue{UserName: name, Order: sellerView, CheckBy: due}
+				})
+			}
+		case services.EventDisputeReturnRequired:
+			// The buyer gets the email; the seller is told in the bell.
+			if ev.UserID == buyer && buyer != uuid.Nil && ev.AddressBy != nil {
+				by := *ev.AddressBy
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, AddressBy: by, Ruled: true}
+				})
+			} else if ev.UserID == buyer && buyer != uuid.Nil && ev.ExpiresAt != nil {
+				due := *ev.ExpiresAt
+				add(buyer, func(name string) emails.Email {
+					return emails.DisputeReturn{UserName: name, Order: buyerView, ReturnBy: due, Ruled: true}
 				})
 			}
 		case services.EventDisputeRuled, services.EventDisputeAppealed, services.EventDisputeAppealDecided:
@@ -229,6 +354,10 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				break
 			}
 			outcome := RulingSummary(ev.Item, ev.Amount, order.Currency, isBuyer)
+			if ev.ReturnFirst {
+				outcome = ReturnFirstSummary(isBuyer)
+			}
+			returnFirst := ev.ReturnFirst
 			switch ev.Kind {
 			case services.EventDisputeRuled:
 				var appealBy time.Time
@@ -236,7 +365,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					appealBy = *ev.ExpiresAt
 				}
 				add(to, func(name string) emails.Email {
-					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy}
+					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy, ReturnFirst: returnFirst}
 				})
 			case services.EventDisputeAppealed:
 				var decideBy time.Time
@@ -250,7 +379,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			default:
 				add(to, func(name string) emails.Email {
 					return emails.DisputeAppealDecided{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text,
-						Upheld: ev.Reason == string(db.AppealStatusUpheld), Overturned: ev.Reason == string(db.AppealStatusOverturned)}
+						Upheld: ev.Reason == string(db.AppealStatusUpheld), Overturned: ev.Reason == string(db.AppealStatusOverturned), ReturnFirst: returnFirst}
 				})
 			}
 		case services.EventDisputeOfferMade, services.EventDisputeOfferAccepted, services.EventDisputeOfferDeclined:
@@ -276,10 +405,22 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				return emails.DisputeOfferAnswered{UserName: name, Role: role, Order: view, Amount: amount, FromMediator: fromMediator,
 					Accepted: ev.Kind == services.EventDisputeOfferAccepted, Expired: status == db.OfferExpired}
 			})
+		case services.EventOrderSellerCancelled:
+			refund := Money(order.BuyerRefundAmount, order.Currency)
+			add(buyer, func(name string) emails.Email {
+				return emails.OrderSellerCancelled{BuyerName: name, Order: buyerView, Seller: ev.SellerName,
+					Reason: services.SellerCancelReasonText(ev.Reason, ev.Text), Refund: refund}
+			})
+			add(seller, func(name string) emails.Email {
+				return emails.OrderCancelConfirmed{SellerName: name, Order: sellerView, Reason: services.SellerCancelReasonLabel(ev.Reason, ev.Text),
+					Strikes: ev.Strikes, Limit: services.StrikesToPause, Paused: ev.ListingsPaused, BackOnSale: ev.ListingBackOnSale}
+			})
+		case services.EventCancelRequested, services.EventCancelRequestAnswered, services.EventOrderMutualCancelled:
+			out = append(out, mutualCancelEmails(ev, add, buyer, seller, buyerView, sellerView)...)
 		case services.EventOrderRefunded:
 			refund := order.BuyerRefundAmount
 			if refund == 0 {
-				refund = order.SellerAmount()
+				refund = order.EscrowHeld()
 			}
 			add(buyer, func(name string) emails.Email {
 				return emails.RefundIssued{UserName: name, Order: buyerView, Refund: Money(refund, order.Currency),
@@ -314,6 +455,15 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventReportReviewed:
 		add(ev.UserID, func(name string) emails.Email { return emails.ReportReviewed{UserName: name} })
 		return out
+	case services.EventStaffRoleChanged:
+		add(ev.UserID, func(name string) emails.Email {
+			e := emails.StaffRoleChanged{UserName: name, Role: ev.Reason, Previous: ev.Item}
+			if ev.Reason == string(db.RoleMediator) && ev.Amount > 0 {
+				e.Limit = Money(ev.Amount, "NGN")
+			}
+			return e
+		})
+		return out
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		if c := ev.ReturnCost; c != nil {
 			add(ev.UserID, func(name string) emails.Email {
@@ -330,6 +480,11 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventListingTakenDown:
 		add(ev.UserID, func(name string) emails.Email {
 			return emails.ListingTakenDown{UserName: name, Item: ev.Item, Reason: ev.Reason}
+		})
+		return out
+	case services.EventSellerStrikeRemoved:
+		add(ev.UserID, func(name string) emails.Email {
+			return emails.SellerStrikeRemoved{UserName: name, Strikes: ev.Strikes, Limit: services.StrikesToPause, Unpaused: ev.Unpaused}
 		})
 		return out
 	}
@@ -385,6 +540,8 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 		add(account.UserID, func(name string) emails.Email {
 			return emails.PayoutAccountRejected{UserName: name, Account: accountName(account), Reason: ev.Reason}
 		})
+	case services.EventPayoutAccountAdded, services.EventPayoutAccountRemoved, services.EventPayoutAccountDefault:
+		add(account.UserID, func(name string) emails.Email { return payoutAccountChanged(ev, name) })
 	}
 	return out
 }
@@ -436,11 +593,50 @@ func (n *Notifier) postInApp(ctx context.Context, ev services.Event) {
 		return
 	}
 	for _, notice := range inAppNotices(ev) {
-		if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
-			map[string]interface{}{"link": notice.link}); err != nil {
-			log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
+		if ev.Kind == services.EventOrderMessage {
+			// One unread "New message" per person per order, so a busy chat
+			// doesn't flood the bell. The email has its own limit.
+			n.chatNoticeMu.Lock()
+			if !n.hasUnreadNotice(ctx, notice.to, string(ev.Kind), notice.link) {
+				n.sendInApp(ctx, ev, notice)
+			}
+			n.chatNoticeMu.Unlock()
+			continue
+		}
+		n.sendInApp(ctx, ev, notice)
+	}
+}
+
+func (n *Notifier) sendInApp(ctx context.Context, ev services.Event, notice inAppNotice) {
+	if _, err := n.inApp.SendNotification(ctx, notice.to, db.NotificationChannelInApp, string(ev.Kind), notice.title, notice.message,
+		map[string]interface{}{"link": notice.link}); err != nil {
+		log.Printf("[NOTIFY] in-app %s: %v", ev.Kind, err)
+	}
+}
+
+// hasUnreadNotice reports whether userID has an unread in-app notice of this
+// kind that links to link. If the notifier can't list notices it says no.
+func (n *Notifier) hasUnreadNotice(ctx context.Context, userID uuid.UUID, kind, link string) bool {
+	lister, ok := n.inApp.(UnreadLister)
+	if !ok {
+		return false
+	}
+	unread, err := lister.ListNotifications(ctx, userID, true)
+	if err != nil {
+		return false
+	}
+	for _, existing := range unread {
+		if existing.IsRead || existing.TriggerEvent != kind {
+			continue
+		}
+		var data struct {
+			Link string `json:"link"`
+		}
+		if json.Unmarshal(existing.Data, &data) == nil && data.Link == link {
+			return true
 		}
 	}
+	return false
 }
 
 func (n *Notifier) user(ctx context.Context, id uuid.UUID) *db.User {
@@ -495,6 +691,21 @@ func (n *Notifier) record(msg services.EmailMessage, result string, err error) {
 	if n.log != nil {
 		n.log.Record(msg, result, err)
 	}
+}
+
+// UnassignedWhy says why staff are alerted about an unassigned case.
+func UnassignedWhy(ev services.Event) string {
+	hours := int(services.UnassignedAlertAfter / time.Hour)
+	if ev.Since != nil {
+		if h := int(time.Since(*ev.Since) / time.Hour); h > hours {
+			hours = h
+		}
+	}
+	why := "Nobody has taken this case for " + strconv.Itoa(hours) + " hours and it's waiting on staff."
+	if ev.Reason == "needs_senior" {
+		return why + " It needs a senior mediator or an admin."
+	}
+	return why + " Any mediator can take it from the queue."
 }
 
 // orderView is how an order appears in an email; amount is the total for the
@@ -588,6 +799,15 @@ func Money(amount float64, currency string) string {
 
 // RulingSummary is a ruling in words for one side: "Full refund to you",
 // "₦60,000 back to the buyer, who keeps the device".
+// ReturnFirstSummary is a full refund ruling that waits for the item to come
+// back, in words for one side.
+func ReturnFirstSummary(toBuyer bool) string {
+	if toBuyer {
+		return "Full refund to you once the item is back with the seller"
+	}
+	return "Full refund to the buyer once the item is back with you"
+}
+
 func RulingSummary(outcome string, amount float64, currency string, toBuyer bool) string {
 	switch db.MediationOutcome(outcome) {
 	case db.MediationOutcomeRefundBuyer:
@@ -607,4 +827,32 @@ func RulingSummary(outcome string, amount float64, currency string, toBuyer bool
 		return Money(amount, currency) + " back to the buyer, who keeps the device; you get the rest"
 	}
 	return outcome
+}
+
+// payoutAccountChanged is the security alert for a payout account change.
+func payoutAccountChanged(ev services.Event, name string) emails.PayoutAccountChanged {
+	account := ev.Account
+	e := emails.PayoutAccountChanged{UserName: name, Account: accountName(account), At: account.UpdatedAt,
+		Default: account.IsDefault, Automatic: ev.Automatic, HoldUntil: payoutHoldUntil(account)}
+	switch ev.Kind {
+	case services.EventPayoutAccountRemoved:
+		e.Change = emails.PayoutAccountRemoved
+		if account.DeletedAt != nil {
+			e.At = *account.DeletedAt
+		}
+	case services.EventPayoutAccountDefault:
+		e.Change = emails.PayoutAccountDefault
+	default:
+		e.Change = emails.PayoutAccountAdded
+	}
+	return e
+}
+
+// payoutHoldUntil is when payouts to an untrusted account start, or nil.
+func payoutHoldUntil(m *db.SavedPaymentMethod) *time.Time {
+	if m.TrustedAt != nil || m.PayoutHoldUntil == nil || !m.PayoutHoldUntil.After(m.UpdatedAt) {
+		return nil
+	}
+	until := *m.PayoutHoldUntil
+	return &until
 }

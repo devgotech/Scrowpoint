@@ -103,3 +103,21 @@ func TestGenerateSKU(t *testing.T) {
 		t.Errorf("GenerateSKU() = %q, want %q", got, want)
 	}
 }
+
+func TestCancelPendingTransitions(t *testing.T) {
+	allowed := map[[2]EscrowState]bool{
+		{EscrowStateFundsHeld, EscrowStateCancelPending}: true,
+		{EscrowStateCancelPending, EscrowStateRefunded}:  true,
+		{EscrowStateCancelPending, EscrowStateInTransit}: true,
+		{EscrowStateCancelPending, EscrowStateDisputed}:  false,
+		{EscrowStateCancelPending, EscrowStateCompleted}: false,
+		{EscrowStateInTransit, EscrowStateCancelPending}: false,
+		{EscrowStateCreated, EscrowStateCancelPending}:   false,
+		{EscrowStateCancelPending, EscrowStateFundsHeld}: false,
+	}
+	for pair, ok := range allowed {
+		if err := ValidateStateTransition(pair[0], pair[1]); (err == nil) != ok {
+			t.Errorf("%s -> %s: err %v, want allowed %v", pair[0], pair[1], err, ok)
+		}
+	}
+}

@@ -109,7 +109,7 @@ export function SearchBar({
               type="button"
               onClick={handleClear}
               aria-label="Clear search query"
-              className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 flex items-center justify-center rounded-full text-ink/50 hover:text-ink transition-colors"
+              className="absolute right-3 top-1/2 -translate-y-1/2 h-5 w-5 flex items-center justify-center rounded-full text-ink-medium hover:text-ink transition-colors"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -164,7 +164,7 @@ export function SearchBar({
                 className={cn(
                   "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-xs font-primary uppercase tracking-[0.06em] font-medium transition-colors duration-200 ease-out select-none cursor-pointer border",
                   isSelected
-                    ? "bg-ink text-white border-ink font-semibold"
+                    ? "bg-ink text-surface border-ink font-semibold"
                     : isMint || isVerified
                     ? "bg-trust/15 text-trust-strong border-trust/30 hover:bg-trust/25 font-semibold"
                     : "bg-surface text-ink/70 border-ink-faint hover:border-ink/40 hover:text-ink"
@@ -177,7 +177,7 @@ export function SearchBar({
                     className={cn(
                       "font-mono text-caption rounded-full px-1.5 py-0.2",
                       isSelected
-                        ? "bg-white/20 text-white"
+                        ? "bg-surface/20 text-surface"
                         : "bg-surface-muted text-ink/70"
                     )}
                   >

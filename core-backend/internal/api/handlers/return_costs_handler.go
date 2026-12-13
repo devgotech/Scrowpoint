@@ -100,7 +100,7 @@ func writeReturnCostError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, services.ErrReturnCostNotFound), errors.Is(err, services.ErrDisputeNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, services.ErrNotDisputeParty):
+	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrSelfReview):
 		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrReturnCostExists), errors.Is(err, services.ErrReturnCostDecided),
 		errors.Is(err, services.ErrReturnCostNotAtFault), errors.Is(err, services.ErrReturnCostWaive),

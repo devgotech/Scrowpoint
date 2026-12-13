@@ -21,12 +21,17 @@ const under =
 const escrowRoom: Match = (path) => /^\/escrow\/[^/]+/.test(path);
 
 const landing = under("/waitlist");
+// One listing (/gadget/123): its own buy bar takes the bottom of the screen on phones.
+const listingPage: Match = (path) => /^\/gadget\/[^/]+\/?$/.test(path);
 const signIn = under("/login", "/register", "/forgot-password", "/mediator-invite");
 const payingOrChecking = under("/checkout", "/verify-identity", "/kyc-handoff");
-// Admin screens: /admin/*, plus the (admin) route group's /dashboard and /disputes.
-const admin = under("/admin", "/dashboard", "/disputes");
+// Staff screens: everything under /admin. (/dashboard and /disputes/* only
+// redirect there now, in next.config.ts.)
+const admin = under("/admin");
+// Selling a gadget: one job, with its own Back / Continue bar at the bottom.
+const sellForm: Match = (path) => /^\/(seller\/)?post-gadget\/?$/.test(path);
 
-const NO_BOTTOM_BAR: Match[] = [landing, signIn, payingOrChecking, escrowRoom, admin];
+const NO_BOTTOM_BAR: Match[] = [landing, signIn, payingOrChecking, escrowRoom, listingPage, sellForm, admin];
 const NO_CHAT_BUTTON: Match[] = [landing, signIn, admin];
 
 const matches = (rules: Match[], pathname: string | null | undefined) => Boolean(pathname) && rules.some((rule) => rule(pathname!));
@@ -37,4 +42,24 @@ export function hidesBottomBar(pathname: string | null | undefined) {
 
 export function hidesChatButton(pathname: string | null | undefined) {
   return matches(NO_CHAT_BUTTON, pathname);
+}
+
+/**
+ * An order's escrow room has its own "Message" button for the trade chat,
+ * so the floating support bubble stays out of the way there; the room links
+ * to support instead, and that link still opens the same support window.
+ */
+export function hidesSupportBubble(pathname: string | null | undefined) {
+  // The sell form does the same: a "Need help?" link at the top opens the window.
+  return /^\/escrow\/[^/]+\/?$/.test(pathname ?? "") || sellForm(pathname ?? "");
+}
+
+/** The sell page has a Back / Continue bar fixed to the bottom on phones and tablets, so the chat window opens above it. */
+export function hasStepActionBar(pathname: string | null | undefined) {
+  return /^\/(seller\/)?post-gadget\/?$/.test(pathname ?? "");
+}
+
+/** A listing page has a sticky buy bar on phones and tablets, so the chat button sits above it. */
+export function hasBuyBar(pathname: string | null | undefined) {
+  return listingPage(pathname ?? "");
 }

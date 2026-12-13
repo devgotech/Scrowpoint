@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Live selfie biometric capture widget powered by SmileID.
  * - Viewfinder with face oval guide and liveness cues ("Blink", "Smile").
- * - Token Compliance: 8px container radius, 4px controls, 200ms ease-out transitions.
  * - Mobile responsive: responsive aspect ratio fitting modern smartphone screens.
  */
 
@@ -66,7 +65,7 @@ export function CameraCaptureWidget({
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-ink-faint">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center bg-ink text-white">
+          <div className="flex h-7 w-7 items-center justify-center bg-ink text-surface">
             <Camera className="h-3.5 w-3.5" />
           </div>
           <span className="font-primary text-xs font-bold text-ink tracking-[-0.02em]">
@@ -78,8 +77,8 @@ export function CameraCaptureWidget({
         </Badge>
       </div>
 
-      {/* Viewfinder Canvas */}
-      <div className="relative aspect-4/3 w-full overflow-hidden bg-ink flex items-center justify-center border border-ink-faint">
+      {/* Viewfinder: a camera view, dark in both themes, so its guides stay white. */}
+      <div className="relative aspect-4/3 w-full overflow-hidden bg-scrim flex items-center justify-center border border-ink-faint">
         {stage === "captured" && capturedImage ? (
           <img
             src={capturedImage}
@@ -88,7 +87,7 @@ export function CameraCaptureWidget({
           />
         ) : (
           /* Live Camera Viewfinder Simulation */
-          <div className="relative h-full w-full flex items-center justify-center bg-ink">
+          <div className="relative h-full w-full flex items-center justify-center bg-scrim">
             {/* Dark Grid Background */}
             <div className="absolute inset-0 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:16px_16px] opacity-40" />
 
@@ -117,7 +116,7 @@ export function CameraCaptureWidget({
         )}
 
         {/* Liveness Guidance Prompt Banner */}
-        <div className="absolute bottom-3 inset-x-3 bg-ink/85 backdrop-blur-xs text-white p-2.5 text-center font-mono text-xs flex items-center justify-center gap-2">
+        <div className="absolute bottom-3 inset-x-3 bg-scrim/85 backdrop-blur-xs text-white p-2.5 text-center font-mono text-xs flex items-center justify-center gap-2">
           {stage === "capturing" ? (
             <RefreshCw className="h-3.5 w-3.5 text-state-warning animate-spin" />
           ) : stage === "captured" ? (

@@ -3,6 +3,8 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+
+	"core-backend/internal/services"
 )
 
 type StandardResponse struct {
@@ -33,4 +35,14 @@ func JSONError(w http.ResponseWriter, statusCode int, errMsg string) {
 		Data:  nil,
 		Error: &errMsg,
 	})
+}
+
+// refuseStaff answers 403 when err says a staff account tried something staff
+// accounts can't do (buy, sell, be paid, get perks). It reports whether it did.
+func refuseStaff(w http.ResponseWriter, err error) bool {
+	if !services.IsStaffRefusal(err) {
+		return false
+	}
+	JSONError(w, http.StatusForbidden, err.Error())
+	return true
 }

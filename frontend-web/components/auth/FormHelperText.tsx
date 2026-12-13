@@ -1,17 +1,11 @@
-"use client";
-
 import React from "react";
 import { AlertCircle, CheckCircle2, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * FormHelperText Component
- *
- * Requirements (5_screen_flows.md Phase 1 §4 & 4_ui_system.md):
- * - Displays contextual form validation feedback, password strength rules, and field requirements.
- * - Variants: "default" | "error" | "success" | "warning"
- * - Typography: Geist font, 11px / line-height 16px.
- * - Icon integration for clear accessibility.
+ * One line of help or feedback under a control, with an icon so the meaning
+ * doesn't rest on colour alone. Inside a form, prefer the `hint` and `error`
+ * of <Field> (components/ui/field), which also link the text to the input.
  */
 
 export interface FormHelperTextProps {
@@ -21,37 +15,20 @@ export interface FormHelperTextProps {
   icon?: boolean;
 }
 
-export function FormHelperText({
-  children,
-  variant = "default",
-  className,
-  icon = true,
-}: FormHelperTextProps) {
-  const variantStyles = {
-    default: "text-ink/65",
-    error: "text-state-error-strong",
-    success: "text-trust-strong",
-    warning: "text-state-warning-strong",
-  }[variant];
+const STYLES = {
+  default: { text: "text-ink-medium", Icon: Info },
+  error: { text: "text-state-error-strong", Icon: AlertCircle },
+  success: { text: "text-trust-strong", Icon: CheckCircle2 },
+  warning: { text: "text-state-warning-strong", Icon: AlertCircle },
+};
 
-  const IconComponent = {
-    default: Info,
-    error: AlertCircle,
-    success: CheckCircle2,
-    warning: AlertCircle,
-  }[variant];
-
+export function FormHelperText({ children, variant = "default", className, icon = true }: FormHelperTextProps) {
+  const { text, Icon } = STYLES[variant];
   return (
-    <div
-      className={cn(
-        "flex items-center gap-1.5 text-meta font-secondary mt-1 transition-colors duration-150",
-        variantStyles,
-        className
-      )}
-    >
-      {icon && <IconComponent className="h-3 w-3 shrink-0" />}
+    <p className={cn("mt-1.5 flex items-start gap-1.5 font-secondary text-sm", text, className)}>
+      {icon && <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />}
       <span>{children}</span>
-    </div>
+    </p>
   );
 }
 

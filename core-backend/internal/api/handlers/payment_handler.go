@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,6 +18,13 @@ type PaymentHandler struct {
 	paymentService *services.PaymentService
 	// media links return-cost receipt photos for staff and the buyer.
 	media *MediaHandler
+	// mailer sends payout statements; nil means they can only be downloaded.
+	mailer EmailDeliverer
+	// limiter counts statement emails per seller (see EmailStatement).
+	limiter     *supportLimiter
+	limiterOnce sync.Once
+	// now is the clock for statement dates; nil is time.Now (tests set it).
+	now func() time.Time
 }
 
 // SetMedia lets the handler link receipt photos.
@@ -210,6 +219,10 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 
 	if r.Method == http.MethodPut && len(parts) == 6 && parts[5] == "default" {
 		if err := h.paymentService.SetDefaultPaymentMethod(r.Context(), userID, methodID); err != nil {
+			if errors.Is(err, services.ErrPayoutRecoveryHold) {
+				JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -217,12 +230,31 @@ func (h *PaymentHandler) HandleSinglePaymentMethod(w http.ResponseWriter, r *htt
 		return
 	}
 
-	if r.Method == http.MethodDelete {
-		if err := h.paymentService.DeletePaymentMethod(r.Context(), userID, methodID); err != nil {
+	if r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "confirm-code" {
+		h.SendPayoutAccountCode(w, r, userID, methodID)
+		return
+	}
+	if r.Method == http.MethodPost && len(parts) == 6 && parts[5] == "confirm" {
+		h.ConfirmPayoutAccount(w, r, userID, methodID)
+		return
+	}
+
+	if r.Method == http.MethodDelete && len(parts) == 5 {
+		promoted, err := h.paymentService.RemovePaymentMethod(r.Context(), userID, methodID)
+		if err != nil {
+			if errors.Is(err, services.ErrPayoutRecoveryHold) {
+				JSONError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, map[string]string{"message": "Payment method removed"})
+		response := map[string]string{"message": "Payment method removed"}
+		if promoted != nil {
+			// The account that became the default in its place.
+			response["promotedDefaultId"] = promoted.ID.String()
+		}
+		JSONSuccess(w, http.StatusOK, response)
 		return
 	}
 
@@ -298,6 +330,8 @@ func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, admi
 		result, err = h.paymentService.RetryPayout(adminID, id)
 	}
 	switch {
+	case errors.Is(err, services.ErrSelfReview):
+		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrNothingToRetry):
 		JSONError(w, http.StatusConflict, err.Error())
 	case err != nil:
@@ -307,7 +341,14 @@ func (h *PaymentHandler) RetryMoney(w http.ResponseWriter, r *http.Request, admi
 	}
 }
 
+// GetPayouts handles GET /api/payouts. With no query parameters it answers
+// the plain list, newest first; with any (limit, cursor, status, q) it
+// answers one page (see GetPayoutsPage).
 func (h *PaymentHandler) GetPayouts(w http.ResponseWriter, r *http.Request, sellerID uuid.UUID) {
+	if payoutPageRequested(r) {
+		h.GetPayoutsPage(w, r, sellerID)
+		return
+	}
 	payouts, err := h.paymentService.GetPayoutHistory(r.Context(), sellerID)
 	if err != nil {
 		JSONError(w, http.StatusInternalServerError, err.Error())
@@ -390,7 +431,7 @@ func (h *PaymentHandler) AddPayoutAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	method, err := h.paymentService.AddPayoutAccount(r.Context(), userID, in)
-	if errors.Is(err, services.ErrPayoutKYCRequired) {
+	if errors.Is(err, services.ErrPayoutKYCRequired) || errors.Is(err, services.ErrPayoutRecoveryHold) || services.IsStaffRefusal(err) {
 		JSONError(w, http.StatusForbidden, err.Error())
 		return
 	}

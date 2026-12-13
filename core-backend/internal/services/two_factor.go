@@ -235,6 +235,21 @@ func (s *AuthService) TwoFactorEnabled(userID uuid.UUID) bool {
 	return state != nil && state.Enabled
 }
 
+// MFASessionEmail is the email of the account a held (waiting for its 2FA
+// code) sign-in belongs to, or "".
+func (s *AuthService) MFASessionEmail(sessionID uuid.UUID) string {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	session := s.Sessions[sessionID]
+	if session == nil || session.Scope != SessionScopeMFA {
+		return ""
+	}
+	if user := s.UsersByID[session.UserID]; user != nil {
+		return user.Email
+	}
+	return ""
+}
+
 // HoldSessionForMFA turns a just-created sign-in session into a short-lived
 // one that can only complete the second step.
 func (s *AuthService) HoldSessionForMFA(sessionID uuid.UUID) {
@@ -249,27 +264,34 @@ func (s *AuthService) HoldSessionForMFA(sessionID uuid.UUID) {
 // CompleteMFALogin checks the second-factor code for a held session and, if
 // it's right, turns it into a normal session. Too many wrong codes end it.
 func (s *AuthService) CompleteMFALogin(sessionID uuid.UUID, code string) (*db.User, *Session, error) {
+	user, session, _, err := s.CompleteMFALoginCounted(sessionID, code)
+	return user, session, err
+}
+
+// CompleteMFALoginCounted is CompleteMFALogin that also says whether the code
+// was a wrong guess (so the caller can count it against the account).
+func (s *AuthService) CompleteMFALoginCounted(sessionID uuid.UUID, code string) (*db.User, *Session, bool, error) {
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 	session := s.Sessions[sessionID]
 	if session == nil || session.Scope != SessionScopeMFA || session.IsRevoked || !time.Now().Before(session.ExpiresAt) {
-		return nil, nil, ErrMFASessionExpired
+		return nil, nil, false, ErrMFASessionExpired
 	}
 	if err := s.secondFactorErrorLocked(session.UserID, code); err != nil {
 		if err == ErrTwoFactorReused {
 			// A correct but already-used code isn't a guess; don't count it.
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		session.MFAAttempts++
 		if session.MFAAttempts >= mfaMaxAttempts {
 			session.IsRevoked = true
-			return nil, nil, ErrMFASessionExpired
+			return nil, nil, true, ErrMFASessionExpired
 		}
-		return nil, nil, ErrTwoFactorInvalid
+		return nil, nil, true, ErrTwoFactorInvalid
 	}
 	user := s.UsersByID[session.UserID]
 	if user == nil || user.IsSuspended {
-		return nil, nil, ErrSessionInvalid
+		return nil, nil, false, ErrSessionInvalid
 	}
 	// The owner still has their authenticator, so any open recovery request
 	// (possibly from someone who only knows the password) is void.
@@ -278,7 +300,7 @@ func (s *AuthService) CompleteMFALogin(sessionID uuid.UUID, code string) (*db.Us
 	session.Scope = ""
 	session.ExpiresAt = now.Add(SessionTTL)
 	session.LastSeenAt = now
-	return user, session, nil
+	return user, session, false, nil
 }
 
 // SetSessionIdleLock turns the 30-minute inactivity sign-out on or off.

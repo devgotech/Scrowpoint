@@ -116,6 +116,9 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 	if err != nil {
 		return nil, err
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffCannotTrade
+	}
 	if user.KYCStatus != db.KYCApproved {
 		return nil, ErrPayoutKYCRequired
 	}
@@ -183,17 +186,20 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 		bankName = "Bank " + bankCode
 	}
 	last4 := accountNumber[len(accountNumber)-4:]
-	now := time.Now()
+	now := s.clock()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, existing := range s.paymentMethods[userID] {
-		if existing.Type == db.PaymentMethodTypeBank && existing.BankCode == bankCode &&
+		if existing.DeletedAt == nil && existing.Type == db.PaymentMethodTypeBank && existing.BankCode == bankCode &&
 			existing.AccountNumberLast4 == last4 && existing.AccountName == accountName {
 			return nil, errors.New("this bank account is already saved")
 		}
 	}
 	isDefault := in.IsDefault || len(s.paymentMethods[userID]) == 0
+	// The first bank account ever is trusted: there's nothing to swap it
+	// from. Any later one waits 24 hours before its first payout.
+	firstEver := !s.hadBankAccountLocked(userID)
 	if isDefault {
 		for _, m := range s.paymentMethods[userID] {
 			m.IsDefault = false
@@ -216,10 +222,17 @@ func (s *PaymentService) AddPayoutAccount(ctx context.Context, userID uuid.UUID,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
+	if firstEver {
+		trusted := now
+		method.TrustedAt = &trusted
+	} else {
+		holdUntrustedLocked(method, now)
+	}
 	s.paymentMethods[userID] = append(s.paymentMethods[userID], method)
 	if recipient != "" {
 		s.recipientCodes[method.ID] = recipient
 	}
+	s.events.emit(accountEvent(EventPayoutAccountAdded, method))
 	if status == PayoutNameReview {
 		log.Printf("[PAYOUT] Account %s for user %s held for review: %s", method.ID, userID, note)
 		s.events.emit(accountEvent(EventPayoutAccountHeld, method))
@@ -360,6 +373,9 @@ func (s *PaymentService) ReviewPayoutAccount(_ context.Context, adminID, methodI
 		for _, m := range methods {
 			if m.ID != methodID {
 				continue
+			}
+			if m.UserID == adminID {
+				return nil, ErrOwnPayoutAccount
 			}
 			if m.NameMatchStatus != PayoutNameReview {
 				return nil, errors.New("this account isn't waiting for review")

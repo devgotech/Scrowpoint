@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -349,5 +350,72 @@ func TestSupportTicketActivityIsRecordedForStaffOnly(t *testing.T) {
 		if len(summary.Activity) != 0 {
 			t.Fatalf("inbox list carries activity: %+v", summary)
 		}
+	}
+}
+
+func TestStaffCannotHandleTheirOwnTicket(t *testing.T) {
+	service := NewSupportService()
+	ctx := context.Background()
+	ada, bola := uuid.New(), uuid.New()
+
+	// Ada is staff, but here she is the signed-in customer.
+	created, err := service.SendMessage(ctx, SendSupportMessageInput{
+		SessionID: testSupportSession, Text: "My own question",
+		SignedIn: true, UserID: ada.String(), UserName: "Ada Obi",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	number := created.Ticket.TicketNumber
+
+	if _, _, err := service.ReplyAsStaff(ctx, number, ada, "Ada Obi", "I'll answer myself"); !errors.Is(err, ErrSelfReview) || err != ErrOwnTicket {
+		t.Fatalf("own reply = %v", err)
+	}
+	if _, err := service.SetTicketClosed(ctx, number, true, ada, "Ada Obi"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("own close = %v", err)
+	}
+	for _, action := range []string{SupportAssignClaim, SupportAssignRelease} {
+		if _, err := service.AssignTicket(ctx, number, action, ada, "Ada Obi"); !errors.Is(err, ErrSelfReview) {
+			t.Fatalf("own %s = %v", action, err)
+		}
+	}
+	_, thread, err := service.GetTicketThread(ctx, number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range thread {
+		if m.StaffUserID != "" {
+			t.Fatalf("refused reply was stored: %+v", m)
+		}
+	}
+	ticket, _, _ := service.GetTicketThread(ctx, number)
+	if ticket.AssignedTo != "" || ticket.Status != SupportStatusOpen {
+		t.Fatalf("ticket changed by refused actions: %+v", ticket)
+	}
+
+	// Another team member handles it normally.
+	if _, _, err := service.ReplyAsStaff(ctx, number, bola, "Bola Ade", "Happy to help"); err != nil {
+		t.Fatalf("other staff reply = %v", err)
+	}
+	if _, err := service.AssignTicket(ctx, number, SupportAssignClaim, bola, "Bola Ade"); err != nil {
+		t.Fatalf("other staff claim = %v", err)
+	}
+	if _, err := service.SetTicketClosed(ctx, number, true, bola, "Bola Ade"); err != nil {
+		t.Fatalf("other staff close = %v", err)
+	}
+	// The owner can not reopen it from the staff side either.
+	if _, err := service.SetTicketClosed(ctx, number, false, ada, "Ada Obi"); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("own reopen = %v", err)
+	}
+
+	// A guest ticket is never "own", even if the staff member's id is typed in.
+	guest, err := service.SendMessage(ctx, SendSupportMessageInput{
+		SessionID: "guest-session-0000000000002", Text: "Hi", UserID: ada.String(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.ReplyAsStaff(ctx, guest.Ticket.TicketNumber, ada, "Ada Obi", "Hello"); err != nil {
+		t.Fatalf("reply to a guest ticket = %v", err)
 	}
 }

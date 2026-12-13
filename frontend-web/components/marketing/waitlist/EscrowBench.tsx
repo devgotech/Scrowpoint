@@ -181,7 +181,7 @@ export function EscrowBench({ className }: { className?: string }) {
   return (
     <figure className={cn("iso", className)} data-theme="light">
       <div className="relative border border-ink-faint bg-surface">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-4 flex justify-between font-mono text-micro uppercase tracking-[0.12em] text-ink/45 sm:inset-x-8 sm:top-5">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-5 top-4 flex justify-between font-mono text-micro uppercase tracking-[0.12em] text-ink-medium sm:inset-x-8 sm:top-5">
           <span>Escrow bench</span>
           <span className="hidden sm:block">Hover to pause · ← → to step</span>
         </div>
@@ -201,7 +201,7 @@ export function EscrowBench({ className }: { className?: string }) {
             key={label}
             className={cn(
               "flex items-baseline gap-3 border-t pt-3 transition-colors duration-500",
-              step === index ? "border-ink text-ink" : "border-ink-faint text-ink/45",
+              step === index ? "border-ink text-ink" : "border-ink-faint text-ink-medium",
             )}
           >
             <span className="font-mono text-caption tabular-nums">0{index + 1}</span>

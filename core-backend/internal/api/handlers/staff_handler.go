@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -75,6 +76,62 @@ func (h *StaffHandler) SetRulingLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{"staff": member})
+}
+
+// SetRole handles POST /api/admin/staff/{id}/role {"role": "mediator" |
+// "senior_mediator" | "support"} (admins only). Undecided cases the new role
+// can't hold go back to the queue: all of them for support, the ones that
+// need a senior for a mediator. Answers the member as now, the old and new
+// role, and how many cases went back.
+func (h *StaffHandler) SetRole(w http.ResponseWriter, r *http.Request, actorID uuid.UUID) {
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(parts) != 5 {
+		JSONError(w, http.StatusBadRequest, "Staff member ID is required")
+		return
+	}
+	targetID, err := uuid.Parse(parts[3])
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid staff member UUID")
+		return
+	}
+	var req struct {
+		Role string `json:"role"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		JSONError(w, http.StatusBadRequest, "Invalid request payload")
+		return
+	}
+	role, err := services.ChangeableStaffRole(req.Role)
+	if err != nil {
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	member, oldRole, err := h.authService.SetStaffRole(r.Context(), actorID, targetID, role)
+	switch {
+	case errors.Is(err, services.ErrOwnRole), errors.Is(err, services.ErrAdminRoleFixed):
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	case errors.Is(err, services.ErrStaffNotFound):
+		JSONError(w, http.StatusNotFound, err.Error())
+		return
+	case err != nil:
+		JSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	returned := 0
+	if h.disputeService != nil {
+		returned = h.disputeService.ReturnCasesAfterRoleChange(r.Context(), targetID, role)
+	}
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		"staff":         member,
+		"oldRole":       oldRole,
+		"newRole":       role,
+		"casesReturned": returned,
+	})
 }
 
 // SetActive handles POST /api/admin/staff/{id}/deactivate and /reactivate.

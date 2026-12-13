@@ -77,7 +77,7 @@ func (h *WaitlistHandler) HandleWaitlist(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if !h.limits.allow("waitlist-ip:"+requestIP(r), waitlistJoinsPerIPPerHour, time.Hour) {
+	if ok, _ := h.limits.take(addressRules("waitlist", r, waitlistJoinsPerIPPerHour, time.Hour)...); !ok {
 		JSONError(w, http.StatusTooManyRequests, "Too many sign-ups from this connection. Please try again later.")
 		return
 	}
@@ -312,6 +312,10 @@ func (h *WaitlistHandler) ReferralStatus(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	status, err := h.founding.Status(r.Context(), userID)
+	if services.IsStaffRefusal(err) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
@@ -345,6 +349,9 @@ func (h *WaitlistHandler) ClaimReferral(w http.ResponseWriter, r *http.Request, 
 		code := http.StatusBadRequest
 		if errors.Is(err, services.ErrWaitlistInviteUsed) {
 			code = http.StatusConflict
+		}
+		if services.IsStaffRefusal(err) {
+			code = http.StatusForbidden
 		}
 		JSONError(w, code, err.Error())
 		return

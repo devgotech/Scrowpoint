@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -63,6 +64,10 @@ func (h *RewardsHandler) CancelCredit(w http.ResponseWriter, r *http.Request, ra
 		return
 	}
 	cancelled, err := h.rewards.CancelCredit(id, adminID, req.Reason, time.Now())
+	if errors.Is(err, services.ErrSelfReview) {
+		JSONError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		JSONError(w, http.StatusBadRequest, err.Error())
 		return

@@ -24,6 +24,16 @@ type EscrowWorker struct {
 	mu                  sync.Mutex
 	isRunning           bool
 	persistenceHook     func(context.Context) error
+	// couriers books labels missed at payment and cancels labels of
+	// refunded orders (D6); nil when couriers are off.
+	couriers *services.CourierService
+}
+
+// SetCouriers runs the courier sweep with every check.
+func (w *EscrowWorker) SetCouriers(c *services.CourierService) {
+	w.mu.Lock()
+	w.couriers = c
+	w.mu.Unlock()
 }
 
 func (w *EscrowWorker) SetPersistenceHook(hook func(context.Context) error) {
@@ -77,6 +87,9 @@ func (w *EscrowWorker) Start(ctx context.Context) {
 				w.orderService.SendInspectionReminders(time.Now())
 				w.ProcessInspectionAutoReleases(ctx)
 				w.ProcessDisputeDeadlines(ctx)
+				w.ProcessShipDeadlines(ctx)
+				w.ProcessCouriers(ctx)
+				w.ProcessDeliveryAddresses(time.Now())
 				w.mu.Lock()
 				persist := w.persistenceHook
 				w.mu.Unlock()
@@ -114,8 +127,14 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 	now := time.Now()
 	releasedCount := 0
 
+	// Copy what's needed while holding the lock: the orders themselves change
+	// under it (ReleaseFundsToSeller, disputes), so they aren't read after.
+	type expired struct {
+		id        uuid.UUID
+		expiresAt time.Time
+	}
 	w.orderService.Mu.RLock()
-	var expiredOrders []*db.Order
+	var expiredOrders []expired
 	for _, order := range w.orderService.OrdersByID {
 		if order.DeletedAt != nil {
 			continue
@@ -124,70 +143,27 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 		if order.EscrowState == db.EscrowStateInspectionPeriod &&
 			order.InspectionExpiresAt != nil &&
 			now.After(*order.InspectionExpiresAt) {
-			expiredOrders = append(expiredOrders, order)
+			expiredOrders = append(expiredOrders, expired{id: order.ID, expiresAt: *order.InspectionExpiresAt})
 		}
 	}
 	w.orderService.Mu.RUnlock()
 
 	for _, order := range expiredOrders {
-		log.Printf("[CRON-AUTO-RELEASE] Processing Order %s (Expired at: %s)", order.ID, order.InspectionExpiresAt.Format(time.RFC3339))
+		log.Printf("[CRON-AUTO-RELEASE] Processing Order %s (Expired at: %s)", order.id, order.expiresAt.Format(time.RFC3339))
 
-		updatedOrder, err := w.escrowService.ReleaseFundsToSeller(
+		// The seller and buyer are told by the order_released event (the
+		// notifier sends the bell entries and emails), not here.
+		_, err := w.escrowService.AutoReleaseFundsToSeller(
 			ctx,
-			order.ID,
-			false,
+			order.id,
 			fmt.Sprintf("Auto-released by background cron: 48-hour inspection window elapsed at %s with zero disputes filed.", now.Format(time.RFC3339)),
 		)
 		if err != nil {
-			log.Printf("[CRON-ERROR] Failed to auto-release order %s: %v", order.ID, err)
+			log.Printf("[CRON-ERROR] Failed to auto-release order %s: %v", order.id, err)
 			continue
 		}
 
 		releasedCount++
-
-		var sellerID uuid.UUID
-		if updatedOrder.Listing != nil {
-			sellerID = updatedOrder.Listing.SellerID
-		}
-
-		if sellerID != uuid.Nil {
-			_, _ = w.notificationService.SendNotification(
-				ctx,
-				sellerID,
-				db.NotificationChannelInApp,
-				"ESCROW_AUTO_RELEASED_SELLER",
-				"Funds Released: 48-Hour Inspection Window Elapsed",
-				fmt.Sprintf("The 48-hour buyer inspection period has completed with zero defects reported. 100%% of your listed price, with any delivery fee (%.2f %s), has been released to your payout balance.", updatedOrder.SellerAmount(), updatedOrder.Currency),
-				map[string]interface{}{
-					"orderId":   updatedOrder.ID,
-					"amount":    updatedOrder.SellerAmount(),
-					"currency":  updatedOrder.Currency,
-					"timestamp": now,
-				},
-			)
-			_, _ = w.notificationService.SendNotification(
-				ctx,
-				sellerID,
-				db.NotificationChannelEmail,
-				"EMAIL_PAYOUT_AVAILABLE",
-				"Escrow Payout Available",
-				fmt.Sprintf("Your sale of %s is now complete and funds are available for withdrawal.", updatedOrder.ID.String()[:8]),
-				nil,
-			)
-		}
-
-		_, _ = w.notificationService.SendNotification(
-			ctx,
-			updatedOrder.BuyerID,
-			db.NotificationChannelInApp,
-			"ESCROW_AUTO_RELEASED_BUYER",
-			"Transaction Completed",
-			"The 48-hour device inspection period has concluded. Escrow protection is finalized. Thank you for trading safely on Scrowpoint.",
-			map[string]interface{}{
-				"orderId":   updatedOrder.ID,
-				"timestamp": now,
-			},
-		)
 	}
 
 	if releasedCount > 0 {
@@ -197,49 +173,69 @@ func (w *EscrowWorker) ProcessInspectionAutoReleases(ctx context.Context) int {
 	return releasedCount
 }
 
+// ProcessDisputeDeadlines runs the buyer's dispute deadlines: the 24-hour
+// evidence window (send the case to the seller, or dismiss it when there is
+// no evidence) and the 72-hour return window. The dispute service does the
+// work under its own lock; the worker never reads its maps directly.
 func (w *EscrowWorker) ProcessDisputeDeadlines(ctx context.Context) int {
 	now := time.Now()
-	processedCount := 0
-
-	w.disputeService.Mu.RLock()
-	var disputesToCheck []*db.Dispute
-	for _, d := range w.disputeService.DisputesByID {
-		disputesToCheck = append(disputesToCheck, d)
+	if n := w.disputeService.RemindEvidenceDue(now); n > 0 {
+		log.Printf("[CRON-DISPUTE] Reminded %d buyers that their evidence window is closing", n)
 	}
-	w.disputeService.Mu.RUnlock()
+	evidence := w.disputeService.ExpireEvidenceWindows(ctx, now)
+	returns := w.disputeService.ExpireReturnWindows(ctx, now)
+	if evidence.Finalized > 0 {
+		log.Printf("[CRON-DISPUTE] Sent %d disputes to the seller after the evidence window ended", evidence.Finalized)
+	}
+	return evidence.Finalized + evidence.Dismissed + returns
+}
 
-	for _, d := range disputesToCheck {
-		if d.Status == db.DisputeStatusEvidenceCollection && d.EvidenceDeadline != nil && now.After(*d.EvidenceDeadline) {
-			evidenceList := w.disputeService.EvidenceByDsp[d.ID]
-			if len(evidenceList) == 0 {
-				log.Printf("[CRON-DISPUTE] Buyer failed to upload evidence within 24h for Dispute %s. Dismissing dispute.", d.ID)
-				w.disputeService.Mu.Lock()
-				d.Status = db.DisputeStatusResolved
-				outcome := db.MediationOutcomeReleaseToSeller
-				d.MediationOutcome = &outcome
-				d.MediatorNotes = "Dispute dismissed automatically: Buyer failed to upload required proof within the 24-hour window."
-				d.UpdatedAt = now
-				w.disputeService.Mu.Unlock()
+// ProcessCouriers runs the courier sweep: labels not booked at payment,
+// bookings interrupted mid-call, and labels of orders refunded before pickup.
+func (w *EscrowWorker) ProcessCouriers(ctx context.Context) services.CourierSweep {
+	w.mu.Lock()
+	couriers := w.couriers
+	w.mu.Unlock()
+	if !couriers.Enabled() {
+		return services.CourierSweep{}
+	}
+	run := couriers.Sweep(ctx, time.Now())
+	if run.Booked > 0 || run.Failed > 0 || run.Cancelled > 0 || run.Resolved > 0 {
+		log.Printf("[CRON-COURIER] Booked %d, failed %d, settled %d interrupted, cancelled %d labels of refunded orders", run.Booked, run.Failed, run.Resolved, run.Cancelled)
+	}
+	return run
+}
 
-				_, _ = w.escrowService.ReleaseFundsToSeller(ctx, d.OrderID, true, "Buyer failed to submit dispute evidence within 24h deadline")
-				processedCount++
-			}
-		}
-
-		if d.ReturnDeadline != nil && now.After(*d.ReturnDeadline) && d.ReturnTrackingNumber == "" && d.Status == db.DisputeStatusAdminMediation {
-			log.Printf("[CRON-DISPUTE] Buyer failed to ship return within 72h for Dispute %s. Auto-releasing funds to seller.", d.ID)
-			w.disputeService.Mu.Lock()
-			d.Status = db.DisputeStatusResolved
-			outcome := db.MediationOutcomeReleaseToSeller
-			d.MediationOutcome = &outcome
-			d.MediatorNotes = "Dispute closed in seller's favor: Buyer did not provide return tracking within the 72-hour shipping deadline."
-			d.UpdatedAt = now
-			w.disputeService.Mu.Unlock()
-
-			_, _ = w.escrowService.ReleaseFundsToSeller(ctx, d.OrderID, true, "Buyer exceeded 72-hour return shipping window without tracking")
-			processedCount++
+// ProcessDeliveryAddresses deletes buyers' delivery addresses (the seller's
+// own courier) and sellers' return addresses once their order has been over
+// for services.ShipToKeepAfterEnd, keeping any with a dispute or appeal still
+// open. Only the count is logged, never an order or an address.
+func (w *EscrowWorker) ProcessDeliveryAddresses(now time.Time) int {
+	var caseOpen func(uuid.UUID) bool
+	if w.disputeService != nil {
+		caseOpen = w.disputeService.OrderCaseOpen
+	}
+	n := w.orderService.SweepShipTo(now, caseOpen)
+	if n > 0 {
+		log.Printf("[CRON-PRIVACY] Deleted %d delivery addresses of ended orders", n)
+	}
+	// Sellers' return addresses go on the same schedule.
+	if w.disputeService != nil {
+		if r := w.disputeService.SweepReturnAddresses(now); r > 0 {
+			log.Printf("[CRON-PRIVACY] Deleted %d return addresses of ended orders", r)
+			n += r
 		}
 	}
+	return n
+}
 
-	return processedCount
+// ProcessShipDeadlines runs the ship-by timers (reminders, extensions not
+// answered in 12 hours, the day-5 cancel and the refund 24 hours after a
+// cancel). The escrow service does the work under the order lock.
+func (w *EscrowWorker) ProcessShipDeadlines(ctx context.Context) services.ShipDeadlineRun {
+	run := w.escrowService.ProcessShipDeadlines(ctx, time.Now())
+	if run.AutoCancelled > 0 || run.Refunded > 0 {
+		log.Printf("[CRON-SHIP-BY] Cancelled %d orders not sent in time; refunded %d after the 24-hour hold", run.AutoCancelled, run.Refunded)
+	}
+	return run
 }

@@ -11,7 +11,6 @@ import { StateFigure } from "@/components/empty-states/StateFigure";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Displays seller's recent transactions with active escrow states.
  * - Responsive: Full table on desktop (>= md), stacked cards on mobile (< md).
- * - Token Compliance: 8px container radius, 4px controls, Geist Mono currency and order IDs.
  */
 
 export interface SellerOrderRecord {
@@ -244,7 +243,7 @@ export function RecentOrdersTable({
                   <button
                     type="button"
                     onClick={() => onSelectOrder?.(ord.id)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange font-mono text-xs font-semibold transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-ink text-surface hover:bg-ink/85 font-mono text-xs font-semibold transition-colors cursor-pointer"
                   >
                     <span>Open Room</span>
                     <ArrowRight className="h-3 w-3" />
@@ -285,7 +284,7 @@ export function RecentOrdersTable({
               <button
                 type="button"
                 onClick={() => onSelectOrder?.(ord.id)}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange text-xs font-mono font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-surface hover:bg-ink/85 text-xs font-mono font-semibold transition-colors cursor-pointer"
               >
                 <span>Escrow Room</span>
                 <ArrowRight className="h-3 w-3" />

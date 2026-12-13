@@ -20,9 +20,14 @@ import (
 
 // The staff audit log records what staff do with money and access: rulings
 // and their approval, appeal decisions, payout and refund retries, credits,
-// identity and bank-account reviews, suspensions, staff changes and report
-// outcomes. Support-chat actions have their own ticket history and dispute
-// case actions their case timeline, so they aren't repeated here.
+// identity and bank-account reviews, suspensions, seller strikes removed,
+// staff changes (including role changes), who holds a dispute case (assigned,
+// reassigned or taken) and report outcomes. It also records sellers' own payout
+// account changes (added, removed, made the default, confirmed with an
+// emailed code), so staff can see them when a seller says their account was
+// taken over. Support-chat actions have their own
+// ticket history and other dispute case actions (suggestions, escalations)
+// their case timeline, so they aren't repeated here.
 //
 // An entry is written after the action succeeds (a 2xx answer), from the
 // request: who, which route, the record in the path, and the fields they sent.
@@ -36,11 +41,56 @@ type auditSpec struct {
 	targetFromBody string
 	// refine picks a more precise action from what was sent and answered.
 	refine func(body, response map[string]interface{}) string
+	// extra adds flags from the answer to the entry's details (never request
+	// values).
+	extra func(response map[string]interface{}) map[string]interface{}
+	// targetFromResponse names the answer's data field that identifies the
+	// target when the path has none (a new payout account's id).
+	targetFromResponse string
+	// targetIndex is the path part that identifies the target (default 3).
+	targetIndex int
+	// noBody leaves every request field out of the entry's details (only
+	// extra adds any).
+	noBody bool
+}
+
+// payoutAccountAuditSpec records a seller's own payout account changes:
+// POST /api/users/me/payout-accounts, PUT .../payment-methods/{id}/default,
+// DELETE .../payment-methods/{id} and POST .../payment-methods/{id}/confirm.
+// The account number in the body is dropped by auditSecretField, and the code
+// too.
+func payoutAccountAuditSpec(method, path string, parts []string) *auditSpec {
+	n := len(parts)
+	switch {
+	case method == http.MethodPost && path == "/api/users/me/payout-accounts":
+		return &auditSpec{action: "payout_account.added", targetType: "payout_account", targetFromResponse: "id"}
+	case n < 5 || parts[3] != "payment-methods":
+		return nil
+	case method == http.MethodDelete && n == 5:
+		return &auditSpec{action: "payout_account.removed", targetType: "payout_account", targetIndex: 4,
+			extra: func(resp map[string]interface{}) map[string]interface{} {
+				// The account that became the default in its place (from the answer).
+				if data, ok := resp["data"].(map[string]interface{}); ok {
+					if id, ok := data["promotedDefaultId"].(string); ok && id != "" {
+						return map[string]interface{}{"promotedDefaultId": id}
+					}
+				}
+				return nil
+			}}
+	case method == http.MethodPut && n == 6 && parts[5] == "default":
+		return &auditSpec{action: "payout_account.made_default", targetType: "payout_account", targetIndex: 4}
+	case method == http.MethodPost && n == 6 && parts[5] == "confirm":
+		return &auditSpec{action: "payout_account.confirmed_by_code", targetType: "payout_account", targetIndex: 4}
+	}
+	return nil
 }
 
 // auditSpecFor returns how a POST to an admin route is recorded, or nil when
 // it isn't.
 func auditSpecFor(method, path string, parts []string) *auditSpec {
+	if len(parts) >= 4 && parts[1] == "users" && parts[2] == "me" {
+		return payoutAccountAuditSpec(method, path, parts)
+	}
 	if method != http.MethodPost || len(parts) < 3 || parts[1] != "admin" {
 		return nil
 	}
@@ -62,6 +112,17 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 			return &auditSpec{action: "staff.reactivated", targetType: "user"}
 		case "staff/ruling-limit":
 			return &auditSpec{action: "staff.ruling_limit_set", targetType: "user"}
+		case "staff/role":
+			return &auditSpec{action: "staff.role_set", targetType: "user", extra: responseFields("oldRole", "newRole", "casesReturned")}
+		case "disputes/assign":
+			return &auditSpec{action: "dispute.assigned", targetType: "dispute", refine: func(_, resp map[string]interface{}) string {
+				if data, ok := resp["data"].(map[string]interface{}); ok && data["previousAssigneeId"] != nil {
+					return "dispute.reassigned"
+				}
+				return ""
+			}, extra: caseHolder}
+		case "disputes/claim":
+			return &auditSpec{action: "dispute.claimed", targetType: "dispute", extra: caseHolder}
 		case "disputes/verdict":
 			return &auditSpec{action: "dispute.ruled", targetType: "dispute", refine: func(_, resp map[string]interface{}) string {
 				if data, ok := resp["data"].(map[string]interface{}); ok {
@@ -84,11 +145,32 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 					return "appeal.upheld"
 				}
 				return ""
+			}, extra: func(resp map[string]interface{}) map[string]interface{} {
+				// Decided by the person who ruled, because no one else could.
+				if data, ok := resp["data"].(map[string]interface{}); ok {
+					if self, _ := data["selfDecided"].(bool); self {
+						return map[string]interface{}{"selfDecided": true}
+					}
+				}
+				return nil
 			}}
+		case "disputes/extend-return-address":
+			// The new deadline only: no reason text, no address.
+			return &auditSpec{action: "dispute.return_address_extended", targetType: "dispute", noBody: true,
+				extra: func(resp map[string]interface{}) map[string]interface{} {
+					if data, ok := resp["data"].(map[string]interface{}); ok {
+						if due, ok := data["returnAddressDueAt"].(string); ok {
+							return map[string]interface{}{"returnAddressDueAt": due}
+						}
+					}
+					return nil
+				}}
 		case "return-costs/decide":
 			return &auditSpec{action: "return_cost.decided", targetType: "return_cost"}
 		case "return-costs/waive":
 			return &auditSpec{action: "return_cost.waived", targetType: "return_cost"}
+		case "couriers/resolve":
+			return &auditSpec{action: "courier.problem_resolved", targetType: "order"}
 		case "reports/resolve":
 			return &auditSpec{action: "report.resolved", targetType: "report"}
 		case "reports/dismiss":
@@ -119,9 +201,47 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 			return &auditSpec{action: "credit.cancelled", targetType: "user"}
 		case "kyc/reverify":
 			return &auditSpec{action: "identity.reverify_requested", targetType: "user"}
+		case "strikes/remove":
+			return &auditSpec{action: "strike.removed", targetType: "user"}
 		}
 	}
 	return nil
+}
+
+// responseFields keeps the named fields of the answer's data.
+func responseFields(names ...string) func(map[string]interface{}) map[string]interface{} {
+	return func(resp map[string]interface{}) map[string]interface{} {
+		data, ok := resp["data"].(map[string]interface{})
+		if !ok {
+			return nil
+		}
+		out := map[string]interface{}{}
+		for _, name := range names {
+			if v, ok := data[name]; ok {
+				if kept, ok := auditValue(v); ok {
+					out[name] = kept
+				}
+			}
+		}
+		return out
+	}
+}
+
+// caseHolder records who holds a case after it was assigned or taken
+// (assigneeId) and who held it before (previousAssigneeId), from the answer.
+func caseHolder(resp map[string]interface{}) map[string]interface{} {
+	data, ok := resp["data"].(map[string]interface{})
+	if !ok {
+		return nil
+	}
+	out := map[string]interface{}{}
+	if id, ok := data["assignedAdminId"].(string); ok && id != "" {
+		out["assigneeId"] = id
+	}
+	if id, ok := data["previousAssigneeId"].(string); ok && id != "" {
+		out["previousAssigneeId"] = id
+	}
+	return out
 }
 
 // auditSecretField matches body fields never written to the log.
@@ -198,6 +318,14 @@ func (w *auditWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+// Unwrap lets http.NewResponseController reach the real writer (to flush,
+// for example). Only staff admin routes are audited, so the live bell stream
+// never passes through here; this keeps any future streamed admin answer
+// from being held back.
+func (w *auditWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // SetAuditStore turns on the staff audit log.
 func (rt *Router) SetAuditStore(store services.AuditStore) {
 	rt.audit = store
@@ -226,9 +354,20 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		body := map[string]interface{}{}
 		_ = json.Unmarshal(raw, &body)
 		action := spec.action
-		if spec.refine != nil {
-			response := map[string]interface{}{}
+		response := map[string]interface{}{}
+		if spec.refine != nil || spec.extra != nil || spec.targetFromResponse != "" {
 			_ = json.Unmarshal(recorder.body.Bytes(), &response)
+		}
+		details := auditDetails(body)
+		if spec.noBody {
+			details = map[string]interface{}{}
+		}
+		if spec.extra != nil {
+			for k, v := range spec.extra(response) {
+				details[k] = v
+			}
+		}
+		if spec.refine != nil {
 			if refined := spec.refine(body, response); refined != "" {
 				action = refined
 			}
@@ -237,6 +376,12 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 		if spec.targetFromBody != "" {
 			target, _ = body[spec.targetFromBody].(string)
 			target = strings.ToLower(strings.TrimSpace(target))
+		} else if spec.targetFromResponse != "" {
+			if data, ok := response["data"].(map[string]interface{}); ok {
+				target, _ = data[spec.targetFromResponse].(string)
+			}
+		} else if spec.targetIndex > 0 && len(parts) > spec.targetIndex {
+			target = parts[spec.targetIndex]
 		} else if len(parts) > 3 {
 			target = parts[3]
 		}
@@ -249,7 +394,7 @@ func (rt *Router) auditRequest(w http.ResponseWriter, r *http.Request, parts []s
 			Action:     action,
 			TargetType: spec.targetType,
 			TargetID:   target,
-			Details:    auditDetails(body),
+			Details:    details,
 			IPAddress:  handlers.RequestIP(r),
 		}
 		// The action already happened; a slow or failed write mustn't undo

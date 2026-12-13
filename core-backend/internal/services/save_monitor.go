@@ -31,7 +31,8 @@ type SaveStatus struct {
 	Failing      bool       `json:"failing"`
 	FailingSince *time.Time `json:"failingSince,omitempty"`
 	// Replaced is true once a newer server has taken over saving: this one
-	// refuses changes and is about to be shut down.
+	// refuses changes, /health answers 503 and it shuts itself down after a
+	// short grace period.
 	Replaced bool `json:"replaced"`
 }
 
@@ -106,9 +107,10 @@ func (m *SaveMonitor) Status() SaveStatus {
 	return status
 }
 
-// Guard turns requests away once another server has taken over saving
-// (health checks still pass, so the server isn't restarted with state in
-// memory). Clients retry and reach the new server.
+// Guard turns requests away once another server has taken over saving.
+// Health checks are let through so they can report "replaced" (503): the
+// host then moves traffic to the new server, and this one exits shortly
+// after. Clients retry and reach the new server.
 func (m *SaveMonitor) Guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if m.Replaced() && !IsHealthPath(r.URL.Path) {

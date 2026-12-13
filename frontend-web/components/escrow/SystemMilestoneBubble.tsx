@@ -15,10 +15,6 @@ import { cn } from "@/lib/utils";
  * SystemMilestoneBubble Component (Phase 3 §2)
  *
  * Friendly, human-centered Escrow Milestone card inside the Trade Conversation.
- * Adheres strictly to Design Variation 7 (4_ui_system.md):
- * - Sharp 0px architectural geometry (border-ink-faint)
- * - WCAG-compliant trust green (#15803d) on light surfaces
- * - Space Grotesk headings & monospace timestamps, Plus Jakarta Sans body
  */
 
 export type MilestoneType =
@@ -84,12 +80,12 @@ export function SystemMilestoneBubble({
           className={cn(
             "flex h-9 w-9 items-center justify-center shrink-0 mt-0.5",
             isDispute
-              ? "bg-state-error-strong text-white"
+              ? "bg-state-error-strong text-surface"
               : isSettled
-              ? "bg-trust-strong text-white"
+              ? "bg-trust-strong text-surface"
               : isInspection
-              ? "bg-state-warning text-ink"
-              : "bg-ink text-white"
+              ? "bg-state-warning-strong text-surface"
+              : "bg-ink text-surface"
           )}
         >
           {isDispute ? (
@@ -121,7 +117,7 @@ export function SystemMilestoneBubble({
             >
               {stepBadgeLabel}
             </span>
-            <span className="font-mono text-caption text-ink/55">
+            <span className="font-mono text-caption text-ink-medium">
               {milestone.timestamp}
             </span>
           </div>

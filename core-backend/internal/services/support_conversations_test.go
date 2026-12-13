@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCustomerConversationsListsOnlyTheViewersChats(t *testing.T) {
@@ -24,6 +26,11 @@ func TestCustomerConversationsListsOnlyTheViewersChats(t *testing.T) {
 	start(session("ada-laptop"), "ada", "How do I ship?")
 	start(session("bola"), "bola", "Bola's question")
 	start(session("guest"), "", "Guest question")
+	// Let the clock move on so ending the chat is strictly newer than every
+	// chat opened above (a coarse clock can give equal timestamps).
+	for opened := time.Now(); !time.Now().After(opened); {
+		runtime.Gosched()
+	}
 	if _, err := service.EndConversation(ctx, session("ada-phone"), "ada"); err != nil {
 		t.Fatal(err)
 	}

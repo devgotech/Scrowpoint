@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -118,7 +119,7 @@ func TestReviewIdentityCheckRules(t *testing.T) {
 	}
 	recorder.reset()
 
-	if _, err := service.ReviewIdentityCheck(context.Background(), first.ID, KYCReviewInput{Approve: false, Reason: " "}); err != ErrKYCRejectReasonRequired {
+	if _, err := service.ReviewIdentityCheck(context.Background(), first.ID, KYCReviewInput{ReviewerID: uuid.New(), Approve: false, Reason: " "}); err != ErrKYCRejectReasonRequired {
 		t.Fatalf("reject without reason: err = %v", err)
 	}
 	if user.KYCStatus != db.KYCManualReviewRequired {
@@ -130,11 +131,11 @@ func TestReviewIdentityCheckRules(t *testing.T) {
 		t.Fatalf("second SubmitKYC: %v", err)
 	}
 	recorder.reset()
-	if _, err := service.ReviewIdentityCheck(context.Background(), first.ID, KYCReviewInput{Approve: true}); err != ErrKYCReviewSuperseded {
+	if _, err := service.ReviewIdentityCheck(context.Background(), first.ID, KYCReviewInput{ReviewerID: uuid.New(), Approve: true}); err != ErrKYCReviewSuperseded {
 		t.Fatalf("deciding an older check: err = %v, want ErrKYCReviewSuperseded", err)
 	}
 
-	approved, err := service.ReviewIdentityCheck(context.Background(), second.ID, KYCReviewInput{Approve: true, LegalName: "  Ada   Grace OBI "})
+	approved, err := service.ReviewIdentityCheck(context.Background(), second.ID, KYCReviewInput{ReviewerID: uuid.New(), Approve: true, LegalName: "  Ada   Grace OBI "})
 	if err != nil {
 		t.Fatalf("approve: %v", err)
 	}
@@ -190,5 +191,47 @@ func TestListPendingReviewsShowsTheLatestCheckWithDetails(t *testing.T) {
 	}
 	if review.PreviousAttempts != 1 || review.PreviousRejections != 1 {
 		t.Errorf("history = %d attempts / %d rejections, want 1/1", review.PreviousAttempts, review.PreviousRejections)
+	}
+}
+
+func TestReviewIdentityCheckRefusesTheOwnersOwnDecision(t *testing.T) {
+	service, user, recorder := kycWithEvents(t)
+	check, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID))
+	if err != nil {
+		t.Fatalf("SubmitKYC: %v", err)
+	}
+	recorder.reset()
+
+	for _, approve := range []bool{true, false} {
+		_, err = service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: user.ID, Approve: approve, Reason: "not allowed"})
+		if !errors.Is(err, ErrSelfReview) || err.Error() != "You can't review your own identity check. Ask another admin." {
+			t.Fatalf("approve=%v: err = %v, want the self-review refusal", approve, err)
+		}
+	}
+	if user.KYCStatus != db.KYCManualReviewRequired || check.ReviewedBy != nil || len(recorder.kinds()) != 0 {
+		t.Fatalf("a refused review changed something: status %q, reviewer %v, events %v", user.KYCStatus, check.ReviewedBy, recorder.kinds())
+	}
+	if _, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{Approve: true}); err == nil {
+		t.Fatal("a decision with no reviewer was accepted")
+	}
+}
+
+func TestReviewIdentityCheckRecordsWhoDecided(t *testing.T) {
+	service, user, _ := kycWithEvents(t)
+	check, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID))
+	if err != nil {
+		t.Fatalf("SubmitKYC: %v", err)
+	}
+	reviewer := uuid.New()
+	before := time.Now()
+	reviewed, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: reviewer, Approve: true})
+	if err != nil {
+		t.Fatalf("review by another admin: %v", err)
+	}
+	if reviewed.ReviewedBy == nil || *reviewed.ReviewedBy != reviewer || reviewed.ReviewedAt == nil || reviewed.ReviewedAt.Before(before) {
+		t.Fatalf("reviewer not recorded: %+v", reviewed)
+	}
+	if stored := service.Verifications[user.ID][0]; stored.ReviewedBy == nil || *stored.ReviewedBy != reviewer {
+		t.Fatalf("reviewer not kept on the stored check: %+v", stored)
 	}
 }

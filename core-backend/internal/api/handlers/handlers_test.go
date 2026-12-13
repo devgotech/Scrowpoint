@@ -393,7 +393,7 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft",
-		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja","deliveryFeeMode":"on_collection"}`)), seller.ID)
+		strings.NewReader(`{"category":"phone","brand":"Apple","model":"iPhone","condition":"good","storage":"128GB","price":100000,"currency":"NGN","imei":"490154203237518","locationCity":"Ikeja","locationState":"Lagos","deliveryFeeMode":"on_collection","origin":"nigerian_used","faults":["none"],"repairs":["none"]}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.HandleDraft(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft", strings.NewReader("{")), seller.ID)
@@ -552,7 +552,7 @@ func TestOrderHandlerCreateReadAndChat(t *testing.T) {
 
 	recorder = httptest.NewRecorder()
 	handler.CreateOrder(recorder, httptest.NewRequest(http.MethodPost, "/api/orders",
-		strings.NewReader(`{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping"}`)), buyer.ID)
+		strings.NewReader(`{"listingId":"`+listing.ID.String()+`","fulfillmentMethod":"shipping",`+shipToJSON+`}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	var created struct {
 		Data db.Order `json:"data"`
@@ -565,6 +565,29 @@ func TestOrderHandlerCreateReadAndChat(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.ListOrders(recorder, httptest.NewRequest(http.MethodGet, "/api/orders?page=1&limit=10", nil), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
+	// The seller's list says what each order means for their money; the
+	// buyer's doesn't. The order's own fields stay at the top level.
+	type listItem struct {
+		ID          uuid.UUID             `json:"id"`
+		SellerMoney *services.SellerMoney `json:"sellerMoney"`
+	}
+	var buyerList struct {
+		Data struct{ Items []listItem } `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &buyerList); err != nil || len(buyerList.Data.Items) != 1 ||
+		buyerList.Data.Items[0].ID != orderID || buyerList.Data.Items[0].SellerMoney != nil {
+		t.Fatalf("buyer's list = %s", recorder.Body.String())
+	}
+	recorder = httptest.NewRecorder()
+	handler.ListOrders(recorder, httptest.NewRequest(http.MethodGet, "/api/orders?role=seller", nil), seller.ID)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	var sellerList struct {
+		Data struct{ Items []listItem } `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &sellerList); err != nil || len(sellerList.Data.Items) != 1 ||
+		sellerList.Data.Items[0].SellerMoney == nil || sellerList.Data.Items[0].SellerMoney.Stage != services.SellerMoneyAwaitingPayment {
+		t.Fatalf("seller's list = %s", recorder.Body.String())
+	}
 	recorder = httptest.NewRecorder()
 	handler.GetOrderDetail(recorder, httptest.NewRequest(http.MethodGet, "/api/orders/"+orderID.String(), nil), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
@@ -605,7 +628,7 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	listing := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 200000, Currency: "NGN"}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -634,7 +657,7 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	// Exercise funding on a separate order in its initial state.
 	listing2 := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 50000, Currency: "NGN"}
 	listings.ListingsByID[listing2.ID] = listing2
-	order2, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing2.ID})
+	order2, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing2.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder second: %v", err)
 	}
@@ -681,7 +704,7 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -721,7 +744,12 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/"+disputeID.String()+"/evidence",
-		strings.NewReader(`{"evidenceType":"video","mediaUrl":"private-evidence.mp4","description":"Unboxing"}`)), buyer.ID)
+		strings.NewReader(`{"evidenceType":"video","mediaUrl":"https://elsewhere.example/evidence.mp4","description":"Unboxing"}`)), buyer.ID)
+	// Only the buyer's own uploads count as evidence.
+	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+	recorder = httptest.NewRecorder()
+	handler.SubmitEvidence(recorder, httptest.NewRequest(http.MethodPost, "/api/disputes/"+disputeID.String()+"/evidence",
+		strings.NewReader(`{"evidenceType":"video","mediaUrl":"dispute_evidence/`+buyer.ID.String()+`/`+uuid.NewString()+`.mp4","description":"Unboxing"}`)), buyer.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
 	recorder = httptest.NewRecorder()
 	handler.FinalizeEvidence(recorder, httptest.NewRequest(http.MethodPost,
@@ -742,6 +770,25 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.GetReturnLabel(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/disputes/"+uuid.NewString()+"/return-label", nil), buyer.ID, db.RoleBuyer)
+	assertHandlerStatus(t, recorder, http.StatusNotFound)
+	// No return address yet: the buyer can't send it, and their clock hasn't started.
+	recorder = httptest.NewRecorder()
+	handler.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost,
+		"/api/disputes/"+disputeID.String()+"/ship",
+		strings.NewReader(`{"carrier":"GIG","trackingNumber":"RETURN-123","photoKeys":["`+testProofKey(buyer.ID)+`"]}`)), buyer.ID)
+	assertHandlerStatus(t, recorder, http.StatusConflict)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodPut,
+		"/api/disputes/"+disputeID.String()+"/return-address",
+		strings.NewReader(`{"name":"Ada Seller","phone":"08031234567","street":"12 Allen Avenue","city":"Ikeja","state":"Lagos"}`)), seller.ID, db.RoleSeller)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/disputes/"+disputeID.String()+"/return-address", nil), buyer.ID, db.RoleBuyer)
+	assertHandlerStatus(t, recorder, http.StatusOK)
+	recorder = httptest.NewRecorder()
+	handler.ReturnAddress(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/disputes/"+disputeID.String()+"/return-address", nil), uuid.New(), db.RoleBuyer)
 	assertHandlerStatus(t, recorder, http.StatusNotFound)
 	recorder = httptest.NewRecorder()
 	handler.MarkReturnShipped(recorder, httptest.NewRequest(http.MethodPost,
@@ -784,7 +831,9 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	adminHandler.GetDisputeEvidence(recorder, httptest.NewRequest(http.MethodGet,
 		"/api/admin/disputes/"+disputeID.String()+"/evidence", nil), admin.ID, db.RoleAdmin)
-	assertHandlerStatus(t, recorder, http.StatusServiceUnavailable)
+	// Storage isn't configured here: the video is marked unavailable and
+	// the case still loads.
+	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	adminHandler.IssueVerdict(recorder, httptest.NewRequest(http.MethodPost,
 		"/api/admin/disputes/"+disputeID.String()+"/verdict",
@@ -912,15 +961,15 @@ func TestKYCHandlerSubmissionAndReview(t *testing.T) {
 	verificationID := kyc.Verifications[user.ID][0].ID
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader(`{"approve":true}`)))
+		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader(`{"approve":true}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/kyc/not-a-uuid/review", strings.NewReader(`{"approve":false}`)))
+		"/api/admin/kyc/not-a-uuid/review", strings.NewReader(`{"approve":false}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader("{")))
+		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader("{")), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 }
 
@@ -1308,7 +1357,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -1365,4 +1414,80 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	adminHandler.GetSummary(recorder, httptest.NewRequest(http.MethodGet, "/api/admin/summary", nil))
 	assertHandlerStatus(t, recorder, http.StatusOK)
+}
+
+// During the 72-hour payout pause after an account recovery, adding, making
+// default and removing a payout account are refused with 403 and the hold's
+// message (the API docs promise 403 for the hold).
+func TestPayoutRecoveryHoldReturnsForbiddenOnAccountChanges(t *testing.T) {
+	t.Setenv("ENV", "development")
+	ctx := context.Background()
+	auth := services.NewAuthService()
+	listings := services.NewListingService(auth)
+	orders := services.NewOrderService(listings, auth)
+	escrow := services.NewEscrowService(orders, auth)
+	payments := services.NewPaymentService("test-secret", escrow, orders, auth)
+	handler := NewPaymentHandler(payments)
+
+	seller, err := auth.SignUp(ctx, services.SignUpInput{
+		Email: "recovery-hold-handler@example.com", Password: "password-123", Name: "Ada Obi",
+	})
+	if err != nil {
+		t.Fatalf("SignUp seller: %v", err)
+	}
+	seller.KYCStatus = db.KYCApproved
+	seller.LegalName = "ADA OBI"
+	userID := seller.ID
+
+	// One account saved before the hold, so make-default and remove have a target.
+	recorder := httptest.NewRecorder()
+	handler.AddPayoutAccount(recorder, httptest.NewRequest(http.MethodPost, "/api/users/me/payout-accounts",
+		strings.NewReader(`{"accountNumber":"0123456789","bankCode":"058"}`)), userID)
+	assertHandlerStatus(t, recorder, http.StatusCreated)
+	var added struct {
+		Data db.SavedPaymentMethod `json:"data"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &added); err != nil {
+		t.Fatalf("decode payout account response: %v", err)
+	}
+	methodID := added.Data.ID
+
+	until := time.Now().Add(72 * time.Hour)
+	auth.Mu.Lock()
+	auth.UsersByID[userID].PayoutHoldUntil = &until
+	auth.Mu.Unlock()
+
+	tests := []struct {
+		name string
+		call func(rec *httptest.ResponseRecorder)
+	}{
+		{"add payout account", func(rec *httptest.ResponseRecorder) {
+			handler.AddPayoutAccount(rec, httptest.NewRequest(http.MethodPost, "/api/users/me/payout-accounts",
+				strings.NewReader(`{"accountNumber":"1111111111","bankCode":"058"}`)), userID)
+		}},
+		{"make default", func(rec *httptest.ResponseRecorder) {
+			handler.HandleSinglePaymentMethod(rec, httptest.NewRequest(http.MethodPut,
+				"/api/users/me/payment-methods/"+methodID.String()+"/default", nil), userID)
+		}},
+		{"remove payment method", func(rec *httptest.ResponseRecorder) {
+			handler.HandleSinglePaymentMethod(rec, httptest.NewRequest(http.MethodDelete,
+				"/api/users/me/payment-methods/"+methodID.String(), nil), userID)
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			tc.call(rec)
+			assertHandlerStatus(t, rec, http.StatusForbidden)
+			var body struct {
+				Error *string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error == nil {
+				t.Fatalf("decode error body: %v; body: %s", err, rec.Body.String())
+			}
+			if *body.Error != services.ErrPayoutRecoveryHold.Error() {
+				t.Fatalf("error = %q, want %q", *body.Error, services.ErrPayoutRecoveryHold.Error())
+			}
+		})
+	}
 }

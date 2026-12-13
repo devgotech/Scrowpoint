@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,8 +22,15 @@ type ListingFilter struct {
 	Category  string
 	Brand     string
 	Condition db.DeviceCondition
-	MinPrice  float64
-	MaxPrice  float64
+	// Origin is one of ListingOrigins. Storage is matched whole, ignoring
+	// case ("256GB"). MinRAM is in GB and keeps listings whose RAM answer is
+	// a number at least that big. Listings without the answer (older ones,
+	// or "not sure") are left out only while that filter is set.
+	Origin   string
+	Storage  string
+	MinRAM   int
+	MinPrice float64
+	MaxPrice float64
 	// Search matches listings containing every word, in any of brand, model,
 	// storage, colour, SKU or category ("apple 256" finds an Apple 256GB).
 	Search string
@@ -57,6 +65,15 @@ type DraftListingInput struct {
 	DeliveryFeeMode       db.DeliveryFeeMode     `json:"deliveryFeeMode,omitempty"`
 	DeliveryFeeSameState  *float64               `json:"deliveryFeeSameState,omitempty"`
 	DeliveryFeeOtherState *float64               `json:"deliveryFeeOtherState,omitempty"`
+	// Listing details (see listing_specs.go). Empty or nil leaves a value
+	// unchanged. A non-nil Faults, Repairs, InTheBox or Specs replaces the
+	// whole answer (send [] or {} to clear); WarrantyUntil "" clears it.
+	Origin        string            `json:"origin,omitempty"`
+	Faults        []string          `json:"faults,omitempty"`
+	Repairs       []string          `json:"repairs,omitempty"`
+	InTheBox      []string          `json:"inTheBox,omitempty"`
+	WarrantyUntil *string           `json:"warrantyUntil,omitempty"`
+	Specs         map[string]string `json:"specs,omitempty"`
 }
 
 // applyDelivery copies the delivery settings in `in` onto listing, checking
@@ -81,7 +98,7 @@ func applyDelivery(listing *db.Listing, in DraftListingInput) error {
 		listing.FulfillmentMethod = methods[0]
 	}
 	if in.DeliveryFeeMode != "" {
-		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection {
+		if in.DeliveryFeeMode != db.DeliveryFeeAtCheckout && in.DeliveryFeeMode != db.DeliveryFeeOnCollection && in.DeliveryFeeMode != db.DeliveryFeeCourier {
 			return errors.New("choose whether the buyer pays for delivery at checkout or on collection")
 		}
 		listing.DeliveryFeeMode = in.DeliveryFeeMode
@@ -115,7 +132,23 @@ func checkDeliveryReady(listing *db.Listing) error {
 	if listing.NeedsBuyerState(db.FulfillmentShipping) && listing.LocationState == "" {
 		return errors.New("add the state the phone ships from, so buyers get the right delivery fee")
 	}
+	if listing.DeliveryFeeMode == db.DeliveryFeeCourier && !listing.Accepts(db.FulfillmentShipping) {
+		return errors.New("courier delivery through Scrowpoint needs courier as one of the delivery methods")
+	}
 	return nil
+}
+
+// checkCourierChoice: a seller can pick courier delivery through Scrowpoint
+// only while it's switched on and they have a pickup address (D6). The
+// caller holds s.Mu (the courier check takes no listing lock).
+func (s *ListingService) checkCourierChoice(sellerID uuid.UUID, mode db.DeliveryFeeMode) error {
+	if mode != db.DeliveryFeeCourier {
+		return nil
+	}
+	if s.courierReady == nil {
+		return errors.New("courier delivery through Scrowpoint isn't available right now")
+	}
+	return s.courierReady(sellerID)
 }
 
 // formatNaira writes a whole naira amount with thousands separators.
@@ -174,6 +207,13 @@ type ListingService struct {
 	// MediaBaseURL is the public address of the media bucket (CDN_BASE_URL).
 	// Listing photos must be served from it, from the seller's own folder.
 	MediaBaseURL string
+	// courierReady says whether a seller can offer courier delivery through
+	// Scrowpoint (set by NewCourierService; nil means it's off).
+	courierReady func(sellerID uuid.UUID) error
+	// imeiPhotos is each listing's private IMEI or serial photo
+	// (imei_photo/<seller>/<uuid>.jpg), by listing ID. Kept apart from the
+	// listings so no listing response can carry it (imei_photo.go).
+	imeiPhotos map[uuid.UUID]string
 }
 
 // ErrSellerNotVerified blocks publishing until the seller passes SmileID KYC.
@@ -185,6 +225,7 @@ func NewListingService(authService *AuthService) *ListingService {
 		DraftsBySeller: make(map[uuid.UUID]*db.Listing),
 		MediaByListing: make(map[uuid.UUID][]*db.ListingMedia),
 		SavedListings:  make(map[uuid.UUID]map[uuid.UUID]time.Time),
+		imeiPhotos:     make(map[uuid.UUID]string),
 		AuthService:    authService,
 		MediaBaseURL:   strings.TrimRight(strings.TrimSpace(os.Getenv("CDN_BASE_URL")), "/"),
 	}
@@ -193,6 +234,22 @@ func NewListingService(authService *AuthService) *ListingService {
 // listingPhotoPrefix is where a seller's photos must live.
 func (s *ListingService) listingPhotoPrefix(sellerID uuid.UUID) string {
 	return fmt.Sprintf("%s/%s/%s/", s.MediaBaseURL, ListingPhotoFolder, sellerID)
+}
+
+// validDeviceNumber reports whether a cleaned IMEI or serial number has a
+// plausible shape: 7 to 17 letters and digits. That covers a 15-digit IMEI
+// and serials from 7 characters (a Dell Service Tag) to 17. Whether a
+// 15-digit IMEI's check digit is right is tested separately.
+func validDeviceNumber(clean string) bool {
+	if len(clean) < 7 || len(clean) > 17 {
+		return false
+	}
+	for _, ch := range clean {
+		if !(ch >= '0' && ch <= '9' || ch >= 'A' && ch <= 'Z') {
+			return false
+		}
+	}
+	return true
 }
 
 // normalizeIMEI removes spaces and dashes and upper-cases serial numbers.
@@ -216,11 +273,17 @@ func matchesAllTerms(l *db.Listing, terms []string) bool {
 	return true
 }
 
-// sellerSuspended reports whether a listing's seller is suspended.
+// sellerSuspended reports whether a listing's seller is suspended, or has
+// their listings paused after 3 cancelled orders in 90 days. Either way
+// their listings are off the marketplace and can't be bought.
 func (s *ListingService) sellerSuspended(ctx context.Context, sellerID uuid.UUID) bool {
 	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
-	return err == nil && seller.IsSuspended
+	return err == nil && (seller.IsSuspended || seller.ListingsPausedAt != nil)
 }
+
+// ErrListingsPaused: the seller cancelled 3 paid orders in 90 days, so they
+// can't put listings on sale until staff review it.
+var ErrListingsPaused = errors.New("your listings are paused because you cancelled 3 paid orders in 90 days; our team will review it, so reply to the email we sent if you need to explain")
 
 func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Listing {
 	item := l.PublicCopy()
@@ -233,6 +296,9 @@ func (s *ListingService) publicListing(ctx context.Context, l *db.Listing) db.Li
 }
 
 func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUID) (*db.Listing, error) {
+	if s.AuthService != nil && s.AuthService.userIsStaff(sellerID) {
+		return nil, ErrStaffCannotTrade
+	}
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
@@ -244,13 +310,15 @@ func (s *ListingService) GetOrCreateDraft(ctx context.Context, sellerID uuid.UUI
 
 	now := time.Now()
 	newDraft := &db.Listing{
-		ID:                uuid.New(),
-		SellerID:          sellerID,
-		Category:          "smartphone",
-		Brand:             "",
-		Model:             "",
-		SKU:               "",
-		Condition:         db.ConditionGood,
+		ID:       uuid.New(),
+		SellerID: sellerID,
+		Category: "smartphone",
+		Brand:    "",
+		Model:    "",
+		SKU:      "",
+		// No condition until the seller chooses one: buyers rely on it, so it
+		// is never assumed. Publishing requires a valid choice.
+		Condition:         "",
 		Price:             0.00,
 		Currency:          "NGN",
 		EscrowTerms:       "Standard 48-hour inspection period upon delivery confirmation. 100% refund on verified defects.",
@@ -277,9 +345,21 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
 
+	// Check the details first, against the category the draft will have, so a
+	// bad answer changes nothing. The category only picks the table.
+	category := draft.Category
 	if in.Category != "" {
-		draft.Category = strings.ToLower(strings.TrimSpace(in.Category))
+		category = strings.ToLower(strings.TrimSpace(in.Category))
 	}
+	details, err := resolveListingDetails(category, in)
+	if err != nil {
+		return nil, err
+	}
+
+	if in.Category != "" {
+		draft.Category = category
+	}
+	details.apply(draft, category)
 	if in.Brand != "" {
 		draft.Brand = strings.TrimSpace(in.Brand)
 	}
@@ -318,8 +398,8 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.IMEI != "" {
 		imei := normalizeIMEI(in.IMEI)
-		if len(imei) < 10 || len(imei) > 17 {
-			return nil, errors.New("enter a 15-digit IMEI (dial *#06#) or the device's serial number")
+		if !validDeviceNumber(imei) {
+			return nil, errors.New("enter the 15-digit IMEI or the device's serial number (7 to 17 letters and digits)")
 		}
 		draft.IMEI = imei
 		draft.IMEILast4 = imei[len(imei)-4:]
@@ -331,6 +411,11 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	}
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
+	}
+	if in.DeliveryFeeMode != "" {
+		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
+			return nil, err
+		}
 	}
 	if err := applyDelivery(draft, in); err != nil {
 		return nil, err
@@ -508,6 +593,13 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, errors.New("brand and model are required to publish")
 	}
 
+	if !validCondition(draft.Condition) {
+		return nil, errors.New("choose the gadget's condition")
+	}
+	if strings.TrimSpace(draft.Storage) == "" {
+		return nil, errors.New("choose the gadget's storage size")
+	}
+
 	if draft.Price <= 0 {
 		return nil, errors.New("price must be greater than zero")
 	}
@@ -516,6 +608,9 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	}
 	if draft.LocationCity == "" {
 		return nil, errors.New("add the city the device ships from")
+	}
+	if strings.TrimSpace(draft.LocationState) == "" {
+		return nil, errors.New("choose the state the gadget ships from")
 	}
 
 	seller, err := s.AuthService.GetUserByID(ctx, sellerID)
@@ -530,7 +625,16 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 	if seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
 	}
+	if seller.ListingsPausedAt != nil {
+		return nil, ErrListingsPaused
+	}
 	if err := checkDeliveryReady(draft); err != nil {
+		return nil, err
+	}
+	if err := s.checkCourierChoice(sellerID, draft.DeliveryFeeMode); err != nil {
+		return nil, err
+	}
+	if err := checkListingDetailsForPublish(*draft); err != nil {
 		return nil, err
 	}
 
@@ -583,6 +687,21 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 
 		if filter.Condition != "" && l.Condition != filter.Condition {
 			continue
+		}
+
+		if filter.Origin != "" && l.Origin != filter.Origin {
+			continue
+		}
+
+		if filter.Storage != "" && !strings.EqualFold(strings.TrimSpace(l.Storage), strings.TrimSpace(filter.Storage)) {
+			continue
+		}
+
+		if filter.MinRAM > 0 {
+			ram, err := strconv.ParseFloat(strings.TrimSpace(l.Specs["ram"]), 64)
+			if err != nil || ram < float64(filter.MinRAM) {
+				continue
+			}
 		}
 
 		if filter.MinPrice > 0 && l.Price < filter.MinPrice {
@@ -854,6 +973,12 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	}
 
 	updated := *listing
+	// The category can't change here; it only picks the table of details.
+	details, err := resolveListingDetails(updated.Category, in)
+	if err != nil {
+		return nil, err
+	}
+	details.apply(&updated, updated.Category)
 	if in.Price < 0 {
 		return nil, errors.New("price must be greater than zero")
 	}
@@ -892,6 +1017,11 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	}
 	if err := applyDelivery(&updated, in); err != nil {
 		return nil, err
+	}
+	if in.DeliveryFeeMode != "" {
+		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
+			return nil, err
+		}
 	}
 	// A live listing must stay buyable. Listings published before delivery
 	// settings existed are let through until the seller sets them.
@@ -948,6 +1078,9 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	if seller.IsSuspended || seller.KYCStatus != db.KYCApproved {
 		return nil, ErrSellerNotVerified
 	}
+	if seller.ListingsPausedAt != nil {
+		return nil, ErrListingsPaused
+	}
 
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
@@ -975,6 +1108,7 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	}
 
 	listing.Status = db.ListingLive
+	listing.RefundedBackAt = nil
 	listing.Seller = db.NewPublicSeller(seller)
 	listing.UpdatedAt = time.Now()
 	listingCopy := *listing
@@ -1033,6 +1167,27 @@ func (s *ListingService) DeleteListing(ctx context.Context, sellerID, listingID 
 	listing.Status = db.ListingRemoved
 	listing.DeletedAt = &now
 	listing.UpdatedAt = now
+	s.forgetImeiPhotoLocked(listing.ID)
+	return nil
+}
+
+// DiscardDraft throws away the seller's unfinished listing: a seller who
+// started one and changed their mind. The next visit to the sell page starts
+// an empty draft. With no draft there is nothing to do.
+func (s *ListingService) DiscardDraft(ctx context.Context, sellerID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	draft, exists := s.DraftsBySeller[sellerID]
+	if !exists || draft.Status != db.ListingDraft {
+		return nil
+	}
+	now := time.Now()
+	draft.Status = db.ListingRemoved
+	draft.DeletedAt = &now
+	draft.UpdatedAt = now
+	delete(s.DraftsBySeller, sellerID)
+	s.forgetImeiPhotoLocked(draft.ID)
 	return nil
 }
 
@@ -1051,6 +1206,46 @@ func (s *ListingService) LockListing(ctx context.Context, listingID uuid.UUID) e
 	listing.Status = db.ListingLocked
 	listing.UpdatedAt = time.Now()
 	return nil
+}
+
+// TakeOffSale ends a listing held by an order the seller cancelled because
+// the gadget was sold elsewhere or is damaged: it leaves the marketplace like
+// an unpublished listing (not deleted), and the seller can relist it later.
+func (s *ListingService) TakeOffSale(_ context.Context, listingID uuid.UUID) error {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+
+	listing, exists := s.ListingsByID[listingID]
+	if !exists {
+		return errors.New("listing not found")
+	}
+	if listing.Status == db.ListingLocked || listing.Status == db.ListingLive {
+		listing.Status = db.ListingRemoved
+		listing.UpdatedAt = time.Now()
+	}
+	return nil
+}
+
+// offSaleAfterRefund takes a listing held by an order off sale once that
+// order is refunded: it leaves the marketplace like an unpublished listing,
+// marked so the seller knows to check the device before relisting it. Only
+// a locked listing changes (not a sold, taken-down or deleted one). It
+// reports whether it changed.
+func (s *ListingService) offSaleAfterRefund(listingID uuid.UUID, at time.Time) bool {
+	if s == nil {
+		return false
+	}
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	listing, ok := s.ListingsByID[listingID]
+	if !ok || listing.Status != db.ListingLocked || listing.DeletedAt != nil || listing.TakenDownAt != nil {
+		return false
+	}
+	listing.Status = db.ListingRemoved
+	refunded := at
+	listing.RefundedBackAt = &refunded
+	listing.UpdatedAt = at
+	return true
 }
 
 func (s *ListingService) UnlockListing(ctx context.Context, listingID uuid.UUID) error {
@@ -1233,7 +1428,7 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 		validFormat = true
 		luhnPassed = validateLuhn15(clean)
 		tacPrefix = clean[:8]
-	} else if len(clean) >= 10 && len(clean) <= 14 {
+	} else if validDeviceNumber(clean) {
 		// Serial numbers carry no check digit, so there's nothing to test.
 		validFormat = true
 		luhnPassed = true
@@ -1248,7 +1443,7 @@ func (s *ListingService) VerifyIMEI(ctx context.Context, in IMEIVerificationInpu
 			BlacklistStatus:  DeviceCheckNotChecked,
 			ICloudLockStatus: DeviceCheckNotChecked,
 			DuplicateListing: false,
-			Message:          "Enter the 15-digit IMEI (dial *#06#) or the 10–14 character serial number.",
+			Message:          "Enter the 15-digit IMEI or the serial number: 7 to 17 letters and digits.",
 			VerificationRef:  fmt.Sprintf("SP-IMEI-%d", time.Now().Unix()),
 			VerifiedAt:       time.Now(),
 		}, nil

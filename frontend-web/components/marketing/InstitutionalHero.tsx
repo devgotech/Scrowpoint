@@ -35,7 +35,7 @@ export function InstitutionalHero({
   return (
     <div
       className={cn(
-        "w-full bg-paper text-ink font-secondary selection:bg-accent-orange selection:text-paper border-b border-ink-faint",
+        "w-full bg-paper text-ink font-secondary selection:bg-accent-orange selection:text-on-accent border-b border-ink-faint",
         className
       )}
     >
@@ -96,7 +96,7 @@ export function InstitutionalHero({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="h-12 px-6 rounded-full bg-ink text-white font-semibold text-xs uppercase tracking-[0.08em] hover:bg-accent-orange transition-colors duration-200 ease-out shrink-0 cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+                    className="h-12 px-6 rounded-full bg-ink text-surface font-semibold text-xs uppercase tracking-[0.08em] hover:bg-accent-orange transition-colors duration-200 ease-out shrink-0 cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
                   >
                     <span>{isSubmitting ? "Securing..." : "Secure Access"}</span>
                     <ArrowRight className="h-3.5 w-3.5" />
@@ -110,7 +110,7 @@ export function InstitutionalHero({
                 <Link
                   href="/marketplace"
                   onClick={onExploreClick}
-                  className="font-semibold text-ink hover:text-accent-orange underline underline-offset-4 flex items-center gap-1"
+                  className="font-semibold text-ink hover:text-accent-orange-strong underline underline-offset-4 flex items-center gap-1"
                 >
                   <span>Verified Listings (140+ active)</span>
                   <ArrowRight className="h-3 w-3" />
@@ -118,7 +118,7 @@ export function InstitutionalHero({
                 <span>•</span>
                 <Link
                   href="/pricing"
-                  className="font-semibold text-ink hover:text-accent-orange underline underline-offset-4"
+                  className="font-semibold text-ink hover:text-accent-orange-strong underline underline-offset-4"
                 >
                   Fee Calculator
                 </Link>

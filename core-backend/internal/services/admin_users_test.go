@@ -147,7 +147,7 @@ func TestAdminSuspendAndReinstate(t *testing.T) {
 	if _, n, _ := f.listings.SearchListings(ctx, ListingFilter{}); n != 0 {
 		t.Errorf("marketplace still shows %d listings of a suspended seller", n)
 	}
-	if _, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID, FulfillmentMethod: db.FulfillmentShipping}); !errors.Is(err, ErrSellerSuspended) {
+	if _, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: f.listing.ID, FulfillmentMethod: db.FulfillmentShipping, DeliveryAddress: testShipTo()}); !errors.Is(err, ErrSellerSuspended) {
 		t.Errorf("order on a suspended seller's listing: %v", err)
 	}
 	if f.listing.Status != db.ListingLive {

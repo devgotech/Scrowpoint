@@ -113,22 +113,36 @@ func (e IdentityReviewAlert) Build(links Links) (string, Content) {
 	}
 }
 
-// DisputeEscalatedAlert tells mediators a dispute is escalated or overdue.
+// DisputeEscalatedAlert tells mediators a dispute is escalated, overdue or
+// waiting with nobody assigned (Unassigned: the button opens the dispute
+// queue, where they take it, rather than the case).
 type DisputeEscalatedAlert struct {
 	internal
-	CaseID string
-	Order  Order
-	Why    string // e.g. "Overdue: no decision after 72 hours"
+	CaseID     string
+	Order      Order
+	Why        string // e.g. "Overdue: no decision after 72 hours"
+	Unassigned bool
 }
 
-func (DisputeEscalatedAlert) Name() string { return "internal_dispute_escalated" }
+func (e DisputeEscalatedAlert) Name() string {
+	if e.Unassigned {
+		return "internal_dispute_unassigned"
+	}
+	return "internal_dispute_escalated"
+}
 
 func (e DisputeEscalatedAlert) Build(links Links) (string, Content) {
-	return "Dispute " + e.CaseID + " needs attention", Content{
-		Heading:    "Dispute needs attention",
+	action := &Action{Label: "Open the case", URL: links.URL("/admin/disputes/" + e.CaseID)}
+	subject, heading := "Dispute "+e.CaseID+" needs attention", "Dispute needs attention"
+	if e.Unassigned {
+		action = &Action{Label: "Open the dispute queue", URL: links.URL("/admin/disputes")}
+		subject, heading = "A dispute is waiting for someone to take it", "Nobody has taken this dispute"
+	}
+	return subject, Content{
+		Heading:    heading,
 		Paragraphs: []string{e.Why},
 		Details:    append([]Detail{{Label: "Case", Value: e.CaseID}}, e.Order.details()...),
-		Action:     &Action{Label: "Open the case", URL: links.URL("/admin/disputes/" + e.CaseID)},
+		Action:     action,
 	}
 }
 

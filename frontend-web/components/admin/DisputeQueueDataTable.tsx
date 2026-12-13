@@ -1,8 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Clock, Scale } from "lucide-react";
+import React, { useMemo, useState, useSyncExternalStore } from "react";
+import { AlertTriangle, Clock, Flag, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
+import { formatMoney, formatWhen, shortId } from "@/components/admin/list/format";
+import { useNow } from "@/components/admin/dispute-case/caseFormat";
+import { Button } from "@/components/ui/button";
 import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
 
 /**
@@ -11,6 +15,8 @@ import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
  * The staff dispute queue: each open case with the gadget, the reported
  * issue, the two sides, the money held, where the case is and how long is
  * left. Cases waiting on staff come first, then the nearest deadline.
+ * A row of chips narrows the list. Phones get cards in the same order; the
+ * table shows from 768px. Built on the shared staff list (AdminList).
  */
 
 export interface DisputeQueueRecord {
@@ -37,6 +43,12 @@ export interface DisputeQueueRecord {
   flags?: SeniorFlag[];
   /** Flagged, a ruling to approve, or an appeal for a senior. */
   needsSenior?: boolean;
+  /** The staff member who has the case, if anyone. */
+  assigneeId?: string;
+  /** Since when nobody has a case that waits on staff (ISO). */
+  unassignedSince?: string;
+  /** "resolved" cases here are ruled ones still in their appeal window. */
+  status?: string;
 }
 
 const HOUR = 3_600_000;
@@ -45,7 +57,9 @@ function hoursFromNow(h: number) {
   return new Date(Date.now() + h * HOUR).toISOString();
 }
 
-/** Offline previews and the component sandbox only. */
+const NO_CASES: DisputeQueueRecord[] = [];
+
+/** Component sandbox only. Never used as a fallback for real data. */
 export const SAMPLE_DISPUTE_QUEUE: DisputeQueueRecord[] = [
   {
     id: "9b1f2c4a-0000-4000-8000-000000000101",
@@ -95,8 +109,21 @@ export const SAMPLE_DISPUTE_QUEUE: DisputeQueueRecord[] = [
 export interface DisputeQueueDataTableProps {
   cases?: DisputeQueueRecord[];
   onSelectCase?: (caseId: string) => void;
+  /** Where a case opens. With it, rows and cards are real links. */
+  caseHref?: (caseId: string) => string;
+  /** "Take this case": shown on unassigned rows that wait on staff. Missing for viewers who can't take cases. */
+  onTake?: (caseId: string) => void;
+  /** The case being taken right now. */
+  takingId?: string | null;
+  /** A plain mediator can't open an unassigned case, so Take is the row's main action. */
+  mustTakeFirst?: boolean;
   className?: string;
 }
+
+/** Nobody has it, and it is waiting on staff (or the server has started its unassigned clock). */
+const isUnassigned = (c: DisputeQueueRecord) => !c.assigneeId && !c.assigneeName;
+const canBeTaken = (c: DisputeQueueRecord) =>
+  isUnassigned(c) && c.status !== "resolved" && (c.waitingOn === "staff" || Boolean(c.unassignedSince));
 
 /** Cases waiting on staff first, then the nearest deadline, then the oldest. */
 function triageOrder(a: DisputeQueueRecord, b: DisputeQueueRecord) {
@@ -119,11 +146,11 @@ function span(ms: number) {
   return `${m}m`;
 }
 
-/** "3h 12m left", "Overdue by 2h 05m" or, without a deadline, "Open 1d 6h". */
+/** "3h 12m left", "Past its deadline by 2h 05m" or, without a deadline, "Open 1d 6h". */
 function timing(c: DisputeQueueRecord, now: number) {
   if (c.dueAt) {
     const left = Date.parse(c.dueAt) - now;
-    if (left <= 0) return { text: `Overdue by ${span(-left)}`, tone: "urgent" as const };
+    if (left <= 0) return { text: `Past its deadline by ${span(-left)}`, tone: "urgent" as const };
     return { text: `${span(left)} left`, tone: left < 4 * HOUR ? ("urgent" as const) : ("normal" as const) };
   }
   const age = now - Date.parse(c.openedAt);
@@ -139,160 +166,262 @@ const WAITING_LABEL: Record<string, string> = {
   staff: "Waiting on us",
 };
 
-function money(amount: number, currency: string) {
-  try {
-    return new Intl.NumberFormat("en-NG", {
-      style: "currency",
-      currency: currency || "NGN",
-      maximumFractionDigits: 0,
-    }).format(amount);
-  } catch {
-    return `${currency} ${Math.round(amount).toLocaleString("en-NG")}`;
-  }
+type QueueFilter = "all" | "us" | "them" | "senior" | "appeal";
+
+const noSubscribe = () => () => {};
+
+/**
+ * False while the server renders and while the browser hydrates, true after.
+ * Times depend on the clock and the viewer's time zone, so they are left out
+ * of the server's HTML; otherwise the two renders disagree (hydration mismatch).
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false
+  );
 }
 
-function shortId(id: string) {
-  return id.slice(0, 8).toUpperCase();
+/** How long is left, as a pill: a clock normally, a warning sign when it's urgent or late. */
+function TimingPill({ c, now }: { c: DisputeQueueRecord; now: number | null }) {
+  if (now === null) {
+    // Until the page is running in the browser: same pill, no time yet.
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-ink-faint bg-surface-muted px-2.5 py-0.5 text-sm font-semibold tabular-nums text-ink/40">
+        <Clock className="size-3.5 shrink-0" aria-hidden="true" />
+        <span aria-hidden="true">…</span>
+      </span>
+    );
+  }
+  const t = timing(c, now);
+  const Icon = t.tone === "urgent" ? AlertTriangle : Clock;
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-sm font-semibold tabular-nums",
+        t.tone === "urgent"
+          ? "border-state-error-strong/40 bg-state-error/10 text-state-error-strong"
+          : "border-ink-faint bg-surface-muted text-ink"
+      )}
+      title={c.dueAt ? `Due ${formatWhen(c.dueAt)}` : undefined}
+    >
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+      {t.text}
+    </span>
+  );
 }
+
+function SeniorTag({ c }: { c: DisputeQueueRecord }) {
+  if (!c.needsSenior) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-full bg-state-warning/25 px-2.5 py-0.5 text-xs font-medium text-state-warning-strong"
+      title={(c.flags ?? []).map((f) => SENIOR_FLAG_LABELS[f] ?? f).join(", ") || undefined}
+    >
+      <Flag className="size-3 shrink-0" aria-hidden="true" />
+      Senior{c.flags && c.flags.length > 0 ? `: ${SENIOR_FLAG_LABELS[c.flags[0]] ?? c.flags[0]}` : ""}
+    </span>
+  );
+}
+
+/** "Unassigned for 5h 20m": words and an icon, not only colour. */
+function UnassignedTag({ c, now }: { c: DisputeQueueRecord; now: number | null }) {
+  const since = c.unassignedSince ? Date.parse(c.unassignedSince) : NaN;
+  const age = now !== null && !Number.isNaN(since) ? Math.max(0, now - since) : null;
+  const urgent = age !== null && age >= 4 * HOUR;
+  const Icon = urgent ? AlertTriangle : UserX;
+  return (
+    <span
+      className={cn(
+        "mt-0.5 inline-flex items-center gap-1 text-xs font-semibold",
+        urgent ? "text-state-error-strong" : "text-ink/80"
+      )}
+      title={c.unassignedSince ? `Since ${formatWhen(c.unassignedSince)}` : undefined}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      {age !== null ? `Unassigned for ${span(age)}` : "Unassigned"}
+    </span>
+  );
+}
+
+const held = (c: DisputeQueueRecord) => formatMoney(c.amountHeld, c.currency);
+const assignee = (c: DisputeQueueRecord) =>
+  c.assigneeName ? `With ${c.assigneeName}` : c.status === "resolved" ? "Ruled" : "Unassigned";
 
 export function DisputeQueueDataTable({
-  cases = SAMPLE_DISPUTE_QUEUE,
+  cases = NO_CASES,
   onSelectCase,
+  caseHref,
+  onTake,
+  takingId,
+  mustTakeFirst = false,
   className,
 }: DisputeQueueDataTableProps) {
-  // Countdowns move on their own once a minute.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  // Countdowns move on their own once a minute, and only once the page has
+  // hydrated (see useHydrated).
+  const clock = useNow();
+  const now = useHydrated() ? clock : null;
+  const [filter, setFilter] = useState<QueueFilter>("all");
 
   const sorted = useMemo(() => [...cases].sort(triageOrder), [cases]);
-  const needUs = cases.filter((c) => c.waitingOn === "staff").length;
+  const counts: Record<QueueFilter, number> = {
+    all: cases.length,
+    us: cases.filter((c) => c.waitingOn === "staff").length,
+    them: cases.filter((c) => c.waitingOn === "buyer" || c.waitingOn === "seller").length,
+    senior: cases.filter((c) => c.needsSenior).length,
+    appeal: cases.filter((c) => c.status === "resolved").length,
+  };
+  const chips = [
+    { key: "all" as const, label: "All active", count: counts.all },
+    { key: "us" as const, label: "Waiting on us", count: counts.us },
+    { key: "them" as const, label: "Waiting on buyer or seller", count: counts.them },
+    ...(counts.appeal > 0 || filter === "appeal" ? [{ key: "appeal" as const, label: "Appeal window", count: counts.appeal }] : []),
+    ...(counts.senior > 0 || filter === "senior" ? [{ key: "senior" as const, label: "Needs a senior", count: counts.senior }] : []),
+  ];
+  const shown = sorted.filter((c) =>
+    filter === "us"
+      ? c.waitingOn === "staff"
+      : filter === "them"
+        ? c.waitingOn === "buyer" || c.waitingOn === "seller"
+        : filter === "senior"
+          ? Boolean(c.needsSenior)
+          : filter === "appeal"
+            ? c.status === "resolved"
+            : true
+  );
 
-  return (
-    <div className={cn("border border-ink-faint bg-surface overflow-hidden rounded-card", className)}>
-      <div className="flex items-center justify-between gap-3 p-5 border-b border-ink-faint">
-        <div>
-          <div className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-ink" />
-            <h3 className="font-primary text-base font-bold text-ink tracking-[-0.03em]">Dispute queue</h3>
-          </div>
-          <p className="font-secondary text-xs text-ink/65 mt-0.5">
-            Cases waiting on us come first, then the nearest deadline.
-          </p>
-        </div>
+  const takeButton = (c: DisputeQueueRecord) =>
+    onTake && canBeTaken(c) ? (
+      <Button
+        variant={mustTakeFirst ? "primary" : "secondary"}
+        className="min-h-11"
+        loading={takingId === c.id}
+        disabled={Boolean(takingId) && takingId !== c.id}
+        onClick={() => onTake(c.id)}
+        aria-label={`Take this case: ${c.gadget}, case ${shortId(c.id)}`}
+      >
+        Take this case
+      </Button>
+    ) : null;
 
-        <div className="flex flex-wrap justify-end gap-2">
-          {needUs > 0 && (
-            <span className="font-mono text-meta uppercase tracking-[0.12em] bg-state-error/15 text-state-error-strong border border-state-error/30 px-2.5 py-1 font-bold">
-              {needUs} waiting on us
+  const columns: ListColumn<DisputeQueueRecord>[] = [
+    {
+      key: "case",
+      header: "Case",
+      className: "whitespace-nowrap",
+      cell: (c) => (
+        <>
+          <span className="block font-semibold tabular-nums text-ink">#{shortId(c.id)}</span>
+          <span className="block text-xs tabular-nums text-ink/65">Order {shortId(c.orderId)}</span>
+          {isUnassigned(c) && c.status !== "resolved" ? (
+            <UnassignedTag c={c} now={now} />
+          ) : (
+            <span className="mt-0.5 block text-xs text-ink/65">{assignee(c)}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "gadget",
+      header: "Gadget and issue",
+      className: "max-w-xs",
+      cell: (c) => (
+        <>
+          <span className="block truncate font-primary font-semibold tracking-[-0.02em] text-ink" title={c.gadget}>
+            {c.gadget}
+          </span>
+          <span className="block text-ink">{c.issue}</span>
+          {c.buyerNotes && (
+            <span className="block truncate text-xs text-ink/65" title={c.buyerNotes}>
+              &ldquo;{c.buyerNotes}&rdquo;
             </span>
           )}
-          <span className="font-mono text-meta uppercase tracking-[0.12em] bg-paper border border-ink-faint px-2.5 py-1 font-bold text-ink">
-            {cases.length} open {cases.length === 1 ? "case" : "cases"}
+        </>
+      ),
+    },
+    {
+      key: "sides",
+      header: "Buyer and seller",
+      cell: (c) => (
+        <>
+          <span className="block font-medium text-ink">
+            {c.buyerName} <span className="font-normal text-ink/65">(buyer)</span>
           </span>
-        </div>
-      </div>
+          <span className="block text-ink">
+            {c.sellerName} <span className="text-ink/65">(seller)</span>
+          </span>
+        </>
+      ),
+    },
+    { key: "held", header: "Held", className: "whitespace-nowrap font-semibold tabular-nums", cell: held },
+    {
+      key: "stage",
+      header: "Stage",
+      cell: (c) => (
+        <>
+          <span className="block font-medium text-ink">{c.stage}</span>
+          {c.waitingOn && <span className="block text-xs text-ink/65">{WAITING_LABEL[c.waitingOn]}</span>}
+          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <TimingPill c={c} now={now} />
+            <SeniorTag c={c} />
+          </span>
+        </>
+      ),
+    },
+    ...(onTake
+      ? [
+          {
+            key: "action",
+            header: "Actions",
+            hideHeader: true,
+            interactive: true,
+            align: "right" as const,
+            cell: (c: DisputeQueueRecord) => takeButton(c),
+          },
+        ]
+      : []),
+  ];
 
-      {sorted.length === 0 ? (
-        <div className="p-8 text-center text-xs font-secondary text-ink/60">No open disputes.</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-ink-faint bg-paper font-mono text-caption uppercase tracking-[0.15em] font-bold text-ink/60">
-                <th className="p-3.5">Case</th>
-                <th className="p-3.5">Device &amp; issue</th>
-                <th className="p-3.5">Parties</th>
-                <th className="p-3.5">Held</th>
-                <th className="p-3.5">Stage</th>
-                <th className="p-3.5 text-right">
-                  <span className="sr-only">Open</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-ink-faint">
-              {sorted.map((c) => {
-                const t = timing(c, now);
-                return (
-                  <tr key={c.id} className="hover:bg-paper transition-colors">
-                    <td className="p-3.5 align-top">
-                      <span className="font-mono font-bold text-ink block">#{shortId(c.id)}</span>
-                      <span className="font-mono text-caption text-ink/60 block">Order {shortId(c.orderId)}</span>
-                      <span className="font-secondary text-caption text-ink/55 block mt-0.5">
-                        {c.assigneeName ? `With ${c.assigneeName}` : "Not assigned"}
-                      </span>
-                    </td>
-
-                    <td className="p-3.5 align-top max-w-xs">
-                      <span className="font-primary font-bold text-ink tracking-[-0.02em] block truncate" title={c.gadget}>
-                        {c.gadget}
-                      </span>
-                      <span className="font-secondary text-meta text-state-error-strong block">{c.issue}</span>
-                      {c.buyerNotes && (
-                        <span className="font-secondary text-meta text-ink/60 block truncate" title={c.buyerNotes}>
-                          &ldquo;{c.buyerNotes}&rdquo;
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-3.5 align-top">
-                      <span className="font-medium text-ink block">B: {c.buyerName}</span>
-                      <span className="font-secondary text-meta text-ink/65 block">S: {c.sellerName}</span>
-                    </td>
-
-                    <td className="p-3.5 align-top font-mono font-bold text-ink text-sm whitespace-nowrap">
-                      {money(c.amountHeld, c.currency)}
-                    </td>
-
-                    <td className="p-3.5 align-top">
-                      <span className="font-secondary font-medium text-ink block">{c.stage}</span>
-                      {c.needsSenior && (
-                        <span
-                          className="mt-1 inline-block font-mono text-caption uppercase tracking-wider bg-accent-orange/15 text-ink px-1.5 py-0.5 rounded-ui"
-                          title={(c.flags ?? []).map((f) => SENIOR_FLAG_LABELS[f] ?? f).join(", ") || undefined}
-                        >
-                          Senior{c.flags && c.flags.length > 0 ? `: ${SENIOR_FLAG_LABELS[c.flags[0]] ?? c.flags[0]}` : ""}
-                        </span>
-                      )}
-                      {c.waitingOn && (
-                        <span className="font-mono text-caption uppercase tracking-wider text-ink/55 block">
-                          {WAITING_LABEL[c.waitingOn]}
-                        </span>
-                      )}
-                      <span
-                        className={cn(
-                          "mt-1 inline-flex items-center gap-1 font-mono text-caption font-bold px-2 py-0.5 border",
-                          t.tone === "urgent"
-                            ? "bg-state-error/15 text-state-error-strong border-state-error/30"
-                            : "bg-paper text-ink/70 border-ink-faint"
-                        )}
-                        title={c.dueAt ? `Due ${new Date(c.dueAt).toLocaleString("en-NG")}` : undefined}
-                      >
-                        <Clock className="h-3 w-3" />
-                        <span>{t.text}</span>
-                      </span>
-                    </td>
-
-                    <td className="p-3.5 align-top text-right">
-                      <button
-                        type="button"
-                        onClick={() => onSelectCase?.(c.id)}
-                        className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-ink text-white hover:bg-accent-orange font-mono text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <span>Inspect</span>
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+  return (
+    <AdminList
+      tableFrom="xl"
+      className={className}
+      label="Dispute queue"
+      title="Dispute queue"
+      description="Cases waiting on us come first, then the nearest deadline. Ruled cases stay for as long as they can be appealed."
+      chips={chips}
+      activeChip={filter}
+      onChip={setFilter}
+      rows={shown}
+      rowKey={(c) => c.id}
+      columns={columns}
+      rowHref={caseHref ? (c) => (mustTakeFirst && canBeTaken(c) ? undefined : caseHref(c.id)) : undefined}
+      onSelect={caseHref ? undefined : (c) => onSelectCase?.(c.id)}
+      cardFooter={(c) => {
+        const button = takeButton(c);
+        return button ? <div className="px-4 pb-4">{button}</div> : null;
+      }}
+      rowLabel={(c) => `Open ${c.gadget}, case ${shortId(c.id)}`}
+      empty={cases.length === 0 ? "No open disputes." : "No cases match this filter."}
+      card={(c) => (
+        <>
+          <span className="block break-words font-primary text-base font-semibold leading-snug tracking-[-0.02em] text-ink">
+            {c.gadget}
+          </span>
+          <span className="block text-sm text-ink/65">{c.issue}</span>
+          <span className="mt-3 flex flex-wrap items-center gap-2">
+            <TimingPill c={c} now={now} />
+            <SeniorTag c={c} />
+          </span>
+          <span className="mt-3 block text-sm font-medium text-ink">{c.stage}</span>
+          <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-ink-faint pt-2 text-sm">
+            <span className="font-semibold tabular-nums text-ink">{held(c)} held</span>
+            <span className="text-ink/65">{assignee(c)}</span>
+          </span>
+        </>
       )}
-    </div>
+    />
   );
 }
 

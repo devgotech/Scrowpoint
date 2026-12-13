@@ -56,7 +56,7 @@ func newCoverageFixture(t *testing.T) coverageFixture {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	orders := NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("create order: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		Brand: "Samsung", Model: "Phone", Price: 100000, Currency: "NGN",
 	}
 	fixture.listings.ListingsByID[listing.ID] = listing
-	order, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := fixture.orders.CreateOrder(ctx, fixture.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("CreateOrder for dispute: %v", err)
 	}
@@ -306,7 +306,7 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		t.Fatalf("OpenDispute: %v", err)
 	}
 	if _, err := disputes.SubmitEvidence(ctx, dispute.ID, fixture.buyer.ID, SubmitEvidenceInput{
-		EvidenceType: db.EvidenceTypePhoto, MediaURL: "private/evidence.jpg",
+		EvidenceType: db.EvidenceTypePhoto, MediaURL: testProofKey(fixture.buyer.ID),
 	}); err != nil {
 		t.Fatalf("SubmitEvidence: %v", err)
 	}
@@ -317,6 +317,9 @@ func TestExtendedPaymentAndDisputeFlows(t *testing.T) {
 		Decision: "accept_fault", Notes: "Accepting the claim",
 	}); err != nil {
 		t.Fatalf("RespondToDispute: %v", err)
+	}
+	if _, err := disputes.SetReturnAddress(ctx, dispute.ID, fixture.seller.ID, testReturnAddress()); err != nil {
+		t.Fatalf("SetReturnAddress: %v", err)
 	}
 	if _, err := disputes.MarkReturnShipped(ctx, dispute.ID, fixture.buyer.ID, ReturnShipmentInput{
 		Carrier: "GIG", TrackingNumber: "RETURN-TRACK-1", PhotoKeys: []string{testProofKey(fixture.buyer.ID)},

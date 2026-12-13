@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Camera, Film } from "lucide-react";
+import { Camera, FileWarning, Film } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Split-pane image & diagnostic report inspector for mediator rulings.
  * - Displays unboxing video clips, IMEI screenshots, battery health diagnostics.
- * - Token Compliance: 8px container radius, 4px thumbnail controls.
  */
 
 export interface EvidenceAsset {
@@ -24,8 +23,11 @@ export interface EvidenceAsset {
   poster?: string;
   /** The file as uploaded, when url is a smaller copy. */
   originalUrl?: string;
+  /** Set when the file can't be opened; says why. The rest still shows. */
+  unavailableReason?: string;
 }
 
+/** Component sandbox only. */
 export const SAMPLE_EVIDENCE: EvidenceAsset[] = [
   {
     id: "ev-1",
@@ -66,7 +68,7 @@ export function EvidenceViewer({
   error,
   className,
 }: EvidenceViewerProps) {
-  const assets = evidence ?? SAMPLE_EVIDENCE;
+  const assets = evidence ?? [];
   const [activeAssetId, setActiveAssetId] = useState<string>(assets[0]?.id || "");
   const activeAsset = assets.find((e) => e.id === activeAssetId) || assets[0];
 
@@ -90,14 +92,20 @@ export function EvidenceViewer({
         </span>
       </div>
 
-      {/* Main Preview Area */}
-      <div className="flex-1 bg-ink relative flex items-center justify-center p-4 overflow-hidden">
+      {/* Main preview: a black media stage in both themes (like a video player), so its text stays white. */}
+      <div className="flex-1 bg-scrim relative flex items-center justify-center p-4 overflow-hidden">
         {isLoading ? (
           <p role="status" className="text-sm text-white/75">Loading private evidence...</p>
         ) : error ? (
           <p role="alert" className="max-w-sm text-center text-sm text-white/80">{error}</p>
         ) : !activeAsset ? (
           <p className="text-sm text-white/75">No evidence has been submitted for this dispute.</p>
+        ) : activeAsset.unavailableReason ? (
+          <div role="status" className="flex max-w-sm flex-col items-center gap-2 text-center text-white/80">
+            <FileWarning className="h-6 w-6" aria-hidden="true" />
+            <p className="text-sm font-semibold text-white">File unavailable</p>
+            <p className="text-sm">{activeAsset.unavailableReason}</p>
+          </div>
         ) : activeAsset.type === "video" ? (
           <video
             key={activeAsset.id}
@@ -117,7 +125,7 @@ export function EvidenceViewer({
         )}
 
         {activeAsset && !isLoading && !error && (
-          <div className="absolute bottom-3 inset-x-3 bg-ink/85 backdrop-blur-xs text-white p-2.5 text-xs font-secondary flex items-center justify-between gap-2">
+          <div className="absolute bottom-3 inset-x-3 bg-scrim/85 backdrop-blur-xs text-white p-2.5 text-xs font-secondary flex items-center justify-between gap-2">
             <div>
               <span className="font-primary font-bold text-xs block">
                 {activeAsset.title}
@@ -158,8 +166,12 @@ export function EvidenceViewer({
                   : "border-ink/15 opacity-75 hover:opacity-100"
               )}
             >
-              {item.type === "video" ? (
-                <div className="h-full w-full flex items-center justify-center bg-ink text-white relative">
+              {item.unavailableReason ? (
+                <div className="h-full w-full flex items-center justify-center bg-paper text-ink-medium">
+                  <FileWarning className="h-5 w-5" aria-label="File unavailable" />
+                </div>
+              ) : item.type === "video" ? (
+                <div className="h-full w-full flex items-center justify-center bg-scrim text-white relative">
                   {item.poster && (
                     <img src={item.poster} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />
                   )}
@@ -168,7 +180,7 @@ export function EvidenceViewer({
               ) : (
                 <img src={item.url} alt={item.title} className="h-full w-full object-cover" />
               )}
-              <span className="absolute bottom-0 inset-x-0 bg-ink/75 text-[8px] font-mono text-white text-center py-0.5 uppercase">
+              <span className="absolute bottom-0 inset-x-0 bg-scrim/75 text-[8px] font-mono text-white text-center py-0.5 uppercase">
                 {item.source}
               </span>
             </button>

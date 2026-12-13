@@ -124,14 +124,14 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 	if len(pending) != 1 || pending[0].ID != verification.ID || pending[0].Email != user.Email {
 		t.Fatalf("ListPendingReviews = %+v, want the one submission", pending)
 	}
-	if _, err := service.AdminReviewDecision(context.Background(), uuid.New(), true, ""); err == nil {
+	if _, err := service.AdminReviewDecision(context.Background(), uuid.New(), uuid.New(), true, ""); err == nil {
 		t.Fatal("an unknown verification ID was resolved to some other submission")
 	}
 	if user.KYCStatus == db.KYCApproved {
 		t.Fatal("an unknown verification ID approved the latest submission")
 	}
 
-	reviewed, err := service.AdminReviewDecision(context.Background(), verification.ID, false, "Document is unreadable")
+	reviewed, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, false, "Document is unreadable")
 	if err != nil {
 		t.Fatalf("AdminReviewDecision returned error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 		t.Errorf("rejection was not propagated: verification=%+v userStatus=%q", reviewed, user.KYCStatus)
 	}
 
-	approved, err := service.AdminReviewDecision(context.Background(), verification.ID, true, "")
+	approved, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, true, "")
 	if err != nil {
 		t.Fatalf("AdminReviewDecision approval returned error: %v", err)
 	}
@@ -225,8 +225,9 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		payload["callback_url"] != session.CallbackURL || session.UserID != requested["user_id"] {
 		t.Fatalf("Smile ID session correlation fields are incorrect: params=%v payload=%v", partnerParams, payload)
 	}
-	// The session lists the account's enabled ID types, minus BVN_MFA (not in v3 biometric).
-	if strings.Join(session.IDTypes, ",") != "NATIONAL_ID,NIN_V2" {
+	// The session lists only the enabled ID types the page supports: BVN_MFA
+	// (not in v3 biometric) and NATIONAL_ID (not a Nigerian type) are dropped.
+	if strings.Join(session.IDTypes, ",") != "NIN_V2" {
 		t.Fatalf("session ID types = %v", session.IDTypes)
 	}
 	// Sandbox binds the chosen test identity into the token.
@@ -597,5 +598,22 @@ func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
 	}
 	if reason := service.Verifications[user.ID][1].RejectionReason; !strings.Contains(reason, "didn't match") {
 		t.Fatalf("reason = %q", reason)
+	}
+}
+
+// An account with only unsupported Nigerian types (staging had just
+// NATIONAL_ID) yields no types, so the page goes straight to manual upload.
+func TestBiometricKYCIDTypesDropsUnsupported(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN_MFA"]}}}`))
+	}))
+	defer provider.Close()
+	client := NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
+		Environment: "sandbox",
+		APIBaseURL:  provider.URL,
+		HTTPClient:  provider.Client(),
+	})
+	if types := client.BiometricKYCIDTypes(context.Background(), "token", "NG"); len(types) != 0 {
+		t.Fatalf("expected no usable ID types, got %v", types)
 	}
 }

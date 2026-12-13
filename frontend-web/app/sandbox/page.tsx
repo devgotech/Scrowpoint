@@ -28,12 +28,7 @@ import { ToastProvider } from "@/components/Toast";
 
 // Marketing & Trust Components (Phase 1)
 import { InstitutionalHero } from "@/components/marketing/InstitutionalHero";
-import { TrustPillarsGrid } from "@/components/marketing/TrustPillarsGrid";
-import { PolicyAccordion } from "@/components/marketing/PolicyAccordion";
-import { EscrowTimelineExplainer } from "@/components/marketing/EscrowTimelineExplainer";
-import { PricingTierCards } from "@/components/marketing/PricingTierCards";
-import { EscrowFeeCalculator } from "@/components/marketing/EscrowFeeCalculator";
-import { LegalSidebarNav } from "@/components/marketing/LegalSidebarNav";
+import { LegalSidebar } from "@/components/legal/LegalSidebar";
 
 // Auth & Onboarding Components (Phase 1 & Phase 2)
 import { AuthForm } from "@/components/auth/AuthForm";
@@ -52,8 +47,6 @@ import { SellerStatsOverview, SAMPLE_SELLER_STATS } from "@/components/seller/Se
 import { RecentOrdersTable, SAMPLE_SELLER_ORDERS } from "@/components/seller/RecentOrdersTable";
 import { QuickActionBanner } from "@/components/seller/QuickActionBanner";
 import { BalanceCard } from "@/components/seller/BalanceCard";
-import { BankAccList } from "@/components/seller/BankAccList";
-import { TransactionHistoryLedger } from "@/components/seller/TransactionHistoryLedger";
 
 // User & Support Components (Phase 5)
 import { AvatarChangeCard } from "@/components/settings/AvatarChangeCard";
@@ -64,10 +57,10 @@ import { NotificationFeed, SAMPLE_NOTIFICATIONS } from "@/components/notificatio
 import { FAQQuickLinks } from "@/components/support/FAQQuickLinks";
 
 // Admin Mediation Components (Phase 6)
-import { DisputeQueueDataTable } from "@/components/admin/DisputeQueueDataTable";
-import { KYCManualApprovalQueue } from "@/components/admin/KYCManualApprovalQueue";
-import { EvidenceViewer } from "@/components/admin/EvidenceViewer";
-import { ReadonlyChatTranscript } from "@/components/admin/ReadonlyChatTranscript";
+import { DisputeQueueDataTable, SAMPLE_DISPUTE_QUEUE } from "@/components/admin/DisputeQueueDataTable";
+import { KYCManualApprovalQueue, SAMPLE_PENDING_KYC } from "@/components/admin/KYCManualApprovalQueue";
+import { EvidenceViewer, SAMPLE_EVIDENCE } from "@/components/admin/EvidenceViewer";
+import { ReadonlyChatTranscript, SAMPLE_TRANSCRIPT } from "@/components/admin/ReadonlyChatTranscript";
 import { VerdictActionGroup } from "@/components/admin/VerdictActionGroup";
 
 import { AuthProvider } from "@/components/providers/AuthContext";
@@ -76,19 +69,14 @@ import { cn } from "@/lib/utils";
 /**
  * Live Design System and Component Documentation Registry for Scrowpoint.
  *
- * Requirements (4_ui_system.md — Design Variation 7):
  * - Two-column layout:
  *   - Left: Fixed navigation sidebar with category filtering.
- *     Categories: "All", "Tokens & Rules", "Tier 1 Atoms", "Tier 2 Marketplace", "Tier 3 Escrow", "Marketing & Trust", "Seller & Wallet", "User & Support", "Admin Mediation", "Forms", "Overlays"
+ *     Categories: "All", "Tier 1 Atoms", "Tier 2 Marketplace", "Tier 3 Escrow", "Marketing & Trust", "Seller & Wallet", "User & Support", "Admin Mediation", "Forms", "Overlays"
  *   - Right: Main component viewing area.
- * - Structural Geometry: 0px sharp architectural cards (`1px solid rgba(17, 17, 19, 0.12)`), 999px pill primary CTAs (`.btn-primary`) & status badges.
- * - Enforces --bg (#F8F7F4), --color-bg-card (#FFFFFF), --ink (#111113), --accent (#FF5A25).
- * - Typography: Space Grotesk for headings (`font-primary`, -0.04em), Plus Jakarta Sans for body/UI (`font-secondary`), Space Grotesk monospace for technical labels, currency & IDs (`font-mono` / `.label`).
  */
 
 export type ComponentCategory =
   | "all"
-  | "Tokens & Rules"
   | "Tier 1 Atoms"
   | "Tier 2 Marketplace"
   | "Tier 3 Escrow"
@@ -224,126 +212,6 @@ function EvidenceUploadSandboxDemo() {
 
 export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
   // --------------------------------------------------------------------------
-  // DESIGN SYSTEM TOKENS & RULES (4_ui_system.md — Variation 7)
-  // --------------------------------------------------------------------------
-  {
-    id: "tokens-quick-reference",
-    title: "4_ui_system.md Design Tokens & Strict Rules (Variation 7)",
-    category: "Tokens & Rules",
-    tierLabel: "Design Variation 7 Core",
-    description: "Warm editorial paper palette (#F8F7F4), deep carbon ink (#111113), vermilion orange accent (#FF5A25), Space Grotesk + Plus Jakarta Sans typography, and the 6 NEVER rules from 4_ui_system.md.",
-    tags: ["Variation 7", "Tokens", "Space Grotesk", "Plus Jakarta Sans", "6 NEVER Rules"],
-    render: () => (
-      <div className="w-full space-y-6">
-        <div>
-          <span className="label block mb-3">
-            [01] Color Palette &amp; Semantic Tokens (Variation 7)
-          </span>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-3 border border-ink-faint bg-paper rounded-card">
-              <div className="h-6 w-full bg-paper border border-ink/15 mb-2 rounded-ui" />
-              <div className="font-mono font-bold text-ink">--bg / --color-bg-base</div>
-              <div className="font-mono text-caption text-ink/65">#F8F7F4 (Warm Paper)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-ink mb-2" />
-              <div className="font-mono font-bold text-ink">--ink / --action-primary</div>
-              <div className="font-mono text-caption text-ink/65">#111113 (Deep Carbon Ink)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-accent-orange mb-2" />
-              <div className="font-mono font-bold text-ink">--accent</div>
-              <div className="font-mono text-caption text-ink/65">#FF5A25 (Vermilion Orange)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-surface-muted border border-ink-faint mb-2 rounded-ui" />
-              <div className="font-mono font-bold text-ink">--color-bg-muted</div>
-              <div className="font-mono text-caption text-ink/65">#F0EFEA (Warm Stone)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-trust mb-2" />
-              <div className="font-mono font-bold text-ink">--color-trust</div>
-              <div className="font-mono text-caption text-ink/65">#22c55e (Escrow &amp; KYC)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-trust-strong mb-2" />
-              <div className="font-mono font-bold text-ink">--color-trust-strong</div>
-              <div className="font-mono text-caption text-ink/65">#15803d (WCAG Trust Text)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-state-warning mb-2" />
-              <div className="font-mono font-bold text-ink">--color-state-warning</div>
-              <div className="font-mono text-caption text-ink/65">#ecc94b (48H SLA / Dispute)</div>
-            </div>
-            <div className="p-3 border border-ink-faint bg-surface rounded-card">
-              <div className="h-6 w-full bg-state-error mb-2" />
-              <div className="font-mono font-bold text-ink">--color-state-error</div>
-              <div className="font-mono text-caption text-ink/65">#f56565 (Verification Fail)</div>
-            </div>
-          </div>
-        </div>
-
-        <div>
-          <span className="label block mb-3">
-            [02] Structural Geometry &amp; Typography Semantics (Variation 7)
-          </span>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="p-3 border border-ink-faint bg-paper rounded-card">
-              <span className="font-mono font-bold text-ink block">.card (Responsive Radius Frame)</span>
-              <p className="font-secondary text-ink/70 text-meta mt-1">
-                Architectural cards, tables, and containers use <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">1px solid rgba(17,17,19,0.12)</code> on <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">#FFFFFF</code> with <code className="font-mono bg-surface px-1 border border-ink-faint rounded-ui">rounded-card</code> corners (8px desktop · 6px tablet · 4px mobile).
-              </p>
-            </div>
-            <div className="p-3 border border-ink-faint bg-paper rounded-card">
-              <span className="font-mono font-bold text-ink block">.btn-primary &amp; Badges (999px Pill)</span>
-              <p className="font-secondary text-ink/70 text-meta mt-1">
-                Primary CTAs (<code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">#111113</code> fill, <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">#FF5A25</code> hover) and status badges use <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">border-radius: 999px</code>.
-              </p>
-            </div>
-            <div className="p-3 border border-ink-faint bg-paper rounded-card">
-              <span className="font-mono font-bold text-ink block">Space Grotesk + Plus Jakarta Sans</span>
-              <p className="font-secondary text-ink/70 text-meta mt-1">
-                Headings: <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">Space Grotesk (-0.04em)</code>. Body: <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">Plus Jakarta Sans</code>. Labels &amp; NGN: <code className="font-mono bg-surface px-1 border border-ink-faint rounded-card">Space Grotesk Mono</code>.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="border border-ink/15 bg-paper p-5 rounded-card">
-          <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-ink-faint">
-            <span className="font-mono text-xs uppercase tracking-[0.15em] text-ink block font-bold">
-              [03] The 6 NEVER Rules (4_ui_system.md — Variation 7)
-            </span>
-            <span className="font-mono text-caption uppercase tracking-wider bg-accent-orange/15 text-accent-orange border border-accent-orange/30 px-2 py-0.5 font-bold">
-              Strict Enforcement
-            </span>
-          </div>
-          <ol className="space-y-2 text-xs font-secondary text-ink list-decimal list-inside leading-relaxed">
-            <li>
-              <strong>NEVER</strong> use legacy cool slate backgrounds (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">#f8fafc</code>) or navy ink (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">#0f172a</code>) — always use Warm Editorial Paper (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">#F8F7F4</code>), Deep Carbon Ink (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">#111113</code>), and Vermilion Orange (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint text-accent-orange rounded-card">#FF5A25</code>) for accents and hover states.
-            </li>
-            <li>
-              <strong>NEVER</strong> place raw Trust Green (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">#22c55e</code>) text directly on light backgrounds (fails WCAG). Always use <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint text-trust-strong rounded-card">--color-trust-strong (#15803d)</code> and reserve green strictly for verified escrow/KYC signals.
-            </li>
-            <li>
-              <strong>NEVER</strong> hard-code a radius (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">rounded-[8px]</code>, <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">rounded-none</code>). Cards, panels and inputs use <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">rounded-card</code> / <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">rounded-ui</code>, driven by one responsive token (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">--radius-base</code>: 8px desktop, 6px tablet, 4px mobile). Primary CTAs (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">.btn-primary</code>) and status badges keep the <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-ui">rounded-full</code> pill.
-            </li>
-            <li>
-              <strong>NEVER</strong> use Warning amber for failures or Error red for disputes. 48H SLA &amp; Dispute Open = warning (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint text-state-warning-strong rounded-card">#ecc94b</code>), Verification Failed = error (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint text-state-error-strong rounded-card">#f56565</code>), Escrow Funded = success (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint text-trust-strong rounded-card">#088235</code>).
-            </li>
-            <li>
-              <strong>NEVER</strong> set NGN currency amounts, order IDs (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">SP-ORD-*</code>), or <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">.label</code> index tags (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">[01] VAULT</code>) in body font — always use <code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">Space Grotesk</code> monospace (<code className="font-mono bg-surface px-1 py-0.5 border border-ink-faint rounded-card">font-mono</code>).
-            </li>
-            <li>
-              <strong>NEVER</strong> write or compute money values in floating-point major units — always store and calculate in integer kobo/cents before formatting for display.
-            </li>
-          </ol>
-        </div>
-      </div>
-    ),
-  },
-
-  // --------------------------------------------------------------------------
   // MARKETING & TRUST (Phase 1)
   // --------------------------------------------------------------------------
   {
@@ -360,60 +228,15 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     ),
   },
   {
-    id: "marketing-trust-pillars",
-    title: "TrustPillarsGrid (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "4 Core pillars of trust: Biometric KYC, Segregated Vaults, Tracked Logistics, and 48-Hour SLA.",
-    tags: ["Trust Hub", "Pillars", "Fraud Prevention"],
-    render: () => <TrustPillarsGrid />,
-  },
-  {
-    id: "marketing-policy-accordion",
-    title: "PolicyAccordion (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Expandable policy questions detailing the 48-hour hardware diagnostic SLA and inspection guarantees.",
-    tags: ["Policy", "FAQ", "Accordion", "Legal SLA"],
-    render: () => <PolicyAccordion />,
-  },
-  {
-    id: "marketing-escrow-timeline",
-    title: "EscrowTimelineExplainer (Phase 1 §3)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Visual 4-step escrow timeline walkthrough for buyers and sellers.",
-    tags: ["Escrow Flow", "Timeline", "Milestones"],
-    render: () => <EscrowTimelineExplainer />,
-  },
-  {
-    id: "marketing-pricing-tier-cards",
-    title: "PricingTierCards (Phase 1 §2)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Transparent fee tiers: 2.5% Premium (>₦500k), 3.5% Standard (₦100k-₦500k), and 5.0% Basic (<₦100k).",
-    tags: ["Pricing", "Fee Tiers", "Escrow Calculator"],
-    render: () => <PricingTierCards />,
-  },
-  {
-    id: "marketing-fee-calculator",
-    title: "EscrowFeeCalculator (Phase 1 §2)",
-    category: "Marketing & Trust",
-    tierLabel: "Phase 1: Marketing",
-    description: "Interactive real-time client arithmetic fee calculator with exact kobo precision and buyer/seller toggles.",
-    tags: ["Fee Calculator", "Client Math", "Kobo Precision"],
-    render: () => <EscrowFeeCalculator />,
-  },
-  {
     id: "marketing-legal-sidebar-nav",
-    title: "LegalSidebarNav (Phase 1 §3)",
+    title: "LegalSidebar (R8)",
     category: "Marketing & Trust",
     tierLabel: "Phase 1: Marketing",
-    description: "Compliance document navigation sidebar linking all 9 statutory escrow agreements and SLA policies.",
+    description: "The list of the nine legal documents beside the open one (lg and up), the current one marked with aria-current.",
     tags: ["Legal Docs", "Compliance", "Sidebar"],
     render: () => (
       <div className="max-w-xs">
-        <LegalSidebarNav activeSlug="buyer-protection" />
+        <LegalSidebar activeSlug="buyer-protection" />
       </div>
     ),
   },
@@ -540,20 +363,27 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Tier 3 Escrow Ledger",
     description: "5-stage progression: Agreement Created, Funds Locked, Courier In-Transit, 48H Diagnostic Window, Funds Settled.",
     tags: ["Stepper", "Escrow Milestones", "Inspection SLA"],
-    render: () => <EscrowTrackerStepper currentState="funds_held" />,
+    render: () => (
+      <div className="flex flex-col gap-6">
+        <EscrowTrackerStepper currentState="funds_held" />
+        <EscrowTrackerStepper currentState="disputed" dispute={{ issueType: "not_as_described", mediationOutcome: "refund_buyer", returnStage: "awaiting_return" }} />
+        <EscrowTrackerStepper currentState="refunded" dispute={{ issueType: "not_as_described", mediationOutcome: "refund_buyer", returnStage: "accepted" }} />
+      </div>
+    ),
   },
   {
     id: "escrow-status-bar",
-    title: "EscrowStatusBar (Sticky Room Top Bar)",
+    title: "EscrowStatusBar (order status island)",
     category: "Tier 3 Escrow",
     tierLabel: "Tier 3 Escrow Ledger",
     description: "Sticky contextual banner showing Order ID in Space Grotesk Mono, 48-Hour Inspection Countdown timer, and quick action.",
     tags: ["Status Bar", "Countdown", "Inspection Window"],
     render: () => (
       <EscrowStatusBar
-        orderShortId="SP-ORD-9421"
+        orderShortId="SP-ORD-9421" // sandbox sample only
         state="INSPECTION_PERIOD"
-        initialSecondsRemaining={6840}
+        initialSecondsRemaining={108000}
+        itemTitle="Apple iPhone 13 Pro 256GB"
       />
     ),
   },
@@ -630,28 +460,6 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
         <BalanceCard owedNaira={420000} lockedInEscrowNaira={1530000} paidOutNaira={2875000} />
       </div>
     ),
-  },
-  {
-    id: "seller-bank-acc-list",
-    title: "BankAccList (Phase 3 §2)",
-    category: "Seller & Wallet",
-    tierLabel: "Phase 3: Seller",
-    description: "Saved NIP settlement bank accounts with primary badge and add-account trigger.",
-    tags: ["Bank Accounts", "NIP Transfer", "Settlement"],
-    render: () => (
-      <div className="w-full max-w-md mx-auto">
-        <BankAccList />
-      </div>
-    ),
-  },
-  {
-    id: "seller-transaction-ledger",
-    title: "TransactionHistoryLedger (Phase 3 §2)",
-    category: "Seller & Wallet",
-    tierLabel: "Phase 3: Seller",
-    description: "Audit ledger of payouts, escrow credits, and gateway transaction references.",
-    tags: ["Ledger", "Transaction History", "Audit Trail"],
-    render: () => <TransactionHistoryLedger />,
   },
 
   // --------------------------------------------------------------------------
@@ -749,7 +557,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Arbitration queue automatically sorted by SLA urgency and locked vault amount.",
     tags: ["Dispute Queue", "SLA Sorting", "Admin Triage"],
-    render: () => <DisputeQueueDataTable onSelectCase={() => {}} />,
+    render: () => <DisputeQueueDataTable cases={SAMPLE_DISPUTE_QUEUE} onSelectCase={() => {}} />,
   },
   {
     id: "admin-kyc-approval-queue",
@@ -758,7 +566,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Manual biometric KYC document verification queue with approve/reject actions.",
     tags: ["KYC Triage", "Manual Review", "Biometric Audit"],
-    render: () => <KYCManualApprovalQueue />,
+    render: () => <KYCManualApprovalQueue items={SAMPLE_PENDING_KYC} />,
   },
   {
     id: "admin-evidence-viewer",
@@ -767,7 +575,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tierLabel: "Phase 6: Admin",
     description: "Split-pane diagnostic evidence viewer: unboxing video, 3uTools diagnostic logs, and serial receipt photos.",
     tags: ["Evidence", "Diagnostic Viewer", "Arbitration"],
-    render: () => <EvidenceViewer />,
+    render: () => <EvidenceViewer evidence={SAMPLE_EVIDENCE} />,
   },
   {
     id: "admin-readonly-chat",
@@ -778,7 +586,7 @@ export const COMPONENT_REGISTRY: ComponentRegistryItem[] = [
     tags: ["Chat Transcript", "Immutable Ledger", "Audit Trail"],
     render: () => (
       <div className="w-full max-w-md mx-auto">
-        <ReadonlyChatTranscript />
+        <ReadonlyChatTranscript messages={SAMPLE_TRANSCRIPT} />
       </div>
     ),
   },
@@ -966,11 +774,6 @@ export default function SandboxPage() {
 
   const categories: { label: string; value: ComponentCategory; count: number }[] = [
     { label: "All Components", value: "all", count: COMPONENT_REGISTRY.length },
-    {
-      label: "Tokens & Rules",
-      value: "Tokens & Rules",
-      count: COMPONENT_REGISTRY.filter((c) => c.category === "Tokens & Rules").length,
-    },
     {
       label: "Tier 1 Atoms",
       value: "Tier 1 Atoms",

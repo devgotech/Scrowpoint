@@ -237,3 +237,39 @@ func TestSupportChatBelongsToOneAccountAndEnds(t *testing.T) {
 		t.Fatalf("rating response = %s", rate.Body.String())
 	}
 }
+
+func TestStaffGetsA403OnTheirOwnTicket(t *testing.T) {
+	h, _ := newTestSupportHandler(t)
+	ada, bola := uuid.New(), uuid.New()
+	rec := postSupport(t, h, "/api/support/tickets",
+		`{"sessionId":"own-ticket-session-000000001","message":"My own question"}`,
+		&SupportViewer{UserID: ada, Email: "ada@scrowpoint.test", Name: "Ada Obi"})
+	assertHandlerStatus(t, rec, http.StatusCreated)
+	var created struct {
+		Data services.SupportExchangeResponse `json:"data"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &created)
+	number := created.Data.Ticket.TicketNumber
+	const want = "You can't handle your own support ticket. Ask another team member."
+
+	do := func(call func(w http.ResponseWriter, r *http.Request), path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		call(rec, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
+		return rec
+	}
+	base := "/api/admin/support/tickets/" + number
+	cases := map[string]*httptest.ResponseRecorder{
+		"reply": do(func(w http.ResponseWriter, r *http.Request) { h.ReplyToTicket(w, r, number, ada, "Ada Obi") }, base+"/reply", `{"text":"Hi"}`),
+		"close": do(func(w http.ResponseWriter, r *http.Request) { h.SetTicketStatus(w, r, number, ada, "Ada Obi") }, base+"/status", `{"status":"closed"}`),
+		"claim": do(func(w http.ResponseWriter, r *http.Request) { h.AssignTicket(w, r, number, ada, "Ada Obi") }, base+"/assign", `{"action":"claim"}`),
+	}
+	for name, rec := range cases {
+		assertHandlerStatus(t, rec, http.StatusForbidden)
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("%s body = %s", name, rec.Body.String())
+		}
+	}
+
+	rec = do(func(w http.ResponseWriter, r *http.Request) { h.ReplyToTicket(w, r, number, bola, "Bola Ade") }, base+"/reply", `{"text":"Hi, how can I help?"}`)
+	assertHandlerStatus(t, rec, http.StatusCreated)
+}

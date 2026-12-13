@@ -98,7 +98,7 @@ func TestEvidenceMustExistBeforeFinalization(t *testing.T) {
 
 	evidence, err := service.SubmitEvidence(context.Background(), dispute.ID, buyerID, SubmitEvidenceInput{
 		EvidenceType: db.EvidenceTypeVideo,
-		MediaURL:     "dispute_evidence/user/video.mp4",
+		MediaURL:     "dispute_evidence/" + buyerID.String() + "/" + uuid.NewString() + ".mp4",
 		Description:  "Device inspection",
 	})
 	if err != nil {

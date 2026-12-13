@@ -4,6 +4,8 @@ import React from "react";
 import { Check, Truck } from "lucide-react";
 import { DELIVERY_METHOD_LABELS, type DeliveryFeeMode, type DeliveryMethod } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useCourierEnabled } from "@/components/delivery/courier";
+import { CourierPickupAddress } from "@/components/seller/CourierPickupAddress";
 
 /** The order delivery methods are shown and saved in. */
 export const DELIVERY_METHOD_ORDER: DeliveryMethod[] = ["shipping", "park", "local_handoff"];
@@ -44,6 +46,17 @@ export function DeliverySettingsFields({
   stateName: string;
 }) {
   const needsPayment = methods.some((m) => m !== "local_handoff");
+  // Courier via Scrowpoint (D6) is offered only while it's switched on; a
+  // listing already set to it keeps showing it so the seller can change it.
+  const courierOn = useCourierEnabled();
+  const offerCourier = courierOn === true || feeMode === "courier";
+  // Who the buyer pays when delivery is paid on arrival: depends on the ways chosen.
+  const paidOnArrivalTo = [
+    methods.includes("shipping") ? "the courier" : null,
+    methods.includes("park") ? "the driver or park" : null,
+  ]
+    .filter(Boolean)
+    .join(" or ");
   return (
     <>
       {/* Delivery methods */}
@@ -67,27 +80,28 @@ export function DeliverySettingsFields({
             return (
               <button
                 key={item.id}
+                id={`delivery-method-${item.id}`}
                 type="button"
                 role="checkbox"
                 aria-checked={isSelected}
                 onClick={() => onToggleMethod(item.id)}
                 className={cn(
                   "p-4 text-left transition-colors",
-                  isSelected ? "bg-ink text-white" : "bg-surface text-ink hover:bg-paper"
+                  isSelected ? "bg-ink text-primary-foreground" : "bg-surface text-ink hover:bg-paper"
                 )}
               >
-                <div className="flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-wider">
+                <div className="flex items-center gap-2 text-sm font-semibold">
                   <span
                     className={cn(
                       "flex h-4 w-4 items-center justify-center border",
                       isSelected ? "border-accent-orange bg-accent-orange" : "border-ink/30"
                     )}
                   >
-                    {isSelected && <Check className="h-3 w-3 text-white" />}
+                    {isSelected && <Check className="h-3 w-3 text-on-accent" aria-hidden="true" />}
                   </span>
                   {DELIVERY_METHOD_LABELS[item.id]}
                 </div>
-                <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                <div className={cn("text-sm font-secondary mt-1", isSelected ? "text-primary-foreground/80" : "text-ink-medium")}>
                   {item.hint}
                 </div>
               </button>
@@ -97,9 +111,9 @@ export function DeliverySettingsFields({
 
         {methods.includes("park") && (
           <div className="border border-state-warning/40 bg-state-warning/15 p-4 font-secondary text-xs text-state-warning-strong leading-relaxed rounded-card">
-            Use a reliable courier or driver. Scrowpoint holds the buyer&apos;s payment until the phone
-            arrives and is checked, but we aren&apos;t responsible for a phone that is lost or damaged on
-            the way. If a phone goes missing in delivery, the buyer is refunded and you&apos;ll need to
+            Use a reliable courier or driver. Scrowpoint holds the buyer&apos;s payment until the gadget
+            arrives and is checked, but we aren&apos;t responsible for a gadget that is lost or damaged on
+            the way. If a gadget goes missing in delivery, the buyer is refunded and you&apos;ll need to
             take it up with the driver or courier.
           </div>
         )}
@@ -111,36 +125,50 @@ export function DeliverySettingsFields({
           <h3 className="font-primary text-base font-bold tracking-[-0.02em] text-ink">
             How does the buyer pay for delivery?
           </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="How the buyer pays for delivery">
+          <div
+            className={cn("grid grid-cols-1 gap-3", offerCourier ? "sm:grid-cols-3" : "sm:grid-cols-2")}
+            role="radiogroup"
+            aria-label="How the buyer pays for delivery"
+          >
             {(
               [
                 {
                   id: "checkout",
                   title: "With the order",
-                  hint: "You set the fee. It's held in escrow and paid to you with the phone. Set ₦0 for free delivery.",
+                  hint: "You set the fee. It's held in escrow and paid to you with the gadget. Set ₦0 for free delivery.",
                 },
                 {
                   id: "on_collection",
-                  title: "When collecting it",
-                  hint: "The buyer pays the driver or park directly. No delivery money goes through Scrowpoint.",
+                  title: methods.includes("shipping") ? "When it arrives" : "When collecting it",
+                  hint: `The buyer pays ${paidOnArrivalTo || "for delivery"} directly. No delivery money goes through Scrowpoint.`,
                 },
+                ...(offerCourier
+                  ? [
+                      {
+                        id: "courier",
+                        title: "Courier via Scrowpoint",
+                        hint: "The buyer pays the courier's price at checkout. We book the courier to collect it from you, with tracking.",
+                      },
+                    ]
+                  : []),
               ] as { id: DeliveryFeeMode; title: string; hint: string }[]
             ).map((item) => {
               const isSelected = feeMode === item.id;
               return (
                 <button
                   key={item.id}
+                  id={`delivery-fee-${item.id}`}
                   type="button"
                   role="radio"
                   aria-checked={isSelected}
                   onClick={() => onFeeModeChange(item.id)}
                   className={cn(
                     "p-4 text-left border rounded-card transition-colors",
-                    isSelected ? "border-ink bg-ink text-white" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
+                    isSelected ? "border-ink bg-ink text-primary-foreground" : "border-ink-faint bg-surface text-ink hover:border-ink/40"
                   )}
                 >
-                  <div className="font-mono text-xs font-bold uppercase tracking-wider">{item.title}</div>
-                  <div className={cn("text-meta font-secondary mt-1", isSelected ? "text-white/75" : "text-ink/60")}>
+                  <div className="text-sm font-semibold">{item.title}</div>
+                  <div className={cn("text-sm font-secondary mt-1", isSelected ? "text-primary-foreground/80" : "text-ink-medium")}>
                     {item.hint}
                   </div>
                 </button>
@@ -148,17 +176,37 @@ export function DeliverySettingsFields({
             })}
           </div>
 
+          {feeMode === "courier" && (
+            <div className="space-y-3">
+              {!methods.includes("shipping") && (
+                <p role="alert" className="text-sm text-state-error-strong">
+                  Courier via Scrowpoint needs Courier as one of the ways to get it.
+                </p>
+              )}
+              {courierOn === false && (
+                <p role="alert" className="text-sm text-state-error-strong">
+                  Courier via Scrowpoint isn&apos;t available right now. Choose another way for the buyer to pay for delivery.
+                </p>
+              )}
+              <p className="text-sm text-ink-medium">
+                The delivery fee pays for the courier, so it isn&apos;t paid to you. Park and in-person delivery, if you
+                offer them, are paid when collecting.
+              </p>
+              <CourierPickupAddress />
+            </div>
+          )}
+
           {feeMode === "checkout" && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
               {(
                 [
-                  { id: "fee-same", label: `Within ${stateName || "your state"}`, value: feeSameState, set: onFeeSameStateChange },
-                  { id: "fee-other", label: "To other states", value: feeOtherState, set: onFeeOtherStateChange },
+                  { id: "fee-same", label: `Delivery fee within ${stateName || "your state"}`, value: feeSameState, set: onFeeSameStateChange },
+                  { id: "fee-other", label: "Delivery fee to other states", value: feeOtherState, set: onFeeOtherStateChange },
                 ] as const
               ).map((field) => (
                 <div key={field.id} className="space-y-2">
-                  <label htmlFor={field.id} className="label block !opacity-100 text-ink font-bold">
-                    Delivery fee: {field.label}
+                  <label htmlFor={field.id} className="block text-sm font-medium text-ink">
+                    {field.label}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-sm font-bold text-ink/60">₦</span>

@@ -17,6 +17,10 @@
 # database overwrite each other's data. The Oregon services and the Blueprint
 # that used to deploy them are retired.
 #
+# Render also sets RENDER_GIT_COMMIT and RENDER_GIT_BRANCH on every deploy
+# (no action needed). The API shows them as "commit" (first 7 characters) and
+# "branch" on /health, so you can see which commit is live.
+#
 # Secrets and per-environment values use `sync: false`. The same settings apply
 # to staging and production; only the values differ (ENV=staging vs
 # production, test vs live keys, separate Neon databases and R2 buckets).
@@ -45,6 +49,22 @@ services:
       # cookies and turns off development shortcuts.
       - key: ENV
         sync: false
+      # Optional (unset = 1). Which address rate limits count a request
+      # against (sign-in, password reset and email codes, waitlist, support,
+      # staff-invite lookups): the number of right-most X-Forwarded-For
+      # entries added by our own proxies; the last of those is the client.
+      # 1 fits Render: its proxy appends the address it got the connection
+      # from and keeps whatever the caller sent to the left, which can be
+      # faked. Website traffic comes through Vercel's /api/* rewrite, so for
+      # it that entry is a Vercel server many visitors share; the API then
+      # also uses the entry Vercel wrote (Vercel overwrites the header with
+      # the visitor's address) and caps one trusted address at 20 times the
+      # per-visitor limit. Add 1 for each extra proxy of ours that appends to
+      # the header; 0 ignores the header. Audit logs still record the first
+      # entry, as before. Limits are kept in memory per instance and reset
+      # on restart.
+      - key: TRUSTED_PROXY_HOPS
+        value: 1
 
       # --- Database (Neon) ---
       # Pooled connection string (host contains "-pooler"), ?sslmode=require.
@@ -69,6 +89,19 @@ services:
       - key: FRONTEND_BASE_URL
         sync: false
       # Comma-separated list of allowed browser origins (the frontend URL(s)).
+      # The API answers an allowed origin with that exact origin,
+      # Access-Control-Allow-Credentials: true and Vary: Origin.
+      #
+      # Live bell fallback: the website normally opens
+      # /api/notifications/stream through the Vercel rewrite. If Vercel
+      # buffers the stream, set NEXT_PUBLIC_NOTIFICATIONS_STREAM_URL on Vercel
+      # (a website variable, not set here) to
+      # https://api.scrowpoint.com/api/notifications/stream (staging:
+      # https://api-staging.scrowpoint.com/...) and redeploy. The browser then
+      # calls the API directly with cookies, so the website's exact origin
+      # must be listed here and the website and API must be the same site
+      # (scrowpoint.com subdomains), because the session cookie is SameSite=Lax.
+      # A Vercel preview URL (*.vercel.app) is a different site: no cookie.
       - key: CORS_ALLOWED_ORIGIN
         sync: false
 
@@ -84,6 +117,21 @@ services:
         sync: false
       - key: PAYSTACK_API_BASE_URL
         value: https://api.paystack.co
+
+      # --- Courier through Scrowpoint (card D6, Terminal Africa) ---
+      # Off while COURIER_PROVIDER is empty. "terminal" needs TERMINAL_API_KEY
+      # (sk_test_ on staging, sk_live_ on production). TERMINAL_BASE_URL
+      # defaults to the sandbox; set https://api.terminal.africa/v1 for live.
+      # TERMINAL_WEBHOOK_SECRET is optional: Terminal signs webhooks with the
+      # API key. Webhook URL: https://<this service's URL>/api/couriers/webhooks/terminal
+      - key: COURIER_PROVIDER
+        sync: false
+      - key: TERMINAL_API_KEY
+        sync: false
+      - key: TERMINAL_WEBHOOK_SECRET
+        sync: false
+      - key: TERMINAL_BASE_URL
+        sync: false
 
       # --- Smile ID identity verification ---
       - key: SMILE_ID_PARTNER_ID

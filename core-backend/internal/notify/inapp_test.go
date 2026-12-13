@@ -104,3 +104,39 @@ func TestTradeUpdatesShowOnTheNotificationsPage(t *testing.T) {
 		})
 	}
 }
+
+func TestAccountSuspensionAndReinstatementReachTheBell(t *testing.T) {
+	for kind, title := range map[services.EventKind]string{
+		services.EventAccountSuspended:  "Your account is suspended",
+		services.EventAccountReinstated: "Your account is back",
+	} {
+		inApp := &chatInApp{}
+		n := New(&fakeMailer{}, nil, lookup, "https://www.scrowpoint.test").WithInApp(inApp)
+		n.Handle(services.Event{Kind: kind, UserID: buyerID, Reason: "Chargeback"})
+		n.Wait()
+		if len(inApp.notices) != 1 || inApp.notices[0].userID != buyerID || inApp.notices[0].title != title {
+			t.Errorf("%s: notices = %+v", kind, inApp.notices)
+		}
+	}
+}
+
+func TestReleaseGivesOneBellEntryPerSideAndSaysWhenItWasAutomatic(t *testing.T) {
+	for _, automatic := range []bool{false, true} {
+		inApp := &chatInApp{}
+		n := New(&fakeMailer{}, nil, lookup, "https://www.scrowpoint.test").WithInApp(inApp)
+		n.Handle(services.Event{Kind: services.EventOrderReleased, Order: testOrder(db.EscrowStateCompleted), Automatic: automatic})
+		n.Wait()
+		if len(inApp.notices) != 2 {
+			t.Fatalf("automatic=%v notices = %+v, want one for the seller and one for the buyer", automatic, inApp.notices)
+		}
+		for _, notice := range inApp.notices {
+			said := strings.Contains(notice.body, "time to check")
+			if said != automatic {
+				t.Errorf("automatic=%v: notice %+v", automatic, notice)
+			}
+			if notice.userID == sellerID && notice.title != "Your funds are released" || notice.userID == buyerID && notice.title != "How did the trade go?" {
+				t.Errorf("notice = %+v", notice)
+			}
+		}
+	}
+}

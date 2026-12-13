@@ -20,6 +20,11 @@ func TestVerifyIMEIClaimsOnlyWhatItChecks(t *testing.T) {
 		{"358941092837461", false}, // one digit off: no longer let through for starting with 35
 		{"000000000000000", true},  // passes the check digit; no made-up "blacklisted" result
 		{"ABC123456789", true},     // serial number: no check digit to test
+		{"7HKQ2R3", true},          // Dell Service Tag: 7 characters
+		{"PF2XK4QL", true},         // Lenovo serial: 8 characters
+		{"C02HK4R7Q6L4", true},     // Apple serial: 12 characters
+		{"AB12", false},            // too short to be a serial
+		{"ABC-123_456?", false},    // not letters and digits
 	}
 	for _, c := range cases {
 		res, err := listings.VerifyIMEI(ctx, IMEIVerificationInput{IMEI: c.imei})

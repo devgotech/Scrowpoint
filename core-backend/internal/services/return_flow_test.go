@@ -60,7 +60,7 @@ func newReturnFixture(t *testing.T) *returnFixture {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	f.orders = NewOrderService(listings, auth)
-	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := f.orders.CreateOrder(ctx, f.buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		t.Fatalf("CreateOrder: %v", err)
 	}
@@ -92,7 +92,7 @@ func (f *returnFixture) disputed(t *testing.T) *db.Dispute {
 	if err != nil {
 		t.Fatalf("OpenDispute: %v", err)
 	}
-	if _, err := f.disputes.SubmitEvidence(f.ctx, dispute.ID, f.buyer.ID, SubmitEvidenceInput{EvidenceType: db.EvidenceTypeVideo, MediaURL: "dispute_evidence/x.mp4"}); err != nil {
+	if _, err := f.disputes.SubmitEvidence(f.ctx, dispute.ID, f.buyer.ID, SubmitEvidenceInput{EvidenceType: db.EvidenceTypeVideo, MediaURL: "dispute_evidence/" + f.buyer.ID.String() + "/" + uuid.NewString() + ".mp4"}); err != nil {
 		t.Fatalf("SubmitEvidence: %v", err)
 	}
 	if _, err := f.disputes.FinalizeEvidenceSubmission(f.ctx, dispute.ID, f.buyer.ID); err != nil {
@@ -108,6 +108,7 @@ func (f *returnFixture) returning(t *testing.T) *db.Dispute {
 	if _, err := f.disputes.RespondToDispute(f.ctx, dispute.ID, f.seller.ID, SellerResponseInput{Decision: DecisionAcceptFault}); err != nil {
 		t.Fatalf("Respond: %v", err)
 	}
+	f.giveAddress(t, dispute.ID)
 	if _, err := f.disputes.MarkReturnShipped(f.ctx, dispute.ID, f.buyer.ID, ReturnShipmentInput{
 		Carrier: "GIG", TrackingNumber: "RET-1", PhotoKeys: []string{testProofKey(f.buyer.ID)},
 	}); err != nil {
@@ -363,5 +364,21 @@ func TestSameDeviceDamagedAlsoGoesToAMediator(t *testing.T) {
 	}
 	if got := f.state(t); got != db.EscrowStateDisputed {
 		t.Fatalf("order state = %s", got)
+	}
+}
+
+// A "same condition" check with a mistyped IMEI says the IMEI doesn't match,
+// not "say what's wrong", and records nothing.
+func TestReturnCheckTypoSaysIMEIDoesntMatch(t *testing.T) {
+	f := newReturnFixture(t)
+	dispute := f.returning(t)
+
+	_, err := f.disputes.CheckReturn(f.ctx, dispute.ID, f.seller.ID, ReturnCheckInput{IMEI: "490154290323518", ConditionOK: true})
+	if !errors.Is(err, ErrReturnIMEIMismatch) || !strings.Contains(err.Error(), "ends in 7518") {
+		t.Fatalf("typo: err = %v", err)
+	}
+	got, _ := f.disputes.GetDisputeByID(f.ctx, dispute.ID)
+	if got.ReturnStage != db.ReturnStageShipped || got.ReturnCheck != nil {
+		t.Fatalf("a refused check changed the dispute: %+v", got)
 	}
 }

@@ -38,7 +38,7 @@ Or run natively in separate terminals:
 cd scrowpoint_workspace/core-backend
 cp .env.example .env
 go mod tidy
-go run cmd/api/main.go
+go run ./cmd/api
 
 # Terminal 2: Python Media Microservice (Port 8000)
 cd scrowpoint_workspace/media-service

@@ -52,7 +52,7 @@ func TestDeviceCheckIsForTheOrderParties(t *testing.T) {
 	listing := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Status: db.ListingLive, Price: 1000, Currency: "NGN", IMEI: "490154203237518", IMEILast4: "7518"}
 	listings.ListingsByID[listing.ID] = listing
 	orders := services.NewOrderService(listings, auth)
-	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID})
+	order, err := orders.CreateOrder(ctx, buyer.ID, services.CreateOrderInput{ListingID: listing.ID, DeliveryAddress: shipToForTest()})
 	if err != nil {
 		t.Fatal(err)
 	}

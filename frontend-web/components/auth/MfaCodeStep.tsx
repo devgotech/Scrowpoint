@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { useRef, useState, type FormEvent } from "react";
 import { useAuth, type UserProfile } from "@/components/providers/AuthContext";
 import { AccountRecoveryFlow } from "@/components/auth/AccountRecoveryFlow";
-import { cn } from "@/lib/utils";
+import { AuthCard, AuthHeading, authTextLink, useFocusHeadingOnChange } from "@/components/auth/AuthCard";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 /**
  * Second sign-in step for accounts with two-factor sign-in: the 6-digit code
@@ -27,12 +29,18 @@ export function MfaCodeStep({
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useFocusHeadingOnChange(recovering ? "recovery" : "code");
 
   const valid = useRecovery ? code.replace(/[\s-]/g, "").length === 8 : /^\d{6}$/.test(code);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!valid) return;
+    if (!valid) {
+      setError(useRecovery ? "Enter the 8 letters and numbers of a recovery code." : "Enter the 6 digits from your authenticator app.");
+      inputRef.current?.focus();
+      return;
+    }
     setIsSubmitting(true);
     setError(null);
     try {
@@ -42,6 +50,7 @@ export function MfaCodeStep({
       setError(message || "That code didn't work. Try again.");
       if (/expired|sign in again/i.test(message)) setTimeout(onCancel, 2500);
       setCode("");
+      inputRef.current?.focus();
     } finally {
       setIsSubmitting(false);
     }
@@ -49,66 +58,51 @@ export function MfaCodeStep({
 
   if (recovering) {
     return (
-      <AccountRecoveryFlow
-        mfaToken={mfaToken}
-        onBack={() => setRecovering(false)}
-        onExit={onCancel}
-        className={className}
-      />
+      <AccountRecoveryFlow mfaToken={mfaToken} onBack={() => setRecovering(false)} onExit={onCancel} className={className} />
     );
   }
 
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className={cn(
-        "border border-ink-faint bg-surface p-6 sm:p-8 w-full max-w-md mx-auto space-y-5 rounded-card",
-        className
-      )}
-    >
-      <div className="text-center space-y-2">
-        <ShieldCheck className="mx-auto h-8 w-8 text-trust" />
-        <h1 className="font-primary text-xl font-bold text-ink">Two-step sign-in</h1>
-        <p className="font-secondary text-sm text-ink/70">
-          {useRecovery
-            ? "Enter one of the recovery codes you saved when you turned on two-step sign-in."
-            : "Enter the 6-digit code from your authenticator app."}
-        </p>
-      </div>
+  const clockHint =
+    !useRecovery && error && /isn't valid/i.test(error)
+      ? " Codes change every 30 seconds. If they keep failing, set your phone's date and time to automatic."
+      : "";
 
-      <input
-        value={code}
-        onChange={(e) =>
-          setCode(useRecovery ? e.target.value.toUpperCase().slice(0, 9) : e.target.value.replace(/\D/g, "").slice(0, 6))
+  return (
+    <AuthCard className={className}>
+      <AuthHeading
+        title="Two-step sign-in"
+        description={
+          useRecovery
+            ? "Enter one of the recovery codes you saved when you turned on two-step sign-in."
+            : "Enter the 6-digit code from your authenticator app."
         }
-        inputMode={useRecovery ? "text" : "numeric"}
-        autoComplete="one-time-code"
-        autoFocus
-        aria-label={useRecovery ? "Recovery code" : "Authenticator code"}
-        placeholder={useRecovery ? "ABCD-EFGH" : "000000"}
-        className="w-full h-12 px-3 border border-ink/15 bg-surface rounded-ui text-center text-lg font-mono tracking-[0.3em] text-ink focus:outline-none focus:border-ink"
       />
 
-      {error && (
-        <div role="alert" className="space-y-1 text-center">
-          <p className="text-sm text-state-error-strong">{error}</p>
-          {!useRecovery && /isn't valid/i.test(error) && (
-            <p className="text-xs text-ink/60">
-              Codes change every 30 seconds. If they keep failing, set your phone&apos;s date and time to automatic.
-            </p>
-          )}
-        </div>
-      )}
+      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+        <Field label={useRecovery ? "Recovery code" : "Authenticator code"} error={error ? error + clockHint : undefined}>
+          <Input
+            ref={inputRef}
+            value={code}
+            onChange={(e) => {
+              setCode(useRecovery ? e.target.value.toUpperCase().slice(0, 9) : e.target.value.replace(/\D/g, "").slice(0, 6));
+              setError(null);
+            }}
+            inputMode={useRecovery ? "text" : "numeric"}
+            autoComplete="one-time-code"
+            autoCapitalize={useRecovery ? "characters" : undefined}
+            spellCheck={false}
+            autoFocus
+            placeholder={useRecovery ? "ABCD-EFGH" : undefined}
+            className="font-mono text-lg tracking-[0.3em]"
+          />
+        </Field>
 
-      <button
-        type="submit"
-        disabled={!valid || isSubmitting}
-        className="w-full h-11 rounded-full bg-ink hover:bg-accent-orange disabled:opacity-50 text-white text-xs font-mono uppercase tracking-wider font-bold"
-      >
-        {isSubmitting ? "Checking..." : "Verify and sign in"}
-      </button>
+        <Button type="submit" size="lg" block loading={isSubmitting}>
+          {isSubmitting ? "Checking…" : "Verify and sign in"}
+        </Button>
+      </form>
 
-      <div className="flex justify-between text-xs font-secondary">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <button
           type="button"
           onClick={() => {
@@ -116,24 +110,20 @@ export function MfaCodeStep({
             setCode("");
             setError(null);
           }}
-          className="underline text-ink/70 hover:text-accent-orange"
+          className={authTextLink}
         >
           {useRecovery ? "Use authenticator code" : "Use a recovery code"}
         </button>
-        <button type="button" onClick={onCancel} className="underline text-ink/70 hover:text-accent-orange">
+        <button type="button" onClick={onCancel} className={authTextLink}>
           Back to sign in
         </button>
       </div>
 
-      <div className="pt-3 border-t border-ink-faint text-center">
-        <button
-          type="button"
-          onClick={() => setRecovering(true)}
-          className="text-xs font-secondary underline text-ink/60 hover:text-accent-orange"
-        >
+      <div className="border-t border-ink-faint pt-4 text-center">
+        <button type="button" onClick={() => setRecovering(true)} className={authTextLink}>
           Lost your authenticator and recovery codes?
         </button>
       </div>
-    </form>
+    </AuthCard>
   );
 }

@@ -271,3 +271,38 @@ func TestRecountSellerRatingsClearsRatingsWithNoReviews(t *testing.T) {
 		t.Errorf("seller = %.2f from %d, want 4.33 from 3", f.seller.RatingAvg, f.seller.RatingCount)
 	}
 }
+
+// Reviews are public, so they can't carry what the trade chat hides; ones
+// saved before that rule have it hidden when shown.
+func TestReviewsRefuseContactDetails(t *testing.T) {
+	f := newReviewFixture(t)
+	ctx := context.Background()
+	order := f.order(db.EscrowStateCompleted, time.Hour)
+
+	for _, comment := range []string{
+		"Great phone, call me on 08030000000",
+		"Email me at buyer@example.com",
+		"See https://example.com/deal",
+		"Pay into 0123456789 next time",
+	} {
+		if _, err := f.orders.ReviewOrder(ctx, order.ID, f.buyer.ID, ReviewInput{Rating: 5, Comment: comment}); !errors.Is(err, ErrReviewContact) {
+			t.Errorf("%q: err = %v, want ErrReviewContact", comment, err)
+		}
+	}
+	if _, err := f.orders.ReviewOrder(ctx, order.ID, f.buyer.ID, ReviewInput{Rating: 5, Comment: "Phone as described, 128 GB, 2 days."}); err != nil {
+		t.Fatalf("plain review refused: %v", err)
+	}
+	if _, err := f.orders.ReplyToReview(ctx, order.ID, f.seller.ID, "Thanks! WhatsApp 0803 000 0000 for more"); !errors.Is(err, ErrReviewContact) {
+		t.Errorf("reply with a phone: err = %v, want ErrReviewContact", err)
+	}
+
+	// A review saved before the rule still holds a number: it's hidden on show.
+	f.orders.Reviews[order.ID].Comment = "call me on 08030000000"
+	view, err := f.orders.SellerReviews(ctx, f.seller.ID, 1)
+	if err != nil || len(view.Reviews) != 1 {
+		t.Fatalf("reviews: %+v, %v", view, err)
+	}
+	if got := view.Reviews[0].Comment; strings.Contains(got, "08030000000") || !strings.Contains(got, "HIDDEN") {
+		t.Errorf("old review shown as %q; the number must be hidden", got)
+	}
+}

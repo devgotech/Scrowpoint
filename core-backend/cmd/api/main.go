@@ -13,9 +13,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/api"
 	"core-backend/internal/api/handlers"
 	"core-backend/internal/api/middleware"
+	"core-backend/internal/courier"
 	"core-backend/internal/db"
 	"core-backend/internal/notify"
 	"core-backend/internal/services"
@@ -111,12 +114,14 @@ func main() {
 		log.Println("[INFO] Sign-ups are invite-only (set SIGNUP_MODE=open to allow anyone)")
 	}
 	supportService := services.NewSupportService()
+	moderationService.SetMetricsSources(escrowService, paymentService, supportService)
 	foundingService := services.NewFoundingService(authService, waitlistService)
 
 	// Fee rewards: founding and friend discounts and credit in every fee
 	// quote, and the ledger of fee credit earned through referrals.
 	rewardService := services.NewRewardService(authService, orderService, foundingService, kycService, paymentService)
 	orderService.SetPricer(rewardService)
+	authService.OnBecameStaff = func(userID uuid.UUID) { rewardService.ClearStaffCredit(userID, time.Now()) }
 
 	// Email log: per-category send counts and recent sends (masked), persisted
 	// with the other state and readable at GET /api/admin/email-stats.
@@ -131,9 +136,29 @@ func main() {
 	paymentService.SetSmileID(smileClient)
 	paymentService.SetDisputes(disputeService)
 	kycService.SetEvents(events)
+	authService.SetEvents(events) // staff role changes
 	moderationService.SetEvents(events)
 	moderationService.SetListings(listingService)
 	rewardService.SetEvents(events)
+	// Courier through Scrowpoint (D6): off unless COURIER_PROVIDER is set.
+	// A set but broken configuration stops the server rather than quietly
+	// turning couriers off.
+	courierConfig := courier.ConfigFromEnv()
+	courierProvider, err := courier.New(courierConfig, nil)
+	if err != nil {
+		log.Fatalf("[FATAL] Courier configuration: %v", err)
+	}
+	courierService := services.NewCourierService(courierProvider, orderService, authService)
+	courierService.SetEvents(events)
+	courierService.SetAutoBook(true)
+	paymentService.SetCouriers(courierService)
+	if courierService.Enabled() {
+		where := "sandbox"
+		if strings.TrimRight(courierConfig.BaseURL, "/") == courier.TerminalLiveURL {
+			where = "live"
+		}
+		log.Printf("[INFO] Courier delivery through Scrowpoint is ON (%s, %s)", courierService.ProviderName(), where)
+	}
 	mailer := services.NewSMTPEmailSenderFromEnv()
 	if missing := mailer.MissingSettings(); len(missing) > 0 && env != "development" {
 		// Without these every email (sign-up codes, password resets, order and
@@ -159,6 +184,7 @@ func main() {
 		Notifications: notificationService,
 		Waitlist:      waitlistService,
 		Support:       supportService,
+		Couriers:      courierService,
 	}
 	// Take over saving before loading: from here on, saves from an older
 	// server (still running during a deploy) are refused, so everything it
@@ -175,17 +201,29 @@ func main() {
 	if err := persistentServices.Restore(states); err != nil {
 		log.Fatalf("[FATAL] PostgreSQL application state restore failed: %v", err)
 	}
+	// Staff accounts get no founding perk, invite code or fee credit. Clean
+	// up any left from before that rule (safe to run on every start).
+	services.ClearStaffPerks(authService, rewardService, time.Now())
+	// Refunded orders used to leave their listing locked for good. Take any
+	// such listing off sale for its seller to check and relist (once: later
+	// starts find none). Saved with the first save below.
+	if moved := orderService.RepairRefundedListings(time.Now()); moved > 0 {
+		log.Printf("[REPAIR] Took %d listings of refunded or cancelled orders off sale (they were stuck locked)", moved)
+	}
 	saveMonitor := services.NewSaveMonitor()
 	persistState := saveMonitor.Wrap(services.NewStatePersistFunc(postgres, persistentServices))
 	// Refunds and payouts are saved before they go to Paystack, so a restart
 	// can never send the same money twice.
 	paymentService.SetCheckpoint(persistState)
+	// Courier bookings are saved as claimed before the label is paid for.
+	courierService.SetCheckpoint(persistState)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Once a newer server has taken over, stop the background jobs (money
 	// included); requests are turned away until Render stops this server.
 	saveMonitor.OnReplaced(cancel)
+	shutdown := newShutdownOnce()
 
 	// Development may seed a demo admin; production uses an explicit one-time secret bootstrap.
 	if env == "development" && os.Getenv("SEED_DEV_ADMIN") != "false" {
@@ -266,14 +304,16 @@ func main() {
 	}
 
 	authHandler := handlers.NewAuthHandler(authService, jwtMw, services.NewSMTPEmailSenderFromEnv()).WithEmailLog(emailLog).
-		WithAccountDeletion(services.NewAccountDeletion(authService, listingService, orderService, paymentService))
+		WithAuditStore(postgres).
+		WithAccountDeletion(services.NewAccountDeletion(authService, listingService, orderService, paymentService).WithDisputes(disputeService))
 	userHandler := handlers.NewUserHandler(userService)
 	mediaHandler := handlers.NewMediaHandler()
 	kycHandler := handlers.NewKYCHandler(kycService).WithDocumentLinks(mediaHandler.IdentityDocumentURL)
 	listingHandler := handlers.NewListingHandler(listingService)
 	orderHandler := handlers.NewOrderHandler(orderService)
+	orderHandler.SetDisputes(disputeService)
 	escrowHandler := handlers.NewEscrowHandler(escrowService)
-	paymentHandler := handlers.NewPaymentHandler(paymentService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService).WithMailer(authHandler)
 	disputeHandler := handlers.NewDisputeHandler(disputeService)
 	adminHandler := handlers.NewAdminHandler(disputeService, moderationService, mediaHandler)
 	notificationHandler := handlers.NewNotificationHandler(notificationService)
@@ -313,10 +353,19 @@ func main() {
 		log.Printf("[WARN] MEDIA_SERVICE_TOKEN is not set (or shorter than 32 characters); videos get no poster or smaller copy")
 	}
 	router.SetMediaJobs(mediaJobsHandler)
+	router.SetCourierHandler(handlers.NewCourierHandler(courierService))
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {
 		return map[string]interface{}{"persistence": saveMonitor.Status()}
 	})
+	router.SetHealthy(func() bool { return !saveMonitor.Replaced() })
+	buildCommit, buildBranch := api.BuildInfoFromEnv()
+	router.SetBuildInfo(buildCommit, buildBranch)
+	if buildCommit == "" {
+		log.Printf("[INFO] Build: commit unknown (RENDER_GIT_COMMIT not set)")
+	} else {
+		log.Printf("[INFO] Build: commit %s branch %q", buildCommit, buildBranch)
+	}
 	persistingRouter := saveMonitor.Guard(services.PersistingHandler(router, persistState))
 
 	cronInterval := 30 * time.Second
@@ -328,6 +377,7 @@ func main() {
 		cronInterval,
 	)
 	escrowWorker.SetPersistenceHook(persistState)
+	escrowWorker.SetCouriers(courierService)
 	escrowWorker.Start(ctx)
 	saveMonitor.OnReplaced(escrowWorker.Stop)
 
@@ -339,13 +389,36 @@ func main() {
 	go rewardService.RunRewardSweeper(ctx, 30*time.Second, persistState)
 	// Pays sellers and refunds buyers through Paystack for settled orders.
 	go paymentService.RunMoneySweeper(ctx, 30*time.Second, persistState)
+	go escrowService.RunMutualCancelSweeper(ctx, time.Minute, persistState)
 	// Sends a dispute to a mediator once the seller's 24 hours to respond run out.
 	go disputeService.RunDisputeSweeper(ctx, time.Minute, persistState)
 
 	serverAddr := fmt.Sprintf(":%s", port)
+	// No WriteTimeout on purpose: the live bell stream
+	// (GET /api/notifications/stream) stays open for minutes. Keep it that
+	// way, or exempt that path, if a timeout is ever added.
 	srv := &http.Server{
 		Addr:    serverAddr,
 		Handler: persistingRouter,
+	}
+	// Shutdown waits for open requests, and a bell stream's request context
+	// isn't cancelled by it, so every deploy (and a replaced server's exit)
+	// would wait the full timeout. End the streams as soon as Shutdown starts;
+	// browsers reconnect by themselves.
+	srv.RegisterOnShutdown(notificationService.Hub().Shutdown)
+
+	// A replaced server can't save anything, so it skips the final save.
+	stop := func() {
+		escrowWorker.Stop()
+		if !saveMonitor.Replaced() {
+			if err := persistState(context.Background()); err != nil {
+				log.Printf("[SHUTDOWN] Could not persist final application state: %v", err)
+			}
+		}
+		shutdownCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer sCancel()
+		_ = srv.Shutdown(shutdownCtx)
+		cancel()
 	}
 
 	go func() {
@@ -354,21 +427,30 @@ func main() {
 		<-sigChan
 
 		log.Println("[SHUTDOWN] Terminating server and background workers...")
-		escrowWorker.Stop()
-		if err := persistState(context.Background()); err != nil {
-			log.Printf("[SHUTDOWN] Could not persist final application state: %v", err)
-		}
-		shutdownCtx, sCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer sCancel()
-		_ = srv.Shutdown(shutdownCtx)
-		cancel()
+		shutdown.Run(stop)
 	}()
+
+	// Once replaced, give the host a moment to move traffic to the new
+	// server, then exit with an error so the host restarts this one if it is
+	// still the live instance (it then claims saving again and reloads state).
+	saveMonitor.OnReplaced(func() {
+		grace := replacedExitGrace(os.Getenv("REPLACED_EXIT_AFTER_SECONDS"))
+		time.Sleep(grace)
+		log.Printf("[PERSIST] Another server took over saving %s ago; shutting this one down so traffic moves to the new server.", grace)
+		shutdown.Run(stop)
+		os.Exit(1)
+	})
 
 	log.Printf("[READY] Core Backend API listening on %s", serverAddr)
 	log.Println("[WORKER] 48-Hour Inspection Auto-Release & Dispute SLA Timer ACTIVE")
 
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("[FATAL] Server error: %v", err)
+	}
+	// ListenAndServe returns as soon as Shutdown starts; wait for it to finish.
+	shutdown.Wait()
+	if saveMonitor.Replaced() {
+		os.Exit(1)
 	}
 }
 

@@ -73,7 +73,7 @@ func (f *rewardFixture) buy(buyer *db.User, price float64) *db.Order {
 	listing := &db.Listing{ID: uuid.New(), SellerID: f.seller.ID, Brand: "Apple", Model: "iPhone",
 		Price: price, Currency: "NGN", Status: db.ListingLive}
 	f.listings.ListingsByID[listing.ID] = listing
-	order, err := f.orders.CreateOrder(f.ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID})
+	order, err := f.orders.CreateOrder(f.ctx, buyer.ID, CreateOrderInput{ListingID: listing.ID, DeliveryAddress: testShipTo()})
 	if err != nil {
 		f.t.Fatalf("CreateOrder: %v", err)
 	}
@@ -204,7 +204,7 @@ func TestCreditIsUsedSoonestExpiryFirst(t *testing.T) {
 	f := newRewardFixture(t)
 	buyer := f.user("Ada Buyer", nil)
 	f.buy(buyer, 40000)
-	f.grant(buyer.ID, 2000, time.Now().Add(-24*time.Hour))   // newer: expires later
+	f.grant(buyer.ID, 2000, time.Now().Add(-24*time.Hour))    // newer: expires later
 	f.grant(buyer.ID, 2000, time.Now().Add(-90*24*time.Hour)) // older: expires sooner
 	f.buy(buyer, 30000)                                       // ₦1,500 fee
 	bal := f.rewards.Balance(buyer.ID, time.Now())
@@ -358,9 +358,9 @@ func TestReferralAbuseRulesBlockTheReward(t *testing.T) {
 		"same phone": func(_ *rewardFixture, referrer, friend *db.User) {
 			referrer.Phone, friend.Phone = "+2348031234567", "0803 123 4567"
 		},
-		"same email": func(_ *rewardFixture, referrer, friend *db.User) { friend.Email = " " + referrer.Email },
+		"same email":         func(_ *rewardFixture, referrer, friend *db.User) { friend.Email = " " + referrer.Email },
 		"suspended referrer": func(_ *rewardFixture, referrer, _ *db.User) { referrer.IsSuspended = true },
-		"referrer sold it": func(f *rewardFixture, referrer, _ *db.User) { f.seller = referrer },
+		"referrer sold it":   func(f *rewardFixture, referrer, _ *db.User) { f.seller = referrer },
 		"same payout account": func(f *rewardFixture, referrer, friend *db.User) {
 			for _, id := range []uuid.UUID{referrer.ID, friend.ID} {
 				f.payments.paymentMethods[id] = append(f.payments.paymentMethods[id], &db.SavedPaymentMethod{
@@ -415,7 +415,7 @@ func TestTwoCheckoutsAtOnceGetOneFirstPurchaseDiscountAndNoDoubleSpend(t *testin
 		wg.Add(1)
 		go func(i int, id uuid.UUID) {
 			defer wg.Done()
-			o, err := f.orders.CreateOrder(f.ctx, friend.ID, CreateOrderInput{ListingID: id})
+			o, err := f.orders.CreateOrder(f.ctx, friend.ID, CreateOrderInput{ListingID: id, DeliveryAddress: testShipTo()})
 			if err != nil {
 				t.Errorf("CreateOrder: %v", err)
 				return
@@ -450,6 +450,12 @@ func TestCancelCreditNeedsAReason(t *testing.T) {
 	f.grant(buyer.ID, 2000, time.Now())
 	if _, err := f.rewards.CancelCredit(buyer.ID, admin, "  ", time.Now()); !errors.Is(err, ErrCancelReasonRequired) {
 		t.Fatalf("err = %v, want ErrCancelReasonRequired", err)
+	}
+	if _, err := f.rewards.CancelCredit(buyer.ID, buyer.ID, "Fake accounts", time.Now()); !errors.Is(err, ErrSelfReview) {
+		t.Fatalf("cancelling your own credit = %v, want the self-review refusal", err)
+	}
+	if got := f.balance(buyer.ID); got != 4000 {
+		t.Fatalf("balance = %.2f after a refused cancel, want 4000", got)
 	}
 	got, err := f.rewards.CancelCredit(buyer.ID, admin, "Fake accounts", time.Now())
 	if err != nil || got != 4000 {

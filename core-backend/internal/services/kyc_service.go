@@ -359,6 +359,9 @@ func (s *KYCService) SubmitKYC(ctx context.Context, userID uuid.UUID, in KYCSubm
 	if err != nil {
 		return nil, err
 	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoIdentityCheck
+	}
 	if user.KYCStatus == db.KYCApproved {
 		return nil, ErrKYCAlreadyApproved
 	}
@@ -515,6 +518,9 @@ func (s *KYCService) StartSmileIDSession(
 	user, err := s.authService.GetUserByID(ctx, userID)
 	if err != nil {
 		return nil, err
+	}
+	if db.IsStaffRole(user.Role) {
+		return nil, ErrStaffNoIdentityCheck
 	}
 	// Starting a new session sets the status back to pending, which would
 	// strip an approved user's verified status.
@@ -995,7 +1001,10 @@ func (s *KYCService) ListPendingReviews(ctx context.Context) []PendingKYCReview 
 
 // KYCReviewInput is an admin's decision on an identity check.
 type KYCReviewInput struct {
-	Approve bool
+	// ReviewerID is the staff member deciding. It's required, can't be the
+	// person the check belongs to, and is recorded on the check.
+	ReviewerID uuid.UUID
+	Approve    bool
 	// Reason is shown to the user when rejecting (required then).
 	Reason string
 	// LegalName, when approving, is the full name as printed on the ID. It
@@ -1010,13 +1019,16 @@ var (
 )
 
 // AdminReviewDecision approves or rejects an identity check.
-func (s *KYCService) AdminReviewDecision(ctx context.Context, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
-	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{Approve: approve, Reason: reason})
+func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
+	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason})
 }
 
 // ReviewIdentityCheck records an admin's decision on the person's latest
 // identity check and tells them the result.
 func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uuid.UUID, in KYCReviewInput) (*db.UserVerification, error) {
+	if in.ReviewerID == uuid.Nil {
+		return nil, errors.New("a decision must say who made it")
+	}
 	reason := strings.TrimSpace(in.Reason)
 	if !in.Approve && len(reason) < 5 {
 		return nil, ErrKYCRejectReasonRequired
@@ -1039,6 +1051,10 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 	if target == nil {
 		s.Mu.Unlock()
 		return nil, errors.New("verification record not found")
+	}
+	if in.ReviewerID == target.UserID {
+		s.Mu.Unlock()
+		return nil, ErrOwnIdentityCheck
 	}
 	if !latest {
 		s.Mu.Unlock()
@@ -1071,6 +1087,8 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 		user.KYCStatus = db.KYCRejected
 	}
 	target.UpdatedAt = now
+	reviewer := in.ReviewerID
+	target.ReviewedBy, target.ReviewedAt = &reviewer, &now
 	user.UpdatedAt = now
 	current, currentLegalName := user.KYCStatus, user.LegalName
 	s.authService.Mu.Unlock()
@@ -1488,10 +1506,20 @@ func (c *SmileIDClient) VerificationStatus(ctx context.Context, smileJobID strin
 	return &SmileIDVerificationStatus{Complete: complete, Status: result.Status, Message: result.Message, Reason: result.Reason}, nil
 }
 
+// smileIDSupportedIDTypes lists, per country, the Biometric KYC ID types our
+// verify page can collect. Nigeria's come from Smile ID's coverage page
+// (docs.usesmileid.com/id-coverage/verify-with-id-number/nigeria). BVN_MFA is
+// not here: Smile ID doesn't support it in the v3 biometric flow.
+var smileIDSupportedIDTypes = map[string]map[string]bool{
+	"NG": {"NIN_V2": true, "BVN": true, "NIN_SLIP": true, "V_NIN": true},
+}
+
 // BiometricKYCIDTypes returns the ID types enabled for Biometric KYC in a
-// country on our Smile ID account, as the v12 widget sees them. BVN_MFA is
-// left out: Smile ID doesn't support it in the v3 biometric flow. Returns nil
-// if the lookup fails, so the page can say verification isn't available.
+// country on our Smile ID account, as the v12 widget sees them, keeping only
+// the ones in smileIDSupportedIDTypes. Anything else the account reports is
+// dropped with a warning, since Smile ID would reject it. Returns nil if the
+// lookup fails or nothing usable is enabled, so the page can send the user to
+// the manual upload instead.
 func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country string) []string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.apiBaseURL+"/v3/services/config?product=biometric_kyc&country="+url.QueryEscape(country), nil)
@@ -1518,11 +1546,25 @@ func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country 
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&config); err != nil {
 		return nil
 	}
-	var types []string
+	supported := smileIDSupportedIDTypes[country]
+	var types, dropped []string
 	for _, idType := range config.IDSelection["biometric_kyc"][country] {
-		if idType != "BVN_MFA" {
+		switch {
+		case supported[idType]:
 			types = append(types, idType)
+		case idType == "BVN_MFA":
+			// Expected on many accounts; never usable in v3, so not worth a warning.
+		default:
+			dropped = append(dropped, idType)
 		}
+	}
+	if len(dropped) > 0 {
+		log.Printf("[KYC] WARNING: Smile ID account has unsupported Biometric KYC ID types for %s: %s (ignored)",
+			country, strings.Join(dropped, ", "))
+	}
+	if len(types) == 0 {
+		log.Printf("[KYC] WARNING: no supported Biometric KYC ID type is enabled for %s on the Smile ID account; "+
+			"automatic ID checks can't start until one is enabled in the Smile ID dashboard", country)
 	}
 	return types
 }
@@ -1634,6 +1676,9 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	reason = strings.TrimSpace(reason)
 	if len(reason) < 5 {
 		return nil, ErrReverificationReasonRequired
+	}
+	if adminID == userID {
+		return nil, ErrOwnReverify
 	}
 	now := time.Now()
 
