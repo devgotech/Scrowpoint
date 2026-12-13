@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { DisputeQueueDataTable, type DisputeQueueRecord } from "@/components/admin/DisputeQueueDataTable";
 import { LiveBadge } from "@/components/admin/LiveBadge";
@@ -17,7 +18,11 @@ const WATCHED = ["disputes"];
  * every case; mediators see the cases assigned to them (the API decides).
  */
 export default function AdminDisputesPage() {
+  const router = useRouter();
   const { isAdmin, isMediator, isSeniorMediator } = useAuth();
+  const plainMediator = isMediator && !isSeniorMediator;
+  const [takingId, setTakingId] = useState<string | null>(null);
+  const [takeError, setTakeError] = useState<string | null>(null);
   // null until the first load, so loading never looks like an empty queue.
   const [cases, setCases] = useState<DisputeQueueRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -48,9 +53,25 @@ export default function AdminDisputesPage() {
         dueAt: d.summary?.dueAt,
         openedAt: d.createdAt || new Date(0).toISOString(),
         assigneeName: d.summary?.assigneeName,
+        assigneeId: d.assignedAdminId || undefined,
+        unassignedSince: d.summary?.unassignedSince,
+        status: d.status,
       }))
     );
   }, []);
+
+  const takeCase = async (caseId: string) => {
+    setTakingId(caseId);
+    setTakeError(null);
+    const result = await adminApi.claimDispute(caseId);
+    if (result.ok) {
+      router.push(`/admin/disputes/${encodeURIComponent(caseId)}`);
+      return;
+    }
+    setTakingId(null);
+    setTakeError(result.error || "Could not take this case.");
+    await loadDisputes();
+  };
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadDisputes(), 0);
@@ -71,15 +92,21 @@ export default function AdminDisputesPage() {
         title="Disputes"
         description={
           isAdmin
-            ? "Every open dispute, across all mediators."
+            ? "Every open dispute, and ruled ones still open to appeal. Assign cases, or take one yourself."
             : isSeniorMediator
-              ? "The whole queue: assign cases, take escalated and flagged ones, approve big rulings and decide appeals."
-              : "Your cases. Review the evidence and make a ruling."
+              ? "The whole queue: take or assign cases, handle escalated and flagged ones, approve big rulings and decide appeals."
+              : "Your cases, and unassigned ones you can take. Review the evidence and make a ruling."
         }
         actions={<LiveBadge paused={paused} />}
       />
 
       <UpdatesBanner updates={updates} onShow={showUpdates} />
+
+      {takeError && (
+        <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+          {takeError}
+        </p>
+      )}
 
       {failed ? (
         <QueueError message="We couldn't load the dispute queue" onRetry={() => void loadDisputes()} />
@@ -89,6 +116,9 @@ export default function AdminDisputesPage() {
         <DisputeQueueDataTable
           cases={cases}
           caseHref={(caseId) => `/admin/disputes/${encodeURIComponent(caseId)}`}
+          onTake={isAdmin || isMediator ? (caseId) => void takeCase(caseId) : undefined}
+          takingId={takingId}
+          mustTakeFirst={plainMediator}
         />
       )}
     </div>

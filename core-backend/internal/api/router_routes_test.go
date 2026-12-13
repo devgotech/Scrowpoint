@@ -81,6 +81,13 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		t.Fatalf("generate senior token: %v", err)
 	}
 
+	roleSwap, err := auth.SignUp(context.Background(), services.SignUpInput{
+		Email: "router-roleswap@example.com", Password: "password-123", Name: "Router Roleswap", Role: db.RoleSupport,
+	})
+	if err != nil {
+		t.Fatalf("create role-swap agent: %v", err)
+	}
+
 	listings := services.NewListingService(auth)
 	orders := services.NewOrderService(listings, auth)
 	escrow := services.NewEscrowService(orders, auth)
@@ -173,6 +180,18 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"buyers can't ask for more evidence", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/ask-for-more", `{"party":"buyer","request":"A photo of the IMEI label"}`, buyerToken, http.StatusForbidden},
 		{"seniors review rulings", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/review-ruling", `{"approve":true}`, seniorToken, http.StatusNotFound},
 		{"seniors can't manage staff", http.MethodGet, "/api/admin/staff", "", seniorToken, http.StatusForbidden},
+		{"mediators take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", mediatorToken, http.StatusNotFound},
+		{"seniors take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", seniorToken, http.StatusNotFound},
+		{"support can't take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", supportToken, http.StatusForbidden},
+		{"buyers can't take cases", http.MethodPost, "/api/admin/disputes/" + uuid.NewString() + "/claim", "", buyerToken, http.StatusForbidden},
+		{"seniors can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, seniorToken, http.StatusForbidden},
+		{"mediators can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, mediatorToken, http.StatusForbidden},
+		{"support can't change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, supportToken, http.StatusForbidden},
+		{"admins can't change their own role", http.MethodPost, "/api/admin/staff/" + admin.ID.String() + "/role", `{"role":"support"}`, adminToken, http.StatusForbidden},
+		{"role must be a staff role", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"admin"}`, adminToken, http.StatusBadRequest},
+		{"role change needs staff", http.MethodPost, "/api/admin/staff/" + buyer.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusNotFound},
+		{"admins change roles", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusOK},
+		{"same role again", http.MethodPost, "/api/admin/staff/" + roleSwap.ID.String() + "/role", `{"role":"mediator"}`, adminToken, http.StatusBadRequest},
 		{"seniors see the dispute queue", http.MethodGet, "/api/admin/disputes", "", seniorToken, http.StatusOK},
 		{"admins set ruling limits", http.MethodPost, "/api/admin/staff/" + mediator.ID.String() + "/ruling-limit", `{"rulingLimit":250000}`, adminToken, http.StatusOK},
 		{"admins read the audit log", http.MethodGet, "/api/admin/audit?action=staff", "", adminToken, http.StatusOK},
@@ -332,6 +351,14 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	limit, ok := found["staff.ruling_limit_set "+mediator.ID.String()]
 	if !ok || limit.Details["rulingLimit"] != float64(250000) || limit.TargetType != "user" {
 		t.Fatalf("ruling limit audit entry = %+v", limit)
+	}
+	roleSet, ok := found["staff.role_set "+roleSwap.ID.String()]
+	if !ok || roleSet.Details["oldRole"] != "support" || roleSet.Details["newRole"] != "mediator" ||
+		roleSet.Details["casesReturned"] != float64(0) || roleSet.TargetType != "user" {
+		t.Fatalf("role change audit entry = %+v", roleSet)
+	}
+	if swapped, _ := auth.GetUserByID(context.Background(), roleSwap.ID); swapped.Role != db.RoleMediator || swapped.RulingLimit != services.DefaultRulingLimit {
+		t.Fatalf("after the role change: %s limit %v", swapped.Role, swapped.RulingLimit)
 	}
 	for key := range found {
 		if strings.HasPrefix(key, "account.suspended") {

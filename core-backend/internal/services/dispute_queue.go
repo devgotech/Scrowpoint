@@ -9,8 +9,37 @@ import (
 	"core-backend/internal/db"
 )
 
-// DisputeFilterActive lists every case that isn't resolved yet.
-const DisputeFilterActive = "active"
+// Status filters for the staff dispute queue, besides a plain dispute status.
+// DisputeFilterActive lists every case that isn't resolved yet, plus
+// resolved cases whose ruling hasn't been carried out: still open for appeal,
+// or the payout failed and is retried. DisputeFilterAppealWindow lists just
+// those resolved ones.
+const (
+	DisputeFilterActive       = "active"
+	DisputeFilterAppealWindow = "appeal_window"
+)
+
+// awaitingSettlement reports whether a resolved case's ruling is still to be
+// carried out: open for appeal (RulingSettlesAt set, not yet settled) or its
+// payout failed (RulingSettleError).
+func awaitingSettlement(d *db.Dispute) bool {
+	return d.Status == db.DisputeStatusResolved &&
+		((d.RulingSettlesAt != nil && d.RulingSettledAt == nil) || d.RulingSettleError != "")
+}
+
+// matchesFilter reports whether a case belongs in the queue under status
+// (a filter above, a dispute status, or "" for every case).
+func matchesFilter(d *db.Dispute, status string) bool {
+	switch status {
+	case "":
+		return true
+	case DisputeFilterActive:
+		return d.Status != db.DisputeStatusResolved || awaitingSettlement(d)
+	case DisputeFilterAppealWindow:
+		return awaitingSettlement(d)
+	}
+	return string(d.Status) == status
+}
 
 // Who a case is waiting on.
 const (
@@ -40,6 +69,10 @@ type DisputeQueueSummary struct {
 	// senior).
 	Flags       []string `json:"flags"`
 	NeedsSenior bool     `json:"needsSenior"`
+	// UnassignedSince is when the case was left unassigned while waiting on
+	// staff ("Unassigned for 5 h"); absent while it's assigned or waiting on
+	// the buyer or seller. Staff are alerted after UnassignedAlertAfter.
+	UnassignedSince *time.Time `json:"unassignedSince,omitempty"`
 }
 
 // orderDetails is the gadget, the money and the two sides of a disputed order.
@@ -115,13 +148,14 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 		}
 	}
 
-	out.Flags = s.SeniorFlags(ctx, d.ID, time.Now())
+	out.Flags, out.NeedsSenior = s.seniorNeed(ctx, d)
 	if out.Flags == nil {
 		out.Flags = []string{}
 	}
-	out.NeedsSenior = len(out.Flags) > 0 ||
-		(d.Staff != nil && d.Staff.ProposedRuling != nil) ||
-		(d.Status == db.DisputeStatusAppealed && s.AppealNeedsSenior(ctx, d.ID))
+	if d.AssignedAdminID == nil && d.Status != db.DisputeStatusResolved && d.Staff != nil && d.Staff.UnassignedSince != nil {
+		since := *d.Staff.UnassignedSince
+		out.UnassignedSince = &since
+	}
 
 	out.Stage, out.WaitingOn, out.DueAt = s.stageOf(d)
 	return out
@@ -130,6 +164,12 @@ func (s *DisputeService) QueueSummary(ctx context.Context, d *db.Dispute) Disput
 // stageOf says where a case is, who it waits on, and the deadline of that
 // step, if it has one.
 func (s *DisputeService) stageOf(d *db.Dispute) (stage, waitingOn string, dueAt *time.Time) {
+	return stageWith(d, s.AppealFor(d.ID))
+}
+
+// stageWith is stageOf given the case's appeal (nil if none). It reads only
+// what it's given, so it can run with or without s.Mu held.
+func stageWith(d *db.Dispute, appeal *db.Appeal) (stage, waitingOn string, dueAt *time.Time) {
 	var out struct {
 		Stage, WaitingOn string
 		DueAt            *time.Time
@@ -166,8 +206,9 @@ func (s *DisputeService) stageOf(d *db.Dispute) (stage, waitingOn string, dueAt 
 		}
 	case db.DisputeStatusAppealed:
 		out.Stage, out.WaitingOn = "Appeal to decide", WaitingOnStaff
-		if a := s.AppealFor(d.ID); a != nil {
-			out.DueAt = a.DecideBy
+		if appeal != nil && appeal.DecideBy != nil {
+			due := *appeal.DecideBy
+			out.DueAt = &due
 		}
 	case db.DisputeStatusResolved:
 		switch {

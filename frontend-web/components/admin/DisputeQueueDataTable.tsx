@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useMemo, useState, useSyncExternalStore } from "react";
-import { AlertTriangle, Clock, Flag } from "lucide-react";
+import { AlertTriangle, Clock, Flag, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
 import { formatMoney, formatWhen, shortId } from "@/components/admin/list/format";
 import { useNow } from "@/components/admin/dispute-case/caseFormat";
+import { Button } from "@/components/ui/button";
 import { SENIOR_FLAG_LABELS, type SeniorFlag } from "@/lib/api";
 
 /**
@@ -42,6 +43,12 @@ export interface DisputeQueueRecord {
   flags?: SeniorFlag[];
   /** Flagged, a ruling to approve, or an appeal for a senior. */
   needsSenior?: boolean;
+  /** The staff member who has the case, if anyone. */
+  assigneeId?: string;
+  /** Since when nobody has a case that waits on staff (ISO). */
+  unassignedSince?: string;
+  /** "resolved" cases here are ruled ones still in their appeal window. */
+  status?: string;
 }
 
 const HOUR = 3_600_000;
@@ -104,8 +111,19 @@ export interface DisputeQueueDataTableProps {
   onSelectCase?: (caseId: string) => void;
   /** Where a case opens. With it, rows and cards are real links. */
   caseHref?: (caseId: string) => string;
+  /** "Take this case": shown on unassigned rows that wait on staff. Missing for viewers who can't take cases. */
+  onTake?: (caseId: string) => void;
+  /** The case being taken right now. */
+  takingId?: string | null;
+  /** A plain mediator can't open an unassigned case, so Take is the row's main action. */
+  mustTakeFirst?: boolean;
   className?: string;
 }
+
+/** Nobody has it, and it is waiting on staff (or the server has started its unassigned clock). */
+const isUnassigned = (c: DisputeQueueRecord) => !c.assigneeId && !c.assigneeName;
+const canBeTaken = (c: DisputeQueueRecord) =>
+  isUnassigned(c) && c.status !== "resolved" && (c.waitingOn === "staff" || Boolean(c.unassignedSince));
 
 /** Cases waiting on staff first, then the nearest deadline, then the oldest. */
 function triageOrder(a: DisputeQueueRecord, b: DisputeQueueRecord) {
@@ -148,7 +166,7 @@ const WAITING_LABEL: Record<string, string> = {
   staff: "Waiting on us",
 };
 
-type QueueFilter = "all" | "us" | "them" | "senior";
+type QueueFilter = "all" | "us" | "them" | "senior" | "appeal";
 
 const noSubscribe = () => () => {};
 
@@ -207,13 +225,37 @@ function SeniorTag({ c }: { c: DisputeQueueRecord }) {
   );
 }
 
+/** "Unassigned for 5h 20m": words and an icon, not only colour. */
+function UnassignedTag({ c, now }: { c: DisputeQueueRecord; now: number | null }) {
+  const since = c.unassignedSince ? Date.parse(c.unassignedSince) : NaN;
+  const age = now !== null && !Number.isNaN(since) ? Math.max(0, now - since) : null;
+  const urgent = age !== null && age >= 4 * HOUR;
+  const Icon = urgent ? AlertTriangle : UserX;
+  return (
+    <span
+      className={cn(
+        "mt-0.5 inline-flex items-center gap-1 text-xs font-semibold",
+        urgent ? "text-state-error-strong" : "text-ink/80"
+      )}
+      title={c.unassignedSince ? `Since ${formatWhen(c.unassignedSince)}` : undefined}
+    >
+      <Icon className="size-3 shrink-0" aria-hidden="true" />
+      {age !== null ? `Unassigned for ${span(age)}` : "Unassigned"}
+    </span>
+  );
+}
+
 const held = (c: DisputeQueueRecord) => formatMoney(c.amountHeld, c.currency);
-const assignee = (c: DisputeQueueRecord) => (c.assigneeName ? `With ${c.assigneeName}` : "Not assigned");
+const assignee = (c: DisputeQueueRecord) =>
+  c.assigneeName ? `With ${c.assigneeName}` : c.status === "resolved" ? "Ruled" : "Unassigned";
 
 export function DisputeQueueDataTable({
   cases = NO_CASES,
   onSelectCase,
   caseHref,
+  onTake,
+  takingId,
+  mustTakeFirst = false,
   className,
 }: DisputeQueueDataTableProps) {
   // Countdowns move on their own once a minute, and only once the page has
@@ -228,11 +270,13 @@ export function DisputeQueueDataTable({
     us: cases.filter((c) => c.waitingOn === "staff").length,
     them: cases.filter((c) => c.waitingOn === "buyer" || c.waitingOn === "seller").length,
     senior: cases.filter((c) => c.needsSenior).length,
+    appeal: cases.filter((c) => c.status === "resolved").length,
   };
   const chips = [
-    { key: "all" as const, label: "All", count: counts.all },
+    { key: "all" as const, label: "All active", count: counts.all },
     { key: "us" as const, label: "Waiting on us", count: counts.us },
     { key: "them" as const, label: "Waiting on buyer or seller", count: counts.them },
+    ...(counts.appeal > 0 || filter === "appeal" ? [{ key: "appeal" as const, label: "Appeal window", count: counts.appeal }] : []),
     ...(counts.senior > 0 || filter === "senior" ? [{ key: "senior" as const, label: "Needs a senior", count: counts.senior }] : []),
   ];
   const shown = sorted.filter((c) =>
@@ -242,8 +286,24 @@ export function DisputeQueueDataTable({
         ? c.waitingOn === "buyer" || c.waitingOn === "seller"
         : filter === "senior"
           ? Boolean(c.needsSenior)
-          : true
+          : filter === "appeal"
+            ? c.status === "resolved"
+            : true
   );
+
+  const takeButton = (c: DisputeQueueRecord) =>
+    onTake && canBeTaken(c) ? (
+      <Button
+        variant={mustTakeFirst ? "primary" : "secondary"}
+        className="min-h-11"
+        loading={takingId === c.id}
+        disabled={Boolean(takingId) && takingId !== c.id}
+        onClick={() => onTake(c.id)}
+        aria-label={`Take this case: ${c.gadget}, case ${shortId(c.id)}`}
+      >
+        Take this case
+      </Button>
+    ) : null;
 
   const columns: ListColumn<DisputeQueueRecord>[] = [
     {
@@ -254,7 +314,11 @@ export function DisputeQueueDataTable({
         <>
           <span className="block font-semibold tabular-nums text-ink">#{shortId(c.id)}</span>
           <span className="block text-xs tabular-nums text-ink/65">Order {shortId(c.orderId)}</span>
-          <span className="mt-0.5 block text-xs text-ink/65">{assignee(c)}</span>
+          {isUnassigned(c) && c.status !== "resolved" ? (
+            <UnassignedTag c={c} now={now} />
+          ) : (
+            <span className="mt-0.5 block text-xs text-ink/65">{assignee(c)}</span>
+          )}
         </>
       ),
     },
@@ -305,6 +369,18 @@ export function DisputeQueueDataTable({
         </>
       ),
     },
+    ...(onTake
+      ? [
+          {
+            key: "action",
+            header: "Actions",
+            hideHeader: true,
+            interactive: true,
+            align: "right" as const,
+            cell: (c: DisputeQueueRecord) => takeButton(c),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -313,15 +389,19 @@ export function DisputeQueueDataTable({
       className={className}
       label="Dispute queue"
       title="Dispute queue"
-      description="Cases waiting on us come first, then the nearest deadline."
+      description="Cases waiting on us come first, then the nearest deadline. Ruled cases stay for as long as they can be appealed."
       chips={chips}
       activeChip={filter}
       onChip={setFilter}
       rows={shown}
       rowKey={(c) => c.id}
       columns={columns}
-      rowHref={caseHref ? (c) => caseHref(c.id) : undefined}
+      rowHref={caseHref ? (c) => (mustTakeFirst && canBeTaken(c) ? undefined : caseHref(c.id)) : undefined}
       onSelect={caseHref ? undefined : (c) => onSelectCase?.(c.id)}
+      cardFooter={(c) => {
+        const button = takeButton(c);
+        return button ? <div className="px-4 pb-4">{button}</div> : null;
+      }}
       rowLabel={(c) => `Open ${c.gadget}, case ${shortId(c.id)}`}
       empty={cases.length === 0 ? "No open disputes." : "No cases match this filter."}
       card={(c) => (

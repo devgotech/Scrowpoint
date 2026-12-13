@@ -164,11 +164,15 @@ func TestDisputeGoesToAMediatorWhenTheSellerDoesNotRespond(t *testing.T) {
 	}
 
 	// Once with a mediator, the seller can't respond any more, and the sweep
-	// leaves it alone.
+	// leaves it alone (past the one alert that nobody has taken it).
 	if _, err := f.disputes.RespondToDispute(f.ctx, dispute.ID, f.seller.ID, SellerResponseInput{Decision: DecisionAcceptFault}); err == nil {
 		t.Fatal("the seller responded after the deadline")
 	}
-	if f.disputes.SweepDisputes(f.ctx, time.Now().Add(48*time.Hour)) {
+	f.disputes.SweepDisputes(f.ctx, time.Now().Add(48*time.Hour))
+	if f.disputes.SweepDisputes(f.ctx, time.Now().Add(49*time.Hour)) {
 		t.Fatal("the sweep changed a dispute already with a mediator")
+	}
+	if got, _ := f.disputes.GetDisputeByID(f.ctx, dispute.ID); got.Status != db.DisputeStatusAdminMediation {
+		t.Fatalf("status = %s after more sweeps", got.Status)
 	}
 }

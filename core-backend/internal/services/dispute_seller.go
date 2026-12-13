@@ -138,7 +138,8 @@ func (s *DisputeService) emitDisputeEventExtraLocked(kind EventKind, dispute *db
 // refunds rulings' returns the seller didn't check in time, refunds returns
 // whose seller gave no return address in time, and carries out
 // rulings whose appeal window has passed (a refund that needs the item back
-// starts its return instead). It reports whether anything changed.
+// starts its return instead), and alerts staff about cases left unassigned
+// (sweepUnassigned). It reports whether anything changed.
 func (s *DisputeService) SweepDisputes(ctx context.Context, now time.Time) bool {
 	changed := s.sweepDeadlines(now)
 	if s.RemindReturnChecks(now) > 0 {
@@ -156,6 +157,10 @@ func (s *DisputeService) SweepDisputes(ctx context.Context, now time.Time) bool 
 		changed = true
 	}
 	if s.settleDueRulings(ctx, now) {
+		changed = true
+	}
+	// Last, so it sees where every case ended up in this sweep.
+	if s.sweepUnassigned(ctx, now) {
 		changed = true
 	}
 	return changed

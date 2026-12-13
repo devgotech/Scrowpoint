@@ -167,6 +167,13 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			services.EventOrderShipCancelStarted, services.EventOrderShipCancelObjected, services.EventOrderShipCancelKept,
 			services.EventOrderShipCancelRefunded:
 			shipDeadlineEmails(ev, order, buyerView, sellerView, buyer, seller, add)
+		case services.EventDisputeUnassigned:
+			// Staff only (the service never alerts someone on the order).
+			if ev.UserID != uuid.Nil && ev.UserID != buyer && ev.UserID != seller {
+				add(ev.UserID, func(string) emails.Email {
+					return emails.DisputeEscalatedAlert{CaseID: ev.DisputeID.String(), Order: buyerView, Unassigned: true, Why: UnassignedWhy(ev)}
+				})
+			}
 		case services.EventOrderCourierBooked, services.EventOrderCourierBookingFailed, services.EventOrderCourierUpdate:
 			courierEmails(ev, order, buyerView, sellerView, buyer, seller, add)
 		case services.EventOrderShipped:
@@ -448,6 +455,15 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 	case services.EventReportReviewed:
 		add(ev.UserID, func(name string) emails.Email { return emails.ReportReviewed{UserName: name} })
 		return out
+	case services.EventStaffRoleChanged:
+		add(ev.UserID, func(name string) emails.Email {
+			e := emails.StaffRoleChanged{UserName: name, Role: ev.Reason, Previous: ev.Item}
+			if ev.Reason == string(db.RoleMediator) && ev.Amount > 0 {
+				e.Limit = Money(ev.Amount, "NGN")
+			}
+			return e
+		})
+		return out
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		if c := ev.ReturnCost; c != nil {
 			add(ev.UserID, func(name string) emails.Email {
@@ -675,6 +691,21 @@ func (n *Notifier) record(msg services.EmailMessage, result string, err error) {
 	if n.log != nil {
 		n.log.Record(msg, result, err)
 	}
+}
+
+// UnassignedWhy says why staff are alerted about an unassigned case.
+func UnassignedWhy(ev services.Event) string {
+	hours := int(services.UnassignedAlertAfter / time.Hour)
+	if ev.Since != nil {
+		if h := int(time.Since(*ev.Since) / time.Hour); h > hours {
+			hours = h
+		}
+	}
+	why := "Nobody has taken this case for " + strconv.Itoa(hours) + " hours and it's waiting on staff."
+	if ev.Reason == "needs_senior" {
+		return why + " It needs a senior mediator or an admin."
+	}
+	return why + " Any mediator can take it from the queue."
 }
 
 // orderView is how an order appears in an email; amount is the total for the

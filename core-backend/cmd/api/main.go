@@ -136,6 +136,7 @@ func main() {
 	paymentService.SetSmileID(smileClient)
 	paymentService.SetDisputes(disputeService)
 	kycService.SetEvents(events)
+	authService.SetEvents(events) // staff role changes
 	moderationService.SetEvents(events)
 	moderationService.SetListings(listingService)
 	rewardService.SetEvents(events)

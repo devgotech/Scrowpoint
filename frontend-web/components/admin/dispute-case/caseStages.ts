@@ -15,6 +15,10 @@ export interface CaseStage {
   state: StageState;
   /** A few words under the label: why a step was skipped, or what it waits for. */
   note?: string;
+  /** What the case is doing while this step is current ("waiting for the seller's reply"); the heading reads "Now: ...". */
+  doing?: string;
+  /** The word under the label while this step is current, when "Now" would say more than is true. */
+  stateWord?: string;
 }
 
 const SELLER_ANSWERS = ["ACCEPTED_FAULT", "ACCEPTED_NOT_RECEIVED", "DENIED_FAULT", "PARTIAL_REFUND_OFFERED"];
@@ -45,14 +49,20 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
       (c.status === "resolved" && !c.rulingSettleError && (!ruling || !c.rulingSettlesAt)));
 
   const evidence: CaseStage = collecting
-    ? { key: "evidence", label: "Evidence in", state: "current" }
+    ? { key: "evidence", label: "Evidence in", state: "current", doing: "waiting for the buyer's evidence", stateWord: "Waiting for the buyer" }
     : happened("EVIDENCE_MISSED")
       ? { key: "evidence", label: "Evidence in", state: "skipped", note: "None sent" }
       : { key: "evidence", label: "Evidence in", state: "done" };
 
   let seller: CaseStage;
   if (collecting) seller = { key: "seller", label: "Seller replied", state: "todo" };
-  else if (c.status === "seller_review") seller = { key: "seller", label: "Seller replied", state: "current" };
+  else if (c.status === "seller_review") seller = {
+      key: "seller",
+      label: "Seller replied",
+      state: "current",
+      doing: c.offer?.status === "pending" ? "waiting for the seller's answer to the offer" : "waiting for the seller's reply",
+      stateWord: "Waiting for the seller",
+    };
   else if (!happened("SELLER_NO_RESPONSE") && (sellerResponseNotes || SELLER_ANSWERS.some(happened)))
     seller = { key: "seller", label: "Seller replied", state: "done" };
   else seller = { key: "seller", label: "Seller replied", state: "skipped", note: "No reply" };
@@ -64,6 +74,8 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
       key: "ruling",
       label: "Ruling",
       state: "current",
+      doing: c.staff?.proposedRuling ? "waiting for a senior to approve the ruling" : "waiting for a ruling",
+      stateWord: c.staff?.proposedRuling ? "Waiting" : "Waiting for a ruling",
       note: c.staff?.proposedRuling
         ? "Waiting for approval"
         : c.rulingReturn && c.returnStage === "rejected"
@@ -77,11 +89,11 @@ export function caseStages(c: AdminDisputeCaseDTO, sellerResponseNotes?: string)
 
   let appeal: CaseStage;
   if (!ruling) appeal = { key: "appeal", label: "Appeal window", state: ended ? "skipped" : "todo", note: ended ? "Not needed" : undefined };
-  else if (appealPending) appeal = { key: "appeal", label: "Appeal window", state: "current", note: "Appeal filed" };
+  else if (appealPending) appeal = { key: "appeal", label: "Appeal window", state: "current", note: "Appeal filed", doing: "an appeal is waiting to be decided", stateWord: "Waiting for a decision" };
   else if (returning) appeal = { key: "appeal", label: "Appeal window", state: "done", note: "Final" };
   else if (moved || c.rulingSettleError)
     appeal = { key: "appeal", label: "Appeal window", state: "done", note: appealDecided ? "Appeal decided" : undefined };
-  else appeal = { key: "appeal", label: "Appeal window", state: "current" };
+  else appeal = { key: "appeal", label: "Appeal window", state: "current", doing: "appeal window open", stateWord: "Open" };
 
   const money: CaseStage = returning
     ? {

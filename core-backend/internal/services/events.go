@@ -152,6 +152,15 @@ const (
 	EventReturnCostApproved EventKind = "return_cost_approved"
 	EventReturnCostDeclined EventKind = "return_cost_declined"
 	EventReturnCostCharged  EventKind = "return_cost_charged"
+
+	// Staff alerts. EventDisputeUnassigned tells a staff member (UserID) a
+	// case (DisputeID, about Order) has waited on staff with nobody assigned
+	// since Since, longer than UnassignedAlertAfter; Reason "needs_senior"
+	// when it needs a senior mediator or an admin. EventStaffRoleChanged
+	// tells a staff member (UserID) an admin changed their role from Item to
+	// Reason; Amount is a mediator's ruling limit.
+	EventDisputeUnassigned EventKind = "dispute_unassigned"
+	EventStaffRoleChanged  EventKind = "staff_role_changed"
 )
 
 // Event carries copies of the records involved, so a listener can read them
@@ -200,6 +209,9 @@ type Event struct {
 	// courier themselves. For the seller's email only; never stored with
 	// the event or put in an in-app notice.
 	ShipTo *db.CourierAddress
+	// Staff alerts: the case, and since when it has waited.
+	DisputeID uuid.UUID
+	Since     *time.Time
 }
 
 // IsIdentity reports whether ev is about an identity check.

@@ -817,6 +817,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.staffHandler.SetActive(w, r, userID, true)
 				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "ruling-limit":
 					rt.staffHandler.SetRulingLimit(w, r)
+				case rt.staffHandler != nil && len(parts) == 5 && parts[2] == "staff" && parts[4] == "role":
+					rt.staffHandler.SetRole(w, r, userID)
 				case rt.staffHandler != nil && path == "/api/admin/mediators" && r.Method == http.MethodGet:
 					rt.staffHandler.ListAssignable(w, r)
 				case rt.queueState != nil && path == "/api/admin/queue-state":
@@ -841,6 +843,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.adminHandler.ListDisputes(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "assign":
 					rt.adminHandler.AssignDispute(w, r, userID)
+				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "claim":
+					rt.adminHandler.ClaimDispute(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && r.Method == http.MethodGet:
 					rt.adminHandler.GetDisputeEvidence(w, r, userID, claims.Role)
 				case len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict":
@@ -970,6 +974,7 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "verdict" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "suggest-offer" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "escalate" && method == http.MethodPost,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "claim" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "ask-for-more" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "review-ruling" && method == http.MethodPost,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "extend-return-address" && method == http.MethodPost,

@@ -58,10 +58,13 @@ export interface AdminListProps<T, K extends string = string> {
   columns: ListColumn<T>[];
   /** The phone card's content. */
   card: (row: T) => React.ReactNode;
-  rowHref?: (row: T) => string;
+  /** A row with no href (undefined) isn't a link: its own controls are its actions. */
+  rowHref?: (row: T) => string | undefined;
   onSelect?: (row: T) => void;
   /** What the row's link or button says to a screen reader, e.g. "Open Ada Obi". */
   rowLabel?: (row: T) => string;
+  /** Phone cards: controls under the card, outside the row's link. */
+  cardFooter?: (row: T) => React.ReactNode;
   selectedKey?: string | null;
   /** The open row's content, under the row. */
   renderExpanded?: (row: T) => React.ReactNode;
@@ -90,19 +93,20 @@ const BREAK = {
 
 export function AdminList<T, K extends string = string>(props: AdminListProps<T, K>) {
   const { label, title, total, description, actions, chips, activeChip, onChip, search, filters, above } = props;
-  const { rows, rowKey, columns, card, rowHref, onSelect, rowLabel, selectedKey, renderExpanded, selection } = props;
+  const { rows, rowKey, columns, card, rowHref, onSelect, rowLabel, cardFooter, selectedKey, renderExpanded, selection } = props;
   const { loading, refreshing, error, onRetry, empty, footer, tableFrom = "md", skeletonRows = 5, className } = props;
   const headingId = React.useId();
   const brk = BREAK[tableFrom];
-  const clickable = Boolean(rowHref || onSelect);
+  const clickableRow = (row: T) => Boolean(onSelect || (rowHref && rowHref(row)));
 
   const opener = (row: T, extra: string, children: React.ReactNode) => {
     const key = rowKey(row);
     const isOpen = selectedKey === key;
     const common = { className: cn(extra, focusRing), "aria-label": rowLabel?.(row) };
-    if (rowHref) {
+    const href = rowHref?.(row);
+    if (href) {
       return (
-        <Link href={rowHref(row)} {...common} data-row-action="">
+        <Link href={href} {...common} data-row-action="">
           {children}
         </Link>
       );
@@ -163,7 +167,7 @@ export function AdminList<T, K extends string = string>(props: AdminListProps<T,
             const content = (
               <span className="flex items-start gap-3">
                 <span className="block min-w-0 flex-1">{card(row)}</span>
-                {clickable && (
+                {clickableRow(row) && (
                   <Chevron
                     className={cn("mt-0.5 size-5 shrink-0 text-ink/65 transition-transform motion-reduce:transition-none", renderExpanded && isOpen && "rotate-180")}
                     aria-hidden="true"
@@ -187,9 +191,10 @@ export function AdminList<T, K extends string = string>(props: AdminListProps<T,
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  {clickable
+                  {clickableRow(row)
                     ? opener(row, "block w-full cursor-pointer rounded-card p-4 text-left", content)
                     : <div className="p-4">{content}</div>}
+                  {cardFooter?.(row)}
                   {renderExpanded && isOpen && <div className="border-t border-ink-faint px-4 pb-4 pt-3">{renderExpanded(row)}</div>}
                 </div>
               </li>
@@ -231,7 +236,7 @@ export function AdminList<T, K extends string = string>(props: AdminListProps<T,
                       <tr
                         className={cn(
                           "align-top transition-colors motion-reduce:transition-none",
-                          clickable && "relative cursor-pointer hover:bg-paper",
+                          clickableRow(row) && "relative cursor-pointer hover:bg-paper",
                           isOpen && "bg-surface-muted shadow-[inset_3px_0_0_var(--color-ink)] hover:bg-surface-muted"
                         )}
                       >
@@ -254,7 +259,7 @@ export function AdminList<T, K extends string = string>(props: AdminListProps<T,
                               scope={i === 0 ? "row" : undefined}
                               className={cn("px-4 py-3.5 text-left font-normal text-ink", col.align === "right" && "text-right", col.className)}
                             >
-                              {i === 0 && clickable
+                              {i === 0 && clickableRow(row)
                                 ? opener(row, "block rounded-ui text-left after:absolute after:inset-0 after:content-['']", content)
                                 : col.interactive
                                   ? <div className="relative z-10">{content}</div>

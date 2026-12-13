@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,10 +181,10 @@ func (s *DisputeService) SubmitAppeal(ctx context.Context, disputeID, appellantI
 	s.appendTimelineLocked(dispute.ID, party, "APPEAL_FILED", fmt.Sprintf("The %s appealed the ruling: %s", party, reason))
 	// Someone other than whoever ruled decides the appeal, so the case goes
 	// back to the queue.
-	if dispute.AssignedAdminID != nil && dispute.VerdictIssuedBy != nil && *dispute.AssignedAdminID == *dispute.VerdictIssuedBy {
-		dispute.AssignedAdminID = nil
-		s.appendTimelineLocked(dispute.ID, "system", "CASE_UNASSIGNED", "Returned to the queue so someone who didn't make the ruling decides the appeal")
+	if dispute.AssignedAdminID != nil && slices.Contains(rulersLocked(dispute), *dispute.AssignedAdminID) {
+		s.unassignLocked(dispute, now, "system", "Returned to the queue so someone who didn't make the ruling decides the appeal")
 	}
+	s.syncUnassignedClockLocked(dispute, now)
 	s.emitRulingEventLocked(EventDisputeAppealed, dispute, partyBuyer, party)
 	s.emitRulingEventLocked(EventDisputeAppealed, dispute, partySeller, party)
 	out := *appeal

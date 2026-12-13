@@ -1967,6 +1967,8 @@ export interface DisputeQueueSummaryDTO {
   flags?: SeniorFlag[];
   /** Flagged, a ruling to approve, or an appeal for a senior. */
   needsSenior?: boolean;
+  /** Since when nobody holds a case that is waiting on staff (ISO). Absent once someone has it. */
+  unassignedSince?: string;
 }
 
 /** Why a case needs a senior mediator. */
@@ -2018,6 +2020,9 @@ export interface DisputeStaffStateDTO {
   /** Who gave the seller more time for the return address, and why. */
   returnAddressExtendedBy?: string;
   returnAddressExtensionReason?: string;
+  /** Staff only: since when nobody holds the case (ISO), and when staff were last alerted about it. */
+  unassignedSince?: string;
+  unassignedAlertedAt?: string;
 }
 
 export const disputesApi = {
@@ -2689,7 +2694,8 @@ export const adminApi = {
 
   /**
    * Admins see every case; mediators only the cases assigned to them.
-   * `status: "active"` leaves out resolved cases. At most 100 per page.
+   * `status: "active"` leaves out resolved cases, except ruled ones still in
+   * their appeal window; `status: "appeal_window"` returns only those. At most 100 per page.
    */
   listDisputes: (opts: { status?: string; limit?: number } = {}) => {
     const q = new URLSearchParams();
@@ -2710,6 +2716,17 @@ export const adminApi = {
         method: "POST",
         body: JSON.stringify(assigneeId ? { assigneeId } : {}),
       }
+    ),
+
+  /** Admins, senior mediators and mediators: take an unassigned case. 409 if someone got there first. */
+  claimDispute: (disputeId: string) =>
+    apiFetch<BackendDisputeDTO>(`/api/admin/disputes/${encodeURIComponent(disputeId)}/claim`, { method: "POST" }),
+
+  /** Admin only: change a mediator, senior mediator or support member's role. Their open cases may go back to the queue. */
+  setStaffRole: (staffId: string, role: InvitableStaffRole) =>
+    apiFetch<{ staff: StaffMemberDTO; oldRole: StaffRole; newRole: StaffRole; casesReturned: number }>(
+      `/api/admin/staff/${encodeURIComponent(staffId)}/role`,
+      { method: "POST", body: JSON.stringify({ role }) }
     ),
 
   /** Admin only: staff accounts (admins, mediators, support agents) and pending invitations. */

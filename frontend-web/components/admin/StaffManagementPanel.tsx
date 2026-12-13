@@ -9,6 +9,7 @@ import { useAuth } from "@/components/providers/AuthContext";
 import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
 import { ListNotice, type ListChip } from "@/components/admin/list/parts";
 import { formatMoney, formatWhen, pillClass } from "@/components/admin/list/format";
+import { RoleChange } from "@/components/admin/staff/RoleChange";
 import { RulingLimit } from "@/components/admin/staff/RulingLimit";
 
 const STAFF_ROLE_LABELS: Record<string, string> = {
@@ -128,7 +129,17 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
       <span className="block break-all font-semibold text-ink">{row.invite.email}</span>
     );
 
-  const role = (row: Row) => STAFF_ROLE_LABELS[row.kind === "member" ? row.member.role : row.invite.role] ?? "Mediator";
+  const roleName = (row: Row) => STAFF_ROLE_LABELS[row.kind === "member" ? row.member.role : row.invite.role] ?? "Mediator";
+
+  const role = (row: Row) => {
+    const canChange = row.kind === "member" && row.member.isActive && row.member.role !== "admin" && row.member.id !== user?.id;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-2">
+        <span>{roleName(row)}</span>
+        {canChange && <RoleChange member={row.member} onSaved={limitSaved} />}
+      </span>
+    );
+  };
 
   const limit = (row: Row) => {
     if (row.kind === "invite") return row.invite.rulingLimit ? `Up to ${formatMoney(row.invite.rulingLimit)}` : "—";
@@ -170,7 +181,7 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
 
   const columns: ListColumn<Row>[] = [
     { key: "name", header: "Name", className: "max-w-64", cell: name },
-    { key: "role", header: "Role", className: "whitespace-nowrap", cell: role },
+    { key: "role", header: "Role", interactive: true, cell: role },
     { key: "limit", header: "Ruling limit", interactive: true, cell: limit },
     { key: "status", header: "Status", cell: status },
     { key: "action", header: "Actions", hideHeader: true, align: "right", interactive: true, cell: action },

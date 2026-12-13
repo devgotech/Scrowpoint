@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import type { AdminDisputeCaseDTO, ProofPhotoDTO, StaffMemberDTO } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { adminApi, type AdminDisputeCaseDTO, type ProofPhotoDTO, type StaffMemberDTO } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { AppealPanel } from "@/components/admin/AppealPanel";
 import { CaseAssignmentPanel } from "@/components/admin/CaseAssignmentPanel";
 import { EscalatePanel, ProposedRulingPanel, SeniorFlagsBanner, SentBackNote } from "@/components/admin/SeniorPanels";
@@ -24,6 +25,12 @@ export interface DecisionPanelProps {
   limit: number;
   /** Why the viewer can't rule; null when they can. */
   disabledReason: string | null;
+  /** Admins and mediators: may take a case nobody holds. */
+  canTake?: boolean;
+  /** Heading of the ruling part: "Your ruling" only when the viewer made it. */
+  rulingTitle?: string;
+  /** The seller can still reply: a warning shown before the ruling can be recorded. */
+  earlyRulingWarning?: string;
   /** Why the viewer can't decide the appeal; null when they can. */
   appealBlockedReason: string | null;
   appealPhotos?: ProofPhotoDTO[];
@@ -93,6 +100,33 @@ export function decisionSummary(p: DecisionPanelProps): string {
   return `${STATUS_LABELS[c.status] ?? c.status} · ${held}`;
 }
 
+/** "Take this case" for a case nobody holds. The server says no when someone got there first. */
+function TakeCase({ caseId, onTaken }: { caseId: string; onTaken: () => void | Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const take = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await adminApi.claimDispute(caseId);
+    if (!result.ok) setError(result.error || "Could not take this case.");
+    await onTaken();
+    setBusy(false);
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-sm text-ink">Nobody has this case yet.</p>
+      <Button block loading={busy} onClick={() => void take()}>
+        Take this case
+      </Button>
+      {error && (
+        <p role="alert" className="rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * The decision panel: what blocks or changes the decision first, then the
  * money held, the ruling, and the quieter actions. On a computer it stays in
@@ -122,6 +156,10 @@ export function DecisionPanel(props: DecisionPanelProps) {
           {message && <Notice tone="ok">{message}</Notice>}
           {error && <Notice tone="error">{error}</Notice>}
         </div>
+      )}
+
+      {c && props.canTake && !c.assignedAdminId && c.status !== "resolved" && (
+        <TakeCase caseId={caseId} onTaken={props.onReload} />
       )}
 
       {/* Anything that blocks or changes the decision comes first. */}
@@ -189,6 +227,8 @@ export function DecisionPanel(props: DecisionPanelProps) {
           fees={c?.fees ?? 0}
           caseId={caseId}
           disabledReason={disabledReason}
+          title={props.rulingTitle}
+          earlyWarning={props.earlyRulingWarning}
           returnNeeded={props.returnNeeded}
           onExecuteVerdict={props.onExecuteVerdict}
         />

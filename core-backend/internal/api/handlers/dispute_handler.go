@@ -81,7 +81,7 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, services.ErrDisputeNotFound):
 		JSONError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, services.ErrNotDisputeParty), errors.Is(err, services.ErrDisputeForbidden), errors.Is(err, services.ErrSelfReview),
-		errors.Is(err, services.ErrNeedsSenior), errors.Is(err, services.ErrAppealOwnRuling):
+		errors.Is(err, services.ErrNeedsSenior), errors.Is(err, services.ErrAppealOwnRuling), errors.Is(err, services.ErrCaseNeedsSenior):
 		JSONError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, services.ErrAppealNotFound), errors.Is(err, services.ErrNoReturnAddressHere):
 		JSONError(w, http.StatusNotFound, err.Error())
@@ -90,7 +90,8 @@ func writeDisputeError(w http.ResponseWriter, err error) {
 		errors.Is(err, services.ErrRulingAwaitingApproval), errors.Is(err, services.ErrNoProposedRuling), errors.Is(err, services.ErrAlreadyEscalated),
 		errors.Is(err, services.ErrEvidenceRequestClosed), errors.Is(err, services.ErrEvidenceRequestOpen),
 		errors.Is(err, services.ErrReturnAddressClosed), errors.Is(err, services.ErrReturnAddressNotYet),
-		errors.Is(err, services.ErrReturnAddressExtended), errors.Is(err, services.ErrNoReturnAddressWait):
+		errors.Is(err, services.ErrReturnAddressExtended), errors.Is(err, services.ErrNoReturnAddressWait),
+		errors.Is(err, services.ErrCaseTaken), errors.Is(err, services.ErrCaseNotOpen), errors.Is(err, services.ErrCaseChanged):
 		JSONError(w, http.StatusConflict, err.Error())
 	default:
 		JSONError(w, http.StatusBadRequest, err.Error())
