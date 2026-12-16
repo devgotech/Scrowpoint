@@ -70,6 +70,7 @@ type Terminal struct {
 	baseURL       string
 	client        *http.Client
 	now           func() time.Time
+	contactEmail  string // sent as the email of every address; see ContactEmailFromEnv
 
 	mu          sync.Mutex
 	packagingID string
@@ -255,13 +256,14 @@ func idOf(raw json.RawMessage, key string) string {
 type tAddress struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
-	Email     string `json:"email,omitempty"`
+	Email     string `json:"email"`
 	Phone     string `json:"phone"`
 	Line1     string `json:"line1"`
+	Line2     string `json:"line2"`
 	City      string `json:"city"`
 	State     string `json:"state"`
 	Country   string `json:"country"`
-	Zip       string `json:"zip,omitempty"`
+	Zip       string `json:"zip"`
 }
 
 // internationalPhone writes 0XXXXXXXXXX as +234XXXXXXXXXX, as in
@@ -273,13 +275,24 @@ func internationalPhone(p string) string {
 	return p
 }
 
-func toTAddress(a Address) tAddress {
+// toTAddress maps an address for Terminal, which requires line2, email and
+// zip: line2 falls back to the city, email to contactEmail (never a user's
+// own), zip to the state's main postcode.
+func toTAddress(a Address, contactEmail string) tAddress {
 	last := a.LastName
 	if last == "" {
 		last = a.FirstName // Terminal asks for both; one-word names repeat
 	}
-	return tAddress{FirstName: a.FirstName, LastName: last, Email: a.Email, Phone: internationalPhone(a.Phone),
-		Line1: a.Line1, City: a.City, State: a.State, Country: "NG", Zip: a.Postcode}
+	line2 := strings.TrimSpace(a.Line2)
+	if line2 == "" {
+		line2 = a.City
+	}
+	email := strings.TrimSpace(contactEmail)
+	if email == "" {
+		email = DefaultContactEmail
+	}
+	return tAddress{FirstName: a.FirstName, LastName: last, Email: email, Phone: internationalPhone(a.Phone),
+		Line1: a.Line1, Line2: line2, City: a.City, State: a.State, Country: "NG", Zip: PostcodeFor(a.Postcode, a.State)}
 }
 
 type tItem struct {
@@ -355,8 +368,8 @@ func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) 
 		name = "Gadget"
 	}
 	body := map[string]any{
-		"pickup_address":   toTAddress(req.Pickup),
-		"delivery_address": toTAddress(req.Delivery),
+		"pickup_address":   toTAddress(req.Pickup, t.contactEmail),
+		"delivery_address": toTAddress(req.Delivery, t.contactEmail),
 		"parcel": tParcel{Description: req.Parcel.Description, Packaging: pkg, WeightUnit: "kg", Items: []tItem{{
 			Description: req.Parcel.Description, Name: name, Type: "parcel", Currency: "NGN",
 			Value: req.Parcel.Value, Quantity: 1, Weight: req.Parcel.WeightKg,
