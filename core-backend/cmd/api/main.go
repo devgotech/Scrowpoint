@@ -356,7 +356,10 @@ func main() {
 	router.SetCourierHandler(handlers.NewCourierHandler(courierService))
 	router.RegisterRewards(handlers.NewRewardsHandler(rewardService))
 	router.SetHealthDetails(func() map[string]interface{} {
-		return map[string]interface{}{"persistence": saveMonitor.Status()}
+		return map[string]interface{}{
+			"persistence":      saveMonitor.Status(),
+			"smileIdAutoCheck": kycService.SmileIDAutoCheckStatus(),
+		}
 	})
 	router.SetHealthy(func() bool { return !saveMonitor.Replaced() })
 	buildCommit, buildBranch := api.BuildInfoFromEnv()

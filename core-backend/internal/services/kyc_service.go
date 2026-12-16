@@ -134,6 +134,47 @@ type SmileIDClient struct {
 	apiBaseURL  string
 	environment string
 	httpClient  *http.Client
+
+	autoCheckMu     sync.Mutex
+	autoCheckStatus string
+}
+
+// Values for SmileIDClient.AutoCheckStatus: what the last look at the Smile ID
+// account's enabled ID types found.
+const (
+	// AutoCheckUnknown: no session has been started since the server began.
+	AutoCheckUnknown = "unknown"
+	// AutoCheckAvailable: at least one ID type we can use is enabled.
+	AutoCheckAvailable = "available"
+	// AutoCheckNoUsableIDType: the account is reachable but none of BVN, NIN_V2,
+	// NIN_SLIP or V_NIN is enabled for Biometric KYC in Nigeria. Needs Smile ID
+	// support or a subscription change; nothing we can do in code.
+	AutoCheckNoUsableIDType = "no_usable_id_type"
+	// AutoCheckLookupFailed: Smile ID's config answer couldn't be fetched or read.
+	AutoCheckLookupFailed = "lookup_failed"
+)
+
+// AutoCheckStatus reports the outcome of the last ID type lookup, for /health.
+func (c *SmileIDClient) AutoCheckStatus() string {
+	if c == nil {
+		return AutoCheckUnknown
+	}
+	c.autoCheckMu.Lock()
+	defer c.autoCheckMu.Unlock()
+	if c.autoCheckStatus == "" {
+		return AutoCheckUnknown
+	}
+	return c.autoCheckStatus
+}
+
+// setAutoCheckStatus records a lookup outcome and says whether it changed, so
+// the caller can log once per change instead of once per seller.
+func (c *SmileIDClient) setAutoCheckStatus(status string) (changed bool) {
+	c.autoCheckMu.Lock()
+	defer c.autoCheckMu.Unlock()
+	changed = c.autoCheckStatus != status
+	c.autoCheckStatus = status
+	return changed
 }
 
 type SmileIDClientConfig struct {
@@ -1517,14 +1558,32 @@ var smileIDSupportedIDTypes = map[string]map[string]bool{
 // BiometricKYCIDTypes returns the ID types enabled for Biometric KYC in a
 // country on our Smile ID account, as the v12 widget sees them, keeping only
 // the ones in smileIDSupportedIDTypes. Anything else the account reports is
-// dropped with a warning, since Smile ID would reject it. Returns nil if the
+// dropped, since Smile ID would reject it. Returns nil if the
 // lookup fails or nothing usable is enabled, so the page can send the user to
 // the manual upload instead.
 func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country string) []string {
+	types, status := c.lookupBiometricKYCIDTypes(ctx, token, country)
+	if c.setAutoCheckStatus(status) {
+		switch status {
+		case AutoCheckNoUsableIDType:
+			log.Printf("[KYC] ACTION NEEDED: the Smile ID account has no usable Biometric KYC ID type for %s "+
+				"(needs one of BVN, NIN_V2, NIN_SLIP, V_NIN). Sellers are sent to manual ID upload until Smile ID support enables one; "+
+				"retrying is pointless until the account changes", country)
+		case AutoCheckLookupFailed:
+			log.Printf("[KYC] WARNING: could not read the Smile ID account's enabled ID types for %s; "+
+				"sellers are sent to manual ID upload until the lookup works", country)
+		case AutoCheckAvailable:
+			log.Printf("[KYC] Smile ID automatic ID check is available for %s", country)
+		}
+	}
+	return types
+}
+
+func (c *SmileIDClient) lookupBiometricKYCIDTypes(ctx context.Context, token, country string) ([]string, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		c.apiBaseURL+"/v3/services/config?product=biometric_kyc&country="+url.QueryEscape(country), nil)
 	if err != nil {
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("smileid-token", token)
@@ -1532,41 +1591,32 @@ func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country 
 	req.Header.Set("User-Agent", smileIDUserAgent)
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		log.Printf("[KYC] Smile ID services config: %v", err)
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		log.Printf("[KYC] Smile ID services config: HTTP %d", res.StatusCode)
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	var config struct {
 		IDSelection map[string]map[string][]string `json:"idSelection"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&config); err != nil {
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	supported := smileIDSupportedIDTypes[country]
-	var types, dropped []string
+	var types []string
 	for _, idType := range config.IDSelection["biometric_kyc"][country] {
-		switch {
-		case supported[idType]:
+		// Anything else (NATIONAL_ID, BVN_MFA, ...) is never usable in the v3
+		// biometric flow, so it is dropped without a per-request warning.
+		if supported[idType] {
 			types = append(types, idType)
-		case idType == "BVN_MFA":
-			// Expected on many accounts; never usable in v3, so not worth a warning.
-		default:
-			dropped = append(dropped, idType)
 		}
 	}
-	if len(dropped) > 0 {
-		log.Printf("[KYC] WARNING: Smile ID account has unsupported Biometric KYC ID types for %s: %s (ignored)",
-			country, strings.Join(dropped, ", "))
-	}
 	if len(types) == 0 {
-		log.Printf("[KYC] WARNING: no supported Biometric KYC ID type is enabled for %s on the Smile ID account; "+
-			"automatic ID checks can't start until one is enabled in the Smile ID dashboard", country)
+		return nil, AutoCheckNoUsableIDType
 	}
-	return types
+	return types, AutoCheckAvailable
 }
 
 // smileIDFields is the subset of a v3 result's id_fields we keep.
@@ -1764,4 +1814,10 @@ func (s *KYCService) holdRecoveryRecheck(sessionID, verifiedName string) bool {
 	s.Mu.Unlock()
 	log.Printf("[KYC] Recovery identity re-check for user %s needs manual review", userID)
 	return true
+}
+
+// SmileIDAutoCheckStatus says whether the automatic ID check can start, for
+// /health. It reflects the last session start, so it is "unknown" until then.
+func (s *KYCService) SmileIDAutoCheckStatus() string {
+	return s.smileIDClient.AutoCheckStatus()
 }
