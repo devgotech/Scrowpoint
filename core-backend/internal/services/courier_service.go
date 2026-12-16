@@ -436,7 +436,7 @@ func (c *CourierService) QuoteForListing(ctx context.Context, buyerID, listingID
 		return nil, ErrCourierNoRoute
 	}
 	if err != nil {
-		log.Print("[COURIER] Courier prices couldn't be fetched from the provider")
+		log.Printf("[COURIER] Courier prices couldn't be fetched from the provider: %s", courier.Describe(err))
 		return nil, ErrCourierUnavailable
 	}
 	sort.SliceStable(rates, func(i, j int) bool { return rates[i].Amount < rates[j].Amount })
@@ -612,10 +612,12 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 	listingID := o.ListingID
 	c.orders.Mu.Unlock()
 
-	fail := func(reason string) error {
-		c.recordBookingFailure(orderID, reason, now)
+	// cause is courier.Describe(err) for a failed provider call, or "".
+	failWith := func(reason, cause string) error {
+		c.recordBookingFailure(orderID, reason, cause, now)
 		return errors.New("courier booking failed")
 	}
+	fail := func(reason string) error { return failWith(reason, "") }
 
 	pickup, ok := c.PickupAddress(sellerID)
 	delivery, okDelivery := c.DeliveryAddress(orderID)
@@ -662,7 +664,7 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 	cancel()
 	if err != nil {
 		// Nothing is paid for at this step.
-		return fail("The shipment couldn't be created with the courier provider.")
+		return failWith("The shipment couldn't be created with the courier provider.", courier.Describe(err))
 	}
 	c.orders.Mu.Lock()
 	if o, ok := c.orders.OrdersByID[orderID]; ok {
@@ -702,7 +704,7 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 		}
 	}
 	if err != nil {
-		return fail("The courier provider refused the booking (for example the wallet balance or the rate). The seller was told to send it the usual way.")
+		return failWith("The courier provider refused the booking (for example the wallet balance or the rate). The seller was told to send it the usual way.", courier.Describe(err))
 	}
 	c.recordBooking(orderID, booked, cost, now)
 	return nil
@@ -736,7 +738,7 @@ func (c *CourierService) recordBooking(orderID uuid.UUID, sh courier.Shipment, c
 
 // recordBookingFailure marks the booking failed: the seller sends it the
 // usual way and staff see why.
-func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason string, now time.Time) {
+func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason, cause string, now time.Time) {
 	c.orders.Mu.Lock()
 	defer c.orders.Mu.Unlock()
 	o, ok := c.orders.OrdersByID[orderID]
@@ -749,7 +751,11 @@ func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason string, 
 		cs.StaffAlert = "Courier booking failed: " + reason
 		cs.StaffAlertAt = timePtr(now)
 	})
-	log.Print("[COURIER] A booking failed; the seller was told to send it themselves")
+	if cause != "" {
+		log.Printf("[COURIER] A booking failed; the seller was told to send it themselves: %s", cause)
+	} else {
+		log.Print("[COURIER] A booking failed; the seller was told to send it themselves")
+	}
 	if o.EscrowState == db.EscrowStateFundsHeld {
 		c.events.emit(c.courierEventLocked(EventOrderCourierBookingFailed, o))
 	}
@@ -839,11 +845,11 @@ func (c *CourierService) resolveStaleBooking(ctx context.Context, orderID uuid.U
 			return true
 		}
 		if err != nil {
-			c.recordBookingFailure(orderID, "The booking was interrupted and the shipment couldn't be read. Check it in the provider's dashboard before sending anything again.", now)
+			c.recordBookingFailure(orderID, "The booking was interrupted and the shipment couldn't be read. Check it in the provider's dashboard before sending anything again.", courier.Describe(err), now)
 			return true
 		}
 	}
-	c.recordBookingFailure(orderID, "The booking was interrupted before it was confirmed.", now)
+	c.recordBookingFailure(orderID, "The booking was interrupted before it was confirmed.", "", now)
 	return true
 }
 
@@ -886,7 +892,7 @@ func (c *CourierService) cancelLabel(ctx context.Context, orderID uuid.UUID, now
 			cs.StaffAlert = "The order was refunded but the courier label couldn't be cancelled. Cancel it in the provider's dashboard so the wallet is refunded."
 			cs.StaffAlertAt = timePtr(now)
 		})
-		log.Print("[COURIER] A refunded order's label couldn't be cancelled; raised with staff")
+		log.Printf("[COURIER] A refunded order's label couldn't be cancelled; raised with staff: %s", courier.Describe(err))
 		return false
 	}
 	updateCourierLocked(o, func(cs *db.CourierShipment) {

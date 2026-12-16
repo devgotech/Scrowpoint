@@ -140,7 +140,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		if method != http.MethodGet {
 			return fmt.Errorf("%w (%s)", ErrUncertain, transportReason(err))
 		}
-		return fmt.Errorf("Terminal can't be reached (%s)", transportReason(err))
+		return safeError(fmt.Sprintf("Terminal can't be reached (%s)", transportReason(err)))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -148,7 +148,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		if method != http.MethodGet {
 			return fmt.Errorf("%w (reading the answer failed)", ErrUncertain)
 		}
-		return errors.New("reading Terminal's answer failed")
+		return safeError("reading Terminal's answer failed")
 	}
 	var env envelope
 	_ = json.Unmarshal(raw, &env)
@@ -163,7 +163,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		return nil
 	}
 	if err := json.Unmarshal(env.Data, out); err != nil {
-		return errors.New("Terminal's answer wasn't in the expected shape")
+		return safeError("Terminal's answer wasn't in the expected shape")
 	}
 	return nil
 }
@@ -314,7 +314,7 @@ func (t *Terminal) defaultPackaging(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if pkg.PackagingID == "" {
-		return "", errors.New("Terminal has no default packaging")
+		return "", safeError("Terminal has no default packaging")
 	}
 	t.mu.Lock()
 	t.packagingID = pkg.PackagingID
@@ -348,7 +348,7 @@ type tRate struct {
 func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) {
 	pkg, err := t.defaultPackaging(ctx)
 	if err != nil {
-		return nil, err
+		return nil, &stepError{Step: "packaging", Err: err}
 	}
 	name := req.Parcel.Name
 	if name == "" {
@@ -368,9 +368,9 @@ func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) 
 	if err := t.call(ctx, http.MethodPost, "/rates/shipment/quotes", body, &raw); err != nil {
 		if errors.Is(err, ErrUncertain) {
 			// Asking for prices changes nothing we pay for.
-			return nil, errors.New("Terminal didn't answer in time")
+			return nil, &stepError{Step: "quotes", Err: safeError("Terminal didn't answer in time")}
 		}
-		return nil, err
+		return nil, &stepError{Step: "quotes", Err: err}
 	}
 	now := t.now()
 	var rates []Rate
@@ -420,7 +420,7 @@ func (t *Terminal) Prepare(ctx context.Context, req PrepareRequest) (string, err
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments", body, &out); err != nil {
-		return "", err
+		return "", &stepError{Step: "prepare", Err: err}
 	}
 	if out.ShipmentID == "" {
 		return "", errors.New("Terminal didn't return a shipment id")
@@ -496,7 +496,7 @@ func (t *Terminal) Book(ctx context.Context, shipmentID, rateID string) (Shipmen
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments/pickup", map[string]any{"rate_id": rateID, "shipment_id": shipmentID}, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "book", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {
@@ -512,7 +512,7 @@ func (t *Terminal) GetShipment(ctx context.Context, shipmentID string) (Shipment
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodGet, "/shipments/"+shipmentID, nil, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "get_shipment", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {
@@ -528,7 +528,7 @@ func (t *Terminal) Cancel(ctx context.Context, shipmentID string) (Shipment, err
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments/cancel", map[string]any{"shipment_id": shipmentID}, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "cancel", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {

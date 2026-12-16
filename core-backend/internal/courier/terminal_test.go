@@ -361,3 +361,60 @@ func TestNewProvider(t *testing.T) {
 		t.Errorf("default base URL = %s, want the sandbox", p.(*Terminal).baseURL)
 	}
 }
+
+func TestTerminalFailuresNameTheStep(t *testing.T) {
+	// Packaging fails: the quote call is never made.
+	f, term := newFakeTerminal(t)
+	f.handlers["GET /packaging/default/terminal"] = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"status":false,"message":"Wallet\nnot active"}`)
+	}
+	_, err := term.Quote(context.Background(), testQuoteRequest())
+	got := Describe(err)
+	if want := `step=packaging status=403 message="Walletnot active"`; got != want {
+		t.Errorf("packaging: Describe = %s, want %s", got, want)
+	}
+	if n := f.count("POST /rates/shipment/quotes"); n != 0 {
+		t.Errorf("quote call made %d times after packaging failed", n)
+	}
+
+	// Packaging works, the quote call fails.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{"packaging_id":"PA-1"}}`)
+	f.handlers["POST /rates/shipment/quotes"] = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"status":false,"message":"Pickup address is invalid"}`)
+	}
+	_, err = term.Quote(context.Background(), testQuoteRequest())
+	got = Describe(err)
+	if want := `step=quotes status=422 message="Pickup address is invalid"`; got != want {
+		t.Errorf("quotes: Describe = %s, want %s", got, want)
+	}
+	if strings.Contains(got, "sk_test_key") {
+		t.Error("the log line carries the API key")
+	}
+
+	// No default packaging in the answer: a constant reason, still named.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{}}`)
+	_, err = term.Quote(context.Background(), testQuoteRequest())
+	if got, want := Describe(err), `step=packaging reason="Terminal has no default packaging"`; got != want {
+		t.Errorf("no packaging: Describe = %s, want %s", got, want)
+	}
+
+	// The sentinels still match through the step wrapper.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{"packaging_id":"PA-1"}}`)
+	f.on("POST /rates/shipment/quotes", `{"status":true,"data":[]}`)
+	if _, err = term.Quote(context.Background(), testQuoteRequest()); !errors.Is(err, ErrNoRates) {
+		t.Errorf("no rates: err = %v, want ErrNoRates", err)
+	}
+	f.handlers["POST /shipments/pickup"] = func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }
+	_, err = term.Book(context.Background(), "SH-1", "RT-1")
+	if !errors.Is(err, ErrUncertain) {
+		t.Errorf("book on 502: err = %v, want ErrUncertain", err)
+	}
+	if got, want := Describe(err), `step=book reason="the courier provider didn't answer; the request may or may not have gone through (Terminal answered 502)"`; got != want {
+		t.Errorf("book: Describe = %s, want %s", got, want)
+	}
+}
