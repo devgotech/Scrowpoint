@@ -617,3 +617,51 @@ func TestBiometricKYCIDTypesDropsUnsupported(t *testing.T) {
 		t.Fatalf("expected no usable ID types, got %v", types)
 	}
 }
+
+func smileConfigClient(t *testing.T, status int, body string) *SmileIDClient {
+	t.Helper()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(provider.Close)
+	return NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	})
+}
+
+func TestAutoCheckStatusFollowsAccount(t *testing.T) {
+	ctx := context.Background()
+	client := smileConfigClient(t, 200, `{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN_MFA"]}}}`)
+	if got := client.AutoCheckStatus(); got != AutoCheckUnknown {
+		t.Fatalf("before any lookup = %q", got)
+	}
+	if types := client.BiometricKYCIDTypes(ctx, "t", "NG"); len(types) != 0 {
+		t.Fatalf("types = %v", types)
+	}
+	if got := client.AutoCheckStatus(); got != AutoCheckNoUsableIDType {
+		t.Fatalf("status = %q, want no_usable_id_type", got)
+	}
+
+	ok := smileConfigClient(t, 200, `{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN","NIN_V2","V_NIN","NIN_SLIP"]}}}`)
+	if got := strings.Join(ok.BiometricKYCIDTypes(ctx, "t", "NG"), ","); got != "BVN,NIN_V2,V_NIN,NIN_SLIP" {
+		t.Fatalf("types = %q", got)
+	}
+	if got := ok.AutoCheckStatus(); got != AutoCheckAvailable {
+		t.Fatalf("status = %q, want available", got)
+	}
+}
+
+func TestAutoCheckStatusLookupFailed(t *testing.T) {
+	for name, c := range map[string]*SmileIDClient{
+		"http error": smileConfigClient(t, 403, `{"message":"forbidden"}`),
+		"bad json":   smileConfigClient(t, 200, `not json`),
+	} {
+		if types := c.BiometricKYCIDTypes(context.Background(), "t", "NG"); len(types) != 0 {
+			t.Fatalf("%s: types = %v", name, types)
+		}
+		if got := c.AutoCheckStatus(); got != AutoCheckLookupFailed {
+			t.Fatalf("%s: status = %q, want lookup_failed", name, got)
+		}
+	}
+}
