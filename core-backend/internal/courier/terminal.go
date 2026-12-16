@@ -74,6 +74,7 @@ type Terminal struct {
 
 	mu          sync.Mutex
 	packagingID string
+	states      map[string]string // Terminal's Nigerian states, see states.go
 }
 
 // NewTerminal returns a Terminal client. webhookSecret defaults to apiKey:
@@ -367,9 +368,16 @@ func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) 
 	if name == "" {
 		name = "Gadget"
 	}
+	pickup, delivery := toTAddress(req.Pickup, t.contactEmail), toTAddress(req.Delivery, t.contactEmail)
+	if pickup.State, err = t.terminalState(ctx, pickup.State); err != nil {
+		return nil, &stepError{Step: "pickup_state", Err: err}
+	}
+	if delivery.State, err = t.terminalState(ctx, delivery.State); err != nil {
+		return nil, &stepError{Step: "delivery_state", Err: err}
+	}
 	body := map[string]any{
-		"pickup_address":   toTAddress(req.Pickup, t.contactEmail),
-		"delivery_address": toTAddress(req.Delivery, t.contactEmail),
+		"pickup_address":   pickup,
+		"delivery_address": delivery,
 		"parcel": tParcel{Description: req.Parcel.Description, Packaging: pkg, WeightUnit: "kg", Items: []tItem{{
 			Description: req.Parcel.Description, Name: name, Type: "parcel", Currency: "NGN",
 			Value: req.Parcel.Value, Quantity: 1, Weight: req.Parcel.WeightKg,
