@@ -23,8 +23,9 @@ type Address struct {
 	FirstName string
 	LastName  string
 	Phone     string // 0XXXXXXXXXX
-	Email     string
+	Email     string // not used by Terminal: the provider's contact email is sent instead
 	Line1     string
+	Line2     string // area or landmark; the city is used when empty
 	City      string
 	State     string
 	Postcode  string
@@ -183,6 +184,7 @@ type Config struct {
 	APIKey        string
 	WebhookSecret string
 	BaseURL       string
+	ContactEmail  string // email sent on every address, never a user's own
 }
 
 // ConfigFromEnv reads COURIER_PROVIDER, TERMINAL_API_KEY,
@@ -193,6 +195,7 @@ func ConfigFromEnv() Config {
 		APIKey:        strings.TrimSpace(os.Getenv("TERMINAL_API_KEY")),
 		WebhookSecret: strings.TrimSpace(os.Getenv("TERMINAL_WEBHOOK_SECRET")),
 		BaseURL:       strings.TrimSpace(os.Getenv("TERMINAL_BASE_URL")),
+		ContactEmail:  ContactEmailFromEnv(os.Getenv),
 	}
 }
 
@@ -207,7 +210,9 @@ func New(cfg Config, client *http.Client) (Provider, error) {
 		if cfg.APIKey == "" {
 			return nil, errors.New("COURIER_PROVIDER=terminal needs TERMINAL_API_KEY")
 		}
-		return NewTerminal(cfg.APIKey, cfg.WebhookSecret, cfg.BaseURL, client), nil
+		t := NewTerminal(cfg.APIKey, cfg.WebhookSecret, cfg.BaseURL, client)
+		t.contactEmail = cfg.ContactEmail
+		return t, nil
 	}
 	return nil, errors.New("COURIER_PROVIDER must be empty (off) or \"terminal\"")
 }

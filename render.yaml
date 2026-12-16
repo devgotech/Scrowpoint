@@ -124,6 +124,9 @@ services:
       # defaults to the sandbox; set https://api.terminal.africa/v1 for live.
       # TERMINAL_WEBHOOK_SECRET is optional: Terminal signs webhooks with the
       # API key. Webhook URL: https://<this service's URL>/api/couriers/webhooks/terminal
+      # COURIER_CONTACT_EMAIL is optional: the email sent to the courier on every
+      # pickup and delivery address (never a user's own). Empty falls back to
+      # SUPPORT_INBOX_EMAIL, then support@scrowpoint.com.
       - key: COURIER_PROVIDER
         sync: false
       - key: TERMINAL_API_KEY
@@ -131,6 +134,8 @@ services:
       - key: TERMINAL_WEBHOOK_SECRET
         sync: false
       - key: TERMINAL_BASE_URL
+        sync: false
+      - key: COURIER_CONTACT_EMAIL
         sync: false
 
       # --- Smile ID identity verification ---

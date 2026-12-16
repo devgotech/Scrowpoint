@@ -89,6 +89,8 @@ We looked at what others do before building the agreed 50/50 split. eBay lets a 
 
 Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Africa** as the first provider, so Shipbubble or another aggregator can replace it. Off unless `COURIER_PROVIDER=terminal` and `TERMINAL_API_KEY` are set (see `ENVIRONMENT_VARIABLES_GUIDE.md`); while it's off nothing in the app changes.
 
+**Address fields Terminal requires.** Every pickup and delivery address sent to Terminal has a second line, an email and a postcode, never empty. Second line: the city or area (we don't store a landmark). Email: `COURIER_CONTACT_EMAIL`, else `SUPPORT_INBOX_EMAIL`, else `support@scrowpoint.com`, the same on both addresses and never a user's own. Postcode: the one the person gave, else the state's main postcode from a small verified table (`courier/postcode.go`), else one generic code. The phone stays the person's so the courier can call.
+
 **How it works**
 
 1. **The seller picks "Courier via Scrowpoint"** as the delivery payment option (`deliveryFeeMode: courier`). It's offered only while couriers are on, needs courier as a delivery method, and needs the seller's pickup address (name, phone, street, city, state) saved on their profile. The pickup address goes to the courier provider only; buyers never see it.

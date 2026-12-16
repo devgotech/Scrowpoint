@@ -130,6 +130,7 @@ Off unless `COURIER_PROVIDER` is set: with it empty, sellers aren't offered "Cou
 | `TERMINAL_API_KEY` | Terminal Africa secret key; also checks webhook signatures | empty | `sk_test_...` (sandbox) | `sk_live_...` |
 | `TERMINAL_BASE_URL` | Terminal API address; empty means the sandbox | empty | empty (`https://sandbox.terminal.africa/v1`) | `https://api.terminal.africa/v1` |
 | `TERMINAL_WEBHOOK_SECRET` | Only if Terminal gives a separate webhook secret; otherwise the API key is used | empty | empty | empty |
+| `COURIER_CONTACT_EMAIL` | Email sent to the courier on every pickup and delivery address (Terminal requires one; it is never a user's own). Empty falls back to `SUPPORT_INBOX_EMAIL`, then `support@scrowpoint.com` | empty | `couriers@scrowpoint.com` | `couriers@scrowpoint.com` |
 
 Register the webhook in Terminal's dashboard as `https://<api host>/api/couriers/webhooks/terminal`. Labels are paid from the Terminal wallet, so keep it funded: a booking the wallet can't pay fails, the seller is told to send it the usual way, and staff see it under `GET /api/admin/couriers`.
 
