@@ -76,6 +76,12 @@ type DisputeVerdictInput struct {
 	// why: MinNoReturnReason to MaxNoReturnReason characters.
 	NoReturn       bool   `json:"noReturn,omitempty"`
 	NoReturnReason string `json:"noReturnReason,omitempty"`
+	// WaiveCourierCost, on a full refund of an order whose courier Scrowpoint
+	// booked and the courier collected, doesn't charge the seller the courier
+	// cost (the default is to charge it). CourierWaiveReason says why:
+	// MinCourierWaiveReason to MaxCourierWaiveReason characters.
+	WaiveCourierCost   bool   `json:"waiveCourierCost,omitempty"`
+	CourierWaiveReason string `json:"courierWaiveReason,omitempty"`
 }
 
 type DisputeTimelineItem struct {
@@ -885,7 +891,7 @@ func (s *DisputeService) IssueMediationVerdict(
 	}
 	if propose {
 		st.ProposedRuling = &db.ProposedRuling{
-			Outcome: in.Outcome, RefundAmount: in.RefundAmount, RefundFee: in.RefundFee, NoReturnReason: in.NoReturnReason,
+			Outcome: in.Outcome, RefundAmount: in.RefundAmount, RefundFee: in.RefundFee, NoReturnReason: in.NoReturnReason, CourierWaiveReason: waivedReason(in),
 			Notes: in.Notes, By: actorID, At: now,
 		}
 		st.SentBackNote, st.SentBackAt, st.SentBackBy = "", nil, nil

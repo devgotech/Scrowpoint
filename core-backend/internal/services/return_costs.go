@@ -277,35 +277,12 @@ func (s *PaymentService) collectReturnCostsLocked(now time.Time) bool {
 
 	changed := false
 	for _, c := range owed {
-		payouts := append([]*db.Payout(nil), s.payouts[c.SellerID]...)
-		sort.Slice(payouts, func(i, j int) bool { return payouts[i].CreatedAt.Before(payouts[j].CreatedAt) })
-		for _, p := range payouts {
-			remaining := roundNaira(c.Amount - c.Collected)
-			if remaining <= 0 {
-				break
-			}
-			if p.Kind != db.PayoutKindSale || p.OrderID == nil || p.Amount <= 0 ||
-				(p.Status != db.PayoutStatusPending && p.Status != db.PayoutStatusHeld) {
-				continue
-			}
-			take := math.Min(remaining, p.Amount)
-			if p.Gross == 0 {
-				p.Gross = p.Amount
-			}
-			p.Amount = roundNaira(p.Amount - take)
-			p.Deductions = append(p.Deductions, db.PayoutDeduction{ReturnCostID: c.ID, Amount: take})
-			p.UpdatedAt = now
-			if p.Amount <= 0 {
-				// Nothing left to send: all of it covered the return cost.
-				p.Amount = 0
-				p.Status = db.PayoutStatusCompleted
-				p.FailureReason = ""
-				p.PaidAt = &now
-			}
-			c.Collected = roundNaira(c.Collected + take)
+		if took := s.takeFromPayoutsLocked(c.SellerID, roundNaira(c.Amount-c.Collected),
+			db.PayoutDeduction{ReturnCostID: c.ID}, now); took > 0 {
+			c.Collected = roundNaira(c.Collected + took)
 			c.UpdatedAt = now
 			changed = true
-			log.Printf("[RETURN COST] took %.2f from payout %s for return cost %s", take, p.ID, c.ID)
+			log.Printf("[RETURN COST] took %.2f for return cost %s", took, c.ID)
 		}
 		if c.Amount-c.Collected <= 0.004 {
 			c.Collected = c.Amount

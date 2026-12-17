@@ -114,6 +114,9 @@ type EarningsSummaryDTO struct {
 	InDisputeBalance float64 `json:"inDisputeBalance"`
 	TotalPaidOut     float64 `json:"totalPaidOut"`
 	Currency         string  `json:"currency"`
+	// PendingCourierCharges are courier costs (after at-fault refunds) still
+	// to be taken from the seller's next payouts.
+	PendingCourierCharges []SellerCourierCharge `json:"pendingCourierCharges"`
 }
 
 type PayoutRequestInput struct {
@@ -155,6 +158,9 @@ type PaymentService struct {
 	smileID *SmileIDClient
 	// returnCosts are return delivery costs sellers owe buyers (D4), by ID.
 	returnCosts map[uuid.UUID]*db.ReturnCost
+	// courierRecharges are courier costs charged to sellers after at-fault
+	// refunds (courier_recharge.go), by ID; one per order.
+	courierRecharges map[uuid.UUID]*db.CourierRecharge
 	// disputes is read to check return cost claims.
 	disputes *DisputeService
 	// couriers books the courier label once a payment is confirmed (D6).
@@ -208,20 +214,21 @@ func NewPaymentService(
 		config.HTTPClient = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &PaymentService{
-		paystackSecret:  paystackSecret,
-		paystackAPIURL:  strings.TrimRight(config.PaystackAPIBaseURL, "/"),
-		frontendBaseURL: strings.TrimRight(config.FrontendBaseURL, "/"),
-		httpClient:      config.HTTPClient,
-		payments:        make(map[string]*db.Payment),
-		paymentMethods:  make(map[uuid.UUID][]*db.SavedPaymentMethod),
-		payouts:         make(map[uuid.UUID][]*db.Payout),
-		refunds:         make(map[uuid.UUID]*db.Refund),
-		recipientCodes:  make(map[uuid.UUID]string),
-		businesses:      make(map[uuid.UUID]*db.BusinessVerification),
-		returnCosts:     make(map[uuid.UUID]*db.ReturnCost),
-		escrowService:   escrowService,
-		orderService:    orderService,
-		authService:     authService,
+		paystackSecret:   paystackSecret,
+		paystackAPIURL:   strings.TrimRight(config.PaystackAPIBaseURL, "/"),
+		frontendBaseURL:  strings.TrimRight(config.FrontendBaseURL, "/"),
+		httpClient:       config.HTTPClient,
+		payments:         make(map[string]*db.Payment),
+		paymentMethods:   make(map[uuid.UUID][]*db.SavedPaymentMethod),
+		payouts:          make(map[uuid.UUID][]*db.Payout),
+		refunds:          make(map[uuid.UUID]*db.Refund),
+		recipientCodes:   make(map[uuid.UUID]string),
+		businesses:       make(map[uuid.UUID]*db.BusinessVerification),
+		returnCosts:      make(map[uuid.UUID]*db.ReturnCost),
+		courierRecharges: make(map[uuid.UUID]*db.CourierRecharge),
+		escrowService:    escrowService,
+		orderService:     orderService,
+		authService:      authService,
 	}
 }
 
@@ -924,11 +931,12 @@ func (s *PaymentService) calculateEarningsSummaryLocked(orders []db.Order, money
 		}
 	}
 	return &EarningsSummaryDTO{
-		AvailableBalance: db.RoundToKobo(owed),
-		PendingBalance:   db.RoundToKobo(pending),
-		InDisputeBalance: db.RoundToKobo(disputed),
-		TotalPaidOut:     db.RoundToKobo(totalPaidOut),
-		Currency:         "NGN",
+		AvailableBalance:      db.RoundToKobo(owed),
+		PendingBalance:        db.RoundToKobo(pending),
+		InDisputeBalance:      db.RoundToKobo(disputed),
+		TotalPaidOut:          db.RoundToKobo(totalPaidOut),
+		Currency:              "NGN",
+		PendingCourierCharges: s.pendingCourierChargesLocked(sellerID),
 	}
 }
 

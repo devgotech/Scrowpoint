@@ -139,6 +139,9 @@ type DisputeVerdict struct {
 	AppealBy time.Time
 	// ReturnFirst: a full refund that waits for the item to come back.
 	ReturnFirst bool
+	// CourierCost is set on the seller's email when the courier cost Scrowpoint
+	// paid will be taken from their next payout (money, e.g. "₦3,200").
+	CourierCost string
 }
 
 func (DisputeVerdict) Name() string { return "dispute_verdict" }
@@ -154,6 +157,9 @@ func (e DisputeVerdict) Build(links Links) (string, Content) {
 	}
 	if e.Summary != "" {
 		c.Quote = &Quote{From: "The mediator's reasons", Text: e.Summary}
+	}
+	if e.CourierCost != "" {
+		c.Paragraphs = append(c.Paragraphs, e.CourierCost+" for the courier on order "+e.Order.ref()+" will be taken from your next payout, if the refund goes ahead. We had already paid the courier to collect the item. If your next payout is smaller, we take the rest from the ones after it.")
 	}
 	if !e.AppealBy.IsZero() && e.ReturnFirst {
 		c.Paragraphs = append(c.Paragraphs, "The decision is final on "+When(e.AppealBy)+". Until then either side can appeal once from the escrow room, with new evidence. Once it's final, the buyer has 72 hours to send the item back with tracking, and the refund follows once it's back with the seller. The money stays held until then.")

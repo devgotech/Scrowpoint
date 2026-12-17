@@ -91,7 +91,11 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
               />
             </div>
             <div className="lg:col-start-1 lg:row-start-1">
-              <PayoutsList payouts={wallet.payouts} onGetStatement={openStatement} />
+              <PayoutsList
+                payouts={wallet.payouts}
+                onGetStatement={openStatement}
+                courierCharges={wallet.earnings.state === "ready" ? wallet.earnings.data.pendingCourierCharges : undefined}
+              />
             </div>
           </div>
         </div>

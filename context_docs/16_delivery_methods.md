@@ -110,11 +110,20 @@ Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Af
 | When | Option 1 (fee at checkout) | Courier via Scrowpoint, label booked |
 |---|---|---|
 | Release to the seller | Item price + delivery fee to the seller | **Item price only.** The delivery fee is Scrowpoint's (it paid the courier); it leaves escrow as a `courier_fee` ledger entry |
-| Full refund (not sent, not received, seller at fault) | Buyer gets the delivery fee back | Same: the buyer gets the delivery fee back. If the courier had already collected it, Scrowpoint has paid the courier and absorbs that cost (open question below) |
+| Full refund (not sent, not received, seller at fault) | Buyer gets the delivery fee back | Same: the buyer gets the delivery fee back. If the courier had already collected it and the dispute ended with the buyer refunded because of the seller (not "never arrived"), Scrowpoint's courier cost comes out of the seller's next payout, unless the mediator waives it (see "Courier cost on at-fault refunds" below). Lost in transit or never arrived: Scrowpoint absorbs it and staff claim it from the courier |
 | Partial refund / split | Seller keeps the delivery fee | The delivery fee is Scrowpoint's; the seller gets the rest of the item price |
 | Booking failed or cancelled by the courier | n/a | As option 1: the seller sends it and gets the delivery fee |
 
-Lost in delivery with a courier Scrowpoint booked follows the same rule for the buyer (full refund if there's no proof it arrived). Who carries the loss between Scrowpoint and the seller is open (below); for now the seller's payout is not touched and staff handle the claim with the courier.
+Lost in delivery with a courier Scrowpoint booked follows the same rule for the buyer (full refund if there's no proof it arrived). Scrowpoint carries the loss, not the seller: the seller's payout is not touched and staff handle the claim with the courier.
+
+**Courier cost on at-fault refunds (owner's decision, 17 Dec 2026; built).** When the courier Scrowpoint booked had collected the parcel (picked-up time set, label paid, courier cost above zero) and a dispute ends with the buyer refunded in full because of the seller, the courier cost (what Scrowpoint paid, never more) is taken from the seller's next payouts that haven't been sent, exactly like an approved return delivery cost (`courier_recharge.go`, sharing `takeFromPayoutsLocked` with `return_costs.go`). The money stays with Scrowpoint; it is not paid to the buyer. What a payout can't cover stays owed and is taken from the ones after; it shows to the seller as a pending line in their wallet, to admins under Payouts, and on the payout as "kept for courier cost, order #…" once taken.
+
+- **When it applies:** only a full "refund the buyer" ending of a dispute on that order, by a mediator's ruling (or an appeal decision). Not for refunds with no ruling (the seller accepting the returned device, or giving no return address), and not for "never arrived" or "damaged in delivery" claims (usually the courier's fault), a label cancelled or a parcel the courier never collected, a mediator's partial refund, a release to the seller, or a refund that isn't from a dispute (buyer cancels, mutual cancel, ship-by cancels).
+- **The ruling decides it.** The ruling form shows "the courier cost (₦X) comes out of the seller's next payout". The mediator can tick "Don't charge the seller the courier cost" and must write a reason (10 to 300 characters). The default is to charge. The choice is part of the ruling, so an appeal can change it, and the case history records both the charge and any waiver with its reason. The reason is kept on the ruling and the admin audit log only, never in server logs.
+- **When it is charged.** Only once the refund has been paid (the order is refunded), which is after the appeal window or the appeal decision. So an appeal that changes the ruling changes the charge too: nothing exists to cancel, and nothing is ever taken for a ruling that is overturned. One charge per order, saved with the payment data so a restart or a second sweep can't charge twice.
+- **The seller is told** in the ruling email and bell notice ("₦X for the courier on order #… will be taken from your next payout"), and again, with the mediator's notes, when the charge is made (email `courier_cost_charged` and a bell notice). A waived charge isn't mentioned.
+- **Ledger.** Each amount taken is written to the order's ledger as a `courier_cost_recharge` entry (from the seller, to Scrowpoint). It doesn't change the escrow balance.
+- **Not built:** an admin button to waive a charge after it was made (a mediator waives it in the ruling).
 
 **Open questions (business)**
 
@@ -122,7 +131,6 @@ Lost in delivery with a courier Scrowpoint booked follows the same rule for the 
 - **Under-declared weight.** Terminal bills differences after the courier weighs the parcel (about 7 days later). We estimate weight by category (phone 0.5 kg, tablet 1 kg, laptop 2.5 kg). Who pays a surcharge: Scrowpoint, or the seller from their next payout?
 - **Label cancel and refund.** Terminal says shipments can be cancelled before pickup and the wallet refunded; the timing and any fee aren't documented. Check in the sandbox.
 - **Failed pickup.** Whether a failed pickup is charged, and who pays (seller not ready vs courier no-show).
-- **Courier cost on refunds after pickup** (lost, not as described, ship-by cancel): Scrowpoint currently absorbs it. Recharge the seller when they're at fault?
 - **Price changes between quote and booking:** Scrowpoint absorbs a higher price (or keeps a lower one).
 - **Postcode.** Terminal's address form lists a zip code; Nigerian addresses usually have none, so it's sent empty. Check the sandbox accepts that.
 - **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work).
