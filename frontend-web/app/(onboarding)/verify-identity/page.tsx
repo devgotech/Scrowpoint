@@ -292,7 +292,12 @@ export default function VerifyIdentityPage() {
         } else if (result.status === "failure") {
           const declined = result.error?.error_code === "CONSENT_DENIED";
           if (!declined) setSmileUnavailable(true);
-          setErrorMessage(declined ? VERIFY_COPY.errors.declined : VERIFY_COPY.errors.stopped);
+          // Smile ID's own error code (e.g. SUBMISSION_FAILED, NOT_PERMITTED), so
+          // the seller can quote it to support and we can trace the job.
+          const code = result.error?.error_code?.replace(/[^A-Z0-9_]/gi, "").slice(0, 40);
+          setErrorMessage(
+            declined ? VERIFY_COPY.errors.declined : code ? `${VERIFY_COPY.errors.stopped} (Code: ${code})` : VERIFY_COPY.errors.stopped,
+          );
         }
       },
     });
