@@ -11,6 +11,7 @@ func TestRedactPersonal(t *testing.T) {
 		{keep, keep},
 		{"Can't reach the pickup point", "Can't reach the pickup point"},
 		{"Invalid phone number +234 803 123 4567 for Delivery Address", "Invalid phone number [number] for Delivery Address"},
+		{"Invalid phone +234 (803) 123-4567 given", "Invalid phone [number] given"},
 		{"phone 08031234567 is invalid", "phone [number] is invalid"},
 		{"phone 0803-123-4567 is invalid", "phone [number] is invalid"},
 		{"Invalid email ada@example.com for the buyer", "Invalid email [email] for the buyer"},

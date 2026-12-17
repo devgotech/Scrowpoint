@@ -11,7 +11,7 @@ var (
 	logEmailRe = regexp.MustCompile(`\S*@\S*`)
 	// A phone-like number: 7 or more digits, with optional + and spaces,
 	// dashes, dots or brackets between them.
-	logPhoneRe = regexp.MustCompile(`\+?\d(?:[\s().-]?\d){6,}`)
+	logPhoneRe = regexp.MustCompile(`\+?\d(?:[\s().\-/]{0,2}\d){6,}`)
 	// A quoted value: "..." or '...' (a plain apostrophe inside a word, as in
 	// "can't", is not a quote: it needs a non-letter before it).
 	logQuotedRe = regexp.MustCompile(`"[^"]*"|(?:^|[^\pL])'[^']*'`)
