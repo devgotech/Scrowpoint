@@ -139,6 +139,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     shipCancel: order?.shipCancel,
     shipCancelRefund:
       order?.cancelReason === "ship_deadline_missed" ? order.buyerRefundAmount ?? order.totalAmount : undefined,
+    courier: order?.courier ? { name: order.courier.courierName, bookingStatus: order.courier.bookingStatus } : null,
     now,
   });
 
