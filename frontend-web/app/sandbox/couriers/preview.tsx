@@ -130,8 +130,16 @@ export function CourierQueuePreview() {
         if (state === "loading") return new Promise(() => {});
         await wait(150);
         if (state === "error") return fail(500, "Couldn't load courier problems.");
-        if (state === "off") return ok({ enabled: false, items: [] });
-        return ok({ enabled: true, items: state === "empty" ? [] : items });
+        if (state === "off") return ok({ enabled: false, configured: false, switchOn: true, items: [] });
+        if (state === "paused") {
+          return ok({ enabled: false, configured: true, switchOn: false, changedBy: "Ada Obi", changedAt: new Date(Date.now() - 3600_000).toISOString(), items });
+        }
+        return ok({ enabled: true, configured: true, switchOn: true, items: state === "empty" ? [] : items });
+      },
+      setSwitch: async (on) => {
+        await wait(300);
+        if (state === "switch-error") return fail(500, "Couldn't change the switch. Try again.");
+        return ok({ enabled: on, configured: true, switchOn: on, changedBy: "Ada Obi", changedAt: new Date().toISOString() });
       },
       resolve: async () => {
         await wait(300);
