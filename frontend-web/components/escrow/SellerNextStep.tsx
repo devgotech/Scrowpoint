@@ -47,6 +47,8 @@ export interface SellerNextStepProps {
   onOrder: (order: BackendOrderDTO) => void;
   /** The seller books the courier themselves: show where to send it. */
   sellerCourier?: boolean;
+  /** The courier Scrowpoint booked: it collects the parcel, so there is nothing to send by hand. */
+  courier?: { name: string; bookingStatus?: string; pickupFailed?: boolean } | null;
 }
 
 /** The seller's actions for each stage, under the Next step title. */
@@ -64,7 +66,16 @@ export function SellerNextStep(props: SellerNextStepProps) {
               note="Use this address and phone number only for this order. They disappear from here 14 days after the order ends."
             />
           )}
-          <ShipOrderForm orderId={props.orderId} method={props.method} listingImeiLast4={props.imeiLast4} onShipped={props.onShipped} />
+          {(props.courier?.bookingStatus === "booked" || props.courier?.bookingStatus === "booking") && !props.courier.pickupFailed ? (
+            <div className="space-y-2 text-sm text-ink-medium">
+              <p>
+                Pack it well, with anything you listed with it, and keep it ready at your pickup address for {props.courier.name}.
+              </p>
+              <p>You don&apos;t need to add a tracking number. We mark it sent as soon as the courier has it, and tell the buyer.</p>
+            </div>
+          ) : (
+            <ShipOrderForm orderId={props.orderId} method={props.method} listingImeiLast4={props.imeiLast4} onShipped={props.onShipped} />
+          )}
           {(props.shipExtension || beforeDeadline) && (
             <SellerShipExtension
               orderId={props.orderId}

@@ -276,6 +276,8 @@ func TestTerminalWebhookMapping(t *testing.T) {
 		{shipment("shipment.delivered", "2026-12-05T11:00:00Z"), EventDelivered},
 		{shipment("shipment.returned", "2026-12-05T11:00:00Z"), EventReturned},
 		{shipment("shipment.cancelled", "2026-12-05T11:00:00Z"), EventCancelled},
+		// An update whose shipment has moved on is that step (Terminal's
+		// sandbox sends pickups this way); one that hasn't is just an update.
 		{shipment("shipment.tracking_updated", "2026-12-05T11:00:00Z"), EventUpdated},
 		{shipment("shipment.something-new", "2026-12-05T11:00:00Z"), EventIgnored},
 		{`{"event_id":"EV-x","event":"wallet.funded","data":{}}`, EventIgnored},
@@ -291,6 +293,13 @@ func TestTerminalWebhookMapping(t *testing.T) {
 		if ev.Kind != EventIgnored && (len(ev.ShipmentIDs) != 1 || ev.ShipmentIDs[0] != "SH-9" || ev.Key == "") {
 			t.Errorf("%s: event = %+v", ev.Name, ev)
 		}
+	}
+
+	// Shipment events say how far the shipment has got, whatever their name.
+	body0 := shipment("shipment.tracking_updated", "2026-12-05T11:00:00Z")
+	ev0, _ := term.ParseWebhook([]byte(body0), signed("sk_test_key", body0), now)
+	if ev0.Progress != EventPickedUp || ev0.ProgressAt.IsZero() {
+		t.Errorf("progress = %q at %v", ev0.Progress, ev0.ProgressAt)
 	}
 
 	// Shipment events carry tracking; pickup events the next action.
@@ -314,6 +323,49 @@ func TestTerminalWebhookMapping(t *testing.T) {
 	evB, _ := term.ParseWebhook([]byte(b), signed("sk_test_key", b), now)
 	if evA.Key != evA2.Key || evA.Key == evB.Key {
 		t.Errorf("keys: %q %q %q", evA.Key, evA2.Key, evB.Key)
+	}
+}
+
+// Tracking lines with a status we don't know are read by their words, for
+// collected and delivered only.
+func TestTrackingLineWords(t *testing.T) {
+	cases := map[string]string{
+		"Shipment picked up":                     StatusInTransit,
+		"Parcel collected by rider":              StatusInTransit,
+		"Shipment delivered":                     StatusUnknown,
+		"Shipment undelivered":                   StatusUnknown,
+		"To be delivered tomorrow":               StatusUnknown,
+		"Delivered to hub":                       StatusUnknown,
+		"Awaiting pickup":                        StatusUnknown,
+		"Scheduled to be picked up":              StatusUnknown,
+		"Couldn't be collected":                  StatusUnknown,
+		"Shipment not delivered":                 StatusUnknown,
+		"Delivery attempt failed":                StatusUnknown,
+		"Pickup attempt failed":                  StatusUnknown,
+		"Shipment returned, delivered to sender": StatusUnknown,
+		"Shipment arranged":                      StatusUnknown,
+	}
+	for words, want := range cases {
+		if got := statusFromWords(words); got != want {
+			t.Errorf("%q = %s, want %s", words, got, want)
+		}
+	}
+	s := tShipment{ShipmentID: "SH-1", Status: "confirmed", Events: []tEvent{{Status: "picked", Description: "Shipment picked up"}}}
+	if p, _ := s.shipment().Progress(); p != EventPickedUp {
+		t.Errorf("progress = %q", p)
+	}
+	// Delivered only from a status; a returned or cancelled shipment has no step.
+	words := tShipment{Status: "confirmed", Events: []tEvent{{Status: "x", Description: "Shipment delivered"}}}
+	if p, _ := words.shipment().Progress(); p != "" {
+		t.Errorf("delivered by words = %q", p)
+	}
+	returned := tShipment{Status: "returned", Events: []tEvent{{Status: "delivered", Description: "Delivered to origin"}}}
+	if p, _ := returned.shipment().Progress(); p != "" {
+		t.Errorf("returned = %q", p)
+	}
+	done := tShipment{Status: "delivered"}
+	if p, _ := done.shipment().Progress(); p != EventDelivered {
+		t.Errorf("delivered = %q", p)
 	}
 }
 

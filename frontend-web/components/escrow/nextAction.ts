@@ -57,7 +57,7 @@ export interface NextActionContext {
   /** What the buyer gets back after a missed-deadline cancel (everything, our fee included). */
   shipCancelRefund?: number;
   /** The courier Scrowpoint booked (courier orders): who, and how the booking stands. */
-  courier?: { name: string; bookingStatus?: string } | null;
+  courier?: { name: string; bookingStatus?: string; pickupFailed?: boolean } | null;
   /** The time now in ms; defaults to the clock. */
   now?: number;
 }
@@ -84,6 +84,12 @@ export function shipExtensionReasonText(reason?: ShipExtensionReason, note?: str
 }
 
 const naira = (value: number) => `₦${Math.round(value).toLocaleString("en-NG")}`;
+
+/** Scrowpoint has booked (or is booking) the courier: nobody sends it by hand. */
+function courierBooked(ctx: NextActionContext): boolean {
+  const status = ctx.courier?.bookingStatus;
+  return (status === "booked" || status === "booking") && !ctx.courier?.pickupFailed;
+}
 
 export function nextAction(ctx: NextActionContext): NextAction {
   const buyer = ctx.role === "buyer";
@@ -118,11 +124,19 @@ export function nextAction(ctx: NextActionContext): NextAction {
               ? "Your money is held. You'll see the arrival park and the driver's name and number here, and by email, once it's sent."
               : ctx.method === "local_handoff"
               ? "Your money is held. Agree where to meet in the chat, and only confirm you have it once it's in your hands."
-              : ctx.courier?.bookingStatus === "booked"
-              ? `Your money is held. ${ctx.courier.name} is booked to collect it from the seller. Follow it with the tracking below.`
+              : courierBooked(ctx)
+              ? `Your money is held. ${ctx.courier?.name} is booked to collect it from the seller. Follow it with the tracking below.`
               : "Your money is held. You'll see the courier and tracking number here, and by email, once it ships.",
           deadline: sendBy,
           waitingOn: seller,
+        };
+      }
+      if (courierBooked(ctx)) {
+        return {
+          tone: "action",
+          title: "Pack it for the courier",
+          reason: `The buyer has paid and we're holding the money. ${ctx.courier?.name} will collect it from your pickup address, and the order moves on by itself once they have it. You get ${naira(ctx.sellerAmount)} once the buyer has checked it.`,
+          deadline: sendBy,
         };
       }
       return {

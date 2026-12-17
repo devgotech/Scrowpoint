@@ -94,6 +94,42 @@ type Shipment struct {
 	Events         []TrackEvent
 }
 
+// Progress is how far the parcel has got by the provider's own account: the
+// shipment's status, or the furthest of its tracking lines. It returns
+// EventDelivered, EventPickedUp (the courier has it), or "" (not collected
+// yet, or returned or cancelled, which only webhooks report), and when that
+// happened (zero if no tracking line says). Delivered comes only from a
+// status the provider gave, never from a line's words.
+func (s Shipment) Progress() (EventKind, time.Time) {
+	if s.Status == StatusReturned || s.Status == StatusCancelled {
+		// Going back or called off: no step from earlier lines.
+		return "", time.Time{}
+	}
+	picked, delivered := s.Status == StatusInTransit, s.Status == StatusDelivered
+	var pickedAt, deliveredAt time.Time
+	earliest := func(cur, t time.Time) time.Time {
+		if cur.IsZero() || (!t.IsZero() && t.Before(cur)) {
+			return t
+		}
+		return cur
+	}
+	for _, e := range s.Events {
+		switch e.Status {
+		case StatusInTransit:
+			picked, pickedAt = true, earliest(pickedAt, e.At)
+		case StatusDelivered:
+			delivered, deliveredAt = true, earliest(deliveredAt, e.At)
+		}
+	}
+	switch {
+	case delivered:
+		return EventDelivered, deliveredAt
+	case picked:
+		return EventPickedUp, pickedAt
+	}
+	return "", time.Time{}
+}
+
 // PrepareRequest makes a shipment that isn't booked yet, so its id can be
 // recorded before anything is paid for.
 type PrepareRequest struct {
@@ -127,7 +163,11 @@ const (
 
 // WebhookEvent is a verified webhook, mapped to what it means for us.
 type WebhookEvent struct {
-	Kind EventKind
+	// Progress is how far the shipment has got by its own status and lines
+	// (shipment events only; see Shipment.Progress), and when.
+	Progress   EventKind
+	ProgressAt time.Time
+	Kind       EventKind
 	// Name is the provider's event name ("pickup.completed").
 	Name string
 	// Key identifies this event for de-duplicating retries and replays.

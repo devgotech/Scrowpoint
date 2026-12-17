@@ -21,7 +21,7 @@ function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; b
   switch (v.bookingStatus) {
     case "booked":
       return isSeller
-        ? { title: "Courier booked", body: `${v.courier} will collect it from your pickup address. Pack it well and print the label if you can.` }
+        ? { title: "Courier booked", body: `${v.courier} will collect it from your pickup address. Pack it well and keep it ready.` }
         : { title: "Courier booked", body: `${v.courier} will collect it from the seller and bring it to you.` };
     case "failed":
       return isSeller
@@ -113,12 +113,15 @@ export function CourierPanel({
   isSeller,
   refreshKey,
   staff = false,
+  showLabel = false,
 }: {
   orderId: string;
   isSeller: boolean;
   refreshKey?: string;
   /** Staff reading the order: the courier facts and the staff details, no buttons. */
   staff?: boolean;
+  /** The courier's pickup failed: the seller may need the label to take it to the courier. */
+  showLabel?: boolean;
 }) {
   const [view, setView] = useState<CourierOrderViewDTO | null>(null);
   const [failed, setFailed] = useState(false);
@@ -207,14 +210,14 @@ export function CourierPanel({
             Track it <ExternalLink className="size-3.5" aria-hidden="true" />
           </a>
         )}
-        {isSeller && view.labelUrl && !view.pickedUpAt && (
+        {isSeller && showLabel && view.labelUrl && !view.pickedUpAt && (
           <a
             href={view.labelUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/45 px-4 text-sm font-medium text-ink hover:bg-paper"
           >
-            <Printer className="size-3.5" aria-hidden="true" /> Print the label
+            <Printer className="size-3.5" aria-hidden="true" /> Open the label
           </a>
         )}
         {tracking && !staff && (
