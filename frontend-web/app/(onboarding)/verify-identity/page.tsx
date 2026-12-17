@@ -289,15 +289,15 @@ export default function VerifyIdentityPage() {
           // the webhook, which this page picks up by polling.
           setErrorMessage(null);
           void settleAfterSubmit(() => kycApi.markSmileIDSubmitted(session.sessionId, result.value?.job_id));
-        } else if (result.status === "failure") {
-          const declined = result.error?.error_code === "CONSENT_DENIED";
-          if (!declined) setSmileUnavailable(true);
-          // Smile ID's own error code (e.g. SUBMISSION_FAILED, NOT_PERMITTED), so
-          // the seller can quote it to support and we can trace the job.
-          const code = result.error?.error_code?.replace(/[^A-Z0-9_]/gi, "").slice(0, 40);
-          setErrorMessage(
-            declined ? VERIFY_COPY.errors.declined : code ? `${VERIFY_COPY.errors.stopped} (Code: ${code})` : VERIFY_COPY.errors.stopped,
-          );
+        } else {
+          // "failure", or "cancelled" when the seller closes Smile ID's own
+          // "Submission Failed" screen: show Smile ID's error code if it gave
+          // one, so the seller can quote it to support and we can trace it.
+          const code =
+            result.error?.error_code?.replace(/[^A-Z0-9_]/gi, "").slice(0, 40) || (result.status === "cancelled" ? "CANCELLED" : "");
+          const declined = code === "CONSENT_DENIED";
+          if (result.status === "failure" && !declined) setSmileUnavailable(true);
+          setErrorMessage(declined ? VERIFY_COPY.errors.declined : code ? `${VERIFY_COPY.errors.stopped} (Code: ${code})` : VERIFY_COPY.errors.stopped);
         }
       },
     });
