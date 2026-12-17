@@ -391,7 +391,7 @@ export const kycApi = {
       jobId: string;
       /** True when the token already carries names/email (sandbox test identity). */
       userDetailsBound?: boolean;
-      /** Nigerian ID types enabled for Biometric KYC on our Smile ID account. */
+      /** Nigerian ID document types the check accepts (Document Verification). */
       idTypes?: string[];
       partnerName: string;
       logoUrl: string;

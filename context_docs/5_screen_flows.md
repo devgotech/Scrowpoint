@@ -57,7 +57,7 @@ The navigation bar dynamically adapts to user authentication and role state:
 ### 6. Identity Verification (SmileID KYC)
 * **Route:** `app/(onboarding)/verify-identity/page.tsx`
 * **Components:** `CameraCaptureWidget`, `DocumentUploadArea`, `StatusToast`.
-* **Architecture Link:** Streams biometric selfie and NIN document to Python microservice; provides 503 fallback to `MANUAL_REVIEW_REQUIRED` without UI blockage.
+* **Architecture Link:** Seller photographs an ID document (passport, driver's licence, voter's card) and takes a selfie in Smile ID's Document Verification flow; the name and date of birth come off the document; provides 503 fallback to `MANUAL_REVIEW_REQUIRED` without UI blockage.
 
 ---
 
