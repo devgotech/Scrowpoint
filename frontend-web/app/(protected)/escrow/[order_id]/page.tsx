@@ -107,6 +107,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const listingId = order?.listingId ?? order?.listing_id ?? "";
   const releaseAmount = order?.sellerPayoutAmount ?? (order?.itemPrice ?? 0) + (order?.deliveryFee ?? 0);
 
+  // The courier Scrowpoint booked, for the Next step wording and the seller's steps.
+  const courierStep = order?.courier
+    ? { name: order.courier.courierName, bookingStatus: order.courier.bookingStatus, pickupFailed: Boolean(order.courier.pickupFailedAt) }
+    : null;
   const action = nextAction({
     role: isSeller ? "seller" : "buyer",
     state,
@@ -139,7 +143,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     shipCancel: order?.shipCancel,
     shipCancelRefund:
       order?.cancelReason === "ship_deadline_missed" ? order.buyerRefundAmount ?? order.totalAmount : undefined,
-    courier: order?.courier ? { name: order.courier.courierName, bookingStatus: order.courier.bookingStatus } : null,
+    courier: courierStep,
     now,
   });
 
@@ -379,6 +383,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         shipCancel={order.shipCancel}
                         onOrder={shipStepDone}
                         sellerCourier={sellerCourier}
+                        courier={courierStep}
                       />
                     ) : (
                       <BuyerNextStep
@@ -429,13 +434,22 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                     />
                   )}
 
-                  {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} staff={isStaff} />}
+                  {order?.courier && (
+                    <CourierPanel
+                      orderId={orderId}
+                      isSeller={isSeller}
+                      refreshKey={state}
+                      staff={isStaff}
+                      showLabel={Boolean(order.courier.pickupFailedAt)}
+                    />
+                  )}
 
                   {state !== "cancelled" && (
                     <EscrowTrackerStepper
                       currentState={state}
                       trackingNumber={orderData.courierWaybill}
                       courierName={orderData.courierPartner}
+                      bookedCourier={order?.courier?.bookingStatus === "booked" ? order.courier.courierName : undefined}
                       orderNumber={shortId}
                       times={stepTimes}
                       settledNote={room.payoutNote}

@@ -99,6 +99,7 @@ Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Af
 4. **If booking fails** (wallet empty, courier refuses, no answer), the order stays paid and the seller is told to send it the usual way, with the delivery fee paid to them on release as in option 1. Staff see the failure in `GET /api/admin/couriers`.
 5. **The courier's updates come by webhook** (signed, deduplicated, older than 7 days refused):
    - collected → the order is marked sent with the courier's tracking number;
+   - (Terminal doesn't always send the step's own event, so every shipment update and every "Check for updates" also carries how far the shipment has got by its status; collected may also be read from a tracking line's words, delivered only from Terminal's status. Each step is taken once.)
    - delivered → the buyer's 48-hour inspection starts. **No money moves.** The buyer can still report a problem or say it never arrived, and the usual auto-release after 48 hours applies;
    - returned, failed pickup, "take it to the hub", cancelled by the courier → both sides (or the seller) are told and staff alerted; no money moves.
    - During a ship-by cancel (`cancel_pending`, doc 13): collected *before* the cancel counts like the seller's dated proof (order back in transit, no strike); collected or delivered *after* it, the cancel stands, the buyer can keep the order if it arrives, and staff are alerted.

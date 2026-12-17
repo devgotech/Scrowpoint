@@ -1053,6 +1053,29 @@ func (c *CourierService) applyWebhook(shipmentID string, ev courier.WebhookEvent
 		if s := lastStatus(ev.Events); s != "" && s != courier.StatusUnknown {
 			updateCourierLocked(o, func(cs *db.CourierShipment) { cs.Status = s })
 		}
+		// A plain update can still say the courier has it or delivered it
+		// (Terminal doesn't always send the step's own event).
+		c.progressLocked(o, ev.Progress, ev.ProgressAt, now)
+	}
+}
+
+// progressLocked takes the step the provider's shipment has reached, as its
+// own webhook would; each step happens once (pickedUpLocked and
+// deliveredLocked check). at is when the tracking line says it happened, or
+// now if none says or it's in the future. The caller holds the order lock.
+func (c *CourierService) progressLocked(o *db.Order, step courier.EventKind, at, now time.Time) {
+	if o.Courier == nil || o.Courier.BookedAt == nil {
+		return
+	}
+	if at.IsZero() || at.After(now) {
+		at = now
+	}
+	switch step {
+	case courier.EventPickedUp:
+		c.pickedUpLocked(o, at, now)
+	case courier.EventDelivered:
+		c.pickedUpLocked(o, at, now)
+		c.deliveredLocked(o, at, now)
 	}
 }
 
@@ -1154,7 +1177,8 @@ func (c *CourierService) pickedUpLocked(o *db.Order, at, now time.Time) {
 // releases money; the buyer can still report a problem or say it never
 // came. The caller holds the order lock.
 func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
-	if o.Courier.DeliveredAt == nil {
+	first := o.Courier.DeliveredAt == nil
+	if first {
 		updateCourierLocked(o, func(cs *db.CourierShipment) {
 			cs.DeliveredAt = timePtr(at)
 			cs.Status = courier.StatusDelivered
@@ -1173,7 +1197,8 @@ func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
 		c.events.emit(c.courierEventLocked(EventOrderDelivered, o))
 		c.emitUpdateLocked(o, CourierUpdateDelivered, "")
 	case db.EscrowStateCancelPending:
-		if o.ShipCancel != nil && o.ShipCancel.Outcome == "" {
+		// Told once: delivery can be reported again by later updates.
+		if first && o.ShipCancel != nil && o.ShipCancel.Outcome == "" {
 			staffAlertLocked(o, "The courier delivered the parcel of an order cancelled for late shipping. The buyer can keep the order; otherwise the refund goes ahead.", now)
 			c.emitUpdateLocked(o, CourierUpdateDeliveredAfterCancel, "")
 		}
@@ -1183,8 +1208,10 @@ func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
 // ---- Reading ----
 
 // RefreshTracking reads the shipment from the provider (at most every
-// courierRefreshEvery) and adds new tracking lines. It only adds to the
-// timeline: order steps come from webhooks.
+// courierRefreshEvery) and adds new tracking lines. If the provider says the
+// courier has collected or delivered it, the order takes that step as it
+// would from the webhook (which Terminal doesn't always send): marked sent,
+// or the buyer's 48-hour check started. No money moves.
 func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID, now time.Time) {
 	if !c.Enabled() {
 		return
@@ -1208,7 +1235,7 @@ func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID,
 	}
 	c.orders.Mu.Lock()
 	defer c.orders.Mu.Unlock()
-	if o, ok := c.orders.OrdersByID[orderID]; ok && o.Courier != nil {
+	if o, ok := c.orders.OrdersByID[orderID]; ok && o.Courier != nil && o.Courier.ShipmentID == shipmentID {
 		updateCourierLocked(o, func(cs *db.CourierShipment) {
 			cs.Events = mergeCourierEvents(cs.Events, toCourierEvents(sh.Events))
 			if sh.TrackingNumber != "" {
@@ -1221,6 +1248,8 @@ func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID,
 				cs.LabelURL = sh.LabelURL
 			}
 		})
+		step, at := sh.Progress()
+		c.progressLocked(o, step, at, now)
 	}
 }
 
