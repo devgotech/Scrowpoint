@@ -17,6 +17,8 @@ import { listingDeliveryMethods, listingsApi, type BackendListingDTO } from "@/l
 import { listingPhotoUrls } from "@/lib/listingView";
 import { cn } from "@/lib/utils";
 import { SellerStrikesNotice } from "@/components/seller/SellerStrikesNotice";
+import { CourierPausedNotice } from "@/components/seller/CourierPausedNotice";
+import { useCourierEnabled } from "@/components/delivery/courier";
 
 /**
  * Screen: Your listings (seller)
@@ -48,6 +50,8 @@ const titleOf = (l: BackendListingDTO) => [l.brand, l.model, l.storage].filter(B
 
 export default function MyListingsPage() {
   const [listings, setListings] = useState<BackendListingDTO[] | null>(null);
+  // false while Courier via Scrowpoint is paused (null while asking, so no flash).
+  const courierOn = useCourierEnabled();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -220,6 +224,7 @@ export default function MyListingsPage() {
                                   : status.hint}
                               </span>
                             </div>
+                            {canChange && l.deliveryFeeMode === "courier" && courierOn === false && <CourierPausedNotice />}
                             {needsDelivery && (
                               <p className="flex items-start gap-1.5 text-sm text-state-warning-strong">
                                 <Truck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

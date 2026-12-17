@@ -89,6 +89,8 @@ We looked at what others do before building the agreed 50/50 split. eBay lets a 
 
 Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Africa** as the first provider, so Shipbubble or another aggregator can replace it. Off unless `COURIER_PROVIDER=terminal` and `TERMINAL_API_KEY` are set (see `ENVIRONMENT_VARIABLES_GUIDE.md`); while it's off nothing in the app changes.
 
+**The admin switch (17 Dec 2026).** On /admin/couriers an admin can turn Courier via Scrowpoint on and off by hand (`POST /api/admin/couriers/switch` with `{"on": true|false}`, admins only; support agents see the status, not the switch). The switch is saved with the app's other state, so it survives restarts and redeploys, and it starts on. The host's setting stays the master: with no `COURIER_PROVIDER` and key it's off whatever the switch says, and the panel says so and disables the switch. Two states in code: `Configured()` (the host has a provider) and `AcceptingNew()` (configured and switched on). **Off (not accepting new) refuses new things only:** live prices, checkout with courier (a price taken before the switch can't be used) and a seller newly choosing or publishing with Courier via Scrowpoint; other delivery methods work. A seller can still edit a listing that already uses it. **Off keeps running for orders already placed:** booking of a courier order that's paid (including one paid after the switch went off, because it was placed before it), the sweep, tracking refresh, provider webhooks, and cancelling the label after a refund. The panel shows "Turned off by <admin> on <date>" (Lagos time), the audit log records `courier.turned_off` / `courier.turned_on` with who and when, and a seller whose listing uses courier sees "Courier via Scrowpoint is paused. Buyers can't check out with it until it's back; other delivery options still work." on the edit listing page and in their listings.
+
 **Address fields Terminal requires.** Every pickup and delivery address sent to Terminal has a second line, an email and a postcode, never empty. Second line: the city or area (we don't store a landmark). Email: `COURIER_CONTACT_EMAIL`, else `SUPPORT_INBOX_EMAIL`, else `support@scrowpoint.com`, the same on both addresses and never a user's own. Postcode: the one the person gave, else the state's main postcode from a small verified table (`courier/postcode.go`), else one generic code. The phone stays the person's so the courier can call.
 
 **How it works**
@@ -133,7 +135,7 @@ Lost in delivery with a courier Scrowpoint booked follows the same rule for the 
 - **Failed pickup.** Whether a failed pickup is charged, and who pays (seller not ready vs courier no-show).
 - **Price changes between quote and booking:** Scrowpoint absorbs a higher price (or keeps a lower one).
 - **Postcode.** Terminal's address form lists a zip code; Nigerian addresses usually have none, so it's sent empty. Check the sandbox accepts that.
-- **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work).
+- **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work). Sellers see a pause notice on those listings (see the admin switch above).
 
 ## Build order
 

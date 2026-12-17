@@ -196,7 +196,9 @@ func (w *EscrowWorker) ProcessCouriers(ctx context.Context) services.CourierSwee
 	w.mu.Lock()
 	couriers := w.couriers
 	w.mu.Unlock()
-	if !couriers.Enabled() {
+	// Configured, not AcceptingNew: booked orders keep being swept (late bookings,
+	// label cancels after refunds) while the admin's switch is off.
+	if !couriers.Configured() {
 		return services.CourierSweep{}
 	}
 	run := couriers.Sweep(ctx, time.Now())

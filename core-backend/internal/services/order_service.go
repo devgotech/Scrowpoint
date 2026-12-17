@@ -104,7 +104,7 @@ func (s *OrderService) resolveDeliveryChoice(listing *db.Listing, choice Deliver
 	if err != nil || method != db.FulfillmentShipping || listing.DeliveryFeeMode != db.DeliveryFeeCourier {
 		return method, state, fee, nil, nil, err
 	}
-	if !s.couriers.Enabled() {
+	if !s.couriers.AcceptingNew() {
 		return "", "", 0, nil, nil, &ErrDeliveryChoice{"courier delivery through Scrowpoint isn't available right now; choose another way to get it"}
 	}
 	if choice.CourierQuote == "" || choice.CourierRate == "" {

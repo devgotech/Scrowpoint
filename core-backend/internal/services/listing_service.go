@@ -412,7 +412,7 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
 	}
-	if in.DeliveryFeeMode != "" {
+	if in.DeliveryFeeMode != "" && in.DeliveryFeeMode != draft.DeliveryFeeMode {
 		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
 			return nil, err
 		}
@@ -1018,7 +1018,9 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	if err := applyDelivery(&updated, in); err != nil {
 		return nil, err
 	}
-	if in.DeliveryFeeMode != "" {
+	// Only a change to courier is checked: a seller can still edit a listing that
+	// already uses it while courier is paused.
+	if in.DeliveryFeeMode != "" && in.DeliveryFeeMode != listing.DeliveryFeeMode {
 		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
 			return nil, err
 		}

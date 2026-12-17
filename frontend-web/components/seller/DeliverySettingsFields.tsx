@@ -6,6 +6,7 @@ import { DELIVERY_METHOD_LABELS, type DeliveryFeeMode, type DeliveryMethod } fro
 import { cn } from "@/lib/utils";
 import { useCourierEnabled } from "@/components/delivery/courier";
 import { CourierPickupAddress } from "@/components/seller/CourierPickupAddress";
+import { CourierPausedNotice } from "@/components/seller/CourierPausedNotice";
 
 /** The order delivery methods are shown and saved in. */
 export const DELIVERY_METHOD_ORDER: DeliveryMethod[] = ["shipping", "park", "local_handoff"];
@@ -183,11 +184,7 @@ export function DeliverySettingsFields({
                   Courier via Scrowpoint needs Courier as one of the ways to get it.
                 </p>
               )}
-              {courierOn === false && (
-                <p role="alert" className="text-sm text-state-error-strong">
-                  Courier via Scrowpoint isn&apos;t available right now. Choose another way for the buyer to pay for delivery.
-                </p>
-              )}
+              {courierOn === false && <CourierPausedNotice />}
               <p className="text-sm text-ink-medium">
                 The delivery fee pays for the courier, so it isn&apos;t paid to you. Park and in-person delivery, if you
                 offer them, are paid when collecting.

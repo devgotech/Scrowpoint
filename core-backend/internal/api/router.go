@@ -897,6 +897,8 @@ func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					rt.identityAdmin.RecoveryRequests(w, r)
 				case rt.identityAdmin != nil && len(parts) == 5 && parts[1] == "admin" && parts[2] == "recovery-requests" && parts[4] == "review":
 					rt.identityAdmin.ReviewRecoveryRequest(w, r, userID)
+				case path == "/api/admin/couriers/switch":
+					rt.couriers.AdminSwitch(w, r, userID, rt.staffName(r, userID))
 				case path == "/api/admin/couriers":
 					rt.couriers.AdminIssues(w, r)
 				case len(parts) == 5 && parts[2] == "couriers" && parts[4] == "resolve":
@@ -966,6 +968,9 @@ func (rt *Router) supportViewer(r *http.Request) *handlers.SupportViewer {
 // Anything not listed here is administration (admins only).
 func adminRoutePermission(path, method string, parts []string) middleware.Permission {
 	switch {
+	// The courier switch is admins only (support sees the status, not the switch).
+	case path == "/api/admin/couriers/switch":
+		return middleware.PermAdmin
 	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
 		return middleware.PermSupport
 	case path == "/api/admin/couriers" && method == http.MethodGet,

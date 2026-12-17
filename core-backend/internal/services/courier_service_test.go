@@ -912,7 +912,7 @@ func TestCourierOrderViewByRole(t *testing.T) {
 func TestCourierOffChangesNothing(t *testing.T) {
 	f := newMoneyFixture(t, "sk_test_x")
 	off := NewCourierService(nil, f.orders, f.auth)
-	if off.Enabled() || off.ProviderName() != "" {
+	if off.Configured() || off.AcceptingNew() || off.ProviderName() != "" {
 		t.Fatal("on without a provider")
 	}
 	// Sellers can't choose it.

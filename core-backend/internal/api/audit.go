@@ -101,6 +101,13 @@ func auditSpecFor(method, path string, parts []string) *auditSpec {
 		return &auditSpec{action: "staff.invited", targetType: "staff_invitation", targetFromBody: "email"}
 	case path == "/api/admin/staff/invitations/revoke":
 		return &auditSpec{action: "staff.invitation_revoked", targetType: "staff_invitation", targetFromBody: "email"}
+	case path == "/api/admin/couriers/switch":
+		return &auditSpec{action: "courier.turned_off", targetType: "setting", targetIndex: 3, refine: func(body, _ map[string]interface{}) string {
+			if on, _ := body["on"].(bool); on {
+				return "courier.turned_on"
+			}
+			return ""
+		}}
 	case path == "/api/admin/email-suppressions/remove":
 		return &auditSpec{action: "email.unblocked", targetType: "email", targetFromBody: "email"}
 	}

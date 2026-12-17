@@ -118,3 +118,66 @@ func TestCourierAdminResolveRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestCourierAdminSwitch(t *testing.T) {
+	auth := services.NewAuthService()
+	orders := services.NewOrderService(services.NewListingService(auth), auth)
+	h := NewCourierHandler(services.NewCourierService(courier.NewTerminal("k", "", "", nil), orders, auth))
+	admin := uuid.New()
+	call := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.AdminSwitch(rec, httptest.NewRequest(http.MethodPost, "/api/admin/couriers/switch", strings.NewReader(body)), admin, "Ada Admin")
+		return rec
+	}
+	status := func() string {
+		rec := httptest.NewRecorder()
+		h.Status(rec, httptest.NewRequest(http.MethodGet, "/api/couriers/status", nil))
+		return rec.Body.String()
+	}
+	issues := func() string {
+		rec := httptest.NewRecorder()
+		h.AdminIssues(rec, httptest.NewRequest(http.MethodGet, "/api/admin/couriers", nil))
+		return rec.Body.String()
+	}
+
+	for _, bad := range []string{``, `{}`, `{"on":"yes"}`, `nope`} {
+		if rec := call(bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("body %q: status %d, want 400", bad, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.AdminSwitch(rec, httptest.NewRequest(http.MethodGet, "/api/admin/couriers/switch", nil), admin, "Ada Admin")
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET: status %d", rec.Code)
+	}
+
+	if rec := call(`{"on":false}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"switchOn":false`) {
+		t.Fatalf("off: %d %s", rec.Code, rec.Body.String())
+	}
+	if s := status(); !strings.Contains(s, `"enabled":false`) {
+		t.Errorf("public status after off = %s", s)
+	}
+	// Staff see who and when; the public status doesn't carry the name.
+	if s := issues(); !strings.Contains(s, `"switchOn":false`) || !strings.Contains(s, `"configured":true`) || !strings.Contains(s, `"changedBy":"Ada Admin"`) || !strings.Contains(s, `"changedAt"`) {
+		t.Errorf("staff view after off = %s", s)
+	}
+	if s := status(); strings.Contains(s, "Ada Admin") {
+		t.Errorf("public status carries the admin's name: %s", s)
+	}
+	if rec := call(`{"on":true}`); rec.Code != http.StatusOK || !strings.Contains(status(), `"enabled":true`) {
+		t.Fatalf("on: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// No provider: the switch can't turn it on, and the panel says it is not set up.
+	bare := NewCourierHandler(services.NewCourierService(nil, orders, auth))
+	rec = httptest.NewRecorder()
+	bare.AdminSwitch(rec, httptest.NewRequest(http.MethodPost, "/api/admin/couriers/switch", strings.NewReader(`{"on":true}`)), admin, "Ada Admin")
+	if rec.Code != http.StatusConflict {
+		t.Errorf("not configured: status %d, want 409", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	bare.AdminIssues(rec, httptest.NewRequest(http.MethodGet, "/api/admin/couriers", nil))
+	if !strings.Contains(rec.Body.String(), `"configured":false`) || !strings.Contains(rec.Body.String(), `"enabled":false`) {
+		t.Errorf("not configured view = %s", rec.Body.String())
+	}
+}
