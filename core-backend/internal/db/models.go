@@ -17,7 +17,8 @@ const (
 	RoleSeller   UserRole = "seller"
 	RoleMediator UserRole = "mediator"
 	RoleAdmin    UserRole = "admin"
-	// RoleSupport answers customer support tickets and nothing else.
+	// RoleSupport answers customer support tickets and works the courier
+	// problems queue (until a logistics role exists), and nothing else.
 	RoleSupport UserRole = "support"
 	// RoleSeniorMediator is a mediator who also takes the cases above a
 	// mediator's ruling limit or flagged as risky, approves big rulings, and
