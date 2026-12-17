@@ -2,12 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink } from "lucide-react";
+import { CheckCircle2, ExternalLink, FileText } from "lucide-react";
 import { adminApi, couriersApi, type AdminCourierIssueDTO, type CourierOrderViewDTO } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AdminPageHeading } from "@/components/admin/AdminPageHeading";
 import { AdminList, type ListColumn } from "@/components/admin/list/AdminList";
 import { ListNotice, focusRing } from "@/components/admin/list/parts";
@@ -25,6 +26,19 @@ import { cn } from "@/lib/utils";
  * when it opens. "Mark dealt with" takes it off the list, with an optional
  * note for the record.
  */
+
+/** Where the list, the courier views and "Mark dealt with" go. The real API unless a preview passes its own. */
+export interface CourierQueueApi {
+  list: typeof adminApi.listCouriers;
+  resolve: typeof adminApi.resolveCourier;
+  forOrder: (orderId: string) => ReturnType<typeof couriersApi.forOrder>;
+}
+
+const liveApi: CourierQueueApi = {
+  list: () => adminApi.listCouriers(),
+  resolve: (orderId, note) => adminApi.resolveCourier(orderId, note),
+  forOrder: (orderId) => couriersApi.forOrder(orderId),
+};
 
 type Detail = { status: "loading" } | { status: "error" } | { status: "ok"; view: CourierOrderViewDTO };
 
@@ -117,15 +131,59 @@ function When({ item, now }: { item: AdminCourierIssueDTO; now: number | null })
 function Fees({ item }: { item: AdminCourierIssueDTO }) {
   return (
     <>
-      <span className="block">{naira(item.deliveryFee)}</span>
-      <span className="block text-xs text-ink/65">courier {naira(item.courierCost)}</span>
+      <span className="block">{naira(item.deliveryFee)} paid</span>
+      <span className="block text-xs text-ink/65">{item.courierCost > 0 ? `${naira(item.courierCost)} cost` : "No courier charge"}</span>
     </>
   );
 }
 
-export function CourierQueue() {
+/**
+ * Whether courier delivery is on, at the top of the page. It's a server
+ * setting, so there's no switch here; "off" says what buyers and sellers
+ * lose and who turns it back on.
+ */
+function CourierStatus({ enabled }: { enabled: boolean | null }) {
+  if (enabled === null) return <Skeleton className="h-[5.5rem] rounded-card" />;
+  return (
+    <section
+      aria-labelledby="courier-status-title"
+      className="flex items-start gap-3 rounded-card border border-ink-faint bg-surface px-4 py-3.5 sm:px-5"
+    >
+      <span
+        aria-hidden="true"
+        className={cn("mt-1.5 size-2.5 shrink-0 rounded-full", enabled ? "bg-trust" : "border-2 border-ink/55")}
+      />
+      <div className="min-w-0 max-w-3xl space-y-1 font-secondary text-sm leading-relaxed text-ink-medium">
+        <h2 id="courier-status-title" className="font-primary text-base font-semibold text-ink">
+          {enabled ? "Courier delivery is on" : "Courier delivery is off"}
+        </h2>
+        {enabled ? (
+          <p>
+            Sellers can offer Courier via Scrowpoint, and buyers pay for the label at checkout. Scrowpoint books the courier once
+            the order is paid.
+          </p>
+        ) : (
+          <>
+            <p>
+              Sellers can&apos;t offer Courier via Scrowpoint, and buyers can&apos;t check out with it on listings that already
+              offer it. Every other delivery method still works.
+            </p>
+            <p>
+              It&apos;s a server setting, not a switch on this page: the owner turns it on in Northflank with the courier
+              provider and its key. Problems show up here once it&apos;s on.
+            </p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function CourierQueue({ api = liveApi }: { api?: CourierQueueApi } = {}) {
   const [items, setItems] = useState<AdminCourierIssueDTO[] | null>(null);
-  const [off, setOff] = useState(false);
+  // null until the first list load says; stays as it was if a reload fails.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const off = enabled === false;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, Detail>>({});
@@ -157,22 +215,23 @@ export function CourierQueue() {
     const token = ++detailTokens.current;
     detailSeq.current[orderId] = token;
     setDetails((d) => (d[orderId]?.status === "ok" ? d : { ...d, [orderId]: { status: "loading" } }));
-    const res = await couriersApi.forOrder(orderId);
+    const res = await api.forOrder(orderId);
     // A newer load for this order, or a list reload, has started since.
     if (detailSeq.current[orderId] !== token) return;
     detailInFlight.current.delete(orderId);
     setDetails((d) => ({ ...d, [orderId]: res.ok && res.data ? { status: "ok", view: res.data } : { status: "error" } }));
-  }, []);
+  }, [api]);
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    const res = await adminApi.listCouriers();
+    const res = await api.list();
     if (seq !== loadSeq.current) return;
     // A 404 here means courier delivery is switched off on this server.
     const switchedOff = res.status === 404 || (res.ok && res.data && !res.data.enabled);
     if (!switchedOff && (!res.ok || !res.data)) {
       // Rows and courier views on screen stay as they are.
-      setLoadError(res.error || "Couldn't load courier problems.");
+      // The error box adds its own full stop.
+      setLoadError((res.error || "Couldn't load courier problems").replace(/\.+$/, ""));
       return;
     }
     // A fresh list: tracking may have moved on, so courier views load again.
@@ -183,12 +242,12 @@ export function CourierQueue() {
     if (switchedOff) {
       openRef.current = null;
       setOpenKey(null);
-      setOff(true);
+      setEnabled(false);
       setItems([]);
       return;
     }
     const fresh = newestFirst((res.data?.items ?? []).filter((i) => !(resolvedAt.current[i.orderId] >= seq)));
-    setOff(false);
+    setEnabled(true);
     setItems(fresh);
     const openId = openRef.current;
     if (openId && fresh.some((i) => i.orderId === openId)) void loadDetail(openId);
@@ -196,7 +255,7 @@ export function CourierQueue() {
       openRef.current = null;
       setOpenKey(null);
     }
-  }, [loadDetail]);
+  }, [api, loadDetail]);
 
   useEffect(() => {
     const t = window.setTimeout(() => void load(), 0);
@@ -218,13 +277,13 @@ export function CourierQueue() {
 
   const resolve = async (item: AdminCourierIssueDTO) => {
     setNotice(null);
-    const res = await adminApi.resolveCourier(item.orderId, note);
+    const res = await api.resolve(item.orderId, note);
     if (res.status === 404 && notSetUp(res.error)) {
       // Courier delivery was switched off meanwhile.
       loadSeq.current++;
       open(null);
       setLoadError(null);
-      setOff(true);
+      setEnabled(false);
       setItems([]);
       return;
     }
@@ -267,7 +326,7 @@ export function CourierQueue() {
       { key: "when", header: "Raised", className: "whitespace-nowrap tabular-nums text-ink/80", cell: (item) => <When item={item} now={now} /> },
       {
         key: "fees",
-        header: "Fee / courier cost",
+        header: "Delivery paid / cost",
         align: "right",
         className: "whitespace-nowrap tabular-nums",
         cell: (item) => <Fees item={item} />,
@@ -285,6 +344,11 @@ export function CourierQueue() {
       : item.trackingNumber
         ? { number: item.trackingNumber, url: item.trackingUrl }
         : null;
+    const label = safeUrl(view?.labelUrl);
+    // The newest courier event, whatever order the list comes in.
+    const latest = view?.events?.length
+      ? view.events.reduce((a, b) => ((Date.parse(b.at) || 0) > (Date.parse(a.at) || 0) ? b : a))
+      : null;
     return (
       <div className="flex flex-col gap-4 text-sm lg:flex-row lg:items-start lg:justify-between">
         <dl className="grid min-w-0 grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5">
@@ -308,6 +372,41 @@ export function CourierQueue() {
           </dd>
           <dt className="text-ink/65">Booking</dt>
           <dd>{words(view?.bookingStatus || item.bookingStatus)}</dd>
+          {view?.staff?.bookingError && (
+            <>
+              <dt className="self-start text-ink/65">Courier said</dt>
+              <dd className="min-w-0 break-words">{view.staff.bookingError}</dd>
+            </>
+          )}
+          {latest && (
+            <>
+              <dt className="self-start text-ink/65">Last update</dt>
+              <dd className="min-w-0">
+                {latest.description || words(latest.status)}
+                {latest.location && <span className="text-ink/65"> · {latest.location}</span>}
+                <span className="block text-xs tabular-nums text-ink/65">
+                  <time dateTime={latest.at}>{formatWhen(latest.at)}</time>
+                </span>
+              </dd>
+            </>
+          )}
+          {label && (
+            <>
+              <dt className="text-ink/65">Label</dt>
+              <dd>
+                <a
+                  href={label}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn(linkClass, "inline-flex min-h-11 items-center gap-1.5 xl:min-h-6")}
+                >
+                  <FileText className="size-3.5" aria-hidden="true" />
+                  Open the label
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              </dd>
+            </>
+          )}
           <dt className="text-ink/65">Escrow</dt>
           <dd>{words(item.escrowState)}</dd>
           <dt className="text-ink/65">Order</dt>
@@ -336,10 +435,12 @@ export function CourierQueue() {
     <div className="space-y-4">
       <AdminPageHeading
         title="Courier problems"
-        description="Courier deliveries the system can't settle itself: failed bookings, labels not cancelled after a refund, returned parcels, failed pickups and cancelled couriers. Mark one dealt with once you've sorted it."
+        description="Courier deliveries the system can't settle by itself. Sort each one out, then mark it dealt with."
       />
 
-      <AdminList
+      {!(enabled === null && loadError) && <CourierStatus enabled={enabled} />}
+
+      {!off && <AdminList
         tableFrom="xl"
         label="Courier problems"
         above={
@@ -358,7 +459,7 @@ export function CourierQueue() {
         onSelect={toggle}
         renderExpanded={detail}
         rowLabel={(item) => `Order ${shortId(item.orderId)}: ${item.alert}`}
-        empty={off ? "Courier delivery is switched off." : "No courier problems."}
+        empty="No courier problems. New ones show up here as soon as the courier reports them."
         card={(item) => (
           <>
             <span className="block font-medium text-ink">{item.alert}</span>
@@ -369,11 +470,12 @@ export function CourierQueue() {
             {/* The card is the row's button: "Track it" is in the opened row. */}
             {item.trackingNumber && <span className="mt-1 block text-sm tabular-nums text-ink/80">Tracking {item.trackingNumber}</span>}
             <span className="mt-1 block text-xs tabular-nums text-ink/65">
-              Order {shortId(item.orderId)} · <When item={item} now={now} /> · fee {naira(item.deliveryFee)}, courier {naira(item.courierCost)}
+              Order {shortId(item.orderId)} · <When item={item} now={now} /> · buyer paid {naira(item.deliveryFee)},{" "}
+              {item.courierCost > 0 ? `courier cost ${naira(item.courierCost)}` : "no courier charge"}
             </span>
           </>
         )}
-      />
+      />}
 
       <ConfirmDialog
         open={confirming !== null}
@@ -384,7 +486,7 @@ export function CourierQueue() {
           }
         }}
         title="Mark this courier problem as dealt with?"
-        description="It leaves this list."
+        description="It leaves this list. Your name, the time and your note are kept on the order and in the audit log."
         confirmLabel="Mark dealt with"
         onConfirm={() => (confirming ? resolve(confirming) : undefined)}
       >
