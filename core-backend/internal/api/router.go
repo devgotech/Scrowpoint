@@ -968,6 +968,9 @@ func adminRoutePermission(path, method string, parts []string) middleware.Permis
 	switch {
 	case len(parts) >= 3 && parts[1] == "admin" && parts[2] == "support":
 		return middleware.PermSupport
+	case path == "/api/admin/couriers" && method == http.MethodGet,
+		len(parts) == 5 && parts[1] == "admin" && parts[2] == "couriers" && parts[4] == "resolve" && method == http.MethodPost:
+		return middleware.PermCouriers
 	case path == "/api/admin/disputes" && method == http.MethodGet,
 		path == "/api/admin/queue-state" && method == http.MethodGet,
 		len(parts) == 5 && parts[1] == "admin" && parts[2] == "disputes" && parts[4] == "evidence" && method == http.MethodGet,

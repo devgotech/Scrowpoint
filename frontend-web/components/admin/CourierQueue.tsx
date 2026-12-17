@@ -16,6 +16,7 @@ import { formatMoney, formatWhen, shortId } from "@/components/admin/list/format
 import { ago } from "@/components/admin/dashboard/format";
 import { useNow } from "@/components/admin/dashboard/useAdminOverview";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/components/providers/AuthContext";
 
 /**
  * The admin courier problems list: courier deliveries the system can't settle
@@ -108,6 +109,10 @@ function Tracking({ number, url, tall, small }: { number: string; url?: string; 
 }
 
 function OrderLink({ orderId, tall }: { orderId: string; tall?: boolean }) {
+  // Support agents work the queue but don't open whole orders (admins only),
+  // so they see the order number to quote, not a link.
+  const { isAdmin } = useAuth();
+  if (!isAdmin) return <span className="whitespace-nowrap tabular-nums">{shortId(orderId)}</span>;
   return (
     <Link
       href={`/escrow/${encodeURIComponent(orderId)}`}
