@@ -619,6 +619,7 @@ func TestCourierWebhookSteps(t *testing.T) {
 func TestCourierRefreshTakesSteps(t *testing.T) {
 	f := newCourierFixture(t)
 	order := f.bookedOrder(100000)
+	f.bookedAgo(order.ID, 3*time.Hour)
 	now := time.Now()
 
 	f.provider.mu.Lock()
@@ -739,12 +740,25 @@ func TestCourierIssueListAndResolve(t *testing.T) {
 
 // cancelPendingCourier is a booked courier order the buyer cancelled for
 // late shipping at cancelledAt.
+// bookedAgo moves the booking back in time, so tracking lines dated after it
+// are believed.
+func (f *courierFixture) bookedAgo(orderID uuid.UUID, d time.Duration) {
+	f.t.Helper()
+	booked := time.Now().Add(-d)
+	f.orders.Mu.Lock()
+	f.orders.OrdersByID[orderID].Courier.BookedAt = &booked
+	f.orders.Mu.Unlock()
+}
+
 func (f *courierFixture) cancelPendingCourier() (*db.Order, time.Time) {
 	f.t.Helper()
 	order := f.bookedOrder(100000)
 	paid := time.Now().Add(-ShipByWindow - time.Hour)
 	f.orders.Mu.Lock()
 	f.orders.OrdersByID[order.ID].PaidAt = &paid
+	// Booked soon after payment, long before the ship-by time passed.
+	booked := paid.Add(time.Minute)
+	f.orders.OrdersByID[order.ID].Courier.BookedAt = &booked
 	f.orders.Mu.Unlock()
 	f.setShipBy(order.ID, paid.Add(ShipByWindow))
 	now := time.Now()
@@ -764,6 +778,33 @@ func TestCourierPickupDuringCancelPending(t *testing.T) {
 		got := f.storedOrder(order.ID)
 		if got.EscrowState != db.EscrowStateInTransit || got.ShipCancel.Outcome != db.ShipCancelObjected || got.ShipCancel.Objection == nil {
 			t.Fatalf("state %s, cancel %+v", got.EscrowState, got.ShipCancel)
+		}
+	})
+	t.Run("a pickup time before the booking is not believed", func(t *testing.T) {
+		f := newCourierFixture(t)
+		order, _ := f.cancelPendingCourier()
+		f.orders.Mu.Lock()
+		before := f.orders.OrdersByID[order.ID].Courier.BookedAt.Add(-time.Hour)
+		f.orders.Mu.Unlock()
+		if err := f.hook(courier.WebhookEvent{Kind: courier.EventUpdated, Key: "pb", ShipmentIDs: []string{f.shipmentOf(order.ID)},
+			Progress: courier.EventPickedUp, ProgressAt: before}); err != nil {
+			t.Fatal(err)
+		}
+		got := f.storedOrder(order.ID)
+		if got.EscrowState != db.EscrowStateCancelPending || got.ShipCancel.Outcome != "" || got.Courier.StaffAlert == "" {
+			t.Fatalf("state %s, cancel %+v", got.EscrowState, got.ShipCancel)
+		}
+		// The same for an explicit pickup webhook.
+		f2 := newCourierFixture(t)
+		order2, _ := f2.cancelPendingCourier()
+		f2.orders.Mu.Lock()
+		before2 := f2.orders.OrdersByID[order2.ID].Courier.BookedAt.Add(-time.Hour)
+		f2.orders.Mu.Unlock()
+		if err := f2.hook(courier.WebhookEvent{Kind: courier.EventPickedUp, Key: "pb2", ShipmentIDs: []string{f2.shipmentOf(order2.ID)}, OccurredAt: before2}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f2.storedOrder(order2.ID); got.EscrowState != db.EscrowStateCancelPending || got.ShipCancel.Outcome != "" {
+			t.Fatalf("webhook: state %s, cancel %+v", got.EscrowState, got.ShipCancel)
 		}
 	})
 	t.Run("collected after the cancel", func(t *testing.T) {
@@ -804,6 +845,7 @@ func TestCourierPickupDuringCancelPending(t *testing.T) {
 func TestCourierUpdateWithProgress(t *testing.T) {
 	f := newCourierFixture(t)
 	order := f.bookedOrder(100000)
+	f.bookedAgo(order.ID, 3*time.Hour)
 	sh := f.shipmentOf(order.ID)
 	if err := f.hook(courier.WebhookEvent{Kind: courier.EventUpdated, Key: "u0", ShipmentIDs: []string{sh}, OccurredAt: time.Now()}); err != nil {
 		t.Fatal(err)
