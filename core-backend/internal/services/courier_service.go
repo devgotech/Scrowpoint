@@ -195,6 +195,11 @@ type CourierService struct {
 	delivery map[uuid.UUID]*db.CourierAddress
 	// seen are webhook keys already applied, with when.
 	seen map[string]time.Time
+	// paused is the admin's switch (courier_switch.go): Off means no new
+	// courier orders. The host's provider setting still decides first.
+	paused courierSwitch
+	// switchMu serialises SetSwitch (swap, save, roll back).
+	switchMu sync.Mutex
 }
 
 // NewCourierService wires courier delivery into the order and listing
@@ -220,12 +225,26 @@ func NewCourierService(provider courier.Provider, orders *OrderService, auth *Au
 	return c
 }
 
-// Enabled reports whether courier through Scrowpoint is on. Safe on nil.
-func (c *CourierService) Enabled() bool { return c != nil && c.provider != nil }
+// Configured reports whether the host has a courier provider and key set.
+// While it is true, orders already booked keep tracking, webhooks and label
+// cancels, whatever the admin's switch says. Safe on nil.
+func (c *CourierService) Configured() bool { return c != nil && c.provider != nil }
 
-// ProviderName is the provider's key, or "" when off.
+// AcceptingNew reports whether new things may use courier through Scrowpoint:
+// quotes, checkout and seller listing options. It needs the host's
+// configuration and the admin's switch on. Safe on nil.
+func (c *CourierService) AcceptingNew() bool {
+	if !c.Configured() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.paused.Off
+}
+
+// ProviderName is the provider's key, or "" when it isn't configured.
 func (c *CourierService) ProviderName() string {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ""
 	}
 	return c.provider.Name()
@@ -336,7 +355,7 @@ func (c *CourierService) PickupAddress(userID uuid.UUID) (*db.CourierAddress, bo
 // sellerReady says whether a seller can offer courier delivery through
 // Scrowpoint: it must be on and they must have a pickup address.
 func (c *CourierService) sellerReady(sellerID uuid.UUID) error {
-	if !c.Enabled() {
+	if !c.AcceptingNew() {
 		return ErrCourierOff
 	}
 	if _, ok := c.PickupAddress(sellerID); !ok {
@@ -386,7 +405,7 @@ func newQuoteID() string {
 // buyer's address and keeps them for their lifetime. The seller's pickup
 // address goes to the provider, never to the buyer.
 func (c *CourierService) QuoteForListing(ctx context.Context, buyerID, listingID uuid.UUID, in db.CourierAddress, now time.Time) (*CourierQuoteView, error) {
-	if !c.Enabled() {
+	if !c.AcceptingNew() {
 		return nil, ErrCourierOff
 	}
 	if c.auth != nil && c.auth.userIsStaff(buyerID) {
@@ -551,7 +570,9 @@ func timePtr(t time.Time) *time.Time { return &t }
 // Paystack just confirmed. The booking runs in the background; the sweep
 // catches any it misses.
 func (c *CourierService) OrderFunded(orderID uuid.UUID) {
-	if !c.Enabled() || !c.autoBook {
+	// Configured, not AcceptingNew: an order paid after the switch went off was
+	// placed before it, so it is still booked.
+	if !c.Configured() || !c.autoBook {
 		return
 	}
 	c.wg.Add(1)
@@ -593,7 +614,7 @@ func (c *CourierService) sellerOfLocked(o *db.Order) uuid.UUID {
 // never retried: a failure leaves the seller to send it the usual way and
 // raises it with staff.
 func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now time.Time) error {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ErrCourierOff
 	}
 	c.orders.Mu.Lock()
@@ -780,7 +801,7 @@ type CourierSweep struct {
 // it every minute.
 func (c *CourierService) Sweep(ctx context.Context, now time.Time) CourierSweep {
 	var run CourierSweep
-	if !c.Enabled() {
+	if !c.Configured() {
 		return run
 	}
 	var toBook, stale, toCancel []uuid.UUID
@@ -943,7 +964,7 @@ func toCourierEvents(in []courier.TrackEvent) []db.CourierEvent {
 // replays of an event already applied do nothing. An event for a shipment
 // we don't know is accepted and ignored.
 func (c *CourierService) HandleWebhook(ctx context.Context, providerName string, body []byte, header http.Header, now time.Time) error {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ErrCourierOff
 	}
 	if providerName != c.provider.Name() {
@@ -1230,7 +1251,7 @@ func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
 // would from the webhook (which Terminal doesn't always send): marked sent,
 // or the buyer's 48-hour check started. No money moves.
 func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID, now time.Time) {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return
 	}
 	c.orders.Mu.Lock()
@@ -1387,6 +1408,8 @@ type courierState struct {
 	Pickup   map[uuid.UUID]*db.CourierAddress `json:"pickup,omitempty"`
 	Delivery map[uuid.UUID]*db.CourierAddress `json:"delivery,omitempty"`
 	Seen     map[string]time.Time             `json:"seen,omitempty"`
+	// Switch is the admin's on/off switch; absent means never touched (on).
+	Switch *courierSwitch `json:"switch,omitempty"`
 }
 
 func (c *CourierService) exportState() courierState {
@@ -1404,6 +1427,10 @@ func (c *CourierService) exportState() courierState {
 	for k, v := range c.seen {
 		out.Seen[k] = v
 	}
+	if c.paused.At != nil {
+		sw := c.paused
+		out.Switch = &sw
+	}
 	return out
 }
 
@@ -1418,6 +1445,9 @@ func (c *CourierService) restoreState(st courierState) {
 	}
 	if st.Seen != nil {
 		c.seen = st.Seen
+	}
+	if st.Switch != nil {
+		c.paused = *st.Switch
 	}
 }
 

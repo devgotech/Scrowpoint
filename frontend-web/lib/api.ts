@@ -1067,9 +1067,21 @@ export interface AdminCourierIssueDTO {
   trackingUrl?: string;
 }
 
-/** GET /api/admin/couriers. */
-export interface AdminCourierIssuesDTO {
+/** The admin's courier switch, as GET /api/admin/couriers and POST /api/admin/couriers/switch answer. */
+export interface CourierSwitchDTO {
+  /** New orders may use courier: the server has a provider and the switch is on. */
   enabled: boolean;
+  /** The server has a courier provider and key. Without them it is off whatever the switch says. */
+  configured: boolean;
+  /** The admin's switch. On until someone turns it off. */
+  switchOn: boolean;
+  /** Who last used the switch, and when (ISO). Missing until it has been used. */
+  changedBy?: string;
+  changedAt?: string | null;
+}
+
+/** GET /api/admin/couriers. */
+export interface AdminCourierIssuesDTO extends CourierSwitchDTO {
   items: AdminCourierIssueDTO[] | null;
 }
 
@@ -2958,6 +2970,14 @@ export const adminApi = {
    * 404 while courier delivery isn't set up; `items` may be null.
    */
   listCouriers: () => apiFetch<AdminCourierIssuesDTO>("/api/admin/couriers", { cache: "no-store" }),
+
+  /**
+   * Admin only: turn courier delivery through Scrowpoint on or off for new
+   * orders. Orders already booked keep tracking. 409 when the server has no
+   * courier provider; support agents get 403.
+   */
+  setCourierSwitch: (on: boolean) =>
+    apiFetch<CourierSwitchDTO>("/api/admin/couriers/switch", { method: "POST", body: JSON.stringify({ on }) }),
 
   /**
    * Admin only: mark an order's courier problem as dealt with, with an

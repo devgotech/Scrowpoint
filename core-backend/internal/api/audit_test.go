@@ -216,3 +216,31 @@ func TestCaseTakingAndRoleRoutePermissions(t *testing.T) {
 		}
 	}
 }
+
+// The courier switch is for admins only: support agents see the status on the
+// courier page but not the switch.
+func TestCourierSwitchIsForAdminsOnly(t *testing.T) {
+	const path = "/api/admin/couriers/switch"
+	perm := adminRoutePermission(path, http.MethodPost, splitPath(path))
+	for role, want := range map[db.UserRole]bool{
+		db.RoleAdmin: true, db.RoleSupport: false, db.RoleSeniorMediator: false, db.RoleMediator: false, db.RoleBuyer: false,
+	} {
+		if got := middleware.HasPermission(role, perm); got != want {
+			t.Errorf("POST %s as %s: allowed %v, want %v", path, role, got, want)
+		}
+	}
+}
+
+func TestAuditRecordsTheCourierSwitch(t *testing.T) {
+	const path = "/api/admin/couriers/switch"
+	spec := auditSpecFor(http.MethodPost, path, splitPath(path))
+	if spec == nil || spec.action != "courier.turned_off" || spec.refine == nil {
+		t.Fatalf("spec = %+v", spec)
+	}
+	if got := spec.refine(map[string]interface{}{"on": true}, nil); got != "courier.turned_on" {
+		t.Errorf("on recorded as %q", got)
+	}
+	if got := spec.refine(map[string]interface{}{"on": false}, nil); got != "" {
+		t.Errorf("off recorded as %q, want the default", got)
+	}
+}

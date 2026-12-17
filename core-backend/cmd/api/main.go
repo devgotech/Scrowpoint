@@ -152,7 +152,7 @@ func main() {
 	courierService.SetEvents(events)
 	courierService.SetAutoBook(true)
 	paymentService.SetCouriers(courierService)
-	if courierService.Enabled() {
+	if courierService.Configured() {
 		where := "sandbox"
 		if strings.TrimRight(courierConfig.BaseURL, "/") == courier.TerminalLiveURL {
 			where = "live"
