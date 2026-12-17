@@ -315,6 +315,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
             : null
         }
         itemTitle={itemName}
+        courierBooked={order.courier?.bookingStatus === "booked"}
       />
       )}
 
