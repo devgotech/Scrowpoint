@@ -56,6 +56,8 @@ export interface NextActionContext {
   shipCancel?: ShipCancelDTO | null;
   /** What the buyer gets back after a missed-deadline cancel (everything, our fee included). */
   shipCancelRefund?: number;
+  /** The courier Scrowpoint booked (courier orders): who, and how the booking stands. */
+  courier?: { name: string; bookingStatus?: string } | null;
   /** The time now in ms; defaults to the clock. */
   now?: number;
 }
@@ -116,6 +118,8 @@ export function nextAction(ctx: NextActionContext): NextAction {
               ? "Your money is held. You'll see the arrival park and the driver's name and number here, and by email, once it's sent."
               : ctx.method === "local_handoff"
               ? "Your money is held. Agree where to meet in the chat, and only confirm you have it once it's in your hands."
+              : ctx.courier?.bookingStatus === "booked"
+              ? `Your money is held. ${ctx.courier.name} is booked to collect it from the seller. Follow it with the tracking below.`
               : "Your money is held. You'll see the courier and tracking number here, and by email, once it ships.",
           deadline: sendBy,
           waitingOn: seller,
