@@ -183,7 +183,7 @@ func TestRecoveryIdentityRecheck(t *testing.T) {
 		user.RecoveryIdentityCheck = true
 		user.KYCStatus = db.KYCPending
 		kyc.activeJobMap[session] = user.ID
-		kyc.Verifications[user.ID] = append(kyc.Verifications[user.ID], &db.UserVerification{ID: uuid.New(), UserID: user.ID, ProviderRef: session})
+		kyc.Verifications[user.ID] = append(kyc.Verifications[user.ID], &db.UserVerification{ID: uuid.New(), UserID: user.ID, ProviderRef: session, Status: db.KYCPending})
 	}
 
 	// Someone else's ID: the name is kept and the check goes to manual review.

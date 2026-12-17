@@ -6,18 +6,23 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"core-backend/internal/db"
 )
 
-const docVTimestamp = "2026-12-17T10:00:00.000Z"
+// freshTimestamp is "now" in Smile ID's format; the webhook check refuses old ones.
+func freshTimestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.000Z") }
+
+var docVTimestamp = freshTimestamp()
 
 func docVSignature(timestamp string) string {
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
@@ -179,5 +184,154 @@ func TestDocVClearWithoutNameGoesToStaff(t *testing.T) {
 		if user.KYCStatus != db.KYCManualReviewRequired || user.LegalName != "" {
 			t.Fatalf("%s: status %q legal name %q", name, user.KYCStatus, user.LegalName)
 		}
+	}
+}
+
+func TestWebhookTimestampWindow(t *testing.T) {
+	service, _, _, user, sessionID := newLegalNameFixture(t)
+	body := docVWebhook("document_verification", "clear", "", docVPassportFields, sessionID)
+	at := func(d time.Duration) string { return time.Now().Add(d).UTC().Format("2006-01-02T15:04:05.000Z") }
+
+	for name, ts := range map[string]string{
+		"old":        at(-6 * time.Minute),
+		"future":     at(2 * time.Minute),
+		"unparsable": "not-a-time",
+	} {
+		if err := service.HandleSmileIDWebhook(ts, docVSignature(ts), body); err == nil {
+			t.Fatalf("%s timestamp was accepted", name)
+		}
+	}
+	if user.KYCStatus == db.KYCApproved {
+		t.Fatal("a stale or future callback approved the user")
+	}
+	// Inside the window (4 minutes old, 30 seconds ahead) is fine.
+	for _, d := range []time.Duration{-4 * time.Minute, 30 * time.Second} {
+		fresh, _, _, u, sid := newLegalNameFixture(t)
+		ts := at(d)
+		if err := fresh.HandleSmileIDWebhook(ts, docVSignature(ts), docVWebhook("document_verification", "clear", "", docVPassportFields, sid)); err != nil || u.KYCStatus != db.KYCApproved {
+			t.Fatalf("timestamp %v ago rejected: %v", d, err)
+		}
+	}
+}
+
+func TestReplayAfterStaffDecisionNeverOverwrites(t *testing.T) {
+	service, _, _, user, sessionID := newLegalNameFixture(t)
+	// Staff rejected this check; a replayed "clear" must not undo that.
+	service.Verifications[user.ID][0].Status = db.KYCRejected
+	user.KYCStatus = db.KYCRejected
+	body := docVWebhook("document_verification", "clear", "", docVPassportFields, sessionID)
+	err := service.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), body)
+	if !errors.Is(err, ErrSmileIDResultIgnored) {
+		t.Fatalf("err = %v, want ErrSmileIDResultIgnored", err)
+	}
+	if user.KYCStatus != db.KYCRejected || service.Verifications[user.ID][0].Status != db.KYCRejected || user.LegalName != "" {
+		t.Fatalf("staff decision was overwritten: user %q, record %q", user.KYCStatus, service.Verifications[user.ID][0].Status)
+	}
+	if !strings.Contains(string(service.Verifications[user.ID][0].Metadata), `"ignoredResult":"approved"`) {
+		t.Fatalf("late result not noted for staff: %s", service.Verifications[user.ID][0].Metadata)
+	}
+
+	// The same holds after a normal approval followed by a replayed "block".
+	service2, _, _, user2, sid2 := newLegalNameFixture(t)
+	if err := service2.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), docVWebhook("document_verification", "clear", "", docVPassportFields, sid2)); err != nil {
+		t.Fatal(err)
+	}
+	err = service2.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), docVWebhook("document_verification", "block", "spoof_detected", `null`, sid2))
+	if !errors.Is(err, ErrSmileIDResultIgnored) || user2.KYCStatus != db.KYCApproved {
+		t.Fatalf("final result overwritten: err %v, status %q", err, user2.KYCStatus)
+	}
+}
+
+func TestSameNameAndDOBOnSecondAccountGoesToStaff(t *testing.T) {
+	first, auth, _, firstUser, firstSession := newLegalNameFixture(t)
+	if err := first.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), docVWebhook("document_verification", "clear", "", docVPassportFields, firstSession)); err != nil {
+		t.Fatal(err)
+	}
+	if firstUser.KYCStatus != db.KYCApproved {
+		t.Fatalf("first account status = %q", firstUser.KYCStatus)
+	}
+	if strings.Contains(string(first.Verifications[firstUser.ID][0].Metadata), `"nameDobHash":""`) ||
+		!strings.Contains(string(first.Verifications[firstUser.ID][0].Metadata), `"nameDobHash"`) {
+		t.Fatalf("name+DOB hash not stored: %s", first.Verifications[firstUser.ID][0].Metadata)
+	}
+
+	// Second account: a driver's licence, a different number, the name in another
+	// order and case, the same date of birth.
+	second, err := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Other"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := uuid.NewString()
+	first.Verifications[second.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: second.ID, ProviderRef: sid, Status: db.KYCPending, Metadata: []byte(`{"provider":"SmileID"}`)}}
+	first.activeJobMap[sid] = second.ID
+	fields := `{"full_name":"Fashola  adeola Oluwaseun","id_number":"DL99887766","id_type":"DRIVERS_LICENSE","date_of_birth":"1992-08-22"}`
+	if err := first.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), docVWebhook("document_verification", "clear", "", fields, sid)); err != nil {
+		t.Fatal(err)
+	}
+	if second.KYCStatus != db.KYCManualReviewRequired || second.LegalName != "" {
+		t.Fatalf("duplicate identity: status %q, legal name %q (want staff review, no name)", second.KYCStatus, second.LegalName)
+	}
+
+	// A different date of birth is a different person.
+	third, _ := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Third"})
+	tid := uuid.NewString()
+	first.Verifications[third.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: third.ID, ProviderRef: tid, Status: db.KYCPending, Metadata: []byte(`{"provider":"SmileID"}`)}}
+	first.activeJobMap[tid] = third.ID
+	other := `{"full_name":"ADEOLA OLUWASEUN FASHOLA","id_number":"X1","id_type":"PASSPORT","date_of_birth":"1990-01-01"}`
+	if err := first.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), docVWebhook("document_verification", "clear", "", other, tid)); err != nil {
+		t.Fatal(err)
+	}
+	if third.KYCStatus != db.KYCApproved {
+		t.Fatalf("different DOB flagged: %q", third.KYCStatus)
+	}
+}
+
+func TestReconcileSendsPassedDocVToStaff(t *testing.T) {
+	ctx := context.Background()
+	auth := NewAuthService()
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "docvreconcile@example.com", Password: "test-pass-123", Name: "Doc V"})
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v3/token":
+			_, _ = w.Write([]byte(`{"token":"t"}`))
+		case strings.HasPrefix(r.URL.Path, "/v3/status/"):
+			_, _ = w.Write([]byte(`{"status":"clear","message":"ok"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer provider.Close()
+	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	}))
+	submitted := time.Now().Add(-5 * time.Minute).UTC().Format(time.RFC3339)
+	sessionID := uuid.NewString()
+	service.Verifications[user.ID] = []*db.UserVerification{{
+		ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending,
+		Metadata: []byte(fmt.Sprintf(`{"product":"document_verification","captureSubmittedAt":%q,"smileJobId":"job_1"}`, submitted)),
+	}}
+	service.activeJobMap[sessionID] = user.ID
+	if n := service.ReconcilePendingSmileIDJobs(ctx); n != 1 {
+		t.Fatalf("updated %d, want 1", n)
+	}
+	if user.KYCStatus != db.KYCManualReviewRequired || user.LegalName != "" {
+		t.Fatalf("status %q legal name %q, want staff review with no legal name", user.KYCStatus, user.LegalName)
+	}
+}
+
+// Approvals made before the fingerprint existed (or by staff) still count.
+func TestDuplicateCheckUsesNameAndDOBOnOlderApprovals(t *testing.T) {
+	service, auth, _, user, sessionID := newLegalNameFixture(t)
+	old, _ := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Old"})
+	service.Verifications[old.ID] = []*db.UserVerification{{
+		ID: uuid.New(), UserID: old.ID, ProviderRef: uuid.NewString(), Status: db.KYCApproved,
+		Metadata: []byte(`{"verifiedName":"Adeola Oluwaseun Fashola","dateOfBirth":"1992-08-22"}`),
+	}}
+	body := docVWebhook("document_verification", "clear", "", docVPassportFields, sessionID)
+	if err := service.HandleSmileIDWebhook(docVTimestamp, docVSignature(docVTimestamp), body); err != nil {
+		t.Fatal(err)
+	}
+	if user.KYCStatus != db.KYCManualReviewRequired {
+		t.Fatalf("status = %q, want staff review", user.KYCStatus)
 	}
 }
