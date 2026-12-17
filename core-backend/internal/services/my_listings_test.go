@@ -16,7 +16,7 @@ func myListingFixture(t *testing.T) (*ListingService, *db.User, *db.Listing) {
 	t.Helper()
 	ctx := context.Background()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(ctx, SignUpInput{Email: "my-listings@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(ctx, SignUpInput{Email: "my-listings@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}

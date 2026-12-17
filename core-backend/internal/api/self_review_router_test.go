@@ -27,7 +27,7 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	signUp := func(email, name string) *db.User {
-		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "password-123", Name: name, Role: db.RoleAdmin})
+		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "test-pass-123", Name: name, Role: db.RoleAdmin})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}

@@ -16,7 +16,7 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	seller, err := auth.SignUp(ctx, SignUpInput{
-		Email: "seller-listing@example.com", Password: "password-123", Name: "Seller",
+		Email: "seller-listing@example.com", Password: "test-pass-123", Name: "Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)
@@ -175,7 +175,7 @@ func TestSearchListingsFiltersAndPages(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	newSeller := func(email string, verified bool) *db.User {
-		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: "Seller"})
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: "Seller"})
 		if err != nil {
 			t.Fatalf("SignUp(%s) returned error: %v", email, err)
 		}
@@ -264,7 +264,7 @@ func TestPublishRequiresConditionStorageAndState(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	seller, err := auth.SignUp(ctx, SignUpInput{
-		Email: "seller-facts@example.com", Password: "password-123", Name: "Seller",
+		Email: "seller-facts@example.com", Password: "test-pass-123", Name: "Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)

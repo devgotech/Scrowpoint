@@ -66,7 +66,7 @@ func TestCourierWebhookAnswers(t *testing.T) {
 
 func TestPickupAddressRoute(t *testing.T) {
 	auth := services.NewAuthService()
-	seller, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "pickup@example.com", Password: "password-123", Name: "Ada Obi"})
+	seller, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "pickup@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if err != nil {
 		t.Fatal(err)
 	}

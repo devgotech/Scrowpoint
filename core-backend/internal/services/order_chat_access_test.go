@@ -15,7 +15,7 @@ func TestOrderChatIsLimitedToTheOrdersParties(t *testing.T) {
 	orders := NewOrderService(nil, auth)
 
 	newUser := func(email string, role db.UserRole) *db.User {
-		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: email})
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: email})
 		if err != nil {
 			t.Fatal(err)
 		}

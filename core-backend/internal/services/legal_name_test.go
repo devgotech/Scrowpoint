@@ -30,7 +30,7 @@ func v3Webhook(t *testing.T, sessionID, status, idFields string) (string, string
 func newLegalNameFixture(t *testing.T) (*KYCService, *AuthService, *UserService, *db.User, string) {
 	t.Helper()
 	auth := NewAuthService()
-	user, err := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "password-123", Name: "Seun F"})
+	user, err := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Seun F"})
 	if err != nil {
 		t.Fatal(err)
 	}

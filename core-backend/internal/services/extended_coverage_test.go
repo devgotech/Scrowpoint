@@ -32,19 +32,19 @@ func newCoverageFixture(t *testing.T) coverageFixture {
 	ctx := context.Background()
 	auth := NewAuthService()
 	buyer, err := auth.SignUp(ctx, SignUpInput{
-		Email: "extended-buyer@example.com", Password: "password-123", Name: "Extended Buyer",
+		Email: "extended-buyer@example.com", Password: "test-pass-123", Name: "Extended Buyer",
 	})
 	if err != nil {
 		t.Fatalf("create buyer: %v", err)
 	}
 	seller, err := auth.SignUp(ctx, SignUpInput{
-		Email: "extended-seller@example.com", Password: "password-123", Name: "Extended Seller",
+		Email: "extended-seller@example.com", Password: "test-pass-123", Name: "Extended Seller",
 	})
 	if err != nil {
 		t.Fatalf("create seller: %v", err)
 	}
 	admin, err := auth.SignUp(ctx, SignUpInput{
-		Email: "extended-admin@example.com", Password: "password-123", Name: "Extended Admin", Role: db.RoleAdmin,
+		Email: "extended-admin@example.com", Password: "test-pass-123", Name: "Extended Admin", Role: db.RoleAdmin,
 	})
 	if err != nil {
 		t.Fatalf("create admin: %v", err)
@@ -86,24 +86,24 @@ func TestExtendedAuthServiceFlows(t *testing.T) {
 	}
 
 	user.IsSuspended = false
-	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-password-123"); err == nil {
+	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-test-pass-123"); err == nil {
 		t.Fatal("ChangePassword accepted the wrong current password")
 	}
 	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "short"); err == nil {
 		t.Fatal("ChangePassword accepted a short new password")
 	}
-	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-password-123"); err == nil {
+	if err := auth.ChangePassword(ctx, user.ID, uuid.Nil, "wrong-password", "new-test-pass-123"); err == nil {
 		t.Fatal("ChangePassword accepted an invalid old password")
 	}
 
-	created, err := auth.SignUp(ctx, SignUpInput{Email: "password-user@example.com", Password: "password-123", Name: "Password User"})
+	created, err := auth.SignUp(ctx, SignUpInput{Email: "password-user@example.com", Password: "test-pass-123", Name: "Password User"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
-	if err := auth.ChangePassword(ctx, created.ID, uuid.Nil, "password-123", "new-password-123"); err != nil {
+	if err := auth.ChangePassword(ctx, created.ID, uuid.Nil, "test-pass-123", "new-test-pass-123"); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
-	_, loginSession, err := auth.Login(ctx, created.Email, "new-password-123", "", "")
+	_, loginSession, err := auth.Login(ctx, created.Email, "new-test-pass-123", "", "")
 	if err != nil {
 		t.Fatalf("Login after password change: %v", err)
 	}

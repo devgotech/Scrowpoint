@@ -16,7 +16,7 @@ import (
 func TestSearchListingsDetailFilters(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(ctx, SignUpInput{Email: "filters-seller@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(ctx, SignUpInput{Email: "filters-seller@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatal(err)
 	}

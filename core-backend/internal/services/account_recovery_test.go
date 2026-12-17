@@ -28,7 +28,7 @@ func enableTwoFactorForTest(t *testing.T, auth *AuthService, userID uuid.UUID) s
 // heldSignIn signs in with the password and holds the session for 2FA.
 func heldSignIn(t *testing.T, auth *AuthService, email string) *Session {
 	t.Helper()
-	_, session, err := auth.Login(context.Background(), email, "password-123", "ua", "ip")
+	_, session, err := auth.Login(context.Background(), email, "test-pass-123", "ua", "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestAccountRecoveryApproval(t *testing.T) {
 	enableTwoFactorForTest(t, auth, seller.ID)
 
 	// A full session (not a held sign-in) can't start recovery.
-	_, full, _ := auth.Login(ctx, "lost@example.com", "password-123", "ua", "ip")
+	_, full, _ := auth.Login(ctx, "lost@example.com", "test-pass-123", "ua", "ip")
 	if _, _, _, err := auth.StartAccountRecovery(full.ID, "lost my phone in a taxi", "1.2.3.4", "ua"); err != ErrRecoveryNeedsSignIn {
 		t.Fatalf("start from full session = %v", err)
 	}
@@ -113,12 +113,12 @@ func TestAccountRecoveryApproval(t *testing.T) {
 
 func TestAccountRecoveryCancelledByOwnerSignIn(t *testing.T) {
 	auth := NewAuthService()
-	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "owner@example.com", Password: "password-123", Name: "Owner"})
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "owner@example.com", Password: "test-pass-123", Name: "Owner"})
 	recoveryCode := enableTwoFactorForTest(t, auth, user.ID)
 
 	// No 2FA, no recovery: password reset is the right path.
-	plain, _ := auth.SignUp(context.Background(), SignUpInput{Email: "plain@example.com", Password: "password-123", Name: "Plain"})
-	_, plainSession, _ := auth.Login(context.Background(), "plain@example.com", "password-123", "ua", "ip")
+	plain, _ := auth.SignUp(context.Background(), SignUpInput{Email: "plain@example.com", Password: "test-pass-123", Name: "Plain"})
+	_, plainSession, _ := auth.Login(context.Background(), "plain@example.com", "test-pass-123", "ua", "ip")
 	auth.HoldSessionForMFA(plainSession.ID)
 	if _, _, _, err := auth.StartAccountRecovery(plainSession.ID, "lost everything here", "", ""); err != ErrRecoveryNotNeeded {
 		t.Fatalf("recovery without 2FA = %v (user %s)", err, plain.ID)
@@ -153,7 +153,7 @@ func TestAccountRecoveryCancelledByOwnerSignIn(t *testing.T) {
 
 func TestAccountRecoveryCodeAttemptsLimit(t *testing.T) {
 	auth := NewAuthService()
-	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "tries@example.com", Password: "password-123", Name: "Tries"})
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "tries@example.com", Password: "test-pass-123", Name: "Tries"})
 	enableTwoFactorForTest(t, auth, user.ID)
 	held := heldSignIn(t, auth, "tries@example.com")
 	_, code, _, _ := auth.StartAccountRecovery(held.ID, "phone was stolen yesterday", "", "")
@@ -176,7 +176,7 @@ func TestAccountRecoveryCodeAttemptsLimit(t *testing.T) {
 func TestRecoveryIdentityRecheck(t *testing.T) {
 	auth := NewAuthService()
 	kyc := NewKYCService(auth, nil)
-	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "recheck@example.com", Password: "password-123", Name: "Ada Obi"})
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "recheck@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 
 	setup := func(session string) {
 		user.LegalName = "ADA CHIOMA OBI"

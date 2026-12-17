@@ -18,7 +18,7 @@ import (
 func TestStaffRefusedWith403(t *testing.T) {
 	ctx := t.Context()
 	auth := services.NewAuthService()
-	staff, err := auth.SignUp(ctx, services.SignUpInput{Email: "staff-403@example.com", Password: "password-123", Name: "Staff Person"})
+	staff, err := auth.SignUp(ctx, services.SignUpInput{Email: "staff-403@example.com", Password: "test-pass-123", Name: "Staff Person"})
 	if err != nil {
 		t.Fatal(err)
 	}

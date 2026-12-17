@@ -49,7 +49,7 @@ func checkNewPassword(user *db.User, password string) error {
 	if len(password) > MaxPasswordLength {
 		return fmt.Errorf("your new password can be at most %d characters", MaxPasswordLength)
 	}
-	return nil
+	return checkPasswordStrength(password)
 }
 
 // StartPasswordSet makes a code to email to the account. A new request

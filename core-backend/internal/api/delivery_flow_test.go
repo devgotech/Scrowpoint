@@ -29,11 +29,11 @@ func TestDeliveryFlowThroughRouter(t *testing.T) {
 	ctx := context.Background()
 
 	auth := services.NewAuthService()
-	buyer, err := auth.SignUp(ctx, services.SignUpInput{Email: "flow-buyer@example.com", Password: "password-123", Name: "Flow Buyer"})
+	buyer, err := auth.SignUp(ctx, services.SignUpInput{Email: "flow-buyer@example.com", Password: "test-pass-123", Name: "Flow Buyer"})
 	if err != nil {
 		t.Fatalf("create buyer: %v", err)
 	}
-	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "flow-seller@example.com", Password: "password-123", Name: "Flow Seller"})
+	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "flow-seller@example.com", Password: "test-pass-123", Name: "Flow Seller"})
 	if err != nil {
 		t.Fatalf("create seller: %v", err)
 	}

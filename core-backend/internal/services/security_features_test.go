@@ -35,7 +35,7 @@ func TestNamesMatch(t *testing.T) {
 
 func verifiedSeller(t *testing.T, service *PaymentService, email, legal string) *db.User {
 	t.Helper()
-	user, err := service.authService.SignUp(context.Background(), SignUpInput{Email: email, Password: "password-123", Name: legal})
+	user, err := service.authService.SignUp(context.Background(), SignUpInput{Email: email, Password: "test-pass-123", Name: legal})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestPayoutAccountNameCheckAndReview(t *testing.T) {
 	service, _ := paymentTestFixture("test-secret")
 
 	// Unverified sellers can't add payout accounts.
-	unverified, _ := service.authService.SignUp(ctx, SignUpInput{Email: "unverified@example.com", Password: "password-123", Name: "No Kyc"})
+	unverified, _ := service.authService.SignUp(ctx, SignUpInput{Email: "unverified@example.com", Password: "test-pass-123", Name: "No Kyc"})
 	if _, err := service.AddPayoutAccount(ctx, unverified.ID, AddPayoutAccountInput{AccountNumber: "0123456789", BankCode: "058"}); err != ErrPayoutKYCRequired {
 		t.Fatalf("unverified add = %v", err)
 	}
@@ -132,7 +132,7 @@ func currentCode(t *testing.T, secret string) string {
 func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "mfa@example.com", Password: "password-123", Name: "Mfa User"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "mfa@example.com", Password: "test-pass-123", Name: "Mfa User"})
 
 	if _, err := auth.EnableTwoFactor(user.ID, "123456"); err != ErrTwoFactorNotSetUp {
 		t.Fatalf("enable before setup = %v", err)
@@ -161,7 +161,7 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	}
 
 	// Sign-in: the session is held until the second step.
-	_, session, err := auth.Login(ctx, "mfa@example.com", "password-123", "ua", "ip")
+	_, session, err := auth.Login(ctx, "mfa@example.com", "test-pass-123", "ua", "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 	}
 
 	// Too many wrong codes end a held sign-in.
-	_, second, _ := auth.Login(ctx, "mfa@example.com", "password-123", "ua", "ip")
+	_, second, _ := auth.Login(ctx, "mfa@example.com", "test-pass-123", "ua", "ip")
 	auth.HoldSessionForMFA(second.ID)
 	for i := 0; i < mfaMaxAttempts; i++ {
 		_, _, err = auth.CompleteMFALogin(second.ID, "999999")
@@ -209,8 +209,8 @@ func TestTwoFactorLifecycleAndLogin(t *testing.T) {
 func TestSessionIdleLock(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "idle@example.com", Password: "password-123", Name: "Idle"})
-	_, session, _ := auth.Login(ctx, "idle@example.com", "password-123", "ua", "ip")
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "idle@example.com", Password: "test-pass-123", Name: "Idle"})
+	_, session, _ := auth.Login(ctx, "idle@example.com", "test-pass-123", "ua", "ip")
 
 	session.LastSeenAt = time.Now().Add(-2 * time.Hour)
 	if _, err := auth.ValidateSession(ctx, user.ID, session.ID); err != nil {
@@ -231,8 +231,8 @@ func TestSessionIdleLock(t *testing.T) {
 func TestEmailChange(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "old@example.com", Password: "password-123", Name: "Mover"})
-	_, _ = auth.SignUp(ctx, SignUpInput{Email: "taken@example.com", Password: "password-123", Name: "Other"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "old@example.com", Password: "test-pass-123", Name: "Mover"})
+	_, _ = auth.SignUp(ctx, SignUpInput{Email: "taken@example.com", Password: "test-pass-123", Name: "Other"})
 
 	if _, _, _, err := auth.RequestEmailChange(user.ID, "taken@example.com"); err != ErrEmailUnavailable {
 		t.Fatalf("taken email = %v", err)
@@ -251,10 +251,10 @@ func TestEmailChange(t *testing.T) {
 	if err != nil || oldEmail != "old@example.com" || newEmail != "new@example.com" || user.Email != "new@example.com" {
 		t.Fatalf("confirm = %q %q %v", oldEmail, newEmail, err)
 	}
-	if _, _, err := auth.Login(ctx, "new@example.com", "password-123", "", ""); err != nil {
+	if _, _, err := auth.Login(ctx, "new@example.com", "test-pass-123", "", ""); err != nil {
 		t.Fatalf("sign in with new email: %v", err)
 	}
-	if _, _, err := auth.Login(ctx, "old@example.com", "password-123", "", ""); err == nil {
+	if _, _, err := auth.Login(ctx, "old@example.com", "test-pass-123", "", ""); err == nil {
 		t.Fatal("old email still signs in")
 	}
 	if _, _, err := auth.ConfirmEmailChange(user.ID, currentCode, newCode, ""); err != ErrEmailChangeNotFound {
