@@ -71,7 +71,7 @@ export const PROTECTIONS = [
   },
   {
     title: "Sellers verify their ID",
-    body: "Every seller verifies with their NIN or BVN before they can post a listing.",
+    body: "Every seller verifies with a photo of their ID and a selfie before they can post a listing.",
   },
   {
     title: "IMEI or serial number on every listing",
@@ -102,7 +102,7 @@ export const SELLER_POINTS = [
   },
   {
     title: "Verify your ID once",
-    body: "Verify with your NIN or BVN once and it covers every listing after.",
+    body: "Verify with your ID and a selfie once and it covers every listing after.",
   },
 ] as const;
 

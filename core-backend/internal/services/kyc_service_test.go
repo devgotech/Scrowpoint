@@ -171,12 +171,13 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "clear")
 	var requested, partnerParams, payload map[string]string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v3/services/config" {
-			if r.Header.Get("smileid-token") != "sdk-session-token" || r.URL.Query().Get("country") != "NG" {
-				w.WriteHeader(http.StatusUnauthorized)
+		if r.URL.Path == "/v3/services/supported_documents" {
+			if r.URL.Query().Get("country_code") != "NG" {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["BVN_MFA","NATIONAL_ID","NIN_V2"]}}}`))
+			_, _ = w.Write([]byte(`{"valid_documents":[{"country":{"code":"NG"},"id_types":[` +
+				`{"code":"PASSPORT"},{"code":"REGISTRATION_CERTIFICATE"},{"code":"VOTER_ID"},{"code":"TRAVEL_DOC"}]}]}`))
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v3/token" {
@@ -194,7 +195,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		requested = map[string]string{"product": r.FormValue("product"), "user_id": r.FormValue("user_id")}
 		_ = json.Unmarshal([]byte(r.FormValue("partner_params")), &partnerParams)
 		_ = json.Unmarshal([]byte(r.FormValue("payload")), &payload)
-		if requested["product"] != "biometric_kyc" || requested["user_id"] != user.ID.String() {
+		if requested["product"] != "document_verification" || requested["user_id"] != user.ID.String() {
 			t.Errorf("unexpected Smile ID token fields: %v", requested)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -225,18 +226,21 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		payload["callback_url"] != session.CallbackURL || session.UserID != requested["user_id"] {
 		t.Fatalf("Smile ID session correlation fields are incorrect: params=%v payload=%v", partnerParams, payload)
 	}
-	// The session lists only the enabled ID types the page supports: BVN_MFA
-	// (not in v3 biometric) and NATIONAL_ID (not a Nigerian type) are dropped.
-	if strings.Join(session.IDTypes, ",") != "NIN_V2" {
+	// Only a person's ID documents are offered: company certificates and
+	// travel documents are dropped.
+	if strings.Join(session.IDTypes, ",") != "PASSPORT,VOTER_ID" {
 		t.Fatalf("session ID types = %v", session.IDTypes)
 	}
-	// Sandbox binds the chosen test identity into the token.
-	if payload["last_name"] != "Clearwater" || payload["given_names"] != "Amina Fatou" || payload["email"] != "amina.clearwater@example.com" {
-		t.Fatalf("sandbox test identity not bound: %v", payload)
+	// The name comes from the document, so the token binds no identity.
+	if payload["last_name"] != "" || payload["given_names"] != "" || session.UserDetailsBound {
+		t.Fatalf("token should not bind a name: %v", payload)
+	}
+	if string(service.Verifications[user.ID][0].Metadata) != `{"provider":"SmileID","product":"document_verification"}` {
+		t.Fatalf("metadata = %s", service.Verifications[user.ID][0].Metadata)
 	}
 
 	webhook := []byte(fmt.Sprintf(
-		`{"product":"biometric_kyc","status":"clear","partner_params":{"internal_reference":%q}}`,
+		`{"product":"document_verification","status":"clear","partner_params":{"internal_reference":%q},"id_fields":{"full_name":"Smile User"}}`,
 		session.SessionID,
 	))
 	timestamp := "2026-11-08T22:00:00Z"
@@ -518,8 +522,9 @@ func TestSandboxTestIdentityOnlyInSandbox(t *testing.T) {
 
 func TestSandboxOutcomesOnlyListedInSandbox(t *testing.T) {
 	sandbox := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "sandbox"}))
-	if got := sandbox.sandboxOutcomes(); len(got) != len(smileIDSandboxIdentityOrder) || got[0].Key != "clear" {
-		t.Fatalf("sandbox outcomes = %+v", got)
+	// Biometric KYC test identities don't apply to Document Verification.
+	if got := sandbox.sandboxOutcomes(); got != nil {
+		t.Fatalf("sandbox outcomes = %+v, want none", got)
 	}
 	production := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "production"}))
 	if got := production.sandboxOutcomes(); got != nil {
@@ -601,19 +606,11 @@ func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
 	}
 }
 
-// An account with only unsupported Nigerian types (staging had just
-// NATIONAL_ID) yields no types, so the page goes straight to manual upload.
-func TestBiometricKYCIDTypesDropsUnsupported(t *testing.T) {
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN_MFA"]}}}`))
-	}))
-	defer provider.Close()
-	client := NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
-		Environment: "sandbox",
-		APIBaseURL:  provider.URL,
-		HTTPClient:  provider.Client(),
-	})
-	if types := client.BiometricKYCIDTypes(context.Background(), "token", "NG"); len(types) != 0 {
+// A list with no document we accept yields no types, so the page goes
+// straight to manual upload.
+func TestDocumentVerificationIDTypesDropsUnsupported(t *testing.T) {
+	client := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"REGISTRATION_CERTIFICATE"},{"code":"TRAVEL_DOC"}]}]}`)
+	if types := client.DocumentVerificationIDTypes(context.Background(), "NG"); len(types) != 0 {
 		t.Fatalf("expected no usable ID types, got %v", types)
 	}
 }
@@ -632,19 +629,19 @@ func smileConfigClient(t *testing.T, status int, body string) *SmileIDClient {
 
 func TestAutoCheckStatusFollowsAccount(t *testing.T) {
 	ctx := context.Background()
-	client := smileConfigClient(t, 200, `{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN_MFA"]}}}`)
+	client := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"TRAVEL_DOC"}]}]}`)
 	if got := client.AutoCheckStatus(); got != AutoCheckUnknown {
 		t.Fatalf("before any lookup = %q", got)
 	}
-	if types := client.BiometricKYCIDTypes(ctx, "t", "NG"); len(types) != 0 {
+	if types := client.DocumentVerificationIDTypes(ctx, "NG"); len(types) != 0 {
 		t.Fatalf("types = %v", types)
 	}
 	if got := client.AutoCheckStatus(); got != AutoCheckNoUsableIDType {
 		t.Fatalf("status = %q, want no_usable_id_type", got)
 	}
 
-	ok := smileConfigClient(t, 200, `{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN","NIN_V2","V_NIN","NIN_SLIP"]}}}`)
-	if got := strings.Join(ok.BiometricKYCIDTypes(ctx, "t", "NG"), ","); got != "BVN,NIN_V2,V_NIN,NIN_SLIP" {
+	ok := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"DRIVERS_LICENSE"},{"code":"IDENTITY_CARD"},{"code":"PASSPORT"},{"code":"RESIDENT_ID"},{"code":"VOTER_ID"},{"code":"TRAVEL_DOC"}]},{"country":{"code":"GH"},"id_types":[{"code":"GHANA_CARD"}]}]}`)
+	if got := strings.Join(ok.DocumentVerificationIDTypes(ctx, "NG"), ","); got != "DRIVERS_LICENSE,IDENTITY_CARD,PASSPORT,RESIDENT_ID,VOTER_ID" {
 		t.Fatalf("types = %q", got)
 	}
 	if got := ok.AutoCheckStatus(); got != AutoCheckAvailable {
@@ -657,7 +654,7 @@ func TestAutoCheckStatusLookupFailed(t *testing.T) {
 		"http error": smileConfigClient(t, 403, `{"message":"forbidden"}`),
 		"bad json":   smileConfigClient(t, 200, `not json`),
 	} {
-		if types := c.BiometricKYCIDTypes(context.Background(), "t", "NG"); len(types) != 0 {
+		if types := c.DocumentVerificationIDTypes(context.Background(), "NG"); len(types) != 0 {
 			t.Fatalf("%s: types = %v", name, types)
 		}
 		if got := c.AutoCheckStatus(); got != AutoCheckLookupFailed {

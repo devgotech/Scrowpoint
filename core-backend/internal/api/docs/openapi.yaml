@@ -4713,9 +4713,8 @@ paths:
       responses:
         '200':
           description: OK
-      description: 'Mints a Smile ID Biometric KYC token. In Smile ID''s sandbox the session uses a test identity, which decides
-        the result: `sandboxOutcome` picks one (keys from `sandboxOutcomes` on GET /api/kyc/status), else SMILE_ID_SANDBOX_OUTCOME,
-        else `clear`. Ignored in production.'
+      description: 'Mints a Smile ID Document Verification token (a photo of an ID document and a selfie; the name and date of birth
+        come off the document). `sandboxOutcome` is accepted and ignored.'
       requestBody:
         required: false
         content:

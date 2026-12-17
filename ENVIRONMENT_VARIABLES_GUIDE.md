@@ -111,8 +111,8 @@ this flow, so do not post invitation links publicly.
 | `PAYSTACK_SECRET_KEY` | Server-side secret key for initializing escrow deposits & disbursing seller payouts | `sk_test_...` (Paystack Test Secret Key — allows simulated transfers & test cards) | `sk_test_...` (Paystack Test Secret Key — used for QA escrow dispute & release testing) | `sk_live_...` (Paystack Live Secret Key — moves real NGN funds; **only** use in Production) |
 | `PAYSTACK_PUBLIC_KEY` | Paystack public key reference | `pk_test_...` | `pk_test_...` | `pk_live_...` |
 | `PAYSTACK_WEBHOOK_SECRET` | Validates `x-paystack-signature` on `POST /api/webhooks/paystack` | `sk_test_...` (Tested locally with ngrok/Hookdeck) | `sk_test_...` (Point Paystack Test Webhook URL to staging backend) | `sk_live_...` (Point Paystack Live Webhook URL to production backend) |
-| `SMILE_ID_PARTNER_ID` | Partner identifier for Nigerian NIN / BVN & Liveness verification | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
-| `SMILE_ID_API_KEY` | Secret API key for signing SmileID biometric KYC requests | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
+| `SMILE_ID_PARTNER_ID` | Partner identifier for Smile ID Document Verification (ID document and selfie) | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
+| `SMILE_ID_API_KEY` | Secret API key for signing SmileID requests and checking its webhooks | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
 | `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 

@@ -7,7 +7,6 @@ import { kycApi, type KYCStatusDTO } from "@/lib/api";
 import { afterVerifyPath, safeNextPath } from "@/lib/safeNext";
 import { isStaffRole } from "@/components/auth/authFlow";
 import { useAuth } from "@/components/providers/AuthContext";
-import { IdDetailsForm, type IdDetails } from "@/components/kyc/IdDetailsForm";
 import { ManualIdUploadForm } from "@/components/kyc/ManualIdUploadForm";
 import { VerifyLoading } from "@/components/kyc/VerifyLoading";
 import { VerifyStart } from "@/components/kyc/VerifyStart";
@@ -29,21 +28,11 @@ import { VERIFY_COPY } from "@/components/kyc/verifyContent";
 // Smile ID Web SDK v12 (current; uses the v3 API and v3 tokens).
 const SMILE_ID_SCRIPT_URL = "https://cdn.usesmileid.com/inline/v12/js/script.min.js";
 
-// Nigerian ID types we can offer, in preference order. The form shows only
-// those Smile ID has enabled for Biometric KYC on our account (the backend
-// reads them from Smile ID per session), so enabling NIN_V2 / BVN in Smile ID
-// makes them appear with no code change. BVN_MFA isn't supported in its web
-// flow. Format rules: IdDetailsForm.
-const SMILE_ID_NG_ID_PREFERENCE = ["NIN_V2", "BVN", "NIN_SLIP", "V_NIN"];
-
-// In Smile ID's sandbox any number in the right format works; the result is
-// decided by the test identity, not the number.
-const SANDBOX_TEST_NUMBERS: Record<string, string> = {
-  NIN_V2: "00000000000",
-  NIN_SLIP: "00000000000",
-  BVN: "00000000000",
-  V_NIN: "0000000000000000",
-};
+// Nigerian ID documents we can offer, in preference order. The backend sends
+// the ones Smile ID lists for Document Verification (passport, driver's
+// licence, voter's card and so on); only these are shown. The person takes a
+// photo of the ID and a selfie, and Smile ID reads the name off the ID.
+const SMILE_ID_NG_ID_PREFERENCE = ["PASSPORT", "DRIVERS_LICENSE", "VOTER_ID", "IDENTITY_CARD", "RESIDENT_ID"];
 
 const POLL_MS = 5000;
 
@@ -65,7 +54,7 @@ declare global {
   interface Window {
     SmileIdentity?: (options: {
       token: string;
-      product: "biometric_kyc";
+      product: "document_verification";
       environment: "sandbox" | "production";
       callback_url: string;
       partner_details: {
@@ -77,8 +66,6 @@ declare global {
       };
       partner_params: Record<string, string>;
       id_selection?: Record<string, string[]>;
-      id_info?: Record<string, Record<string, Record<string, string>>>;
-      user_details?: { given_names: string; last_name: string; email?: string; phone_number?: string };
       onResult: (result: SmileIdentityResult) => void;
     }) => void;
   }
@@ -135,7 +122,6 @@ export default function VerifyIdentityPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sdkReady, setSdkReady] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [pendingSession, setPendingSession] = useState<SmileSession | null>(null);
   // Set when Smile ID couldn't start or stopped, so the person can upload
   // their ID for a check by our team instead; showManual opens that form.
   const [smileUnavailable, setSmileUnavailable] = useState(false);
@@ -148,10 +134,6 @@ export default function VerifyIdentityPage() {
 
   const screen = screenFor(status, mode);
   const sandboxOutcomes = status?.sandboxOutcomes ?? [];
-
-  const nameParts = (user?.name || "").trim().split(/\s+/).filter(Boolean);
-  const defaultLastName = nameParts.length > 1 ? nameParts[nameParts.length - 1] : "";
-  const defaultGivenNames = nameParts.length > 1 ? nameParts.slice(0, -1).join(" ") : nameParts[0] || "";
 
   // Null until the account has loaded; the verified screen waits for it.
   const role = user?.role ?? null;
@@ -204,7 +186,7 @@ export default function VerifyIdentityPage() {
   // After the person's own action (Try again, Back, opening a form), focus
   // the new heading so keyboard and screen reader users start at the top.
   // Changes that come from polling are announced by the live region instead.
-  const step = showManual ? "manual" : pendingSession ? "details" : "intro";
+  const step = showManual ? "manual" : "intro";
   const viewKey = `${screen}:${step}`;
   const focusNextView = useRef(false);
   useEffect(() => {
@@ -233,12 +215,11 @@ export default function VerifyIdentityPage() {
   const startRetry = () => {
     byUser();
     setErrorMessage(null);
-    setPendingSession(null);
     setShowManual(false);
     setMode("retrying");
   };
 
-  // Step 1: get a Smile ID session, then show our ID-details form.
+  // Get a Smile ID session, then open Smile ID to photograph the ID and take a selfie.
   const handleStartVerification = async () => {
     setErrorMessage(null);
     if (!window.SmileIdentity) {
@@ -269,7 +250,7 @@ export default function VerifyIdentityPage() {
         return;
       }
       byUser();
-      setPendingSession(response.data);
+      launchSmileId(response.data);
     } catch {
       setSmileUnavailable(true);
       setErrorMessage(VERIFY_COPY.errors.cantStart);
@@ -278,16 +259,14 @@ export default function VerifyIdentityPage() {
     }
   };
 
-  // Step 2: open Smile ID with the details pre-filled, so it goes straight
-  // to consent and the selfie.
-  const launchSmileId = (session: SmileSession, details: IdDetails) => {
+  // Opens Smile ID's flow: consent, a photo of the ID (front, and back if it
+  // has one), then a selfie. The name and date of birth come off the ID.
+  const launchSmileId = (session: SmileSession) => {
     if (!window.SmileIdentity) return;
     setIsSubmitting(true);
-    const idFields: Record<string, string> = { id_number: details.idNumber };
-    if (details.dob) idFields.dob = details.dob;
     window.SmileIdentity({
       token: session.token,
-      product: "biometric_kyc",
+      product: "document_verification",
       environment: session.environment,
       callback_url: session.callbackUrl,
       partner_details: {
@@ -302,22 +281,9 @@ export default function VerifyIdentityPage() {
         job_id: session.sessionId,
         internal_reference: session.sessionId,
       },
-      id_info: { NG: { [details.idType]: idFields } },
-      ...(!session.userDetailsBound && details.givenNames && details.lastName
-        ? {
-            user_details: {
-              given_names: details.givenNames,
-              last_name: details.lastName,
-              ...(user?.email ? { email: user.email } : {}),
-              ...(user?.phone && /^\+[1-9]\d{6,14}$/.test(user.phone.replace(/\s/g, ""))
-                ? { phone_number: user.phone.replace(/\s/g, "") }
-                : {}),
-            },
-          }
-        : {}),
+      id_selection: { NG: enabledIdTypes(session) },
       onResult: (result) => {
         setIsSubmitting(false);
-        setPendingSession(null);
         if (result.status === "success") {
           // Only confirms Smile ID accepted the job; the verdict comes from
           // the webhook, which this page picks up by polling.
@@ -349,20 +315,6 @@ export default function VerifyIdentityPage() {
         setErrorMessage(null);
         void settleAfterSubmit();
       }}
-    />
-  ) : pendingSession ? (
-    <IdDetailsForm
-      idTypes={enabledIdTypes(pendingSession)}
-      askNames={!pendingSession.userDetailsBound}
-      defaultGivenNames={defaultGivenNames}
-      defaultLastName={defaultLastName}
-      sandboxHint={pendingSession.environment === "sandbox" ? (idType) => SANDBOX_TEST_NUMBERS[idType] : undefined}
-      submitting={isSubmitting}
-      onCancel={() => {
-        byUser();
-        setPendingSession(null);
-      }}
-      onSubmit={(details) => launchSmileId(pendingSession, details)}
     />
   ) : null;
 
