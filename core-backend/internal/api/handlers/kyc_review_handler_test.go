@@ -83,6 +83,16 @@ func TestKYCReviewListLinksPhotosAndDecisionsNeedAReason(t *testing.T) {
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(`{"approve":false}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
 
+	// Approving needs the legal name read off the ID: blank or spaces only is refused.
+	for _, blank := range []string{`{"approve":true}`, `{"approve":true,"legalName":"   "}`} {
+		recorder = httptest.NewRecorder()
+		handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(blank)), uuid.New())
+		assertHandlerStatus(t, recorder, http.StatusBadRequest)
+		if !strings.Contains(recorder.Body.String(), "legal name") || user.KYCStatus == db.KYCApproved {
+			t.Fatalf("%s: approved without a legal name or wrong error: %s", blank, recorder.Body.String())
+		}
+	}
+
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review",
 		strings.NewReader(`{"approve":true,"legalName":"Ada Chioma Obi"}`)), uuid.New())

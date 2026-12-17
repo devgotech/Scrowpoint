@@ -1049,7 +1049,8 @@ type KYCReviewInput struct {
 	// Reason is shown to the user when rejecting (required then).
 	Reason string
 	// LegalName, when approving, is the full name as printed on the ID. It
-	// becomes the name payouts are matched against. Optional.
+	// becomes the name payouts are matched against, so it's required then:
+	// payouts must never rest on the name the person typed at sign-up.
 	LegalName string
 }
 
@@ -1057,11 +1058,12 @@ type KYCReviewInput struct {
 var (
 	ErrKYCRejectReasonRequired = errors.New("tell the person why: a reason is required to reject")
 	ErrKYCReviewSuperseded     = errors.New("this person has submitted a newer check; review that one instead")
+	ErrKYCLegalNameRequired    = errors.New("enter the legal name as printed on the ID to approve")
 )
 
 // AdminReviewDecision approves or rejects an identity check.
-func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
-	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason})
+func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason, legalName string) (*db.UserVerification, error) {
+	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason, LegalName: legalName})
 }
 
 // ReviewIdentityCheck records an admin's decision on the person's latest
@@ -1100,6 +1102,10 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 	if !latest {
 		s.Mu.Unlock()
 		return nil, ErrKYCReviewSuperseded
+	}
+	if in.Approve && legalName == "" {
+		s.Mu.Unlock()
+		return nil, ErrKYCLegalNameRequired
 	}
 
 	user, err := s.authService.GetUserByID(ctx, target.UserID)
