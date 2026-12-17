@@ -372,7 +372,7 @@ export function PhotosStep({ form }: { form: PostGadgetForm }) {
           Photograph the {cat.noun} you are selling, not stock images. Photos are resized before upload, and their
           hidden location data is removed.
           {slots.some((slot) => slot.private) &&
-            " Listing photos are public, so keep the IMEI out of them: only the IMEI screen photo should show it, and that one stays private."}
+            " Listing photos are public, so keep the IMEI or serial number out of them: only the private IMEI or serial photo should show it."}
         </p>
       </section>
 
