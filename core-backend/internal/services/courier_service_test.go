@@ -613,6 +613,55 @@ func TestCourierWebhookSteps(t *testing.T) {
 	}
 }
 
+// Checking for updates takes the order's step when Terminal says the courier
+// has it or has delivered it, as the webhook would; a booked shipment changes
+// nothing.
+func TestCourierRefreshTakesSteps(t *testing.T) {
+	f := newCourierFixture(t)
+	order := f.bookedOrder(100000)
+	now := time.Now()
+
+	f.provider.mu.Lock()
+	f.provider.shipment = courier.Shipment{Status: courier.StatusBooked, TrackingNumber: "GIG-77"}
+	f.provider.mu.Unlock()
+	f.couriers.RefreshTracking(f.ctx, order.ID, now)
+	if got := f.storedOrder(order.ID); got.EscrowState != db.EscrowStateFundsHeld || got.Courier.PickedUpAt != nil {
+		t.Fatalf("booked: %s", got.EscrowState)
+	}
+
+	collected := now.Add(-10 * time.Minute)
+	f.provider.mu.Lock()
+	f.provider.shipment = courier.Shipment{Status: courier.StatusBooked, TrackingNumber: "GIG-77",
+		Events: []courier.TrackEvent{{At: collected, Status: courier.StatusInTransit, Description: "Shipment picked up"}}}
+	f.provider.mu.Unlock()
+	now = now.Add(3 * time.Minute)
+	f.couriers.RefreshTracking(f.ctx, order.ID, now)
+	got := f.storedOrder(order.ID)
+	if got.EscrowState != db.EscrowStateInTransit || got.ShippedAt == nil || !got.ShippedAt.Equal(collected) || got.TrackingCarrier != "GIG Logistics" {
+		t.Fatalf("collected: %s shipped %v", got.EscrowState, got.ShippedAt)
+	}
+	if f.count(EventOrderShipped) != 1 {
+		t.Fatal("buyer not told it was sent")
+	}
+
+	// Reported again: nothing happens twice.
+	now = now.Add(3 * time.Minute)
+	f.couriers.RefreshTracking(f.ctx, order.ID, now)
+	if f.count(EventOrderShipped) != 1 {
+		t.Fatal("sent twice")
+	}
+
+	f.provider.mu.Lock()
+	f.provider.shipment = courier.Shipment{Status: courier.StatusDelivered, TrackingNumber: "GIG-77"}
+	f.provider.mu.Unlock()
+	now = now.Add(3 * time.Minute)
+	f.couriers.RefreshTracking(f.ctx, order.ID, now)
+	got = f.storedOrder(order.ID)
+	if got.EscrowState != db.EscrowStateInspectionPeriod || got.InspectionExpiresAt == nil || got.CompletedAt != nil || got.SellerPayoutAmount != 0 {
+		t.Fatalf("delivered: %s", got.EscrowState)
+	}
+}
+
 func TestCourierDeliveredWithoutPickupEvent(t *testing.T) {
 	f := newCourierFixture(t)
 	order := f.bookedOrder(100000)
@@ -734,7 +783,45 @@ func TestCourierPickupDuringCancelPending(t *testing.T) {
 		if got := f.storedOrder(order.ID); got.EscrowState != db.EscrowStateCancelPending {
 			t.Fatalf("state %s", got.EscrowState)
 		}
+		// Reported again by later updates: staff and the buyer are told once,
+		// and a cleared alert stays cleared.
+		told := f.count(EventOrderCourierUpdate)
+		if err := f.couriers.ClearIssue(order.ID, uuid.New(), ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.hook(courier.WebhookEvent{Kind: courier.EventUpdated, Key: "p4", ShipmentIDs: []string{f.shipmentOf(order.ID)},
+			Progress: courier.EventDelivered, OccurredAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.storedOrder(order.ID); got.EscrowState != db.EscrowStateCancelPending || got.Courier.StaffAlert != "" || f.count(EventOrderCourierUpdate) != told {
+			t.Fatalf("delivered twice: state %s alert %q", got.EscrowState, got.Courier.StaffAlert)
+		}
 	})
+}
+
+// An update whose shipment was collected takes the pickup step once; one
+// that only says "returned" or has no step changes nothing.
+func TestCourierUpdateWithProgress(t *testing.T) {
+	f := newCourierFixture(t)
+	order := f.bookedOrder(100000)
+	sh := f.shipmentOf(order.ID)
+	if err := f.hook(courier.WebhookEvent{Kind: courier.EventUpdated, Key: "u0", ShipmentIDs: []string{sh}, OccurredAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.storedOrder(order.ID); got.EscrowState != db.EscrowStateFundsHeld {
+		t.Fatalf("plain update moved it: %s", got.EscrowState)
+	}
+	collected := time.Now().Add(-time.Hour)
+	for i, key := range []string{"u1", "u2"} {
+		if err := f.hook(courier.WebhookEvent{Kind: courier.EventUpdated, Key: key, ShipmentIDs: []string{sh}, OccurredAt: time.Now(),
+			Progress: courier.EventPickedUp, ProgressAt: collected}); err != nil {
+			t.Fatal(err)
+		}
+		got := f.storedOrder(order.ID)
+		if got.EscrowState != db.EscrowStateInTransit || got.ShippedAt == nil || !got.ShippedAt.Equal(collected) || f.count(EventOrderShipped) != 1 {
+			t.Fatalf("update %d: %s shipped %v told %d", i, got.EscrowState, got.ShippedAt, f.count(EventOrderShipped))
+		}
+	}
 }
 
 func TestCourierWebhookRacesBuyerActions(t *testing.T) {

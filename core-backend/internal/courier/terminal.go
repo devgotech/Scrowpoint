@@ -476,7 +476,8 @@ func normStatus(s string) string {
 		return StatusDraft
 	case "confirmed", "pending":
 		return StatusBooked
-	case "in-transit", "in_transit", "intransit":
+	case "in-transit", "in_transit", "intransit", "in transit", "transit",
+		"picked-up", "picked_up", "pickedup", "picked up":
 		return StatusInTransit
 	case "delivered":
 		return StatusDelivered
@@ -484,6 +485,23 @@ func normStatus(s string) string {
 		return StatusReturned
 	case "cancelled", "canceled":
 		return StatusCancelled
+	}
+	return StatusUnknown
+}
+
+// statusFromWords reads a tracking line's words for one step only: the
+// courier collected it (which moves no money). Delivered is never read from
+// words. Anything hedged ("not", "failed", "to be", "scheduled"...) stays
+// unknown.
+func statusFromWords(d string) string {
+	d = strings.ToLower(d)
+	for _, no := range []string{"not ", "n't", "fail", "attempt", "return", "cancel", "to be ", "will be", "schedul", "await", "pending", "ready for", "deliver"} {
+		if strings.Contains(d, no) {
+			return StatusUnknown
+		}
+	}
+	if strings.Contains(d, "picked up") || strings.Contains(d, "collected") || strings.Contains(d, "in transit") {
+		return StatusInTransit
 	}
 	return StatusUnknown
 }
@@ -503,7 +521,14 @@ func (s tShipment) shipment() Shipment {
 	out := Shipment{ID: s.ShipmentID, Status: normStatus(s.Status), TrackingNumber: shortText(tracking),
 		TrackingURL: onlyHTTPS(s.Extras.TrackingURL), LabelURL: onlyHTTPS(s.Extras.ShippingLabelURL)}
 	for _, e := range s.Events {
-		out.Events = append(out.Events, TrackEvent{At: e.CreatedAt.time(), Status: normStatus(e.Status),
+		status := normStatus(e.Status)
+		if status == StatusUnknown {
+			// The sandbox's tracking lines come with a status we don't know;
+			// their words say what happened ("Shipment picked up",
+			// "Shipment delivered").
+			status = statusFromWords(e.Description)
+		}
+		out.Events = append(out.Events, TrackEvent{At: e.CreatedAt.time(), Status: status,
 			Description: shortText(e.Description), Location: shortText(e.Location)})
 	}
 	return out
@@ -669,6 +694,10 @@ func (t *Terminal) ParseWebhook(body []byte, header http.Header, now time.Time) 
 		default:
 			ev.Kind = EventIgnored
 		}
+		// Terminal doesn't always send shipment.in-transit (the sandbox's
+		// pickup came as a plain update), so every shipment event says how
+		// far the shipment has got; the service takes a step once.
+		ev.Progress, ev.ProgressAt = sh.Progress()
 	} else {
 		ev.Kind = EventIgnored
 		ev.Key = hook.EventID

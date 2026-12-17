@@ -949,6 +949,8 @@ export interface OrderCourierDTO {
   pickedUpAt?: string;
   deliveredAt?: string;
   returnedAt?: string;
+  /** The courier's pickup failed or was called off: the seller may have to take it to the courier. */
+  pickupFailedAt?: string;
 }
 
 /** An address for the courier: the seller's pickup address or the buyer's delivery address. */
@@ -3332,6 +3334,8 @@ export interface EscrowTradeDTO {
   id: string;
   listingId: string;
   buyerId: string;
+  /** The courier Scrowpoint booked (courier orders). */
+  courier?: OrderCourierDTO;
   escrowState: string;
   totalAmount: number;
   currency: string;
