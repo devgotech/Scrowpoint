@@ -39,8 +39,9 @@ import { cn } from "@/lib/utils";
  * - below 768px, a bar under the top bar with a "Menu" button that opens the
  *   whole menu as a sheet.
  *
- * Mediators only work on disputes and support agents only on the support
- * desk, so they get no menu and the page takes the full width.
+ * Support agents get a short menu: the support desk and courier problems.
+ * Mediators only work on disputes, so they get no menu and the page takes
+ * the full width.
  */
 
 interface NavItem {
@@ -82,7 +83,16 @@ const NAV: NavGroup[] = [
   },
 ];
 
-const ALL_ITEMS = NAV.flatMap((group) => group.items);
+/** Support agents: the support desk and the courier problems queue. */
+const SUPPORT_NAV: NavGroup[] = [
+  {
+    label: "Needs action",
+    items: [
+      { href: "/admin/support", label: "Support", icon: LifeBuoy, count: "support" },
+      { href: "/admin/couriers", label: "Couriers", icon: Truck, count: "couriers" },
+    ],
+  },
+];
 
 const focusRing =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper";
@@ -131,10 +141,10 @@ function RailTip({ label, children }: { label: string; children: ReactElement<Re
 }
 
 export function AdminShell({ children }: { children: ReactNode }) {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isSupport } = useAuth();
   const pathname = usePathname() ?? "/admin";
   const counts = useAdminCounts(isAdmin);
-  const showNav = isAdmin;
+  const nav = isAdmin ? NAV : isSupport ? SUPPORT_NAV : null;
 
   return (
     <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
@@ -146,11 +156,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </a>
       <Navbar variant="staff" />
 
-      {showNav && <MenuBar pathname={pathname} counts={counts} />}
+      {nav && <MenuBar nav={nav} pathname={pathname} counts={counts} />}
 
       <div className="flex flex-1">
-        {showNav && <SideNav pathname={pathname} counts={counts} />}
-        {showNav && <RailNav pathname={pathname} counts={counts} />}
+        {nav && <SideNav nav={nav} pathname={pathname} counts={counts} />}
+        {nav && <RailNav nav={nav} pathname={pathname} counts={counts} />}
         <main id="admin-content" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           <div className="mx-auto max-w-[1100px] px-4 py-6 sm:px-8 sm:py-8">{children}</div>
         </main>
@@ -161,12 +171,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
 /** The full menu: groups of links with names and counts. Used by the column, the widened rail and the sheet. */
 function MenuList({
+  nav,
   pathname,
   counts,
   idPrefix,
   onNavigate,
   roomy,
 }: {
+  nav: NavGroup[];
   pathname: string;
   counts: AdminCounts;
   idPrefix: string;
@@ -176,7 +188,7 @@ function MenuList({
 }) {
   return (
     <>
-      {NAV.map((group, index) => (
+      {nav.map((group, index) => (
         <div key={group.label ?? index} className={cn(index > 0 && "mt-6")}>
           {group.label && (
             <h2 id={`${idPrefix}-${index}`} className="mb-1 px-3 font-secondary text-xs font-medium text-ink-medium">
@@ -216,11 +228,11 @@ function MenuList({
 }
 
 /** From 1280px: a sticky column of links, grouped, with counts. */
-function SideNav({ pathname, counts }: { pathname: string; counts: AdminCounts }) {
+function SideNav({ nav, pathname, counts }: { nav: NavGroup[]; pathname: string; counts: AdminCounts }) {
   return (
     <nav aria-label="Staff" className="hidden w-[212px] shrink-0 border-r border-ink-faint xl:block">
       <div className="sticky top-16 max-h-[calc(100vh-4rem)] overflow-y-auto px-3 py-6">
-        <MenuList pathname={pathname} counts={counts} idPrefix="staff-nav" />
+        <MenuList nav={nav} pathname={pathname} counts={counts} idPrefix="staff-nav" />
       </div>
     </nav>
   );
@@ -233,7 +245,7 @@ function SideNav({ pathname, counts }: { pathname: string; counts: AdminCounts }
  * Escape, the button again, a click outside or going to a page narrows it.
  * It always starts narrow.
  */
-function RailNav({ pathname, counts }: { pathname: string; counts: AdminCounts }) {
+function RailNav({ nav, pathname, counts }: { nav: NavGroup[]; pathname: string; counts: AdminCounts }) {
   const [wide, setWide] = useState(false);
   const toggleRef = useRef<HTMLButtonElement>(null);
   // Set when the person widens or narrows the menu themselves: the button
@@ -303,12 +315,12 @@ function RailNav({ pathname, counts }: { pathname: string; counts: AdminCounts }
               <span className="text-sm font-semibold text-ink">Staff menu</span>
               {toggle}
             </div>
-            <MenuList pathname={pathname} counts={counts} idPrefix="staff-rail" onNavigate={() => setWide(false)} />
+            <MenuList nav={nav} pathname={pathname} counts={counts} idPrefix="staff-rail" onNavigate={() => setWide(false)} />
           </div>
         ) : (
           <div className="flex flex-col items-center py-3">
             <RailTip label="Widen the menu">{toggle}</RailTip>
-            {NAV.map((group, index) => (
+            {nav.map((group, index) => (
               <ul
                 key={group.label ?? index}
                 aria-label={group.label}
@@ -359,7 +371,7 @@ function RailNav({ pathname, counts }: { pathname: string; counts: AdminCounts }
  * the whole menu as a full-height sheet (focus stays inside it, Escape or
  * picking a page closes it).
  */
-function MenuBar({ pathname, counts }: { pathname: string; counts: AdminCounts }) {
+function MenuBar({ nav, pathname, counts }: { nav: NavGroup[]; pathname: string; counts: AdminCounts }) {
   const [open, setOpen] = useState(false);
   // Going to another page closes the sheet, however the page changed.
   const [seenPath, setSeenPath] = useState(pathname);
@@ -367,7 +379,7 @@ function MenuBar({ pathname, counts }: { pathname: string; counts: AdminCounts }
     setSeenPath(pathname);
     setOpen(false);
   }
-  const current = ALL_ITEMS.find((item) => isCurrent(item, pathname));
+  const current = nav.flatMap((group) => group.items).find((item) => isCurrent(item, pathname));
   const total = Object.values(counts).reduce((sum: number, n) => sum + (n ?? 0), 0);
 
   return (
@@ -396,7 +408,7 @@ function MenuBar({ pathname, counts }: { pathname: string; counts: AdminCounts }
               </DialogPrimitive.Close>
             </div>
             <nav aria-label="Staff" className="flex-1 overflow-y-auto px-3 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-4">
-              <MenuList pathname={pathname} counts={counts} idPrefix="staff-sheet" onNavigate={() => setOpen(false)} roomy />
+              <MenuList nav={nav} pathname={pathname} counts={counts} idPrefix="staff-sheet" onNavigate={() => setOpen(false)} roomy />
             </nav>
           </DialogPrimitive.Popup>
         </DialogPrimitive.Portal>
