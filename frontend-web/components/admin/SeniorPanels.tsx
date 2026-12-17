@@ -202,6 +202,11 @@ export function ProposedRulingPanel({
       </h3>
       <p className="text-base font-semibold text-ink tabular-nums">{ruling(p.outcome, p.refundAmount, p.refundFee)}</p>
       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">&ldquo;{p.notes}&rdquo;</p>
+      {p.courierWaiveReason && (
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+          Courier cost waived: {p.courierWaiveReason}
+        </p>
+      )}
       <p className="text-sm text-ink-medium tabular-nums">Proposed {when(p.at)}. The buyer and seller haven&apos;t been told yet.</p>
       {canReview ? (
         <>

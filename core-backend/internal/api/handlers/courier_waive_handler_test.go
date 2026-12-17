@@ -38,3 +38,15 @@ func TestVerdictCourierCostWaiverNeedsAReason(t *testing.T) {
 	assertHandlerStatus(t, post(`{"outcome":"refund_buyer","notes":"Not as described","waiveCourierCost":true,"courierWaiveReason":"The courier damaged the box"}`), http.StatusNotFound)
 	assertHandlerStatus(t, post(`{"outcome":"refund_buyer","notes":"Not as described"}`), http.StatusNotFound)
 }
+
+// The buyer and seller never get the courier cost choice or its reason.
+func TestForPartyClearsTheCourierCostChoice(t *testing.T) {
+	d := &db.Dispute{RulingCourierWaived: true, RulingCourierCharge: true, RulingCourierWaiveReason: "The courier damaged the box"}
+	out := forParty(d)
+	if out.RulingCourierWaived || out.RulingCourierCharge || out.RulingCourierWaiveReason != "" {
+		t.Fatalf("party view = %+v", out)
+	}
+	if !d.RulingCourierWaived {
+		t.Error("the stored dispute was changed")
+	}
+}

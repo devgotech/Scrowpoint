@@ -407,3 +407,31 @@ func TestCourierCostOnlyForRulingsThatCharge(t *testing.T) {
 		t.Fatalf("charged transit damage: %d", n)
 	}
 }
+
+// The courier cost taken from the seller is not in the buyer's ledger view.
+func TestBuyerLedgerHidesTheCourierRecharge(t *testing.T) {
+	f, disputes, order, d := courierRefundFixture(t)
+	ruleAndSettle(t, f, disputes, d, DisputeVerdictInput{Outcome: db.MediationOutcomeRefundBuyer})
+	f.payments.SweepMoney(f.ctx, time.Now())
+	big := f.paidOrder(200000)
+	f.release(big)
+	f.payments.SweepMoney(f.ctx, time.Now())
+	has := func(user uuid.UUID) bool {
+		entries, err := f.escrow.GetLedger(f.ctx, order.ID, user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.TransactionType == db.EscrowTxCourierCostRecharge {
+				return true
+			}
+		}
+		return false
+	}
+	if has(f.buyer.ID) {
+		t.Error("the buyer sees the courier recharge")
+	}
+	if !has(f.seller.ID) {
+		t.Error("the seller doesn't see it")
+	}
+}

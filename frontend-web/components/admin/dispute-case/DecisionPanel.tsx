@@ -188,6 +188,14 @@ export function DecisionPanel(props: DecisionPanelProps) {
         </p>
       )}
 
+      {c?.courierCost && (
+        <p className="text-sm leading-relaxed text-ink tabular-nums">
+          {c.courierCost.waived
+            ? `Courier cost waived: ${c.courierCost.waiveReason ?? ""}`
+            : `Courier cost ${formatNaira(c.courierCost.amount)} is charged to the seller on a full refund.`}
+        </p>
+      )}
+
       {c && (
         <section aria-labelledby="case-money-title">
           <h3 id="case-money-title" className="font-primary text-base font-semibold tracking-[-0.02em] text-ink">
