@@ -1642,6 +1642,8 @@ export interface SellerEarningsSummaryDTO {
   inDisputeBalance?: number;
   totalPaidOut: number;
   currency: string;
+  /** Courier costs (after at-fault refunds) still to be taken from the next payouts. */
+  pendingCourierCharges?: { orderId: string; currency: string; owed: number; amount: number; createdAt: string }[];
 }
 
 /**
@@ -1811,7 +1813,7 @@ export interface PayoutDTO {
   returnCostId?: string;
   /** Before a return cost was taken out of it. */
   gross?: number;
-  deductions?: { returnCostId: string; amount: number }[];
+  deductions?: { returnCostId: string; amount: number; courierRechargeId?: string; orderId?: string }[];
 }
 
 /**
@@ -1841,6 +1843,26 @@ export interface ReturnCostDTO {
   decidedAt?: string;
   collectedAt?: string;
   repaidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A courier cost charged to a seller after an at-fault refund, on the admin Payouts page. */
+export interface AdminCourierChargeDTO {
+  id: string;
+  disputeId: string;
+  orderId: string;
+  sellerId: string;
+  sellerName: string;
+  sellerEmail?: string;
+  gadget?: string;
+  currency: string;
+  status: "owed" | "collected";
+  /** What Scrowpoint paid the courier; the whole charge. */
+  amount: number;
+  /** Taken from the seller's payouts so far. */
+  collected?: number;
+  collectedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -2001,6 +2023,8 @@ export interface ProposedRulingDTO {
   refundFee?: boolean;
   /** A full refund with no return needed: why. */
   noReturnReason?: string;
+  /** Set when the courier cost isn't charged to the seller. */
+  courierWaiveReason?: string;
   notes: string;
   by: string;
   at: string;
@@ -2410,6 +2434,8 @@ export interface AdminDisputeCaseDTO {
   returnNotArrived?: boolean;
   /** A full refund ruled with no return needed, and why. */
   rulingNoReturnReason?: string;
+  /** A courier Scrowpoint booked had collected the item: what a full refund charges the seller, unless waived. */
+  courierCost?: { amount: number; currency: string; waived?: boolean; waiveReason?: string };
   /** When a case waiting on a mediator's decision becomes overdue (7 days after it opened). */
   rulingDueAt?: string;
   /** The latest partial refund offer or suggestion. */
@@ -2821,6 +2847,9 @@ export const adminApi = {
         refundFee?: boolean;
         noReturn?: boolean;
         noReturnReason?: string;
+        /** Full refund only: don't charge the seller the courier cost, with a 10 to 300 character reason. */
+        waiveCourierCost?: boolean;
+        courierWaiveReason?: string;
       };
     }
   ) =>
@@ -2854,6 +2883,9 @@ export const adminApi = {
       /** Full refund with no return needed (refund_buyer only), with a 5 to 300 character reason. */
       noReturn?: boolean;
       noReturnReason?: string;
+      /** Full refund only: don't charge the seller the courier cost, with a 10 to 300 character reason. */
+      waiveCourierCost?: boolean;
+      courierWaiveReason?: string;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
@@ -2895,7 +2927,7 @@ export const adminApi = {
 
   /** Admin or mediator: return delivery costs, those to decide first. */
   listReturnCosts: () =>
-    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number } }>(
+    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number }; courierCharges?: AdminCourierChargeDTO[] }>(
       "/api/admin/return-costs",
       { cache: "no-store" }
     ),

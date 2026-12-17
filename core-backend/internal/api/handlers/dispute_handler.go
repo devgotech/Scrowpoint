@@ -106,6 +106,9 @@ func forParty(d *db.Dispute) *db.Dispute {
 	}
 	out := *d
 	out.Staff = nil
+	// The courier cost choice is staff and seller business, shown to the
+	// seller as a notice, never as the mediator's free text.
+	out.RulingCourierWaived, out.RulingCourierCharge, out.RulingCourierWaiveReason = false, false, ""
 	// What a mediator asked for is shown to the side asked, through the
 	// device check, not here.
 	out.EvidenceRequests = nil

@@ -282,7 +282,7 @@ func (e PayoutStatement) Build(links Links) (string, Content) {
 			{Label: "Period", Value: e.Period},
 			{Label: "Paid out", Value: e.PaidOut},
 			{Label: "Still on its way", Value: e.OnTheWay},
-			{Label: "Return costs kept", Value: e.Deductions},
+			{Label: "Return and courier costs kept", Value: e.Deductions},
 		},
 		Action: wallet(links),
 		Note:   "If you didn't ask for this statement, change your password and reply to this email.",

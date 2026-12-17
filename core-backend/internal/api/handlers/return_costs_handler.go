@@ -63,7 +63,7 @@ func (h *PaymentHandler) AdminReturnCosts(w http.ResponseWriter, r *http.Request
 	for i, it := range items {
 		rows[i] = row{it, proofPhotos(h.media, r, it.ReceiptKeys)}
 	}
-	JSONSuccess(w, http.StatusOK, map[string]any{"items": rows, "counts": counts})
+	JSONSuccess(w, http.StatusOK, map[string]any{"items": rows, "counts": counts, "courierCharges": h.paymentService.CourierChargesForAdmin(r.Context())})
 }
 
 // DecideReturnCost is POST /api/admin/return-costs/{id}/decide with

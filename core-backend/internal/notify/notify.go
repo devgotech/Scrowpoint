@@ -358,6 +358,10 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				outcome = ReturnFirstSummary(isBuyer)
 			}
 			returnFirst := ev.ReturnFirst
+			courierCost := ""
+			if ev.CourierCost > 0 && !isBuyer {
+				courierCost = Money(ev.CourierCost, order.Currency)
+			}
 			switch ev.Kind {
 			case services.EventDisputeRuled:
 				var appealBy time.Time
@@ -365,7 +369,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 					appealBy = *ev.ExpiresAt
 				}
 				add(to, func(name string) emails.Email {
-					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy, ReturnFirst: returnFirst}
+					return emails.DisputeVerdict{UserName: name, Order: view, Outcome: outcome, Summary: ev.Text, AppealBy: appealBy, ReturnFirst: returnFirst, CourierCost: courierCost}
 				})
 			case services.EventDisputeAppealed:
 				var decideBy time.Time
@@ -463,6 +467,13 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 			}
 			return e
 		})
+		return out
+	case services.EventCourierCostCharged:
+		if c := ev.CourierRecharge; c != nil {
+			add(ev.UserID, func(name string) emails.Email {
+				return emails.CourierCostCharged{UserName: name, Amount: Money(c.Amount, c.Currency), Order: services.OrderNumber(c.OrderID), Item: ev.Item, Reason: ev.Reason}
+			})
+		}
 		return out
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		if c := ev.ReturnCost; c != nil {

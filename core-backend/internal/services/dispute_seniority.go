@@ -414,7 +414,8 @@ func (s *DisputeService) ReviewRuling(ctx context.Context, disputeID, staffID uu
 	}
 
 	ruling := DisputeVerdictInput{Outcome: p.Outcome, RefundAmount: p.RefundAmount, RefundFee: p.RefundFee, Notes: p.Notes,
-		NoReturn: p.NoReturnReason != "", NoReturnReason: p.NoReturnReason}
+		NoReturn: p.NoReturnReason != "", NoReturnReason: p.NoReturnReason,
+		WaiveCourierCost: p.CourierWaiveReason != "", CourierWaiveReason: p.CourierWaiveReason}
 	s.withdrawOfferLocked(d, now)
 	s.recordRulingLocked(d, p.By, ruling, now)
 	st.RulingApprovedBy, st.RulingApprovedAt, st.RulingByRole = &staffID, &now, db.RoleMediator

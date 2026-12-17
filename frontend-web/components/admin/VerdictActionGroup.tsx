@@ -28,11 +28,18 @@ export interface VerdictOptions {
   /** Full refund only: the buyer keeps the item, and why (5 to 300 characters). */
   noReturn?: boolean;
   noReturnReason?: string;
+  /** Full refund only: the seller isn't charged the courier cost, and why (10 to 300 characters). */
+  waiveCourierCost?: boolean;
+  courierWaiveReason?: string;
 }
 
 /** Shortest and longest reason for a refund with no return (the server checks the same). */
 const NO_RETURN_MIN = 5;
 const NO_RETURN_MAX = 300;
+
+/** Shortest and longest reason for not charging the seller the courier cost (the server checks the same). */
+const COURIER_WAIVE_MIN = 10;
+const COURIER_WAIVE_MAX = 300;
 
 export interface VerdictActionGroupProps {
   /** Item price held in escrow. */
@@ -41,6 +48,12 @@ export interface VerdictActionGroupProps {
   deliveryFee?: number;
   /** Escrow and payment processing fees the buyer paid. */
   fees?: number;
+  /**
+   * What Scrowpoint paid a courier it booked, once the courier has collected
+   * the item: a full refund charges it to the seller unless it's waived here.
+   * Leave out when it doesn't apply.
+   */
+  courierCost?: number;
   caseId: string;
   /**
    * Called with the chosen ruling, the mediator's reason, refundFee and
@@ -97,6 +110,7 @@ export function VerdictActionGroup({
   itemPrice,
   deliveryFee = 0,
   fees = 0,
+  courierCost = 0,
   caseId,
   onExecuteVerdict,
   disabledReason,
@@ -111,6 +125,8 @@ export function VerdictActionGroup({
   const [refundFee, setRefundFee] = useState(false);
   const [noReturn, setNoReturn] = useState(false);
   const [noReturnReason, setNoReturnReason] = useState("");
+  const [waiveCourier, setWaiveCourier] = useState(false);
+  const [courierWaiveReason, setCourierWaiveReason] = useState("");
   const [partial, setPartial] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState<VerdictType | null>(null);
@@ -134,19 +150,27 @@ export function VerdictActionGroup({
   const noReturnLength = noReturnReason.trim().length;
   const noReturnReady = !askingNoReturn || (noReturnLength >= NO_RETURN_MIN && noReturnLength <= NO_RETURN_MAX);
   const earlyReady = !earlyWarning || earlyOk;
-  const ready = Boolean(pending) && earlyReady && notesReady && (pending !== "split" || partialValid) && noReturnReady;
+  const showsCourier = pending === "refund_buyer" && courierCost > 0;
+  const courierWaiveLength = courierWaiveReason.trim().length;
+  const courierWaiveReady =
+    !showsCourier || !waiveCourier || (courierWaiveLength >= COURIER_WAIVE_MIN && courierWaiveLength <= COURIER_WAIVE_MAX);
+  const ready =
+    Boolean(pending) && earlyReady && notesReady && (pending !== "split" || partialValid) && noReturnReady && courierWaiveReady;
   const missing = !pending
     ? "Choose a ruling first."
     : pending === "split" && !partialValid
       ? "Enter the amount that goes back to the buyer."
       : !noReturnReady
         ? `Say why no return is needed: at least ${NO_RETURN_MIN} characters.`
+        : !courierWaiveReady
+          ? `Say why the seller isn't charged the courier cost: at least ${COURIER_WAIVE_MIN} characters.`
         : !notesReady
           ? "Add a reason first: at least a sentence."
           : !earlyReady
             ? "Tick \"Rule now anyway\" first."
             : null;
   const keepsItem = asked === "refund_buyer" && returnNeeded && noReturn;
+  const waivesCourier = asked === "refund_buyer" && courierCost > 0 && waiveCourier;
 
   const confirm = async () => {
     if (!asked || !ready) return;
@@ -156,6 +180,7 @@ export function VerdictActionGroup({
         notes: notes.trim(),
         ...(asked === "split" ? { refundAmount: partialAmount } : {}),
         ...(keepsItem ? { noReturn: true, noReturnReason: noReturnReason.trim() } : {}),
+        ...(waivesCourier ? { waiveCourierCost: true, courierWaiveReason: courierWaiveReason.trim() } : {}),
       });
     } finally {
       setPending(null);
@@ -245,6 +270,37 @@ export function VerdictActionGroup({
             </>
           )}
 
+          {showsCourier && (
+            <div className="space-y-3 rounded-ui border border-ink-faint bg-paper px-4 py-3">
+              <p className="text-sm leading-relaxed text-ink tabular-nums">
+                The courier has already collected this item. If it&apos;s refunded, the courier cost ({formatNaira(courierCost)}) comes
+                out of the seller&apos;s next payout, and the seller is told.
+              </p>
+              <Choice
+                type="checkbox"
+                name={`${uid}-waive-courier`}
+                value="waive-courier"
+                checked={waiveCourier}
+                onChange={(_, checked) => setWaiveCourier(checked)}
+                title="Don't charge the seller the courier cost"
+                description="Use this when the seller isn't to blame for it, for example the courier damaged the parcel. Say why below."
+              />
+              {waiveCourier && (
+                <Field
+                  label="Why the seller isn't charged the courier cost"
+                  hint={`${COURIER_WAIVE_MIN} to ${COURIER_WAIVE_MAX} characters. It's kept with the case; the seller isn't charged.`}
+                >
+                  <Input
+                    value={courierWaiveReason}
+                    onChange={(e) => setCourierWaiveReason(e.target.value)}
+                    maxLength={COURIER_WAIVE_MAX}
+                    autoComplete="off"
+                  />
+                </Field>
+              )}
+            </div>
+          )}
+
           {pending === "split" && (
             <Field
               label="Amount back to the buyer"
@@ -298,7 +354,15 @@ export function VerdictActionGroup({
                       ? ", and keeps the item"
                       : ", once the item is back with the seller"
                     : ""}
-                  . {final ? "This is final and can't be undone." : "Either side can appeal it for 24 hours."}
+                  .{" "}
+                  {asked === "refund_buyer" && courierCost > 0 && (
+                    <>
+                      {waiveCourier
+                        ? "The seller isn't charged the courier cost. "
+                        : `The seller is charged the courier cost (${formatNaira(courierCost)}) from their next payout. `}
+                    </>
+                  )}
+                  {final ? "This is final and can't be undone." : "Either side can appeal it for 24 hours."}
                 </>
               }
               confirmLabel="Confirm ruling"

@@ -179,7 +179,7 @@ export function PayoutQueue() {
           </p>
           {item.deducted ? (
             <p className="text-ink/80">
-              {money(item, item.deducted)} of {money(item, item.gross || item.amount + item.deducted)} kept for a return delivery cost the seller owed.
+              {money(item, item.deducted)} of {money(item, item.gross || item.amount + item.deducted)} kept for a return delivery cost or courier cost the seller owed.
             </p>
           ) : null}
           {item.failureReason && canRetry && (

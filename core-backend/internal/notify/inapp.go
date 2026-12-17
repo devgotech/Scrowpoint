@@ -56,6 +56,12 @@ func inAppNotices(ev services.Event) []inAppNotice {
 	case services.EventReturnCostApproved, services.EventReturnCostDeclined, services.EventReturnCostCharged:
 		returnCostNotices(ev, add)
 		return out
+	case services.EventCourierCostCharged:
+		if c := ev.CourierRecharge; c != nil {
+			add(ev.UserID, "The courier cost comes out of your next payout",
+				withReason(Money(c.Amount, c.Currency)+" for the courier on order "+services.OrderNumber(c.OrderID)+" will be taken from your next payout.", ev.Reason), "/seller/wallet")
+		}
+		return out
 	case services.EventAccountSuspended:
 		add(ev.UserID, "Your account is suspended", withReason("You can't buy or sell until it's reinstated.", ev.Reason), "/notifications")
 		return out
@@ -264,6 +270,9 @@ func inAppNotices(ev services.Event) []inAppNotice {
 				message += " It's final on " + emails.When(*ev.ExpiresAt) + " unless either side appeals; then the buyer has 72 hours to send the item back."
 			} else if ev.ExpiresAt != nil {
 				message += " The money moves on " + emails.When(*ev.ExpiresAt) + " unless either side appeals."
+			}
+			if ev.CourierCost > 0 && ev.UserID == seller {
+				message += " " + Money(ev.CourierCost, order.Currency) + " for the courier on order " + services.OrderNumber(order.ID) + " will be taken from your next payout."
 			}
 			add(ev.UserID, "The mediator has decided", message, room)
 		case services.EventDisputeAppealed:

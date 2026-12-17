@@ -174,6 +174,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
           itemPrice={c.itemPrice}
           deliveryFee={c.deliveryFee}
           fees={c.fees}
+          courierCost={c.courierCost?.amount}
           caseId={caseId}
           blockedReason={props.appealBlockedReason}
           photos={props.appealPhotos}
@@ -225,6 +226,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
           itemPrice={c?.itemPrice ?? 0}
           deliveryFee={c?.deliveryFee ?? 0}
           fees={c?.fees ?? 0}
+          courierCost={c?.courierCost?.amount}
           caseId={caseId}
           disabledReason={disabledReason}
           title={props.rulingTitle}

@@ -43,6 +43,7 @@ func Samples() []Email {
 		ReturnCostApproved{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13"},
 		ReturnCostDeclined{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The receipt is for a different date and route."},
 		ReturnCostCharged{UserName: "Tunde Bakare", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
+		CourierCostCharged{UserName: "Tunde Bakare", Amount: "₦3,200", Order: "#1A2B3C4D", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
 		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Account: "Access Bank •••• 1180"},
 		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
 		ListingTakenDown{UserName: "Tunde Bakare", Item: "Apple iPhone 14 Pro", Reason: "The IMEI is on a stolen-phone list."},
