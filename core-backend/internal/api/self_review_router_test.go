@@ -75,7 +75,7 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 	owner.Role = db.RoleAdmin
 	stored := func() *db.UserVerification { return kyc.Verifications[owner.ID][0] }
 	review := func(as *db.User) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+check.ID.String()+"/review", strings.NewReader(`{"approve":true}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+check.ID.String()+"/review", strings.NewReader(`{"approve":true,"legalName":"Ada Obi"}`))
 		req.Header.Set("Authorization", "Bearer "+token(as))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)

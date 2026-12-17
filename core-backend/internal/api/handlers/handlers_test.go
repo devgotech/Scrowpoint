@@ -961,7 +961,7 @@ func TestKYCHandlerSubmissionAndReview(t *testing.T) {
 	verificationID := kyc.Verifications[user.ID][0].ID
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost,
-		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader(`{"approve":true}`)), uuid.New())
+		"/api/admin/kyc/"+verificationID.String()+"/review", strings.NewReader(`{"approve":true,"legalName":"Ada Obi"}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusOK)
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost,
