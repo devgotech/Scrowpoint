@@ -268,7 +268,7 @@ export function ListingVsFound({
             <PrivateImeiPhoto
               source={{ order: orderId }}
               className="mt-4"
-              note="The seller's photo of the IMEI or serial screen at listing. Not public; compare it with the number packed and returned."
+              note="The seller's photo of the IMEI or serial number at listing. Not public; compare it with the number packed and returned."
             />
           )}
         </div>
