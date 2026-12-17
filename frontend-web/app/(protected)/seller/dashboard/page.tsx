@@ -410,6 +410,7 @@ function priceOf(o: BackendOrderDTO): number {
 /** What the order needs from the seller now, or undefined when it's not their move. */
 function needsYouAction(o: BackendOrderDTO): string | undefined {
   if (stateOf(o) === "disputed") return disputeNeedsSeller(o);
+  if (stateOf(o) === "funds_held" && courierCollects(o)) return `Paid. Pack it for ${o.courier?.courierName || "the courier"}`;
   const s = STATUS[stateOf(o)];
   return s?.needsYou ? s.action : undefined;
 }
@@ -420,7 +421,14 @@ function dateOf(o: BackendOrderDTO): string {
 }
 
 /** "Buyer is checking · 14h left" while the 48-hour check runs. */
+/** Scrowpoint booked the courier and it hasn't failed to collect: the seller packs, nothing to send by hand. */
+function courierCollects(o: BackendOrderDTO): boolean {
+  const status = o.courier?.bookingStatus;
+  return (status === "booked" || status === "booking") && !o.courier?.pickupFailedAt;
+}
+
 function statusLabel(o: BackendOrderDTO, base: string): string {
+  if (stateOf(o) === "funds_held" && courierCollects(o)) return "Paid · pack it";
   const ends = o.inspectionExpiresAt || o.inspection_expires_at;
   if (stateOf(o) !== "inspection_period" || !ends) return base;
   const ms = Date.parse(ends) - Date.now();
