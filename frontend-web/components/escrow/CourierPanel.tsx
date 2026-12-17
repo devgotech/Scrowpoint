@@ -14,10 +14,16 @@ import { lagosDateTime } from "@/lib/lagosTime";
 
 const when = (iso?: string) => lagosDateTime(iso);
 
+/** Terminal's delivery time reads like "Within 3 business days": keep it as a phrase, lower-cased at the start. */
+function expectedDelivery(raw: string): string {
+  const text = raw.trim().replace(/\.$/, "");
+  return /^within\b/i.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+}
+
 function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; body: string } {
   if (v.returnedAt) return { title: "Returned to the seller", body: "The courier says it went back to the seller. No money has moved; our team will contact you." };
   if (v.deliveredAt) return { title: "Delivered", body: isSeller ? "The buyer has 48 hours to check it." : "Check it now. You have 48 hours to report a problem." };
-  if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it${v.deliveryTime ? ` and usually delivers in ${v.deliveryTime}` : ""}.` };
+  if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it.${v.deliveryTime ? ` Expected delivery: ${expectedDelivery(v.deliveryTime)}.` : ""}` };
   switch (v.bookingStatus) {
     case "booked":
       return isSeller

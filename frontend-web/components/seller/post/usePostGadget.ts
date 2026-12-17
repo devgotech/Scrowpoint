@@ -96,7 +96,7 @@ export type PhotoSlotKind = "front" | "back" | "screen" | "number" | "about" | "
 export interface PhotoSlot {
   kind: PhotoSlotKind;
   label: string;
-  /** The IMEI screen: stored privately, never on the public listing. */
+  /** The IMEI or serial photo: stored privately, never on the public listing. */
   private?: boolean;
   /** A short line under the slot. */
   hint?: string;
@@ -114,11 +114,11 @@ export const SLOT_COUNT = 5;
 export function photoSlotsFor(category: ListingCategory): PhotoSlot[] {
   const fourth: PhotoSlot =
     category === "laptop"
-      ? { kind: "about", label: "Serial / About screen" }
+      ? { kind: "about", label: "Serial / About screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
       : category === "gaming"
-      ? { kind: "sticker", label: "Serial sticker" }
+      ? { kind: "sticker", label: "Serial sticker (private)", private: true, hint: PRIVATE_PHOTO_HINT }
       : category === "wearable"
-      ? { kind: "about", label: "About screen" }
+      ? { kind: "about", label: "About screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
       : category === "tablet"
       ? { kind: "number", label: "Serial / IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
       : { kind: "number", label: "IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT };

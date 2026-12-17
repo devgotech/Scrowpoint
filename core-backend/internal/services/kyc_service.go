@@ -1767,9 +1767,8 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	s.Mu.Lock()
 	s.Verifications[userID] = append(s.Verifications[userID], record)
 	s.Mu.Unlock()
-	safeReasonForLog := strings.ReplaceAll(reason, "\n", "")
-	safeReasonForLog = strings.ReplaceAll(safeReasonForLog, "\r", "")
-	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, safeReasonForLog)
+	// The reason is staff text: it stays in the KYC history, never in logs.
+	log.Printf("[KYC] Admin %s requested re-verification for user %s", adminID, userID)
 	s.events.emit(Event{Kind: EventIdentityReverify, UserID: userID, Reason: reason})
 	return record, nil
 }

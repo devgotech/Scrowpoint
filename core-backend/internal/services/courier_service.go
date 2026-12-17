@@ -1117,6 +1117,21 @@ func (c *CourierService) emitUpdateLocked(o *db.Order, reason, text string) {
 	c.events.emit(ev)
 }
 
+// trustedCourierTime is the time a courier's pickup or delivery is recorded
+// at. A time the courier gives that is impossible, before we booked the
+// shipment or in the future, is not believed: it counts as now. (A tracking
+// line dated before the booking must not make a pickup look like it was
+// before a ship-by cancel.)
+func trustedCourierTime(o *db.Order, at, now time.Time) time.Time {
+	if at.IsZero() || at.After(now) {
+		return now
+	}
+	if o.Courier != nil && o.Courier.BookedAt != nil && at.Before(*o.Courier.BookedAt) {
+		return now
+	}
+	return at
+}
+
 // pickedUpLocked is the courier collecting the parcel: the order is sent,
 // with the courier's tracking. During a ship-by cancel it counts as the
 // seller's proof when the courier collected it before the cancel. The
@@ -1125,6 +1140,7 @@ func (c *CourierService) pickedUpLocked(o *db.Order, at, now time.Time) {
 	if o.Courier.PickedUpAt != nil {
 		return
 	}
+	at = trustedCourierTime(o, at, now)
 	updateCourierLocked(o, func(cs *db.CourierShipment) {
 		cs.PickedUpAt = timePtr(at)
 		cs.Status = courier.StatusInTransit
@@ -1177,6 +1193,7 @@ func (c *CourierService) pickedUpLocked(o *db.Order, at, now time.Time) {
 // releases money; the buyer can still report a problem or say it never
 // came. The caller holds the order lock.
 func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
+	at = trustedCourierTime(o, at, now)
 	first := o.Courier.DeliveredAt == nil
 	if first {
 		updateCourierLocked(o, func(cs *db.CourierShipment) {
