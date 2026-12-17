@@ -36,6 +36,8 @@ export interface EscrowStatusBarProps {
   /** When the current window ends (ISO time). Overrides initialSecondsRemaining. Null hides the timer. */
   deadline?: string | null;
   itemTitle?: string;
+  /** A courier booked by Scrowpoint is collecting this order: the 48-hour check starts when it reports delivery. */
+  courierBooked?: boolean;
 }
 
 const INSPECTION_SECONDS = 48 * 3600;
@@ -112,6 +114,7 @@ export function EscrowStatusBar({
   initialSecondsRemaining,
   itemTitle,
   deadline,
+  courierBooked,
 }: EscrowStatusBarProps) {
   const pathname = usePathname();
   const panelId = useId();
@@ -154,7 +157,11 @@ export function EscrowStatusBar({
     ? Math.max(0, Math.round((deadlineMs - now) / 1000))
     : Math.max(0, (initialSecondsRemaining ?? 0) - Math.round((now - startedAt) / 1000));
 
-  const look = LOOK[state] ?? LOOK.PENDING_PAYMENT;
+  const base = LOOK[state] ?? LOOK.PENDING_PAYMENT;
+  const look =
+    state === "IN_TRANSIT" && courierBooked
+      ? { ...base, detail: "The courier has it. The buyer's 48-hour check starts when the courier reports delivery, or when the buyer confirms it arrived, whichever comes first." }
+      : base;
   const urgent = showTimer && state === "INSPECTION_PERIOD" && seconds > 0 && seconds < URGENT_SECONDS;
   const accent = urgent ? "text-amber-300 dark:text-amber-800" : look.accent;
   const label = urgent ? "Check ends soon" : look.label;
