@@ -243,7 +243,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		`{"product":"document_verification","status":"clear","partner_params":{"internal_reference":%q},"id_fields":{"full_name":"Smile User"}}`,
 		session.SessionID,
 	))
-	timestamp := "2026-11-08T22:00:00Z"
+	timestamp := freshTimestamp()
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
 	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
@@ -276,7 +276,7 @@ func TestSmileIDWebhookSignatureInBody(t *testing.T) {
 	service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID.String(), Status: db.KYCPending}}
 	service.activeJobMap[sessionID.String()] = user.ID
 
-	timestamp := "2026-11-28T18:00:00.000Z"
+	timestamp := freshTimestamp()
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
 	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
@@ -365,7 +365,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 	}
 	// Shape of a real legacy callback (fields as logged from the sandbox run).
 	callback := func(code, text, jobID, userID string) []byte {
-		ts := "2026-11-29T18:48:09.123Z"
+		ts := freshTimestamp()
 		return []byte(fmt.Sprintf(`{"ResultCode":%q,"ResultText":%q,"SmileJobID":"0000012345",`+
 			`"PartnerParams":{"job_id":%q,"user_id":%q,"job_type":1,"internal_reference":%q},`+
 			`"ImageLinks":{},"KYCReceipt":"r","timestamp":%q,"signature":%q}`,

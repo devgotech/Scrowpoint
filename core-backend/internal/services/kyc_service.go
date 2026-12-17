@@ -18,9 +18,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -317,11 +319,46 @@ func (c *SmileIDClient) signature(timestamp string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// Callbacks older than smileIDWebhookMaxAge, or dated more than
+// smileIDWebhookMaxAhead in the future, are refused: the signature covers only
+// the timestamp and partner ID, so an old valid pair mustn't be reusable.
+const (
+	smileIDWebhookMaxAge   = 5 * time.Minute
+	smileIDWebhookMaxAhead = time.Minute
+)
+
+// smileIDClock is the clock the webhook age check uses (replaced in tests).
+var smileIDClock = time.Now
+
+// parseSmileIDTimestamp reads Smile ID's timestamp: ISO 8601, or Unix time in
+// seconds or milliseconds.
+func parseSmileIDTimestamp(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t, true
+	}
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil && n > 0 {
+		if n > 1e11 {
+			return time.UnixMilli(n), true
+		}
+		return time.Unix(n, 0), true
+	}
+	return time.Time{}, false
+}
+
 func (c *SmileIDClient) VerifyWebhookSignature(timestamp, signature string) bool {
 	if c.partnerID == "" || c.apiKey == "" || timestamp == "" || signature == "" {
 		return false
 	}
-	return hmac.Equal([]byte(c.signature(timestamp)), []byte(signature))
+	if !hmac.Equal([]byte(c.signature(timestamp)), []byte(signature)) {
+		return false
+	}
+	sent, ok := parseSmileIDTimestamp(timestamp)
+	if !ok {
+		return false
+	}
+	age := smileIDClock().Sub(sent)
+	return age <= smileIDWebhookMaxAge && age >= -smileIDWebhookMaxAhead
 }
 
 type KYCService struct {
@@ -462,6 +499,10 @@ func IdentityNumberHash(number string) string {
 	if number == "" {
 		return ""
 	}
+	return identityKeyedHash(number)
+}
+
+func identityKeyedHash(value string) string {
 	key := os.Getenv("IDENTITY_HASH_KEY")
 	if key == "" {
 		key = os.Getenv("JWT_SECRET")
@@ -470,8 +511,66 @@ func IdentityNumberHash(number string) string {
 		key = "scrowpoint-identity-dev"
 	}
 	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte(number))
+	mac.Write([]byte(value))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// identityName puts a name in a form that matches however it was written: lower
+// case, punctuation and spacing dropped, and the names in alphabetical order, so
+// "Fashola Adeola" and "ADEOLA  FASHOLA" are the same.
+func identityName(name string) string {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	sort.Strings(words)
+	return strings.Join(words, " ")
+}
+
+// IdentityNameDOBHash is a keyed fingerprint of a verified name plus date of
+// birth, so a second account for the same person can be spotted without
+// storing a new copy of either. Empty when either is missing.
+func IdentityNameDOBHash(name, dob string) string {
+	name, dob = identityName(name), strings.TrimSpace(dob)
+	if name == "" || dob == "" {
+		return ""
+	}
+	return identityKeyedHash("name-dob:" + name + "|" + dob)
+}
+
+// nameDOBHashOnOtherAccount reports whether another user already has an
+// approved check with this name-and-date-of-birth fingerprint.
+func (s *KYCService) nameDOBHashOnOtherAccount(userID uuid.UUID, hash string) bool {
+	if hash == "" {
+		return false
+	}
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	for other, records := range s.Verifications {
+		if other == userID {
+			continue
+		}
+		for _, record := range records {
+			if record.Status != db.KYCApproved {
+				continue
+			}
+			var meta struct {
+				NameDOBHash  string `json:"nameDobHash"`
+				VerifiedName string `json:"verifiedName"`
+				DateOfBirth  string `json:"dateOfBirth"`
+			}
+			_ = json.Unmarshal(record.Metadata, &meta)
+			// Older approvals and staff approvals carry no stored hash, so
+			// work it out from the name and date of birth kept on the record.
+			stored := meta.NameDOBHash
+			if stored == "" {
+				stored = IdentityNameDOBHash(meta.VerifiedName, meta.DateOfBirth)
+			}
+			if stored == hash {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // IdentityNumberShared reports whether the ID number on userID's approved
@@ -758,7 +857,17 @@ func (s *KYCService) settleSmileIDResult(sessionID string, expectedUserID uuid.U
 	}
 	s.authService.Mu.RUnlock()
 
+	// A second account for someone who already has a verified one (same name and
+	// date of birth, whichever ID document was used) goes to staff.
+	if status == db.KYCApproved && fields != nil && userID != uuid.Nil &&
+		s.nameDOBHashOnOtherAccount(userID, IdentityNameDOBHash(fields.officialName(), fields.DateOfBirth)) {
+		status = db.KYCManualReviewRequired
+		reviewReason = "Another verified account has the same name and date of birth."
+	}
 	if err := s.applySmileIDResult(sessionID, expectedUserID, status, reviewReason); err != nil {
+		if errors.Is(err, errSmileIDResultAlreadyRecorded) {
+			return nil // the same result twice: nothing more to record or announce
+		}
 		return err
 	}
 	if status == db.KYCApproved && fields != nil {
@@ -774,6 +883,16 @@ func (s *KYCService) settleSmileIDResult(sessionID string, expectedUserID uuid.U
 // applySmileIDResult records a Smile ID decision on the verification for
 // sessionID and on the user. expectedUserID, when set, must own the session.
 func (s *KYCService) applySmileIDResult(sessionID string, expectedUserID uuid.UUID, status db.KYCStatus, reviewReason string) error {
+	s.Mu.RLock()
+	knownUser := s.activeJobMap[sessionID]
+	s.Mu.RUnlock()
+	s.authService.Mu.RLock()
+	var current db.KYCStatus
+	if u := s.authService.UsersByID[knownUser]; u != nil {
+		current = u.KYCStatus
+	}
+	s.authService.Mu.RUnlock()
+
 	s.Mu.Lock()
 	userID, exists := s.activeJobMap[sessionID]
 	if !exists || (expectedUserID != uuid.Nil && userID != expectedUserID) {
@@ -792,6 +911,25 @@ func (s *KYCService) applySmileIDResult(sessionID string, expectedUserID uuid.UU
 		return errors.New("Smile ID verification record not found")
 	}
 	now := time.Now()
+	// Only a check still waiting for Smile ID takes a result. One that is
+	// already final, or whose user staff (or an earlier result) has settled,
+	// keeps its decision; the late result is noted on the record for staff.
+	// The same result arriving twice (webhook, then reconciler) is a no-op.
+	if verification.Status == status && current == status {
+		s.Mu.Unlock()
+		return errSmileIDResultAlreadyRecorded
+	}
+	if verification.Status != db.KYCPending || current == db.KYCApproved {
+		metadata := map[string]any{}
+		_ = json.Unmarshal(verification.Metadata, &metadata)
+		metadata["ignoredResult"] = string(status)
+		metadata["ignoredResultAt"] = now.Format(time.RFC3339)
+		if encoded, err := json.Marshal(metadata); err == nil {
+			verification.Metadata = encoded
+		}
+		s.Mu.Unlock()
+		return ErrSmileIDResultIgnored
+	}
 	verification.Status = status
 	verification.RejectionReason = reviewReason
 	verification.UpdatedAt = now
@@ -1199,6 +1337,8 @@ func logUnrecognisedSmileIDPayload(payload []byte) {
 // ErrSmileIDResultIgnored means a signed Smile ID callback was valid but
 // carried no verification decision (e.g. the ID-information callback), so
 // nothing was changed. It should still be acknowledged.
+var errSmileIDResultAlreadyRecorded = errors.New("Smile ID result already recorded")
+
 var ErrSmileIDResultIgnored = errors.New("Smile ID callback carried no verification decision")
 
 // smileIDLegacyResultStatus maps Biometric KYC result codes from the legacy
@@ -1313,6 +1453,7 @@ type pendingSmileIDJob struct {
 	userID     uuid.UUID
 	sessionID  string
 	smileJobID string // set for v3 jobs
+	docV       bool   // started as a Document Verification session
 }
 
 // ReconcilePendingSmileIDJobs looks up Smile ID results for submitted jobs
@@ -1330,6 +1471,7 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 			var metadata struct {
 				CaptureSubmittedAt string `json:"captureSubmittedAt"`
 				SmileJobID         string `json:"smileJobId"`
+				Product            string `json:"product"`
 			}
 			_ = json.Unmarshal(record.Metadata, &metadata)
 			submittedAt, err := time.Parse(time.RFC3339, metadata.CaptureSubmittedAt)
@@ -1339,7 +1481,7 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 			if age := now.Sub(submittedAt); age < smileIDReconcileAfter || age > smileIDReconcileGiveUp {
 				continue
 			}
-			jobs = append(jobs, pendingSmileIDJob{userID: userID, sessionID: record.ProviderRef, smileJobID: metadata.SmileJobID})
+			jobs = append(jobs, pendingSmileIDJob{userID: userID, sessionID: record.ProviderRef, smileJobID: metadata.SmileJobID, docV: metadata.Product == smileIDProductDocV})
 		}
 	}
 	s.Mu.RUnlock()
@@ -1356,7 +1498,16 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 		if !decided {
 			continue
 		}
+		// A status lookup carries no name, so a passed Document Verification
+		// can't set the legal name payouts are matched against: staff look at it.
+		if status == db.KYCApproved && job.docV {
+			status = db.KYCManualReviewRequired
+			reason = "The ID check passed but no name could be read from the ID."
+		}
 		if err := s.settleSmileIDResult(job.sessionID, job.userID, status, reason, "", nil); err != nil {
+			if errors.Is(err, ErrSmileIDResultIgnored) {
+				continue
+			}
 			log.Printf("[KYC] Could not record Smile ID result for session %s: %v", job.sessionID, err)
 			continue
 		}
@@ -1739,6 +1890,9 @@ func (s *KYCService) recordVerifiedIdentity(sessionID, idType string, fields smi
 			}
 			if idType != "" {
 				metadata["idType"] = idType
+			}
+			if hash := IdentityNameDOBHash(name, fields.DateOfBirth); hash != "" {
+				metadata["nameDobHash"] = hash
 			}
 			if digits := strings.TrimSpace(fields.IDNumber); len(digits) >= 4 {
 				metadata["idNumberLast4"] = digits[len(digits)-4:]
