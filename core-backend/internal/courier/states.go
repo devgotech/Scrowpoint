@@ -16,9 +16,8 @@ import (
 // use we read the real list and match our name against it; staticStates is
 // the fallback when that read fails.
 //
-// Terminal also publishes a city list (GET /cities), but its docs don't say
-// an address's city must come from it, and "Lagos" as a city was accepted, so
-// cities are sent as typed.
+// Cities are checked too (400 "Invalid city, please select one from the list
+// of cities"); see cities.go.
 
 // staticStates is the Nigerian list as the country-state-city dataset names
 // it, used only when Terminal's own list can't be read.
@@ -76,18 +75,24 @@ func (t *Terminal) terminalStates(ctx context.Context) (map[string]string, bool)
 		return idx, true
 	}
 	var list []struct {
-		Name string `json:"name"`
+		Name    string `json:"name"`
+		IsoCode string `json:"isoCode"`
 	}
 	if err := t.call(ctx, http.MethodGet, "/states?country_code=NG", nil, &list); err != nil || len(list) == 0 {
 		return staticStateIndex, false
 	}
 	names := make([]string, 0, len(list))
+	codes := make(map[string]string, len(list))
 	for _, s := range list {
 		names = append(names, s.Name)
+		if n, c := strings.TrimSpace(s.Name), strings.TrimSpace(s.IsoCode); n != "" && c != "" {
+			codes[n] = c
+		}
 	}
 	idx = indexStates(names)
 	t.mu.Lock()
 	t.states = idx
+	t.stateCodes = codes
 	t.mu.Unlock()
 	return idx, true
 }

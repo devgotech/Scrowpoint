@@ -74,7 +74,9 @@ type Terminal struct {
 
 	mu          sync.Mutex
 	packagingID string
-	states      map[string]string // Terminal's Nigerian states, see states.go
+	states      map[string]string            // Terminal's Nigerian states, see states.go
+	stateCodes  map[string]string            // Terminal's state name -> its isoCode, for GET /cities
+	cities      map[string]map[string]string // isoCode -> Terminal's cities by cityKey, see cities.go
 }
 
 // NewTerminal returns a Terminal client. webhookSecret defaults to apiKey:
@@ -374,6 +376,12 @@ func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) 
 	}
 	if delivery.State, err = t.terminalState(ctx, delivery.State); err != nil {
 		return nil, &stepError{Step: "delivery_state", Err: err}
+	}
+	if pickup.City, err = t.terminalCity(ctx, pickup.State, pickup.City, pickup.Line2); err != nil {
+		return nil, &stepError{Step: "pickup_city", Err: err}
+	}
+	if delivery.City, err = t.terminalCity(ctx, delivery.State, delivery.City, delivery.Line2); err != nil {
+		return nil, &stepError{Step: "delivery_city", Err: err}
 	}
 	body := map[string]any{
 		"pickup_address":   pickup,
