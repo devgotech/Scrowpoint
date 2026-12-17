@@ -26,7 +26,7 @@ func TestDeliveryAddressRoute(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	signUp := func(email string, role db.UserRole) *db.User {
-		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "password-123", Name: "Address Test"})
+		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "test-pass-123", Name: "Address Test"})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}

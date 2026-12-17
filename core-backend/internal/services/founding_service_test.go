@@ -46,7 +46,7 @@ func TestClaimLinksInvitedAccountAndKeepsWaitlistReferrer(t *testing.T) {
 	friend, _ := waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Bola Ade", Email: "bola@example.com", ReferredBy: referrer.Entry.ReferralCode})
 	waitlist.InviteEntries(ctx, 0, []uuid.UUID{friend.Entry.ID}, time.Now())
 
-	user, err := auth.SignUp(ctx, SignUpInput{Email: "bola.other@example.com", Password: "password-123", Name: "Bola Ade"})
+	user, err := auth.SignUp(ctx, SignUpInput{Email: "bola.other@example.com", Password: "test-pass-123", Name: "Bola Ade"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestClaimLinksInvitedAccountAndKeepsWaitlistReferrer(t *testing.T) {
 	if _, err := founding.Claim(ctx, user.ID, ReferralClaimInput{Invite: friend.Entry.ReferralCode}, time.Now()); err != nil {
 		t.Fatalf("repeat claim: %v", err)
 	}
-	other, _ := auth.SignUp(ctx, SignUpInput{Email: "someone@example.com", Password: "password-123", Name: "Some One"})
+	other, _ := auth.SignUp(ctx, SignUpInput{Email: "someone@example.com", Password: "test-pass-123", Name: "Some One"})
 	if _, err := founding.Claim(ctx, other.ID, ReferralClaimInput{Invite: friend.Entry.ReferralCode}, time.Now()); !errors.Is(err, ErrWaitlistInviteUsed) {
 		t.Fatalf("second account claim err = %v, want ErrWaitlistInviteUsed", err)
 	}
@@ -80,7 +80,7 @@ func TestClaimMatchesInvitedEmailWithoutCode(t *testing.T) {
 	notInvited, _ := waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Bola Ade", Email: "bola@example.com"})
 	waitlist.InviteEntries(ctx, 0, []uuid.UUID{entry.Entry.ID}, time.Now())
 
-	ada, _ := auth.SignUp(ctx, SignUpInput{Email: "ADA@example.com", Password: "password-123", Name: "Ada Obi"})
+	ada, _ := auth.SignUp(ctx, SignUpInput{Email: "ADA@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	// The website may ask for the account's status (which hands out a code)
 	// before the claim lands; the founding member still ends up with the
 	// waitlist code from their invite link.
@@ -91,7 +91,7 @@ func TestClaimMatchesInvitedEmailWithoutCode(t *testing.T) {
 		t.Fatalf("email match: %+v, %v", st, err)
 	}
 
-	bola, _ := auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "password-123", Name: "Bola Ade"})
+	bola, _ := auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "test-pass-123", Name: "Bola Ade"})
 	if st, _ := founding.Claim(ctx, bola.ID, ReferralClaimInput{}, time.Now()); st.FoundingMember {
 		t.Fatal("someone not yet invited became a founding member")
 	}
@@ -105,7 +105,7 @@ func TestReferralRulesOwnCodeWindowAndOnce(t *testing.T) {
 	ctx := context.Background()
 	waitlisted, _ := waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Ada Obi", Email: "ada@example.com"})
 
-	sharer, _ := auth.SignUp(ctx, SignUpInput{Email: "sharer@example.com", Password: "password-123", Name: "Sharer"})
+	sharer, _ := auth.SignUp(ctx, SignUpInput{Email: "sharer@example.com", Password: "test-pass-123", Name: "Sharer"})
 	sharerStatus, _ := founding.Status(ctx, sharer.ID)
 	if !strings.HasPrefix(sharerStatus.ReferralCode, "SP-") {
 		t.Fatalf("account code = %q", sharerStatus.ReferralCode)
@@ -116,13 +116,13 @@ func TestReferralRulesOwnCodeWindowAndOnce(t *testing.T) {
 		t.Fatal("account referred itself")
 	}
 	// Nor does your own waitlist code.
-	ada, _ := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "password-123", Name: "Ada Obi"})
+	ada, _ := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if st, _ := founding.Claim(ctx, ada.ID, ReferralClaimInput{Ref: waitlisted.Entry.ReferralCode}, time.Now()); st.Referred {
 		t.Fatal("account used its own waitlist code")
 	}
 
 	// A friend's account code counts, once.
-	friend, _ := auth.SignUp(ctx, SignUpInput{Email: "friend@example.com", Password: "password-123", Name: "Friend"})
+	friend, _ := auth.SignUp(ctx, SignUpInput{Email: "friend@example.com", Password: "test-pass-123", Name: "Friend"})
 	if st, _ := founding.Claim(ctx, friend.ID, ReferralClaimInput{Ref: strings.ToLower(sharerStatus.ReferralCode)}, time.Now()); !st.Referred {
 		t.Fatal("friend's referral wasn't recorded")
 	}
@@ -140,7 +140,7 @@ func TestReferralRulesOwnCodeWindowAndOnce(t *testing.T) {
 	}
 
 	// After the window, no referral can be added.
-	late, _ := auth.SignUp(ctx, SignUpInput{Email: "late@example.com", Password: "password-123", Name: "Late"})
+	late, _ := auth.SignUp(ctx, SignUpInput{Email: "late@example.com", Password: "test-pass-123", Name: "Late"})
 	if st, _ := founding.Claim(ctx, late.ID, ReferralClaimInput{Ref: sharerStatus.ReferralCode}, late.CreatedAt.Add(ReferralClaimWindow+time.Hour)); st.Referred {
 		t.Fatal("referral added after the window")
 	}

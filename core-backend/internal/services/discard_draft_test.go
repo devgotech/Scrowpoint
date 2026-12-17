@@ -13,7 +13,7 @@ func TestDiscardDraft(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	seller, err := auth.SignUp(ctx, SignUpInput{
-		Email: "seller-discard@example.com", Password: "password-123", Name: "Seller",
+		Email: "seller-discard@example.com", Password: "test-pass-123", Name: "Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)

@@ -93,7 +93,7 @@ func TestStaffInviteLookupStatusesAndMasking(t *testing.T) {
 
 	// Used: accept it, then look it up.
 	used, _, _ := auth.InviteStaff(ctx, admin, "used@scrowpoint.com", db.RoleSeniorMediator, 0)
-	if _, err := auth.AcceptMediatorInvitation(ctx, used, "Used Person", "long-password-123"); err != nil {
+	if _, err := auth.AcceptMediatorInvitation(ctx, used, "Used Person", "long-test-pass-123"); err != nil {
 		t.Fatal(err)
 	}
 	rec = lookupInvite(router, used, "10.0.0.1")
@@ -111,7 +111,7 @@ func TestStaffInviteLookupStatusesAndMasking(t *testing.T) {
 	}
 
 	// The lookup changes nothing: the valid invite can still be accepted.
-	if _, err := auth.AcceptMediatorInvitation(ctx, valid, "Jane Doe", "long-password-123"); err != nil {
+	if _, err := auth.AcceptMediatorInvitation(ctx, valid, "Jane Doe", "long-test-pass-123"); err != nil {
 		t.Fatalf("lookup consumed the invite: %v", err)
 	}
 

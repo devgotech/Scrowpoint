@@ -14,7 +14,7 @@ import (
 func TestValidateSessionRejectsRevokedSuspendedAndUnknown(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, err := auth.SignUp(ctx, SignUpInput{Email: "session@example.com", Password: "password-123", Name: "Session User"})
+	user, err := auth.SignUp(ctx, SignUpInput{Email: "session@example.com", Password: "test-pass-123", Name: "Session User"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
@@ -57,9 +57,9 @@ func TestValidateSessionRejectsRevokedSuspendedAndUnknown(t *testing.T) {
 func TestStaffDeactivationRules(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	admin, _ := auth.SignUp(ctx, SignUpInput{Email: "admin@example.com", Password: "password-123", Name: "Admin", Role: db.RoleAdmin})
-	mediator, _ := auth.SignUp(ctx, SignUpInput{Email: "mediator@example.com", Password: "password-123", Name: "Mediator", Role: db.RoleMediator})
-	buyer, _ := auth.SignUp(ctx, SignUpInput{Email: "buyer@example.com", Password: "password-123", Name: "Buyer"})
+	admin, _ := auth.SignUp(ctx, SignUpInput{Email: "admin@example.com", Password: "test-pass-123", Name: "Admin", Role: db.RoleAdmin})
+	mediator, _ := auth.SignUp(ctx, SignUpInput{Email: "mediator@example.com", Password: "test-pass-123", Name: "Mediator", Role: db.RoleMediator})
+	buyer, _ := auth.SignUp(ctx, SignUpInput{Email: "buyer@example.com", Password: "test-pass-123", Name: "Buyer"})
 	mediatorSession, _ := auth.CreateSession(ctx, mediator.ID, "", "")
 
 	if _, err := auth.SetStaffActive(ctx, admin.ID, admin.ID, false); err == nil {
@@ -78,7 +78,7 @@ func TestStaffDeactivationRules(t *testing.T) {
 	if _, err := auth.ValidateSession(ctx, mediator.ID, mediatorSession.ID); err == nil {
 		t.Fatal("deactivated mediator kept a live session")
 	}
-	if _, _, err := auth.Login(ctx, mediator.Email, "password-123", "", ""); err == nil {
+	if _, _, err := auth.Login(ctx, mediator.Email, "test-pass-123", "", ""); err == nil {
 		t.Fatal("deactivated mediator could still log in")
 	}
 	if member, err := auth.SetStaffActive(ctx, admin.ID, mediator.ID, true); err != nil || !member.IsActive {
@@ -97,7 +97,7 @@ func TestStaffDeactivationRules(t *testing.T) {
 	if !auth.RevokeMediatorInvitation(ctx, "new-mediator@example.com") {
 		t.Fatal("RevokeMediatorInvitation found nothing to revoke")
 	}
-	if _, err := auth.AcceptMediatorInvitation(ctx, token, "New Mediator", "long-password-123"); err == nil {
+	if _, err := auth.AcceptMediatorInvitation(ctx, token, "New Mediator", "long-test-pass-123"); err == nil {
 		t.Fatal("a revoked invitation was accepted")
 	}
 }
@@ -105,8 +105,8 @@ func TestStaffDeactivationRules(t *testing.T) {
 func TestMediatorVerdictsRequireAssignment(t *testing.T) {
 	ctx := context.Background()
 	fixture := newCoverageFixture(t)
-	mediator, _ := fixture.auth.SignUp(ctx, SignUpInput{Email: "assigned-mediator@example.com", Password: "password-123", Name: "Assigned", Role: db.RoleMediator})
-	other, _ := fixture.auth.SignUp(ctx, SignUpInput{Email: "other-mediator@example.com", Password: "password-123", Name: "Other", Role: db.RoleMediator})
+	mediator, _ := fixture.auth.SignUp(ctx, SignUpInput{Email: "assigned-mediator@example.com", Password: "test-pass-123", Name: "Assigned", Role: db.RoleMediator})
+	other, _ := fixture.auth.SignUp(ctx, SignUpInput{Email: "other-mediator@example.com", Password: "test-pass-123", Name: "Other", Role: db.RoleMediator})
 
 	fixture.order.EscrowState = db.EscrowStateInTransit
 	disputes := NewDisputeService(fixture.orders, fixture.escrow, fixture.auth)

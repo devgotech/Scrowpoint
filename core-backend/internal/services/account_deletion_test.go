@@ -121,7 +121,7 @@ func TestAccountDeletionErasesAndKeeps(t *testing.T) {
 	f.listings.Mu.Lock()
 	f.listings.SavedListings[f.seller.ID] = map[uuid.UUID]time.Time{uuid.New(): time.Now()}
 	f.listings.Mu.Unlock()
-	if _, _, err := f.auth.Login(f.ctx, "seller@example.com", "password-123", "test", "127.0.0.1"); err != nil {
+	if _, _, err := f.auth.Login(f.ctx, "seller@example.com", "test-pass-123", "test", "127.0.0.1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -155,7 +155,7 @@ func TestAccountDeletionErasesAndKeeps(t *testing.T) {
 		t.Error("sessions kept")
 	}
 	f.auth.Mu.RUnlock()
-	if _, _, err := f.auth.Login(f.ctx, "seller@example.com", "password-123", "test", "127.0.0.1"); err == nil {
+	if _, _, err := f.auth.Login(f.ctx, "seller@example.com", "test-pass-123", "test", "127.0.0.1"); err == nil {
 		t.Error("deleted account can still sign in")
 	}
 
@@ -187,7 +187,7 @@ func TestAccountDeletionErasesAndKeeps(t *testing.T) {
 	f.orders.Mu.RUnlock()
 
 	// The same email can sign up again as a new account.
-	again, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "seller@example.com", Password: "password-456", Name: "Ada Again"})
+	again, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "seller@example.com", Password: "test-pass-456", Name: "Ada Again"})
 	if err != nil || again.ID == f.seller.ID {
 		t.Fatalf("sign up again = %+v, %v", again, err)
 	}

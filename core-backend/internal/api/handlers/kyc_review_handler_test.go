@@ -31,7 +31,7 @@ func TestIdentityPhotosGoToThePrivateBucket(t *testing.T) {
 func TestKYCReviewListLinksPhotosAndDecisionsNeedAReason(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
-	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "manual@example.com", Password: "password-123", Name: "Ada Obi"})
+	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "manual@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}

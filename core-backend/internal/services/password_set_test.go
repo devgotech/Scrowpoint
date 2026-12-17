@@ -60,7 +60,7 @@ func TestGoogleSignUpCanSetAPasswordWithTheEmailedCode(t *testing.T) {
 
 func TestPasswordSetCodeLocksAfterFiveWrongTries(t *testing.T) {
 	auth := NewAuthService()
-	user, err := auth.SignUp(context.Background(), SignUpInput{Email: "tries@example.com", Password: "password-123", Name: "Tries"})
+	user, err := auth.SignUp(context.Background(), SignUpInput{Email: "tries@example.com", Password: "test-pass-123", Name: "Tries"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}

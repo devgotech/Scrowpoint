@@ -197,6 +197,9 @@ func (s *AuthService) resumeSignUpLocked(user *db.User, in SignUpInput) (*db.Use
 	if len(in.Password) < 8 {
 		return nil, errors.New("password must be at least 8 characters long")
 	}
+	if err := checkPasswordStrength(in.Password); err != nil {
+		return nil, err
+	}
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
 	if err != nil {
 		return nil, errors.New("failed to hash password")
@@ -230,6 +233,9 @@ func (s *AuthService) createUserLocked(in SignUpInput, role db.UserRole, emailVe
 
 	if len(in.Password) < 8 {
 		return nil, errors.New("password must be at least 8 characters long")
+	}
+	if err := checkPasswordStrength(in.Password); err != nil {
+		return nil, err
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcrypt.DefaultCost)
@@ -358,6 +364,9 @@ func (s *AuthService) AcceptMediatorInvitation(ctx context.Context, token, name,
 	}
 	if len(password) < 12 {
 		return nil, errors.New("password must be at least 12 characters long")
+	}
+	if err := checkPasswordStrength(password); err != nil {
+		return nil, err
 	}
 
 	s.Mu.Lock()
@@ -1173,6 +1182,9 @@ func (s *AuthService) ResetPassword(ctx context.Context, tokenStr, newPassword s
 
 	if len(newPassword) < 8 {
 		return errors.New("new password must be at least 8 characters long")
+	}
+	if err := checkPasswordStrength(newPassword); err != nil {
+		return err
 	}
 
 	tokenRecord, exists := s.TokensByValue[tokenStr]

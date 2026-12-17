@@ -38,7 +38,7 @@ func newBellFixture(t *testing.T) *bellFixture {
 
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "bell-stream@example.com", Password: "password-123", Name: "Bell Stream",
+		Email: "bell-stream@example.com", Password: "test-pass-123", Name: "Bell Stream",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)

@@ -52,7 +52,7 @@ func (f *rewardFixture) user(name string, edit func(u *db.User)) *db.User {
 	f.t.Helper()
 	f.n++
 	u, err := f.auth.SignUp(f.ctx, SignUpInput{
-		Email: fmt.Sprintf("user%d@example.com", f.n), Password: "password-123", Name: name,
+		Email: fmt.Sprintf("user%d@example.com", f.n), Password: "test-pass-123", Name: name,
 		Phone: fmt.Sprintf("+23480300000%02d", f.n),
 	})
 	if err != nil {

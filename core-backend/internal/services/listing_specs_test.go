@@ -210,7 +210,7 @@ func TestPublishChecksAccountLockAndRequiredDetails(t *testing.T) {
 func TestPublishNeedsDetailsButEditingDoesNot(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(ctx, SignUpInput{Email: "details-seller@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(ctx, SignUpInput{Email: "details-seller@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ func TestPasswordSignInWithTwoFactor(t *testing.T) {
 	t.Setenv("ENV", "test")
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "mfa-router@example.com", Password: "password-123", Name: "Mfa Router",
+		Email: "mfa-router@example.com", Password: "test-pass-123", Name: "Mfa Router",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,7 @@ func TestPasswordSignInWithTwoFactor(t *testing.T) {
 		return rec.Code, envelope.Data
 	}
 
-	status, data := call(http.MethodPost, "/api/auth/login", "", `{"email":"mfa-router@example.com","password":"password-123"}`)
+	status, data := call(http.MethodPost, "/api/auth/login", "", `{"email":"mfa-router@example.com","password":"test-pass-123"}`)
 	if status != http.StatusOK || data["mfaRequired"] != true || data["token"] != nil || data["user"] != nil {
 		t.Fatalf("login = %d %v, want an MFA challenge without a session", status, data)
 	}

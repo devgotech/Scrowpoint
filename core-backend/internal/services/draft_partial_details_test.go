@@ -12,7 +12,7 @@ import (
 func newDetailsDraftService(t *testing.T) (*ListingService, *AuthService, *db.User) {
 	t.Helper()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(context.Background(), SignUpInput{Email: "partial-details@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(context.Background(), SignUpInput{Email: "partial-details@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatal(err)
 	}

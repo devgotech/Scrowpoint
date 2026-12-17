@@ -73,7 +73,7 @@ func TestChatPhotoLinksDropOutsideImages(t *testing.T) {
 func TestMediatorViewMarksBrokenEvidenceUnavailable(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
-	admin, err := auth.SignUp(ctx, services.SignUpInput{Email: "evidence-admin@example.com", Password: "password-123", Name: "Admin"})
+	admin, err := auth.SignUp(ctx, services.SignUpInput{Email: "evidence-admin@example.com", Password: "test-pass-123", Name: "Admin"})
 	if err != nil {
 		t.Fatal(err)
 	}

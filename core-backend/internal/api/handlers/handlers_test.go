@@ -49,10 +49,10 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodGet, "/api/auth/signup", ""), http.StatusMethodNotAllowed)
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup", "{"), http.StatusBadRequest)
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"no-terms@example.com","password":"password-123","name":"No Terms"}`), http.StatusBadRequest)
+		`{"email":"no-terms@example.com","password":"test-pass-123","name":"No Terms"}`), http.StatusBadRequest)
 
 	signup := performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"handler@example.com","password":"password-123","name":"Handler User","role":"admin","termsAccepted":true}`)
+		`{"email":"handler@example.com","password":"test-pass-123","name":"Handler User","role":"admin","termsAccepted":true}`)
 	assertHandlerStatus(t, signup, http.StatusCreated)
 	var signupResponse struct {
 		Data AuthResponseData `json:"data"`
@@ -67,7 +67,7 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 		t.Fatal("signup did not persist the accepted terms version and timestamp")
 	}
 	mediatorSignup := performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"public-mediator@example.com","password":"password-123","name":"Public Mediator","role":"mediator","termsAccepted":true}`)
+		`{"email":"public-mediator@example.com","password":"test-pass-123","name":"Public Mediator","role":"mediator","termsAccepted":true}`)
 	assertHandlerStatus(t, mediatorSignup, http.StatusCreated)
 	var mediatorSignupResponse struct {
 		Data AuthResponseData `json:"data"`
@@ -82,7 +82,7 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login",
 		`{"email":"handler@example.com","password":"wrong-password"}`), http.StatusUnauthorized)
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login",
-		`{"email":"handler@example.com","password":"password-123"}`), http.StatusOK)
+		`{"email":"handler@example.com","password":"test-pass-123"}`), http.StatusOK)
 
 	user := signupResponse.Data.User
 	resendVerification := func(w http.ResponseWriter, r *http.Request) {
@@ -118,7 +118,7 @@ func TestAuthHandlerSignUpLoginAndEmailVerification(t *testing.T) {
 func TestResendVerificationPreviewRequiresDevelopmentModeWithoutSMTP(t *testing.T) {
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "preview@example.com", Password: "password-123", Name: "Preview User",
+		Email: "preview@example.com", Password: "test-pass-123", Name: "Preview User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -210,12 +210,12 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 	auth := services.NewAuthService()
 	handler := NewAuthHandler(auth, handlerTokenGenerator{err: errors.New("token unavailable")})
 	assertHandlerStatus(t, performHandlerRequest(handler.SignUp, http.MethodPost, "/api/auth/signup",
-		`{"email":"token@example.com","password":"password-123","name":"Token User","termsAccepted":true}`), http.StatusInternalServerError)
+		`{"email":"token@example.com","password":"test-pass-123","name":"Token User","termsAccepted":true}`), http.StatusInternalServerError)
 	assertHandlerStatus(t, performHandlerRequest(handler.Login, http.MethodPost, "/api/auth/login",
-		`{"email":"token@example.com","password":"password-123"}`), http.StatusInternalServerError)
+		`{"email":"token@example.com","password":"test-pass-123"}`), http.StatusInternalServerError)
 
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "password-routes@example.com", Password: "password-123", Name: "Password Routes",
+		Email: "password-routes@example.com", Password: "test-pass-123", Name: "Password Routes",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -231,17 +231,17 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 		t.Fatalf("RequestPasswordReset: %v", err)
 	}
 	assertHandlerStatus(t, performHandlerRequest(handler.ResetPassword, http.MethodPost, "/api/auth/password/reset/confirm",
-		`{"token":"`+token+`","newPassword":"new-password-123"}`), http.StatusOK)
+		`{"token":"`+token+`","newPassword":"new-test-pass-123"}`), http.StatusOK)
 	assertHandlerStatus(t, performHandlerRequest(handler.ResetPassword, http.MethodPost, "/api/auth/password/reset/confirm",
-		`{"token":"invalid-token","newPassword":"new-password-123"}`), http.StatusBadRequest)
+		`{"token":"invalid-token","newPassword":"new-test-pass-123"}`), http.StatusBadRequest)
 	assertHandlerStatus(t, performHandlerRequest(func(w http.ResponseWriter, r *http.Request) {
 		handler.ChangePassword(w, r, user.ID, uuid.Nil)
 	}, http.MethodPost, "/api/auth/password/change",
-		`{"oldPassword":"new-password-123","newPassword":"changed-password-123"}`), http.StatusOK)
+		`{"oldPassword":"new-test-pass-123","newPassword":"changed-test-pass-123"}`), http.StatusOK)
 	assertHandlerStatus(t, performHandlerRequest(func(w http.ResponseWriter, r *http.Request) {
 		handler.ChangePassword(w, r, user.ID, uuid.Nil)
 	}, http.MethodPost, "/api/auth/password/change",
-		`{"oldPassword":"wrong-password","newPassword":"another-password-123"}`), http.StatusBadRequest)
+		`{"oldPassword":"wrong-password","newPassword":"another-test-pass-123"}`), http.StatusBadRequest)
 
 	recorder := httptest.NewRecorder()
 	handler.ListSessions(recorder, httptest.NewRequest(http.MethodGet, "/api/auth/sessions", nil), user.ID, uuid.Nil)
@@ -250,7 +250,7 @@ func TestAuthHandlerTokenFailureAndPasswordRoutes(t *testing.T) {
 	handler.ResendVerification(recorder, httptest.NewRequest(http.MethodPost, "/api/auth/verify-email/resend", nil), user.ID)
 	assertHandlerStatus(t, recorder, http.StatusOK)
 
-	_, session, err := auth.Login(context.Background(), user.Email, "changed-password-123", "", "")
+	_, session, err := auth.Login(context.Background(), user.Email, "changed-test-pass-123", "", "")
 	if err != nil {
 		t.Fatalf("Login after password change: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "listing-handler@example.com", Password: "password-123", Name: "Listing Seller",
+		Email: "listing-handler@example.com", Password: "test-pass-123", Name: "Listing Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
@@ -438,7 +438,7 @@ func TestListingHandlerSingleSaveAndMediaManagement(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "listing-single-handler@example.com", Password: "password-123", Name: "Listing Seller",
+		Email: "listing-single-handler@example.com", Password: "test-pass-123", Name: "Listing Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -522,13 +522,13 @@ func TestOrderHandlerCreateReadAndChat(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	buyer, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "handler-buyer@example.com", Password: "password-123", Name: "Handler Buyer",
+		Email: "handler-buyer@example.com", Password: "test-pass-123", Name: "Handler Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "handler-seller@example.com", Password: "password-123", Name: "Handler Seller",
+		Email: "handler-seller@example.com", Password: "test-pass-123", Name: "Handler Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
@@ -613,13 +613,13 @@ func TestOrderReceiptAndEscrowHandlerFlow(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	buyer, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "escrow-handler-buyer@example.com", Password: "password-123", Name: "Escrow Buyer",
+		Email: "escrow-handler-buyer@example.com", Password: "test-pass-123", Name: "Escrow Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "escrow-handler-seller@example.com", Password: "password-123", Name: "Escrow Seller",
+		Email: "escrow-handler-seller@example.com", Password: "test-pass-123", Name: "Escrow Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
@@ -679,19 +679,19 @@ func TestDisputeAndAdminHandlerWorkflow(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	buyer, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "dispute-handler-buyer@example.com", Password: "password-123", Name: "Dispute Buyer",
+		Email: "dispute-handler-buyer@example.com", Password: "test-pass-123", Name: "Dispute Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "dispute-handler-seller@example.com", Password: "password-123", Name: "Dispute Seller",
+		Email: "dispute-handler-seller@example.com", Password: "test-pass-123", Name: "Dispute Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
 	}
 	admin, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "dispute-handler-admin@example.com", Password: "password-123", Name: "Dispute Admin", Role: db.RoleAdmin,
+		Email: "dispute-handler-admin@example.com", Password: "test-pass-123", Name: "Dispute Admin", Role: db.RoleAdmin,
 	})
 	if err != nil {
 		t.Fatalf("SignUp admin: %v", err)
@@ -852,7 +852,7 @@ func TestUserHandlerProfileAndAvatar(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "profile-handler@example.com", Password: "password-123", Name: "Profile User",
+		Email: "profile-handler@example.com", Password: "test-pass-123", Name: "Profile User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -932,7 +932,7 @@ func TestKYCHandlerSubmissionAndReview(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "kyc-handler@example.com", Password: "password-123", Name: "KYC User",
+		Email: "kyc-handler@example.com", Password: "test-pass-123", Name: "KYC User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -1264,13 +1264,13 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "payments-handler@example.com", Password: "password-123", Name: "Payment Seller",
+		Email: "payments-handler@example.com", Password: "test-pass-123", Name: "Payment Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
 	}
 	adminUser, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "admin-handler@example.com", Password: "password-123", Name: "Admin",
+		Email: "admin-handler@example.com", Password: "test-pass-123", Name: "Admin",
 		Role: db.RoleAdmin,
 	})
 	if err != nil {
@@ -1352,7 +1352,7 @@ func TestPaymentAndAdminHandlerServiceFlows(t *testing.T) {
 	}
 	listings.ListingsByID[listing.ID] = listing
 	buyer, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "payment-buyer-handler@example.com", Password: "password-123", Name: "Payment Buyer",
+		Email: "payment-buyer-handler@example.com", Password: "test-pass-123", Name: "Payment Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
@@ -1430,7 +1430,7 @@ func TestPayoutRecoveryHoldReturnsForbiddenOnAccountChanges(t *testing.T) {
 	handler := NewPaymentHandler(payments)
 
 	seller, err := auth.SignUp(ctx, services.SignUpInput{
-		Email: "recovery-hold-handler@example.com", Password: "password-123", Name: "Ada Obi",
+		Email: "recovery-hold-handler@example.com", Password: "test-pass-123", Name: "Ada Obi",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)

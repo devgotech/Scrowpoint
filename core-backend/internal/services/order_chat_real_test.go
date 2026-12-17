@@ -17,7 +17,7 @@ func TestOrderChatShowsOnlyRealMessagesWithTheirSide(t *testing.T) {
 	orders := NewOrderService(nil, auth)
 
 	newUser := func(email, name string, role db.UserRole) *db.User {
-		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: name})
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -66,7 +66,7 @@ func TestStoredDemoChatIsDropped(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	orders := NewOrderService(nil, auth)
-	buyer, err := auth.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "password-123", Name: "Ada"})
+	buyer, err := auth.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "test-pass-123", Name: "Ada"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSellerSeesOnlyTheBuyersFirstName(t *testing.T) {
 	auth := NewAuthService()
 	listings := NewListingService(auth)
 	orders := NewOrderService(listings, auth)
-	buyer, err := auth.SignUp(ctx, SignUpInput{Email: "buyer@example.com", Password: "password-123", Name: "Ngozi Okafor"})
+	buyer, err := auth.SignUp(ctx, SignUpInput{Email: "buyer@example.com", Password: "test-pass-123", Name: "Ngozi Okafor"})
 	if err != nil {
 		t.Fatal(err)
 	}

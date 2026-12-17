@@ -30,11 +30,11 @@ func newShipFixture(t *testing.T) *shipFixture {
 	t.Helper()
 	ctx := context.Background()
 	auth := services.NewAuthService()
-	buyer, err := auth.SignUp(ctx, services.SignUpInput{Email: "ship-buyer@example.com", Password: "password-123", Name: "Ship Buyer"})
+	buyer, err := auth.SignUp(ctx, services.SignUpInput{Email: "ship-buyer@example.com", Password: "test-pass-123", Name: "Ship Buyer"})
 	if err != nil {
 		t.Fatalf("SignUp buyer: %v", err)
 	}
-	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "ship-seller@example.com", Password: "password-123", Name: "Ship Seller"})
+	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "ship-seller@example.com", Password: "test-pass-123", Name: "Ship Seller"})
 	if err != nil {
 		t.Fatalf("SignUp seller: %v", err)
 	}
@@ -120,13 +120,13 @@ func TestMarkShippedOnlyForTheSeller(t *testing.T) {
 	body := `{"carrier":"GIG","trackingNumber":"GIG-1"}`
 	assertHandlerStatus(t, f.ship(http.MethodPost, f.order.ID, f.buyer.ID, body), http.StatusForbidden)
 
-	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "ship-stranger@example.com", Password: "password-123", Name: "Stranger"})
+	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "ship-stranger@example.com", Password: "test-pass-123", Name: "Stranger"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertHandlerStatus(t, f.ship(http.MethodPost, f.order.ID, stranger.ID, body), http.StatusForbidden)
 
-	admin, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "ship-admin@example.com", Password: "password-123", Name: "Admin"})
+	admin, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "ship-admin@example.com", Password: "test-pass-123", Name: "Admin"})
 	if err != nil {
 		t.Fatal(err)
 	}

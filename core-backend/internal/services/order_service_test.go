@@ -14,13 +14,13 @@ func TestCreateOrderLocksListingAndCalculatesQuote(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	buyer, err := auth.SignUp(ctx, SignUpInput{
-		Email: "buyer-order@example.com", Password: "password-123", Name: "Buyer",
+		Email: "buyer-order@example.com", Password: "test-pass-123", Name: "Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp buyer returned error: %v", err)
 	}
 	seller, err := auth.SignUp(ctx, SignUpInput{
-		Email: "seller-order@example.com", Password: "password-123", Name: "Seller",
+		Email: "seller-order@example.com", Password: "test-pass-123", Name: "Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp seller returned error: %v", err)
@@ -67,7 +67,7 @@ func TestCreateOrderRejectsOwnOrUnavailableListing(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	buyer, err := auth.SignUp(ctx, SignUpInput{
-		Email: "buyer-order-reject@example.com", Password: "password-123", Name: "Buyer",
+		Email: "buyer-order-reject@example.com", Password: "test-pass-123", Name: "Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)

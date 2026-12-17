@@ -132,7 +132,7 @@ func TestGoogleLoginCreatesLinksAndReusesAccounts(t *testing.T) {
 	}
 
 	// An existing verified password account is linked by email and keeps its password.
-	existing, err := service.SignUp(context.Background(), SignUpInput{Email: "pw@gmail.com", Password: "password-123", Name: "Pw"})
+	existing, err := service.SignUp(context.Background(), SignUpInput{Email: "pw@gmail.com", Password: "test-pass-123", Name: "Pw"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +183,8 @@ func TestGoogleLoginInvalidatesSquattedUnverifiedAccount(t *testing.T) {
 func TestLinkGoogleAccount(t *testing.T) {
 	service := NewAuthService()
 	ctx := context.Background()
-	a, _ := service.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "password-123", Name: "A"})
-	b, _ := service.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "password-123", Name: "B"})
+	a, _ := service.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "test-pass-123", Name: "A"})
+	b, _ := service.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "test-pass-123", Name: "B"})
 
 	if err := service.LinkGoogleAccount(uuid.New(), &GoogleIdentity{Subject: "s"}); err == nil {
 		t.Fatal("linked to missing user")
@@ -213,17 +213,17 @@ func TestLinkGoogleAccount(t *testing.T) {
 func TestLinkGoogleConfirmedWithTwoStepAndNoPassword(t *testing.T) {
 	service := NewAuthService()
 	ctx := context.Background()
-	user, _ := service.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "password-123", Name: "A"})
+	user, _ := service.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "test-pass-123", Name: "A"})
 	service.TwoFactor[user.ID] = &TwoFactorState{Enabled: true, RecoveryHashes: []string{hashInvitationToken(normaliseRecoveryCode("abcd-ef12"))}}
 	id := &GoogleIdentity{Subject: "s1", Email: "A@example.com"}
 
-	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", ""); err != ErrTwoFactorRequired {
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "test-pass-123", ""); err != ErrTwoFactorRequired {
 		t.Fatalf("no code: %v", err)
 	}
-	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", "000000"); err == nil {
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "test-pass-123", "000000"); err == nil {
 		t.Fatal("wrong code accepted")
 	}
-	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "password-123", "abcd-ef12"); err != nil {
+	if _, _, err := service.LinkGoogleConfirmed(user.ID, id, "test-pass-123", "abcd-ef12"); err != nil {
 		t.Fatalf("right password and code: %v", err)
 	}
 	if st := service.GoogleLinkStatus(user.ID); !st.Linked || st.Email != "a...@example.com" || !st.NeedsTwoFactor {

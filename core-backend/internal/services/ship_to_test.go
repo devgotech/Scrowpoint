@@ -53,7 +53,7 @@ func newShipToFixture(t *testing.T) *shipToFixture {
 	auth := NewAuthService()
 	f := &shipToFixture{ctx: ctx, auth: auth}
 	signUp := func(email string, role db.UserRole) *db.User {
-		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: "Ship To"})
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: "Ship To"})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}

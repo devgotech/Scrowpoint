@@ -20,7 +20,7 @@ func TestChatPhotosOnlyAcceptTheSendersOwnUploads(t *testing.T) {
 	auth := NewAuthService()
 	orders := NewOrderService(nil, auth)
 	signUp := func(email string) *db.User {
-		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: email})
+		u, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: email})
 		if err != nil {
 			t.Fatal(err)
 		}

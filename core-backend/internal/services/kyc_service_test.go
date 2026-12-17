@@ -23,7 +23,7 @@ func kycTestFixture(t *testing.T) (*KYCService, *AuthService, *db.User) {
 	t.Helper()
 	auth := NewAuthService()
 	user, err := auth.SignUp(context.Background(), SignUpInput{
-		Email: "kyc@example.com", Password: "password-123", Name: "KYC User",
+		Email: "kyc@example.com", Password: "test-pass-123", Name: "KYC User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)
@@ -163,7 +163,7 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	auth := NewAuthService()
 	user, err := auth.SignUp(context.Background(), SignUpInput{
-		Email: "smile@example.com", Password: "password-123", Name: "Smile User",
+		Email: "smile@example.com", Password: "test-pass-123", Name: "Smile User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -266,7 +266,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 
 func TestSmileIDWebhookSignatureInBody(t *testing.T) {
 	auth := NewAuthService()
-	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "body@example.com", Password: "password-123", Name: "Body"})
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "body@example.com", Password: "test-pass-123", Name: "Body"})
 	service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
 	sessionID := uuid.New()
 	service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID.String(), Status: db.KYCPending}}
@@ -297,7 +297,7 @@ func TestSmileIDWebhookSignatureInBody(t *testing.T) {
 func TestKYCStageDistinguishesNotStartedFromAwaitingResult(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "stage@example.com", Password: "password-123", Name: "Stage"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "stage@example.com", Password: "test-pass-123", Name: "Stage"})
 	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{Environment: "sandbox"}))
 
 	stage := func() string {
@@ -352,7 +352,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 	setup := func(t *testing.T) (*KYCService, *AuthService, uuid.UUID, string) {
 		t.Helper()
 		auth := NewAuthService()
-		user, _ := auth.SignUp(ctx, SignUpInput{Email: uuid.NewString() + "@example.com", Password: "password-123", Name: "Legacy"})
+		user, _ := auth.SignUp(ctx, SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Legacy"})
 		service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
 		sessionID := uuid.NewString()
 		service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending}}
@@ -412,7 +412,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 func TestReconcilePendingSmileIDJobs(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "reconcile@example.com", Password: "password-123", Name: "Reconcile"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "reconcile@example.com", Password: "test-pass-123", Name: "Reconcile"})
 
 	// Fake Smile ID job_status: results keyed by job ID.
 	results := map[string]string{} // job_id -> JSON "result" value
@@ -553,7 +553,7 @@ func TestSmileIDV3Decisions(t *testing.T) {
 func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "v3status@example.com", Password: "password-123", Name: "V3"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "v3status@example.com", Password: "test-pass-123", Name: "V3"})
 	var statusCalls []string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

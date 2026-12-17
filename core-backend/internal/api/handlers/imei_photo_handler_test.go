@@ -106,7 +106,7 @@ func TestImeiPhotoRoutes(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	signUp := func(email string) *db.User {
-		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "password-123", Name: "Imei Photo"})
+		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "test-pass-123", Name: "Imei Photo"})
 		if err != nil {
 			t.Fatal(err)
 		}

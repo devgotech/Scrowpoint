@@ -41,7 +41,7 @@ func TestDeviceCheckIsForTheOrderParties(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	signUp := func(email string) *db.User {
-		user, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "password-123", Name: "Device Check"})
+		user, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "test-pass-123", Name: "Device Check"})
 		if err != nil {
 			t.Fatal(err)
 		}
