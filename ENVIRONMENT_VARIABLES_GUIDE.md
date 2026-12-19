@@ -114,7 +114,7 @@ this flow, so do not post invitation links publicly.
 | `SMILE_ID_PARTNER_ID` | Partner identifier for Smile ID Document Verification (ID document and selfie) | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
 | `SMILE_ID_API_KEY` | Secret API key for signing SmileID requests and checking its webhooks | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
-| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
+| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `document_expired`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 
 **Business payout accounts** use the same Smile ID keys for **Business Verification** (a CAC lookup, job type 7). It's a separate product: ask Smile ID to activate it for your account, and keep the wallet funded. Until it's active, Smile ID answers "Need to Activate Product" (code 1016) and every business goes to the admin review queue instead, so nothing breaks. Without Smile ID keys, local and staging servers verify businesses as entered (`RC 0000001` tests the review path); production sends them all to admin review.
 

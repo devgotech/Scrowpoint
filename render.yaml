@@ -150,7 +150,7 @@ services:
       - key: SMILE_ID_CALLBACK_URL
         sync: false
       # Sandbox only: default Smile ID test identity (clear, attention, face_mismatch,
-      # not_found, spoof, ...); testers can also pick one on the verify page.
+      # document_expired, spoof, ...); testers can also pick one on the verify page.
       # Empty means "clear". Ignored in production.
       - key: SMILE_ID_SANDBOX_OUTCOME
         sync: false

@@ -7290,7 +7290,7 @@
             "description": "OK"
           }
         },
-        "description": "Mints a Smile ID Document Verification token (a photo of an ID document and a selfie; the name and date of birth come off the document). `sandboxOutcome` is accepted and ignored.",
+        "description": "Mints a Smile ID Document Verification token (a photo of an ID document and a selfie; the name and date of birth come off the document). In the sandbox, `sandboxOutcome` picks the Smile ID test identity (default `clear`); sandbox checks run only on staging or a local website. Production ignores it.",
         "requestBody": {
           "required": false,
           "content": {

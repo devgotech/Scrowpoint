@@ -213,7 +213,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		context.Background(),
 		user.ID,
 		"https://public.example/api/kyc/smile/webhook",
-		"https://app.example",
+		"https://staging.scrowpoint.com",
 		"",
 	)
 	if err != nil {
@@ -231,9 +231,9 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	if strings.Join(session.IDTypes, ",") != "PASSPORT,VOTER_ID" {
 		t.Fatalf("session ID types = %v", session.IDTypes)
 	}
-	// The name comes from the document, so the token binds no identity.
-	if payload["last_name"] != "" || payload["given_names"] != "" || session.UserDetailsBound {
-		t.Fatalf("token should not bind a name: %v", payload)
+	// The sandbox only accepts its own test identities, so one is sent.
+	if payload["last_name"] != "Clearwater" || payload["given_names"] != "Amina Fatou" || payload["email"] != "amina.clearwater@example.com" {
+		t.Fatalf("sandbox token should bind the test identity: %v", payload)
 	}
 	if string(service.Verifications[user.ID][0].Metadata) != `{"provider":"SmileID","product":"document_verification"}` {
 		t.Fatalf("metadata = %s", service.Verifications[user.ID][0].Metadata)
@@ -260,7 +260,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 
 	// An approved user can't start a new session (it would reset them to pending).
 	if _, err := service.StartSmileIDSession(context.Background(), user.ID,
-		"https://public.example/api/kyc/smile/webhook", "https://app.example", ""); err != ErrKYCAlreadyApproved {
+		"https://public.example/api/kyc/smile/webhook", "https://staging.scrowpoint.com", ""); err != ErrKYCAlreadyApproved {
 		t.Fatalf("StartSmileIDSession for approved user = %v, want ErrKYCAlreadyApproved", err)
 	}
 	if got, _ := auth.GetUserByID(context.Background(), user.ID); got.KYCStatus != db.KYCApproved {
@@ -522,9 +522,8 @@ func TestSandboxTestIdentityOnlyInSandbox(t *testing.T) {
 
 func TestSandboxOutcomesOnlyListedInSandbox(t *testing.T) {
 	sandbox := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "sandbox"}))
-	// Biometric KYC test identities don't apply to Document Verification.
-	if got := sandbox.sandboxOutcomes(); got != nil {
-		t.Fatalf("sandbox outcomes = %+v, want none", got)
+	if got := sandbox.sandboxOutcomes(); len(got) != len(smileIDSandboxIdentityOrder) || got[0].Key != "clear" {
+		t.Fatalf("sandbox outcomes = %+v, want every test identity with clear first", got)
 	}
 	production := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "production"}))
 	if got := production.sandboxOutcomes(); got != nil {

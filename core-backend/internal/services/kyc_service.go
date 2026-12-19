@@ -218,7 +218,7 @@ func NewSmileIDClient(partnerID, apiKey string, configs ...SmileIDClientConfig) 
 func (c *SmileIDClient) CreateWebToken(
 	ctx context.Context,
 	userID, sessionID uuid.UUID,
-	callbackURL string,
+	callbackURL, sandboxOutcome string,
 ) (string, error) {
 	if c.partnerID == "" || c.apiKey == "" {
 		return "", errors.New("Smile ID is not configured")
@@ -244,9 +244,16 @@ func (c *SmileIDClient) CreateWebToken(
 		return "", fmt.Errorf("encode Smile ID partner parameters: %w", err)
 	}
 	// Document Verification reads the name and date of birth from the ID
-	// document itself, so the token carries only the callback. The sandbox test
-	// identities are Biometric KYC only and aren't bound here.
+	// document itself, so in production the token carries only the callback and
+	// the widget asks for the person's details. The sandbox refuses anyone who
+	// isn't one of its test identities (HTTP 400), so there the token carries
+	// one, which also skips the widget's details form.
 	payload := map[string]string{"callback_url": callbackURL}
+	if identity, ok := sandboxTestIdentity(c.environment, sandboxOutcome); ok {
+		payload["given_names"] = identity.givenNames
+		payload["last_name"] = identity.lastName
+		payload["email"] = identity.email
+	}
 	encodedPayload, err := json.Marshal(payload)
 	if err != nil {
 		return "", fmt.Errorf("encode Smile ID token payload: %w", err)
@@ -644,11 +651,12 @@ func (s *KYCService) emitIdentityOutcome(userID uuid.UUID, previous db.KYCStatus
 }
 
 // StartSmileIDSession mints a Document Verification session (ID document and
-// selfie). sandboxOutcome is accepted for compatibility and ignored.
+// selfie). sandboxOutcome picks the test identity in Smile ID's sandbox and is
+// ignored in production.
 func (s *KYCService) StartSmileIDSession(
 	ctx context.Context,
 	userID uuid.UUID,
-	callbackURL, frontendBaseURL, _ string,
+	callbackURL, frontendBaseURL, sandboxOutcome string,
 ) (*SmileIDWebSession, error) {
 	user, err := s.authService.GetUserByID(ctx, userID)
 	if err != nil {
@@ -662,8 +670,11 @@ func (s *KYCService) StartSmileIDSession(
 	if user.KYCStatus == db.KYCApproved {
 		return nil, ErrKYCAlreadyApproved
 	}
+	if s.smileIDClient.environment != "production" && !sandboxChecksAllowed(frontendBaseURL) {
+		return nil, ErrSandboxNotAllowed
+	}
 	sessionID := uuid.New()
-	token, err := s.smileIDClient.CreateWebToken(ctx, userID, sessionID, callbackURL)
+	token, err := s.smileIDClient.CreateWebToken(ctx, userID, sessionID, callbackURL, sandboxOutcome)
 	if err != nil {
 		return nil, err
 	}
@@ -674,7 +685,7 @@ func (s *KYCService) StartSmileIDSession(
 		UserID:      user.ID,
 		ProviderRef: sessionID.String(),
 		Status:      db.KYCPending,
-		Metadata:    []byte(`{"provider":"SmileID","product":"`+smileIDProductDocV+`"}`),
+		Metadata:    []byte(`{"provider":"SmileID","product":"` + smileIDProductDocV + `"}`),
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -710,6 +721,25 @@ func (s *KYCService) StartSmileIDSession(
 		PolicyURL:   baseURL + "/legal/privacy",
 		ThemeColor:  "#FF5A25",
 	}, nil
+}
+
+// ErrSandboxNotAllowed stops the live website from running sandbox checks:
+// they pass a made-up person, so anyone would be verified.
+var ErrSandboxNotAllowed = errors.New("the ID check isn't set up for this site yet")
+
+// sandboxChecksAllowed reports whether the website (FRONTEND_BASE_URL) may run
+// sandbox checks: only staging or a local copy. Any other address, including
+// an empty or mistyped one, is refused, so a setup mistake can't verify people.
+func sandboxChecksAllowed(frontendBaseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(frontendBaseURL))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "staging.scrowpoint.com", "localhost", "127.0.0.1":
+		return true
+	}
+	return false
 }
 
 // ErrKYCAlreadyApproved is returned when a verified user tries to start KYC again.
@@ -1016,13 +1046,9 @@ func (s *KYCService) GetStatus(ctx context.Context, userID uuid.UUID) (*KYCStatu
 	}, nil
 }
 
-// sandboxOutcomes returns the test identities testers can pick. They are
-// Smile ID's Biometric KYC sandbox identities, which Document Verification
-// doesn't use, so none are offered until its sandbox behaviour is confirmed.
+// sandboxOutcomes returns the test identities testers can pick, only when
+// talking to Smile ID's sandbox.
 func (s *KYCService) sandboxOutcomes() []SandboxOutcome {
-	if !smileIDSandboxIdentitiesApply {
-		return nil
-	}
 	if s.smileIDClient == nil || s.smileIDClient.environment != "sandbox" {
 		return nil
 	}
@@ -1617,7 +1643,7 @@ func smileIDReasonText(reason, message string) string {
 }
 
 // smileIDSandboxIdentity is one of Smile ID's sandbox test identities for
-// Biometric KYC. The sandbox matches on given names, last name and email
+// Document Verification. The sandbox matches on given names, last name and email
 // together, returns a fixed result for each, and rejects any other name.
 // Source: docs.usesmileid.com, Testing in Sandbox.
 type smileIDSandboxIdentity struct {
@@ -1634,27 +1660,27 @@ type SandboxOutcome struct {
 }
 
 var smileIDSandboxIdentities = map[string]smileIDSandboxIdentity{
-	"clear":               {"Amina Fatou", "Clearwater", "amina.clearwater@example.com", "Verified", "clear"},
-	"attention":           {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com", "Needs a manual check (medium risk)", "attention · medium_risk"},
-	"many_flags":          {"Bayo Oluwaseun", "Manyflags", "bayo.manyflags+promo@tempmail.example.com", "Needs a manual check (many fraud signals)", "attention · medium_risk"},
-	"face_mismatch":       {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com", "Rejected: selfie doesn't match the ID", "block · face_verification_failed"},
-	"not_found":           {"Fatima Bello", "Ghostwell", "fatima.ghostwell@example.com", "Rejected: ID number not found", "block · identifier_not_found"},
-	"spoof":               {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com", "Rejected: liveness check failed", "block · spoof_detected"},
-	"spoof_ring":          {"Adaora Ngozi", "Spoofring", "adaora.spoofring@example.com", "Rejected: spoof ring", "block · spoof_detected"},
-	"classic_spoof":       {"Lerato Naledi", "Classicspoof", "lerato.classicspoof@example.com", "Rejected: photo-of-a-photo spoof", "block · spoof_detected"},
-	"high_risk":           {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com", "Rejected: high risk", "block · high_risk"},
-	"fraud_network":       {"Sipho Themba", "Fraudnet", "sipho.fraudnet@example.com", "Rejected: linked to a fraud network", "block · high_risk"},
-	"error":               {"Kofi Mensah", "Blurton", "kofi.blurton@example.com", "Error: selfie unusable", "error · image_unavailable_or_invalid"},
-	"no_id_photo":         {"Imran John", "Facelessby", "imran.facelessby@example.com", "Error: ID record has no photo", "error · image_unavailable_or_invalid"},
-	"service_unavailable": {"Ngozi Ifeoma", "Downsworth", "ngozi.downsworth@example.com", "Error: ID authority unavailable", "error · service_unavailable"},
-	"internal_error":      {"Chidinma Obi", "Glitchford", "chidinma.glitchford@example.com", "Error: Smile ID internal error", "error · internal_error"},
+	"clear":                   {"Amina Fatou", "Clearwater", "amina.clearwater@example.com", "Verified", "clear"},
+	"attention":               {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com", "Needs a manual check (medium risk)", "attention · medium_risk"},
+	"document_copy":           {"Adaeze Nnamdi", "Xeroxley", "adaeze.xeroxley@example.com", "Needs a manual check (copy of an ID)", "attention · document_copy_detected"},
+	"document_expired":        {"Tunde Bakare", "Oldfield", "tunde.oldfield@example.com", "Needs a manual check (expired ID)", "attention · document_expired"},
+	"face_mismatch":           {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com", "Rejected: selfie doesn't match the ID", "block · face_verification_failed"},
+	"document_failed":         {"Ade Ogundimu", "Forgeman", "ade.forgeman@example.com", "Rejected: ID failed the document check", "block · document_check_failed"},
+	"document_unsupported":    {"Olumide Fashola", "Oddpaper", "olumide.oddpaper@example.com", "Rejected: ID type not supported", "block · unsupported_document"},
+	"underage":                {"Funke Adebayo", "Minorson", "funke.minorson@example.com", "Rejected: under the minimum age", "block · age_requirement_not_met"},
+	"spoof":                   {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com", "Rejected: liveness check failed", "block · spoof_detected"},
+	"high_risk":               {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com", "Rejected: high risk", "block · high_risk"},
+	"document_unclassifiable": {"Segun Olawale", "Puzzleton", "segun.puzzleton@example.com", "Error: ID couldn't be read", "error · document_unclassifiable"},
+	"error":                   {"Kofi Mensah", "Blurton", "kofi.blurton@example.com", "Error: photo unusable", "error · image_unavailable_or_invalid"},
+	"internal_error":          {"Chidinma Obi", "Glitchford", "chidinma.glitchford@example.com", "Error: Smile ID internal error", "error · internal_error"},
 }
 
 // smileIDSandboxIdentityOrder is the order the verify page lists them in.
 var smileIDSandboxIdentityOrder = []string{
-	"clear", "attention", "many_flags", "face_mismatch", "not_found", "spoof",
-	"spoof_ring", "classic_spoof", "high_risk", "fraud_network", "error",
-	"no_id_photo", "service_unavailable", "internal_error",
+	"clear", "attention", "document_copy", "document_expired",
+	"face_mismatch", "document_failed", "document_unsupported", "underage",
+	"spoof", "high_risk", "document_unclassifiable", "error",
+	"internal_error",
 }
 
 // sandboxTestIdentity returns the test identity for a session, only when
@@ -1726,10 +1752,6 @@ func (c *SmileIDClient) VerificationStatus(ctx context.Context, smileJobID strin
 // smileIDProductDocV is the Smile ID web SDK / token product for Document
 // Verification: a photo of an ID document plus a selfie, compared to each
 // other (docs.usesmileid.com, Web SDK, "document_verification").
-// smileIDSandboxIdentitiesApply is false while Document Verification has no
-// confirmed sandbox test identities.
-const smileIDSandboxIdentitiesApply = false
-
 const smileIDProductDocV = "document_verification"
 
 // smileIDAcceptedProducts are the webhook products we handle. The two older
