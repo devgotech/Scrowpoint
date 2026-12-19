@@ -81,6 +81,8 @@ func Samples() []Email {
 		OrderDelivered{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(48 * time.Hour)},
 		OrderInspectionEnding{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(12 * time.Hour)},
 		OrderFundsReleased{SellerName: "Tunde Bakare", Order: order},
+		OrderFundsReleased{SellerName: "Tunde Bakare", Order: Order{ID: order.ID, Ref: order.Ref, Item: order.Item, Amount: "₦689,500"}, ItemPrice: "₦685,000", DeliveryFee: "₦4,500"},
+		OrderFundsReleased{SellerName: "Tunde Bakare", Order: order, CourierPaid: "₦4,500"},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order, Lapsed: true},
 		OrderCancelled{UserName: "Ada Obi", Role: Buyer, Order: order, Lapsed: true},
@@ -99,6 +101,7 @@ func Samples() []Email {
 
 		OrderMessage{UserName: "Tunde Bakare", SenderName: "Ada", Text: "Could you share the tracking number?", Order: order},
 		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦697,275", PaidAt: at},
+		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", Delivery: "₦4,500", DeliveryLabel: "Courier (booked by Scrowpoint)", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦701,775", PaidAt: at},
 
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},
 		PayoutSent{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reference: "PSTK-93820144"},

@@ -198,7 +198,7 @@ func (n *Notifier) emailsFor(ctx context.Context, ev services.Event) []outgoing 
 				})
 			}
 		case services.EventOrderReleased:
-			add(seller, func(name string) emails.Email { return emails.OrderFundsReleased{SellerName: name, Order: sellerView} })
+			add(seller, func(name string) emails.Email { return fundsReleased(name, order, sellerView) })
 			// The receipt goes when the sale completed normally, not when a
 			// mediator released the money after a dispute.
 			if order.EscrowState == db.EscrowStateCompleted {
@@ -730,6 +730,22 @@ func orderView(order *db.Order, amount float64) emails.Order {
 	}
 }
 
+// fundsReleased is the seller's email, with the delivery fee shown when there
+// was one: added to their money, or spent on the courier Scrowpoint booked.
+func fundsReleased(name string, order *db.Order, view emails.Order) emails.Email {
+	e := emails.OrderFundsReleased{SellerName: name, Order: view}
+	if order.DeliveryFee > 0 {
+		fee := Money(order.DeliveryFee, order.Currency)
+		if order.CourierLabelPaid() {
+			e.CourierPaid = fee
+		} else {
+			e.ItemPrice, e.DeliveryFee = Money(order.ItemPrice, order.Currency), fee
+		}
+	}
+	return e
+}
+
+// receipt lists everything the buyer paid: the lines add up to the total.
 func receipt(name string, order *db.Order, view emails.Order) emails.Email {
 	r := emails.OrderReceipt{
 		BuyerName: name,
@@ -737,6 +753,12 @@ func receipt(name string, order *db.Order, view emails.Order) emails.Email {
 		Price:     Money(order.ItemPrice, order.Currency),
 		EscrowFee: Money(order.PlatformFee, order.Currency),
 		Total:     Money(order.TotalAmount, order.Currency),
+	}
+	if order.DeliveryFee > 0 {
+		r.Delivery, r.DeliveryLabel = Money(order.DeliveryFee, order.Currency), "Delivery"
+		if order.CourierLabelPaid() {
+			r.DeliveryLabel = "Courier (booked by Scrowpoint)"
+		}
 	}
 	if order.FeeBeforeDiscount > order.PlatformFee {
 		r.EscrowFee = Money(order.FeeBeforeDiscount, order.Currency)
