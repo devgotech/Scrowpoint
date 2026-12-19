@@ -104,7 +104,7 @@ export default function ListingVideoField(props: Props) {
           Video <span className="font-normal text-ink-medium">(optional)</span>
         </h3>
         <p className="mt-1 text-sm text-ink-medium">
-          {video ? "Buyers see it right after your cover photo." : "Show it working in 30 seconds. Buyers see it right after your cover photo."}
+          {video ? "Buyers see it right after your cover photo." : "Show it working in 30 to 90 seconds. Buyers see it right after your cover photo."}
         </p>
       </div>
 

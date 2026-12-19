@@ -17,7 +17,7 @@ The photo step shows five photo slots, an extra-photos section, warnings and a v
 1. **Guided photos:** Front, Back, Screen on, then Ports (Strap/sensor for wearables). Each screen has an outline drawing, one line of advice, "Take photo", "Choose from gallery" and "Do this later". After a photo is picked they see it with "Next" and "Try another photo"; it uploads in the background.
 2. **Private number photo:** the IMEI or serial photo, chosen per category as today. It shows large, beside the number typed in step 1, with "Do the two numbers match?": "Yes, they match", "Retake photo", "Fix the number". "Fix the number" edits it there, with the same checks as step 1. It says who can see the photo. It can be left for later, but not published without.
 3. **Review:** the cover, then the video tile, then the other photos. Tap a photo to replace, remove or make it the cover. One "More" tile adds extra photos (several at once). Photos left for later show here as tiles still to add.
-4. **Video:** "Show it working in 30 seconds", optional. The recorder is redrawn with far less text: three short reminders before recording, then one prompt at a time (all around, screen, camera and sound, model and storage), a ring that fills to 30 seconds, and "Record again" or "Use this video".
+4. **Video:** "Show it working", optional. The recorder is redrawn with far less text: two opening screens (before you film; the four things to show), a 3-second countdown, then one prompt at a time that changes only when the seller taps Next. 30 to 90 seconds, one take with no pause (a cut would let someone swap the gadget), a ring that fills to 90 seconds, and "Record again" or "Use this video".
 
 Returning to this step with photos already added opens the review, not photo 1.
 

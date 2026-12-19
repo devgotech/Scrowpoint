@@ -10,15 +10,13 @@ import type { BackendListingDTO, ListingMediaDTO } from "@/lib/api";
 export const MIN_VIDEO_SECONDS = 30;
 export const MAX_VIDEO_SECONDS = 90;
 
-/** What the seller is prompted to show, about 10 seconds each. */
+/** What the seller is asked to show. They move on themselves, so nobody is hurried. */
 export const INSPECTION_STEPS = [
   { title: "All around", text: "Front, back and every edge" },
-  { title: "Screen", text: "Swipe around, brightness up" },
+  { title: "Screen", text: "Turn it up and swipe around" },
   { title: "Camera and sound", text: "Open the camera, then play a sound" },
-  { title: "Model and storage", text: "Open Settings, then About. Cover the IMEI" },
+  { title: "Model and storage", text: "Settings, then About. Cover the IMEI" },
 ] as const;
-
-export const SECONDS_PER_STEP = 10;
 
 /**
  * The 4-digit code shown in a listing's video. It comes from the listing's
