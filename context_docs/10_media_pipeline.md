@@ -21,7 +21,7 @@ A seller could skip the website and upload an original, so after each listing ph
 3. downloads the photo and checks it is a real JPEG of 200–4096 px per side with **no EXIF or XMP segment**;
 4. deletes it and returns 422 if any check fails.
 
-The listing service then accepts only photo URLs under `CDN_BASE_URL/listing_photos/<seller id>/` (no stock or third-party images), at most 10 per listing. Publishing needs at least one photo, brand, model, price, IMEI or serial, the city it ships from, and an approved identity check.
+The listing service then accepts only photo URLs under `CDN_BASE_URL/listing_photos/<seller id>/` (no stock or third-party images), at most 10 per listing. Publishing needs at least 4 photos, the private IMEI or serial photo, brand, model, price, IMEI or serial, the city it ships from, and an approved identity check.
 
 Public listing responses never include the full IMEI (only `imeiLast4`), the private IMEI photo or a link to it, or the seller's account details: buyers see `seller.displayName` (store name or first name), `verified`, rating and member-since.
 

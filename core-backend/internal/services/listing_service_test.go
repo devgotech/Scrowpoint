@@ -60,6 +60,7 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddDraftMedia returned error: %v", err)
 	}
+	addPublishPhotos(t, service, seller.ID)
 	if _, err := service.PublishListing(ctx, seller.ID); !errors.Is(err, ErrSellerNotVerified) {
 		t.Fatalf("PublishListing before KYC approval = %v, want ErrSellerNotVerified", err)
 	}
@@ -70,7 +71,7 @@ func TestListingDraftMediaPublishAndSearch(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PublishListing returned error: %v", err)
 	}
-	if listing.Status != db.ListingLive || len(listing.Media) != 1 || listing.Media[0].ID != media.ID {
+	if listing.Status != db.ListingLive || len(listing.Media) != MinListingPhotos || listing.Media[0].ID != media.ID {
 		t.Errorf("published listing is incomplete: %+v", listing)
 	}
 	if listing.SKU == "" {
@@ -282,11 +283,7 @@ func TestPublishRequiresConditionStorageAndState(t *testing.T) {
 	if fresh.Condition != "" {
 		t.Fatalf("a new draft has condition %q, want none", fresh.Condition)
 	}
-	if _, err := service.AddDraftMedia(ctx, seller.ID, MediaUploadInput{
-		MediaURL: testPhotoURL(seller.ID), MediaType: "photo",
-	}); err != nil {
-		t.Fatalf("AddDraftMedia returned error: %v", err)
-	}
+	addPublishPhotos(t, service, seller.ID)
 
 	complete := withDetails(DraftListingInput{
 		Category: "smartphone", Brand: "Apple", Model: "iPhone 15 Pro",

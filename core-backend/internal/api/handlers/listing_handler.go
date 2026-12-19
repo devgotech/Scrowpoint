@@ -83,6 +83,7 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 		MaxPrice:     maxPrice,
 		Search:       q.Get("search"),
 		VerifiedOnly: q.Get("verified") == "true" || q.Get("verified") == "1",
+		WithVideo:    q.Get("video") == "true" || q.Get("video") == "1",
 		Page:         page,
 		Limit:        limit,
 	}

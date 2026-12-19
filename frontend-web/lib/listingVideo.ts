@@ -10,17 +10,15 @@ import type { BackendListingDTO, ListingMediaDTO } from "@/lib/api";
 export const MIN_VIDEO_SECONDS = 30;
 export const MAX_VIDEO_SECONDS = 90;
 
-/** What the seller is prompted to show, about 15 seconds each. */
+/** What the seller is prompted to show, about 10 seconds each. */
 export const INSPECTION_STEPS = [
-  { title: "All around", text: "Turn the phone slowly: front, back and every edge. Get close to any scratches." },
-  { title: "Screen on", text: "Switch it on and turn the brightness up. Show the whole screen." },
-  { title: "Touch and cameras", text: "Swipe around the home screen, then open its camera and switch to the front camera." },
-  { title: "Sound and buttons", text: "Play a sound, then press the volume and power buttons." },
-  { title: "Model and storage", text: "Open Settings → About. Show the model and storage, and keep the IMEI covered." },
-  { title: "Battery", text: "Show the battery health (Settings → Battery). You can finish any time now." },
+  { title: "All around", text: "Front, back and every edge" },
+  { title: "Screen", text: "Swipe around, brightness up" },
+  { title: "Camera and sound", text: "Open the camera, then play a sound" },
+  { title: "Model and storage", text: "Open Settings, then About. Cover the IMEI" },
 ] as const;
 
-export const SECONDS_PER_STEP = 15;
+export const SECONDS_PER_STEP = 10;
 
 /**
  * The 4-digit code shown in a listing's video. It comes from the listing's

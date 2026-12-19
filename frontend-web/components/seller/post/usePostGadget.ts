@@ -98,35 +98,46 @@ export interface PhotoSlot {
   label: string;
   /** The IMEI or serial photo: stored privately, never on the public listing. */
   private?: boolean;
-  /** A short line under the slot. */
-  hint?: string;
+  /** The label inside a sentence. */
+  short: string;
 }
 
-/** Who sees the private IMEI photo, shown under its slot. */
-export const PRIVATE_PHOTO_HINT = "Only the buyer, after paying, and our mediators see this one.";
+/** Who sees the private IMEI photo. */
+export const PRIVATE_PHOTO_HINT = "Not on your public listing. Only the buyer, after paying, and our team can see it.";
 
 /** The id the private IMEI photo goes by on the page (it isn't a listing photo). */
 export const IMEI_PHOTO_ID = "imei-photo";
 
 export const SLOT_COUNT = 5;
+/** The private IMEI or serial photo's place among the slots, in every category. */
+const PRIVATE_SLOT = 3;
+/** The order the photos are asked for: the private one comes last, to be checked against the number. */
+export const SHOT_ORDER = [0, 1, 2, 4, PRIVATE_SLOT];
 
 /** The five photos asked for, in cover-first order. The 4th and 5th follow the category. */
 export function photoSlotsFor(category: ListingCategory): PhotoSlot[] {
-  const fourth: PhotoSlot =
-    category === "laptop"
-      ? { kind: "about", label: "Serial / About screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
+  const number = (kind: PhotoSlotKind, short: string): PhotoSlot => ({
+    kind,
+    label: `${short.charAt(0).toUpperCase()}${short.slice(1)} (private)`,
+    short,
+    private: true,
+  });
+  const fourth =
+    category === "laptop" || category === "wearable"
+      ? number("about", "serial number")
       : category === "gaming"
-      ? { kind: "sticker", label: "Serial sticker (private)", private: true, hint: PRIVATE_PHOTO_HINT }
-      : category === "wearable"
-      ? { kind: "about", label: "About screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
+      ? number("sticker", "serial number")
       : category === "tablet"
-      ? { kind: "number", label: "Serial / IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT }
-      : { kind: "number", label: "IMEI screen (private)", private: true, hint: PRIVATE_PHOTO_HINT };
-  const fifth: PhotoSlot = category === "wearable" ? { kind: "strap", label: "Strap/sensor" } : { kind: "ports", label: "Ports" };
+      ? number("number", "serial or IMEI")
+      : number("number", "IMEI");
+  const fifth: PhotoSlot =
+    category === "wearable"
+      ? { kind: "strap", label: "Strap and sensor", short: "strap and sensor" }
+      : { kind: "ports", label: "Ports", short: "ports" };
   return [
-    { kind: "front", label: "Front" },
-    { kind: "back", label: "Back" },
-    { kind: "screen", label: "Screen on" },
+    { kind: "front", label: "Front", short: "front" },
+    { kind: "back", label: "Back", short: "back" },
+    { kind: "screen", label: "Screen on", short: "screen" },
     fourth,
     fifth,
   ];
@@ -155,11 +166,12 @@ function readSavedSlots(draftId: string, photoIds: string[]): Record<string, num
   }
 }
 
-/** Photos without a saved slot fill the slots in order: the first five are the guided photos. */
+/** Photos without a saved slot fill the public slots in order. */
 function slotsByOrder(photoIds: string[]): Record<string, number> {
   const out: Record<string, number> = {};
-  photoIds.slice(0, SLOT_COUNT).forEach((id, idx) => {
-    out[id] = idx;
+  photoIds.slice(0, SLOT_COUNT - 1).forEach((id, idx) => {
+    // The fourth slot is the private photo's, so public photos skip it.
+    out[id] = idx < PRIVATE_SLOT ? idx : idx + 1;
   });
   return out;
 }
@@ -239,6 +251,22 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   // to it lasts a few minutes; empty when it couldn't be made.
   const [imeiPhoto, setImeiPhoto] = useState<{ id: string; url: string } | null>(null);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  /** The photo the seller put first, when it isn't the front photo. */
+  const [coverChoice, setCoverChoice] = useState<string | null>(null);
+  // The guided photos: one slot on screen at a time, or the review of them all.
+  const [photoView, setPhotoView] = useState<number | "review">("review");
+  const [openedFromReview, setOpenedFromReview] = useState(false);
+  /** The picked file of each slot, shown at once while it uploads. */
+  const [localPreviews, setLocalPreviews] = useState<Record<number, string>>({});
+  const previewUrls = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = previewUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+  /** The number the seller said matches their private photo. */
+  const [matchedNumber, setMatchedNumber] = useState("");
+  const [numberDraft, setNumberDraft] = useState<string | null>(null);
+  const [numberDraftError, setNumberDraftError] = useState<string | null>(null);
   // The optional inspection video, recorded in the browser.
   const [draftId, setDraftId] = useState<string | null>(null);
   const [video, setVideo] = useState<ListingMediaDTO | undefined>(undefined);
@@ -292,11 +320,12 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     () => photos.filter((photo) => slotOf[photo.id] === undefined || slotOf[photo.id] === privateSlot),
     [photos, slotOf, privateSlot],
   );
-  /** Public slots first, in order, then the extras: the order buyers see, and the first is the cover. */
-  const orderedPhotos = useMemo(
-    () => [...publicSlotPhotos.filter((photo): photo is { id: string; url: string } => photo !== null), ...extraPhotos],
-    [publicSlotPhotos, extraPhotos],
-  );
+  /** The cover the seller chose, then the slots in order, then the extras: the order buyers see. */
+  const orderedPhotos = useMemo(() => {
+    const inOrder = [...publicSlotPhotos.filter((photo): photo is { id: string; url: string } => photo !== null), ...extraPhotos];
+    const cover = inOrder.find((photo) => photo.id === coverChoice);
+    return cover ? [cover, ...inOrder.filter((photo) => photo !== cover)] : inOrder;
+  }, [publicSlotPhotos, extraPhotos, coverChoice]);
   const filledSlots = slotPhotos.filter(Boolean).length;
   const photoOrderKey = orderedPhotos.map((photo) => photo.id).join(",");
   /** The order last sent to (or loaded from) the server. */
@@ -320,7 +349,12 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       setPhotos(loadedPhotos);
       const ids = loadedPhotos.map((photo) => photo.id);
       const savedSlots = readSavedSlots(draft.id, ids);
-      setSlotOf(savedSlots && Object.keys(savedSlots).length > 0 ? savedSlots : slotsByOrder(ids));
+      const slotsNow = savedSlots && Object.keys(savedSlots).length > 0 ? savedSlots : slotsByOrder(ids);
+      setSlotOf(slotsNow);
+      // Something other than the front photo comes first: the seller chose that cover.
+      if (ids.length > 0 && slotsNow[ids[0]] !== 0 && Object.values(slotsNow).includes(0)) setCoverChoice(ids[0]);
+      // A new draft starts at the first photo; one with photos opens on the review.
+      setPhotoView(ids.length > 0 || draft.hasImeiPhoto ? "review" : 0);
       serverOrderRef.current = ids.join(",");
       const savedCategory = CATEGORIES.find((option) => option.id === draft.category);
       if (savedCategory) setCategory(savedCategory.id);
@@ -586,7 +620,10 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
         field.focus({ preventScroll: true });
         return;
       }
-      window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
+      // The photo step opens on the photo itself, so its buttons are in view on a phone.
+      const photosTop = step === 3 ? document.getElementById("sell-photos-top") : null;
+      if (photosTop) photosTop.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+      else window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
       stepHeadingRef.current?.focus({ preventScroll: true });
     });
   };
@@ -729,6 +766,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
         }
       }
       setPhotos((current) => [...current, { id: media.id, url: media.mediaUrl }]);
+      // A new version of the chosen cover stays the cover.
+      if (replacing) setCoverChoice((current) => (current === replacing ? media.id : current));
       if (slot !== undefined) {
         setSlotOf((current) => {
           // Another photo got there first: this one becomes an extra.
@@ -789,11 +828,28 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
   };
 
+  /** Shows a picked photo straight away, before it has uploaded. */
+  const showLocally = (slot: number, file: File) => {
+    const url = URL.createObjectURL(file);
+    previewUrls.current.push(url);
+    setLocalPreviews((current) => ({ ...current, [slot]: url }));
+  };
+  const forgetLocal = (slot: number) =>
+    setLocalPreviews((current) => {
+      const next = { ...current };
+      delete next[slot];
+      return next;
+    });
+
   /** One photo for a guided slot: fills it, or replaces the photo in it. */
   const handleSlotFile = async (slot: number, file: File | undefined) => {
     if (!file) return;
     setPhotoError(null);
+    // This photo replaces any earlier try at the same slot.
+    setPhotoFailures((current) => current.filter((item) => item.slot !== slot));
     if (slot === privateSlot) {
+      setMatchedNumber("");
+      showLocally(slot, file);
       await uploadImeiPhoto(file, slot);
       return;
     }
@@ -802,7 +858,83 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       setPhotoError(`A listing can have up to ${MAX_PHOTOS} photos. Remove an extra photo first.`);
       return;
     }
+    showLocally(slot, file);
     await uploadOnePhoto(file, { slot, replacing: current?.id });
+  };
+
+  /** Another photo in place of an extra one. */
+  const replaceExtra = async (photoId: string, file: File | undefined) => {
+    if (!file) return;
+    setPhotoError(null);
+    await uploadOnePhoto(file, { replacing: photoId });
+  };
+
+  /** A new link to the private photo: each one works for a few minutes. */
+  const refreshImeiPhoto = async (): Promise<boolean> => {
+    if (!draftId) return false;
+    const res = await listingsApi.imeiPhoto(draftId);
+    const url = res.ok ? res.data?.url : undefined;
+    if (!url) return false;
+    setImeiPhoto((current) => (current ? { ...current, url } : current));
+    return true;
+  };
+
+  /* ------------------------- one photo at a time ------------------------- */
+
+  const slotUploading = (slot: number) => photoUploads.some((upload) => upload.slot === slot);
+  const slotFilled = (slot: number) => Boolean(slotPhotos[slot]) || slotUploading(slot);
+  const missingSlots = SHOT_ORDER.filter((slot) => !slotFilled(slot));
+  const numberMatched = matchedNumber !== "" && matchedNumber === cleanImei;
+
+  const openPhotoView = (view: number | "review", fromReview = false) => {
+    setPhotoView(view);
+    setOpenedFromReview(fromReview);
+    setNumberDraft(null);
+    setNumberDraftError(null);
+    requestAnimationFrame(() => {
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const heading = document.getElementById("sell-photos");
+      heading?.focus({ preventScroll: true });
+      document.getElementById("sell-photos-top")?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+    });
+  };
+
+  /** On to the next photo still to take, then the review. */
+  const nextPhoto = () => {
+    if (photoView === "review") return;
+    const rest = SHOT_ORDER.slice(SHOT_ORDER.indexOf(photoView) + 1);
+    const next = rest.find((slot) => !slotFilled(slot) || (slot === privateSlot && !openedFromReview && !numberMatched));
+    openPhotoView(next ?? "review", next !== undefined && openedFromReview);
+  };
+
+  const previousPhoto = () => {
+    if (photoView === "review") return;
+    if (openedFromReview) {
+      openPhotoView("review");
+      return;
+    }
+    const at = SHOT_ORDER.indexOf(photoView);
+    if (at === 0) goToStep(2);
+    else openPhotoView(SHOT_ORDER[at - 1]);
+  };
+
+  /** "Yes, they match": the number typed is the one in the private photo. */
+  const confirmNumber = () => {
+    setMatchedNumber(cleanImei);
+    openPhotoView("review");
+  };
+
+  const saveNumber = () => {
+    const problem = deviceNumberProblem(cat, numberDraft ?? "");
+    if (problem) {
+      setNumberDraftError(problem);
+      document.getElementById("sell-number-fix")?.focus();
+      return;
+    }
+    setImei(numberDraft ?? "");
+    setImeiVerificationResult(null);
+    setNumberDraft(null);
+    setNumberDraftError(null);
   };
 
   const retryPhoto = (failureId: string) => {
@@ -839,6 +971,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
         return false;
       }
       setImeiPhoto(null);
+      setMatchedNumber("");
+      forgetLocal(privateSlot);
       return true;
     }
     const removed = await listingsApi.removeDraftMedia(photoId);
@@ -846,6 +980,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       setPhotoError(removed.error || "The photo couldn't be removed.");
       return false;
     }
+    const slot = slotOf[photoId];
+    if (slot !== undefined) forgetLocal(slot);
     removeFromState(photoId);
     return true;
   };
@@ -862,7 +998,11 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       }
     }
     const missing: { text: string; step: number; id: string }[] = [];
-    if (photos.length === 0) missing.push({ text: "Add at least one photo.", step: 3, id: "sell-photos" });
+    if (missingSlots.length > 0) {
+      const names = missingSlots.map((slot) => slots[slot].short);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+      missing.push({ text: `Add ${names.length > 1 ? "these photos" : "this photo"}: ${list}.`, step: 3, id: "sell-photos" });
+    }
     if (askingPriceKobo <= 0) missing.push({ text: "Add your price.", step: 4, id: "sell-price" });
     if (!pickupCity.trim()) missing.push({ text: "Add the city or area it ships from.", step: 4, id: "ship-city" });
     if (!stateRegion) missing.push({ text: "Choose the state it ships from.", step: 4, id: "ship-state" });
@@ -963,6 +1103,11 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const goToPublishProblem = () => {
     const target = publishError?.target;
     if (!target) return;
+    if (target.step === 3) {
+      if (currentStep !== 3) goToStep(3);
+      openPhotoView(missingSlots[0] ?? "review", true);
+      return;
+    }
     if (target.step !== currentStep) goToStep(target.step, target.id);
     else requestAnimationFrame(() => document.getElementById(target.id)?.focus());
   };
@@ -1040,6 +1185,26 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     dismissFailure,
     handleRemovePhoto,
     setPhotoError,
+    replaceExtra,
+    setCoverChoice,
+    privateSlot,
+    localPreviews,
+    forgetLocal,
+    refreshImeiPhoto,
+    photoView,
+    openPhotoView,
+    nextPhoto,
+    previousPhoto,
+    slotFilled,
+    slotUploading,
+    missingSlots,
+    numberMatched,
+    confirmNumber,
+    numberDraft,
+    setNumberDraft,
+    numberDraftError,
+    setNumberDraftError,
+    saveNumber,
     video,
     setVideo,
     // step 4

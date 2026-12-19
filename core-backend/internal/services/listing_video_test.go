@@ -69,6 +69,7 @@ func TestListingVideoIsOptionalOneAndChecked(t *testing.T) {
 			t.Fatalf("photo %d: %v", i+1, err)
 		}
 	}
+	addPublishPhotos(t, service, seller.ID)
 	listing, err := service.PublishListing(ctx, seller.ID)
 	if err != nil {
 		t.Fatalf("publish: %v", err)

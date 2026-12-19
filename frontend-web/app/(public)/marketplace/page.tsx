@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Gamepad2, LayoutGrid, Laptop, Search, ShieldCheck, Smartphone, Tablet, Watch, X } from "lucide-react";
+import { Gamepad2, LayoutGrid, Laptop, Play, Search, ShieldCheck, Smartphone, Tablet, Watch, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { GadgetListingCard, type GadgetListingData } from "@/components/GadgetListingCard";
@@ -86,9 +86,10 @@ interface Filters {
   origin: string;
   storage: string;
   minRam: number;
+  video: boolean;
 }
 
-const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0, origin: "all", storage: "all", minRam: 0 };
+const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0, origin: "all", storage: "all", minRam: 0, video: false };
 
 /** The address keeps the search, every filter and the page, so links and Back work. */
 function readUrl(): { filters: Filters; search: string; page: number } {
@@ -110,6 +111,7 @@ function readUrl(): { filters: Filters; search: string; page: number } {
       origin: pick("origin", LISTING_ORIGINS),
       storage: pick("storage"),
       minRam: Math.min(num("minRam"), 128),
+      video: num("video") === 1,
     },
     search: (q.get("q") ?? "").trim().slice(0, 100),
     page: pageFromUrl(),
@@ -211,6 +213,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
       origin: filters.origin,
       storage: filters.storage,
       minRam: filters.minRam || undefined,
+      withVideo: filters.video || undefined,
     }),
     [debouncedSearch, filters],
   );
@@ -246,6 +249,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     filters.origin !== "all",
     filters.storage !== "all",
     filters.minRam > 0,
+    filters.video,
   ].filter(Boolean).length;
   const isFiltered = debouncedSearch !== "" || filters.category !== "all" || activeFilters > 0;
 
@@ -276,6 +280,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
         origin: next.origin,
         storage: next.storage,
         minRam: String(next.minRam),
+        video: next.video ? "1" : null,
         page: null,
       },
       true,
@@ -287,7 +292,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     setDebouncedSearch("");
     setPage(1);
     patchUrl(
-      { category: null, brand: null, condition: null, maxPrice: null, origin: null, storage: null, minRam: null, q: null, page: null },
+      { category: null, brand: null, condition: null, maxPrice: null, origin: null, storage: null, minRam: null, video: null, q: null, page: null },
       true,
     );
   };
@@ -442,6 +447,18 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                   <option key={cap} value={cap}>Up to {naira(cap)}</option>
                 ))}
               </FilterSelect>
+              <button
+                type="button"
+                aria-pressed={filters.video}
+                onClick={() => set("video", !filters.video)}
+                className={cn(
+                  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper",
+                  filters.video ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
+                )}
+              >
+                <Play className="size-3.5 fill-current" aria-hidden="true" />
+                Has video
+              </button>
               {isFiltered && (
                 <Button variant="ghost" onClick={reset} className="shrink-0">
                   Clear all
