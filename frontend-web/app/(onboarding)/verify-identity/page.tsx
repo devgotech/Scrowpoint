@@ -47,7 +47,8 @@ interface SmileIdentityResult {
   status: "success" | "failure" | "cancelled";
   // success: the submission response; job_id is Smile ID's own job id.
   value?: { job_id?: string; user_id?: string; status?: string; message?: string };
-  error?: { error_code?: string; message?: string; retryable?: boolean };
+  // status and message are the HTTP status and reason from Smile ID's server.
+  error?: { error_code?: string; message?: string; status?: number | null; retryable?: boolean };
 }
 
 declare global {
@@ -297,7 +298,14 @@ export default function VerifyIdentityPage() {
             result.error?.error_code?.replace(/[^A-Z0-9_]/gi, "").slice(0, 40) || (result.status === "cancelled" ? "CANCELLED" : "");
           const declined = code === "CONSENT_DENIED";
           if (result.status === "failure" && !declined) setSmileUnavailable(true);
-          setErrorMessage(declined ? VERIFY_COPY.errors.declined : code ? `${VERIFY_COPY.errors.stopped} (Code: ${code})` : VERIFY_COPY.errors.stopped);
+          // The code alone is generic (SUBMISSION_FAILED covers most refusals).
+          // In the sandbox, also show Smile ID's own status and reason.
+          const reason =
+            session.environment === "sandbox"
+              ? [result.error?.status, result.error?.message?.slice(0, 300)].filter(Boolean).join(": ")
+              : "";
+          const detail = [code && `Code: ${code}`, reason && `Smile ID said: ${reason}`].filter(Boolean).join(". ");
+          setErrorMessage(declined ? VERIFY_COPY.errors.declined : detail ? `${VERIFY_COPY.errors.stopped} (${detail})` : VERIFY_COPY.errors.stopped);
         }
       },
     });
