@@ -140,13 +140,14 @@ func TestOldProductsStillHandled(t *testing.T) {
 }
 
 func TestDocVLinkRequestBody(t *testing.T) {
+	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "")
 	var fields map[string]string
 	provider := newTokenServer(t, &fields)
 	client := NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
-		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+		Environment: "production", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
 	})
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := client.CreateWebToken(context.Background(), userID, sessionID, "https://api.example/api/kyc/smile/webhook"); err != nil {
+	if _, err := client.CreateWebToken(context.Background(), userID, sessionID, "https://api.example/api/kyc/smile/webhook", "clear"); err != nil {
 		t.Fatal(err)
 	}
 	if fields["product"] != "document_verification" || fields["user_id"] != userID.String() {
@@ -155,8 +156,65 @@ func TestDocVLinkRequestBody(t *testing.T) {
 	if !strings.Contains(fields["partner_params"], sessionID.String()) || !strings.Contains(fields["payload"], "callback_url") {
 		t.Fatalf("token fields = %v", fields)
 	}
-	if strings.Contains(fields["payload"], "given_names") {
-		t.Fatalf("token binds a name: %v", fields)
+	// Production: real people only, whatever the caller asks for.
+	for _, never := range []string{"given_names", "last_name", "email", "Clearwater"} {
+		if strings.Contains(fields["payload"], never) {
+			t.Fatalf("production token binds %q: %v", never, fields)
+		}
+	}
+}
+
+func TestSandboxTokenBindsATestIdentity(t *testing.T) {
+	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "")
+	var fields map[string]string
+	provider := newTokenServer(t, &fields)
+	client := NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	})
+	for chosen, want := range map[string][3]string{
+		"":              {"Amina Fatou", "Clearwater", "amina.clearwater@example.com"},
+		"face_mismatch": {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com"},
+	} {
+		if _, err := client.CreateWebToken(context.Background(), uuid.New(), uuid.New(), "https://api.example/api/kyc/smile/webhook", chosen); err != nil {
+			t.Fatal(err)
+		}
+		var payload map[string]string
+		if err := json.Unmarshal([]byte(fields["payload"]), &payload); err != nil {
+			t.Fatal(err)
+		}
+		if got := [3]string{payload["given_names"], payload["last_name"], payload["email"]}; got != want {
+			t.Errorf("outcome %q sends %v, want %v", chosen, got, want)
+		}
+		if payload["callback_url"] == "" {
+			t.Error("callback_url missing")
+		}
+	}
+}
+
+func TestSandboxChecksOnlyOnStagingOrLocal(t *testing.T) {
+	var fields map[string]string
+	provider := newTokenServer(t, &fields)
+	start := func(environment, site string) error {
+		_, auth, _, user, _ := newLegalNameFixture(t)
+		svc := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
+			Environment: environment, APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+		}))
+		_, err := svc.StartSmileIDSession(context.Background(), user.ID, "https://api.example/api/kyc/smile/webhook", site, "clear")
+		return err
+	}
+	for _, site := range []string{"https://www.scrowpoint.com", "https://scrowpoint.com/", "https://WWW.Scrowpoint.com.",
+		"", "www.scrowpoint.com", "scrowpoint.com:443", "\"https://www.scrowpoint.com\"", "https://staging.scrowpoint.com.evil.example"} {
+		if err := start("sandbox", site); !errors.Is(err, ErrSandboxNotAllowed) {
+			t.Errorf("sandbox check on %s: err = %v, want refused", site, err)
+		}
+	}
+	if err := start("production", "https://www.scrowpoint.com"); err != nil {
+		t.Errorf("production check on the live site: %v", err)
+	}
+	for _, site := range []string{"https://staging.scrowpoint.com", "http://localhost:3000"} {
+		if err := start("sandbox", site); err != nil {
+			t.Errorf("sandbox check on %s: %v", site, err)
+		}
 	}
 }
 
