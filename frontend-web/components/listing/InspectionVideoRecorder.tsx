@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, ChevronRight, EyeOff, Smartphone, SwitchCamera, Volume2, X } from "lucide-react";
+import { ArrowLeft, Camera, ChevronRight, Clock, EyeOff, Smartphone, SwitchCamera, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   INSPECTION_STEPS,
   MAX_VIDEO_SECONDS,
   MIN_VIDEO_SECONDS,
-  SECONDS_PER_STEP,
   formatVideoTime,
   recorderFormat,
 } from "@/lib/listingVideo";
@@ -25,11 +24,12 @@ interface Props {
   onClose: () => void;
 }
 
-type Phase = "starting" | "ready" | "recording" | "review" | "error";
+type Phase = "prepare" | "starting" | "ready" | "countdown" | "recording" | "review" | "error";
 
 // The longest side of the recording. 720p keeps a 90-second video near 30 MB.
 const MAX_SIDE = 1280;
 const VIDEO_BITS = 2_500_000;
+const COUNTDOWN_FROM = 3;
 
 const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
@@ -37,20 +37,27 @@ const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "sh
  * Full-screen guided recorder for a listing's inspection video. The camera
  * picture is drawn onto a canvas with a stamp ("SCROWPOINT · CODE 4821" and
  * the date), and the canvas is what gets recorded, so the stamp is part of
- * the video. Prompts on screen walk the seller through what to show; they are
- * not recorded.
+ * the video. Two short screens come first (what to know, what to show), so the
+ * seller knows the whole list before the camera opens. While recording they
+ * move through that list at their own pace. It is one take, with no pausing:
+ * a cut would let someone swap the gadget part-way.
  */
 export default function InspectionVideoRecorder({ code, onUse, onClose }: Props) {
-  const [phase, setPhase] = useState<Phase>("starting");
+  const [phase, setPhase] = useState<Phase>("prepare");
   const [error, setError] = useState<string | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [elapsed, setElapsed] = useState(0);
-  const [stepOffset, setStepOffset] = useState(0);
+  const [step, setStep] = useState(0);
+  const [prepareStep, setPrepareStep] = useState<0 | 1>(0);
+  const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
+  const [canSwitch, setCanSwitch] = useState(false);
+  // A computer works, but a phone films better; say so there only.
+  const [onComputer] = useState(() => typeof window !== "undefined" && !window.matchMedia("(pointer: coarse)").matches);
   const [recording, setRecording] = useState<RecordedVideo | null>(null);
   const [reviewUrl, setReviewUrl] = useState<string | null>(null);
   // Bumped to start the camera again after an error or a review.
   const [attempt, setAttempt] = useState(0);
-  const reviewing = phase === "review";
+  const cameraOff = phase === "review" || phase === "prepare";
 
   const cameraRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -67,7 +74,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
   // Start (or switch) the camera. Ask for sound too, and fall back to video
   // only if the microphone is refused.
   useEffect(() => {
-    if (reviewing) return;
+    if (cameraOff) return;
     let cancelled = false;
     const video = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
     navigator.mediaDevices
@@ -84,6 +91,10 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
           camera.srcObject = stream;
           void camera.play().catch(() => {});
         }
+        void navigator.mediaDevices
+          .enumerateDevices()
+          .then((devices) => setCanSwitch(devices.filter((d) => d.kind === "videoinput").length > 1))
+          .catch(() => {});
         setPhase((current) => (current === "starting" || current === "error" ? "ready" : current));
       })
       .catch((err: unknown) => {
@@ -100,11 +111,11 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
       cancelled = true;
       stopCamera();
     };
-  }, [facing, reviewing, attempt, stopCamera]);
+  }, [facing, cameraOff, attempt, stopCamera]);
 
   // Draw the camera onto the canvas with the stamp, every frame.
   useEffect(() => {
-    if (phase !== "ready" && phase !== "recording") return;
+    if (phase !== "ready" && phase !== "countdown" && phase !== "recording") return;
     stampRef.current = `SCROWPOINT · CODE ${code} · ${STAMP_DATE.format(new Date())}`;
     let frame = 0;
     const draw = () => {
@@ -209,9 +220,28 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
     recorderRef.current = recorder;
     startedAtRef.current = Date.now();
     setElapsed(0);
-    setStepOffset(0);
+    setStep(0);
     recorder.start(1000);
     setPhase("recording");
+  };
+
+  // Three seconds to get the gadget in view before it starts.
+  const startRef = useRef(startRecording);
+  useEffect(() => {
+    startRef.current = startRecording;
+  });
+  useEffect(() => {
+    if (phase !== "countdown") return;
+    const timer = window.setTimeout(() => {
+      if (countdown > 1) setCountdown(countdown - 1);
+      else startRef.current();
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase, countdown]);
+
+  const beginCountdown = () => {
+    setCountdown(COUNTDOWN_FROM);
+    setPhase("countdown");
   };
 
   const stopRecording = () => {
@@ -236,7 +266,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
     onClose();
   };
 
-  // Escape closes, and the page behind doesn't scroll.
+  // Escape closes. The page behind is held still by data-scroll-lock (globals.css).
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
@@ -244,8 +274,6 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     closeButtonRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") closeRef.current();
@@ -253,21 +281,28 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
       before?.focus?.();
     };
   }, []);
 
-  const step = Math.min(INSPECTION_STEPS.length - 1, Math.floor(elapsed / SECONDS_PER_STEP) + stepOffset);
-  const secondsLeft = Math.max(0, Math.ceil(MIN_VIDEO_SECONDS - elapsed));
+  const secondsLeft = Math.max(0, Math.ceil(MAX_VIDEO_SECONDS - elapsed));
+  const prepareHeadingRef = useRef<HTMLHeadingElement>(null);
+  const firstPrepare = useRef(true);
+  // Moving between the two opening screens reads the new heading out.
+  useEffect(() => {
+    if (firstPrepare.current) firstPrepare.current = false;
+    else prepareHeadingRef.current?.focus();
+  }, [prepareStep]);
+
   const canFinish = elapsed >= MIN_VIDEO_SECONDS;
-  const live = phase === "ready" || phase === "recording" || phase === "starting";
+  const live = phase === "ready" || phase === "countdown" || phase === "recording" || phase === "starting";
 
   // A camera screen: black in both themes (it frames a live camera), so its text and controls stay white.
   return (
     <div
       role="dialog"
       aria-modal="true"
+      data-scroll-lock=""
       aria-label="Record a video of your gadget"
       className="fixed inset-0 z-[80] flex flex-col bg-scrim font-secondary text-white"
     >
@@ -278,11 +313,13 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         {phase === "recording" && (
           <p className="flex items-center gap-2 text-base font-semibold tabular-nums">
             <span className="size-2.5 animate-pulse rounded-full bg-state-error motion-reduce:animate-none" aria-hidden="true" />
-            {formatVideoTime(elapsed)}
+            <span>
+              {formatVideoTime(elapsed)} <span className="font-normal text-white/70">of {formatVideoTime(MAX_VIDEO_SECONDS)}</span>
+            </span>
           </p>
         )}
         {phase === "review" && <p className="text-base font-semibold">Happy with it?</p>}
-        {phase === "ready" ? (
+        {phase === "ready" && canSwitch ? (
           <button
             type="button"
             onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
@@ -296,13 +333,84 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         )}
       </div>
 
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+      {phase === "prepare" && (
+        <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="flex gap-1.5" aria-hidden="true">
+            {[0, 1].map((i) => (
+              <span key={i} className={cn("h-1 flex-1 rounded-full", i <= prepareStep ? "bg-white" : "bg-white/25")} />
+            ))}
+          </div>
+          <div className="my-auto py-8">
+            <h2
+              key={prepareStep}
+              ref={prepareHeadingRef}
+              tabIndex={-1}
+              className="font-primary text-[2rem] font-semibold leading-tight tracking-[-0.03em] outline-none"
+            >
+              {prepareStep === 0 ? "Before you film" : "Four things to show"}
+            </h2>
+            {prepareStep === 0 ? (
+              <ul className="mt-8 space-y-6 text-lg text-white/90">
+                <li className="flex items-start gap-4">
+                  <Clock className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  One take, 30 to 90 seconds
+                </li>
+                <li className="flex items-start gap-4">
+                  <Smartphone className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  {onComputer
+                    ? "A phone is easier. Sign in there and your listing will be waiting"
+                    : "Film with a different device from the one you're selling"}
+                </li>
+                <li className="flex items-start gap-4">
+                  <EyeOff className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  Keep the IMEI, faces and addresses out. Buyers hear the sound too
+                </li>
+              </ul>
+            ) : (
+              <ol className="mt-8 space-y-5">
+                {INSPECTION_STEPS.map((item, idx) => (
+                  <li key={item.title} className="flex items-start gap-4">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/40 text-sm font-semibold tabular-nums" aria-hidden="true">
+                      {idx + 1}
+                    </span>
+                    <span>
+                      <span className="block text-lg font-semibold">{item.title}</span>
+                      <span className="block text-base text-white/80">{item.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <div className="flex shrink-0 gap-3">
+            {prepareStep === 1 && (
+              <button type="button" onClick={() => setPrepareStep(0)} className={outlineButton} aria-label="Back">
+                <ArrowLeft className="size-5" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (prepareStep === 0 ? setPrepareStep(1) : setPhase("starting"))}
+              className={cn(whiteButton, "flex-1")}
+            >
+              {prepareStep === 1 ? "Open the camera" : onComputer ? "Use this computer" : "Next"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className={cn("relative flex min-h-0 flex-1 items-center justify-center", phase === "prepare" && "hidden")}>
         {/* The camera feeds the canvas; only the canvas is shown and recorded. */}
         <video ref={cameraRef} playsInline muted className="hidden" />
         {live && <canvas ref={canvasRef} className="max-h-full max-w-full" />}
         {phase === "starting" && (
           <p role="status" className="absolute text-base text-white/80">
             Starting the camera…
+          </p>
+        )}
+        {phase === "countdown" && (
+          <p role="status" className="absolute flex size-32 items-center justify-center rounded-full bg-scrim/70 font-primary text-7xl font-semibold tabular-nums">
+            {countdown}
           </p>
         )}
         {phase === "review" && reviewUrl && <video src={reviewUrl} controls playsInline className="max-h-full max-w-full" />}
@@ -333,8 +441,8 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
             {step < INSPECTION_STEPS.length - 1 && (
               <button
                 type="button"
-                onClick={() => setStepOffset((o) => o + 1)}
-                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full pl-4 pr-3 text-sm font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                onClick={() => setStep((s) => s + 1)}
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-white/50 pl-5 pr-3.5 text-base font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 Next
                 <ChevronRight className="size-4" aria-hidden="true" />
@@ -344,29 +452,28 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
         </div>
       )}
 
-      {phase === "ready" && (
-        <div className="mx-auto w-full max-w-lg shrink-0 px-5 pt-4">
-          <p className="font-primary text-2xl font-semibold tracking-[-0.02em]">30 seconds is enough</p>
-          <ul className="mt-3 space-y-2 text-base text-white/85">
-            <li className="flex items-center gap-3">
-              <Smartphone className="size-5 shrink-0" aria-hidden="true" />
-              Film it with another phone or a laptop
-            </li>
-            <li className="flex items-center gap-3">
-              <EyeOff className="size-5 shrink-0" aria-hidden="true" />
-              Hide the IMEI, faces and addresses
-            </li>
-            <li className="flex items-center gap-3">
-              <Volume2 className="size-5 shrink-0" aria-hidden="true" />
-              Buyers will hear the sound too
-            </li>
-          </ul>
+      {(phase === "ready" || phase === "countdown") && (
+        <div className="mx-auto w-full max-w-lg shrink-0 px-5 pt-4 text-center">
+          <p className="font-primary text-2xl font-semibold tracking-[-0.02em]">
+            {phase === "ready" ? "Get all of it in view" : "Get ready"}
+          </p>
+          <p className="mt-1 text-base text-white/80">First: {INSPECTION_STEPS[0].text.toLowerCase()}</p>
         </div>
       )}
 
-      <div className="flex shrink-0 flex-col items-center gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5">
+      <div
+        className={cn(
+          "flex shrink-0 flex-col items-center gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5",
+          phase === "prepare" && "hidden"
+        )}
+      >
+        {phase === "countdown" && (
+          <button type="button" onClick={() => setPhase("ready")} className={cn(outlineButton, "my-3.5")}>
+            Cancel
+          </button>
+        )}
         {phase === "ready" && (
-          <button type="button" onClick={startRecording} aria-label="Start recording" className={shutterButton}>
+          <button type="button" onClick={beginCountdown} aria-label="Start recording" className={shutterButton}>
             <span className="size-14 rounded-full bg-state-error-strong" aria-hidden="true" />
           </button>
         )}
@@ -382,7 +489,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
               aria-describedby="recorder-left"
               className={cn(shutterButton, !canFinish && "cursor-not-allowed")}
             >
-              {/* The ring fills as the shortest allowed length is reached. */}
+              {/* The ring fills over the whole 90 seconds; the mark is the shortest allowed length. */}
               <svg viewBox="0 0 80 80" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
                 <circle
                   cx="40"
@@ -392,14 +499,31 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
                   strokeWidth="5"
                   className="stroke-state-error"
                   pathLength={100}
-                  strokeDasharray={`${Math.min(100, (elapsed / MIN_VIDEO_SECONDS) * 100)} 100`}
+                  strokeDasharray={`${Math.min(100, (elapsed / MAX_VIDEO_SECONDS) * 100)} 100`}
                 />
+                {!canFinish && (
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="37"
+                    fill="none"
+                    strokeWidth="5"
+                    className="stroke-white"
+                    pathLength={100}
+                    strokeDasharray="1.5 98.5"
+                    strokeDashoffset={-(MIN_VIDEO_SECONDS / MAX_VIDEO_SECONDS) * 100}
+                  />
+                )}
               </svg>
               <span className={cn("size-7 rounded-md", canFinish ? "bg-white" : "bg-white/35")} aria-hidden="true" />
             </button>
-            <div className="flex min-h-11 items-center gap-3 text-sm">
+            <div className="flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-sm">
               <p id="recorder-left" className="tabular-nums text-white/80">
-                {canFinish ? "Finish when you're ready" : `${secondsLeft} seconds to go`}
+                {!canFinish
+                  ? `Finish any time from ${formatVideoTime(MIN_VIDEO_SECONDS)}`
+                  : secondsLeft <= 10
+                    ? `${secondsLeft} seconds left`
+                    : "Finish when you're ready"}
               </p>
               {!canFinish && (
                 <button
@@ -418,7 +542,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
             <button
               type="button"
               onClick={recordAgain}
-              className="h-13 flex-1 rounded-full border border-white/50 px-5 text-base font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-scrim"
+              className={cn(outlineButton, "flex-1")}
             >
               Record again
             </button>
@@ -434,6 +558,8 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
 
 const roundButton =
   "flex size-11 items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+const outlineButton =
+  "inline-flex h-13 items-center justify-center rounded-full border border-white/50 px-5 text-base font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-scrim";
 const whiteButton =
   "h-13 rounded-full bg-white px-6 text-base font-semibold text-black hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-scrim";
 const shutterButton =

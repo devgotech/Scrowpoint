@@ -496,3 +496,8 @@
     --fig-blend: screen;
   }
 }
+
+/* A full-screen layer is open. A rule, not an inline style: a dialog closing at the same moment resets inline ones. */
+html:has([data-scroll-lock]) {
+  overflow: hidden;
+}
