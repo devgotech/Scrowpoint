@@ -103,9 +103,7 @@ func TestDraftKeepsPartialDetails(t *testing.T) {
 	}
 
 	// Publishing needs them complete, and a locked account is refused.
-	if _, err := service.AddDraftMedia(ctx, seller.ID, MediaUploadInput{MediaURL: testPhotoURL(seller.ID), MediaType: "photo"}); err != nil {
-		t.Fatal(err)
-	}
+	addPublishPhotos(t, service, seller.ID)
 	auth.Mu.Lock()
 	seller.KYCStatus = db.KYCApproved
 	auth.Mu.Unlock()

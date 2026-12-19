@@ -654,6 +654,8 @@ export const listingsApi = {
     search?: string;
     maxPrice?: number;
     verifiedOnly?: boolean;
+    /** Only listings with the seller's inspection video. */
+    withVideo?: boolean;
     page?: number;
     limit?: number;
   }) => {
@@ -667,6 +669,7 @@ export const listingsApi = {
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
     if (params?.verifiedOnly) qs.set("verified", "true");
+    if (params?.withVideo) qs.set("video", "true");
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();

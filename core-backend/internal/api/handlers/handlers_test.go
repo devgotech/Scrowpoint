@@ -406,6 +406,15 @@ func TestListingHandlerDraftSearchAndPublish(t *testing.T) {
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media",
 		strings.NewReader(`{"mediaUrl":"https://cdn.example.test/listing_photos/`+seller.ID.String()+`/`+uuid.NewString()+`.jpg","mediaType":"photo"}`)), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusCreated)
+	// Publishing needs three more listing photos and the private IMEI photo.
+	for i := 1; i < services.MinListingPhotos; i++ {
+		if _, err := listingService.AddDraftMedia(ctx, seller.ID, services.MediaUploadInput{MediaURL: "https://cdn.example.test/listing_photos/" + seller.ID.String() + "/" + uuid.NewString() + ".jpg"}); err != nil {
+			t.Fatalf("AddDraftMedia: %v", err)
+		}
+	}
+	if _, err := listingService.SetDraftImeiPhoto(ctx, seller.ID, "imei_photo/"+seller.ID.String()+"/"+uuid.NewString()+".jpg"); err != nil {
+		t.Fatalf("SetDraftImeiPhoto: %v", err)
+	}
 	recorder = httptest.NewRecorder()
 	handler.UploadDraftMedia(recorder, httptest.NewRequest(http.MethodPost, "/api/listings/draft/media", strings.NewReader("{")), seller.ID)
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)

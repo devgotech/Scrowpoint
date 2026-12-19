@@ -37,7 +37,9 @@ type ListingFilter struct {
 	// VerifiedOnly keeps listings whose seller is ID-verified and not
 	// suspended, the same rule as the seller's "verified" badge.
 	VerifiedOnly bool
-	Page         int
+	// WithVideo keeps listings that have the seller's inspection video.
+	WithVideo bool
+	Page      int
 	Limit        int
 }
 
@@ -163,6 +165,11 @@ func formatNaira(v float64) string {
 	}
 	return string(out)
 }
+
+// MinListingPhotos is how many listing photos publishing needs: front, back,
+// screen on and ports (or strap). The private IMEI or serial photo is needed
+// too and isn't counted here.
+const MinListingPhotos = 4
 
 // MaxListingPhotos caps the photos on one listing.
 const MaxListingPhotos = 10
@@ -585,8 +592,11 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 			photos++
 		}
 	}
-	if photos < 1 {
-		return nil, errors.New("a live gadget listing requires at least 1 verified photo")
+	if photos < MinListingPhotos {
+		return nil, fmt.Errorf("add at least %d photos of the gadget before publishing: front, back, screen and ports", MinListingPhotos)
+	}
+	if s.imeiPhotoLocked(draft.ID) == "" {
+		return nil, errors.New("add the private photo of the gadget's IMEI or serial number before publishing")
 	}
 
 	if draft.Brand == "" || draft.Model == "" {
@@ -665,6 +675,15 @@ func (s *ListingService) GetListingByID(ctx context.Context, id uuid.UUID) (*db.
 	return &listingCopy, nil
 }
 
+func hasVideo(media []db.ListingMedia) bool {
+	for _, m := range media {
+		if m.MediaType == "video" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilter) ([]db.Listing, int, error) {
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
@@ -724,6 +743,9 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 
 		item := s.publicListing(ctx, l)
 		if filter.VerifiedOnly && (item.Seller == nil || !item.Seller.Verified) {
+			continue
+		}
+		if filter.WithVideo && !hasVideo(item.Media) {
 			continue
 		}
 		results = append(results, item)

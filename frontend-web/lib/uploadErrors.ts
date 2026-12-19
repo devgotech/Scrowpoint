@@ -31,7 +31,7 @@ export function uploadErrorText(
   if (kind === "photo" && /must be JPEG|valid JPEG/i.test(message)) {
     return "That photo couldn't be read. Try a different photo or a screenshot.";
   }
-  if (/network error/i.test(message)) {
+  if (/network error|^Storage upload failed/i.test(message)) {
     return "The upload stopped. Check your connection and try again.";
   }
   return message || fallback;

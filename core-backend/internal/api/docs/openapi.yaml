@@ -1451,6 +1451,11 @@ paths:
         schema:
           type: boolean
         description: When true, only listings whose seller is ID-verified and not suspended.
+      - name: video
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings with the seller's inspection video.
       - name: page
         in: query
         schema:
@@ -1485,8 +1490,8 @@ paths:
       responses:
         '201':
           description: Listing published
-      description: Publishes the seller's draft. Requires at least one photo, brand, model, a price, the IMEI or serial, the
-        city it ships from, and an approved identity check (403 otherwise).
+      description: Publishes the seller's draft. Requires at least 4 photos, the private IMEI or serial
+        photo, brand, model, a price, the IMEI or serial, the city it ships from, and an approved identity check (403 otherwise).
   /api/listings/draft:
     post:
       tags:
@@ -1528,7 +1533,7 @@ paths:
       description: mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo or listing video of
         this seller. At most 10 photos per listing. With mediaType video (and durationSec), it sets the draft's one
         optional inspection video, replacing any earlier one; the video doesn't count as a photo, and publishing still
-        needs at least one photo.
+        needs at least 4 photos and the private IMEI or serial photo.
   /api/listings/draft/media/reorder:
     put:
       tags:

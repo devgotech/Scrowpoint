@@ -253,6 +253,35 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
   );
 }
 
+/** The next button while photos are taken one at a time. */
+function PhotoNext({ form, className }: { form: PostGadgetForm; className?: string }) {
+  const { photoView, privateSlot, slotFilled, numberDraft, saveNumber, confirmNumber, nextPhoto } = form;
+  if (photoView === "review") return null;
+  if (!slotFilled(photoView)) {
+    return (
+      <Button key="later" variant="ghost" onClick={nextPhoto} className={className}>
+        Do this later
+      </Button>
+    );
+  }
+  if (photoView === privateSlot) {
+    return numberDraft !== null ? (
+      <Button key="save" onClick={saveNumber} className={className}>
+        Save number
+      </Button>
+    ) : (
+      <Button key="match" onClick={confirmNumber} className={className}>
+        Yes, they match
+      </Button>
+    );
+  }
+  return (
+    <Button key="next" onClick={nextPhoto} trailingIcon={<ArrowRight aria-hidden="true" />} className={className}>
+      Next
+    </Button>
+  );
+}
+
 /**
  * Back (or Cancel on the first step) and Continue (or Publish on the last).
  * `compact` is the phone bar: shorter labels.
@@ -260,11 +289,13 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 function StepActions({ form, compact }: { form: PostGadgetForm; compact?: boolean }) {
   const { currentStep, goToStep, goForward, isAdvancing, cancel, handlePublish, isSubmitting } = form;
 
+  const guiding = currentStep === 3 && form.draftLoaded && form.photoView !== "review";
+
   const back =
     currentStep > 1 ? (
       <Button
         variant="secondary"
-        onClick={() => goToStep(currentStep - 1)}
+        onClick={() => (guiding ? form.previousPhoto() : goToStep(currentStep - 1))}
         leadingIcon={compact ? undefined : <ArrowLeft aria-hidden="true" />}
         className={compact ? "px-4" : undefined}
       >
@@ -276,8 +307,9 @@ function StepActions({ form, compact }: { form: PostGadgetForm; compact?: boolea
       </Button>
     );
 
-  const next =
-    currentStep < 4 ? (
+  const next = guiding ? (
+    <PhotoNext form={form} className={compact ? "flex-1 px-4" : undefined} />
+  ) : currentStep < 4 ? (
       <Button
         onClick={() => void goForward(currentStep + 1)}
         loading={isAdvancing}
