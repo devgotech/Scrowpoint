@@ -48,6 +48,8 @@ export interface NextActionContext {
   /** A payment that arrived after the order was cancelled, being refunded. */
   lateRefund?: number;
   payoutNote?: string;
+  /** The payout can't go until the seller adds a bank account. */
+  addBankNeeded?: boolean;
   dispute?: DeviceCheckDTO["dispute"];
   /** The seller's deadline to send a paid order (paid + 3 days, or later after an extension). */
   shipBy?: string | null;
@@ -209,7 +211,9 @@ export function nextAction(ctx: NextActionContext): NextAction {
     case "released_manual":
       return buyer
         ? { tone: "done", title: "Done. The seller has been paid", reason: "The trade is finished, and your check is over. If you haven't yet, leave the seller a review below." }
-        : { tone: "done", title: "Done. You've been paid", reason: ctx.payoutNote ?? "The trade is finished." };
+        : ctx.addBankNeeded
+          ? { tone: "action", title: "Add a bank account to get paid", reason: ctx.payoutNote ?? "Your payout is waiting for a bank account." }
+          : { tone: "done", title: "Done. You've been paid", reason: ctx.payoutNote ?? "The trade is finished." };
 
     case "refunded":
       if (ctx.sellerCancel) return sellerCancelAction(ctx, ctx.sellerCancel);

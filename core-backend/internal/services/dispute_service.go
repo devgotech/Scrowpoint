@@ -130,7 +130,7 @@ func NewDisputeService(
 }
 
 // CaseWithMediator reports whether a disputed order's case has reached a
-// mediator: contested, unanswered, appealed or ruled on. It is not with one
+// mediator: claimed by one, contested, unanswered, appealed or ruled on. It is not with one
 // while the buyer adds evidence, the seller answers, or the return they agreed
 // between them is under way. An order with no case on file counts as with one.
 func (s *DisputeService) CaseWithMediator(orderID uuid.UUID) bool {
@@ -142,6 +142,9 @@ func (s *DisputeService) CaseWithMediator(orderID uuid.UUID) bool {
 			continue
 		}
 		found = true
+		if d.AssignedAdminID != nil {
+			return true
+		}
 		switch d.Status {
 		case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection, db.DisputeStatusSellerReview:
 			continue

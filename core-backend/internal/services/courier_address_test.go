@@ -32,6 +32,38 @@ func TestSellerSeesTheAddressOnlyWhenTheBookingFailed(t *testing.T) {
 	if _, err := f.orders.ShipToFor(f.ctx, order.ID, uuid.New(), time.Now()); err == nil {
 		t.Fatal("a stranger read the delivery address")
 	}
+
+	change := func(id uuid.UUID, fn func(o *db.Order)) {
+		f.orders.Mu.Lock()
+		defer f.orders.Mu.Unlock()
+		o := f.orders.OrdersByID[id]
+		cs := *o.Courier
+		o.Courier = &cs
+		fn(o)
+	}
+	sellerSees := func(id uuid.UUID) bool {
+		_, err := f.orders.ShipToFor(f.ctx, id, f.seller.ID, time.Now())
+		return err == nil
+	}
+	now := time.Now()
+	change(booked.ID, func(o *db.Order) { o.Courier.BookingStatus = db.CourierBookingCancelled })
+	if !sellerSees(booked.ID) {
+		t.Fatal("the courier cancelled and the seller can't see where to send it")
+	}
+	change(booked.ID, func(o *db.Order) {
+		o.Courier.BookingStatus, o.Courier.PickupFailedAt = db.CourierBookingBooked, &now
+	})
+	if !sellerSees(booked.ID) {
+		t.Fatal("the pickup failed and the seller can't see where to send it")
+	}
+	change(booked.ID, func(o *db.Order) { o.Courier.PickedUpAt = &now })
+	if sellerSees(booked.ID) {
+		t.Fatal("the courier has it but the seller sees the address")
+	}
+	change(order.ID, func(o *db.Order) { o.EscrowState = db.EscrowStateRefunded })
+	if sellerSees(order.ID) {
+		t.Fatal("refunded without being sent, but the seller sees the address")
+	}
 }
 
 // Courier addresses go on the same schedule as the seller's own courier's:

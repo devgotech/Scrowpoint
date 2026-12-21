@@ -2,6 +2,7 @@ package emails
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"core-backend/internal/services"
@@ -16,6 +17,19 @@ func (payments) Category() services.EmailCategory { return services.EmailPayment
 
 func wallet(links Links) *Action {
 	return &Action{Label: "Go to my wallet", URL: links.URL("/seller/wallet")}
+}
+
+// addBankPath opens the add-bank form on the wallet page.
+const addBankPath = "/seller/wallet?add=bank"
+
+// heldPayoutAction goes straight to the add-bank form when the reason a
+// payout is held says to add an account ("Add a bank account..."), and to the
+// wallet otherwise.
+func heldPayoutAction(links Links, reason string) *Action {
+	if strings.HasPrefix(reason, "Add ") {
+		return &Action{Label: "Add bank account", URL: links.URL(addBankPath)}
+	}
+	return wallet(links)
 }
 
 // PayoutRequested confirms a withdrawal request.
@@ -100,7 +114,7 @@ func (e PayoutFailed) Build(links Links) (string, Content) {
 		Greeting:   greet(e.UserName),
 		Paragraphs: []string{lead},
 		Details:    rows,
-		Action:     wallet(links),
+		Action:     heldPayoutAction(links, e.Reason),
 		After:      []string{"We send it automatically as soon as this is sorted. Reply to this email if you need help."},
 	}
 }

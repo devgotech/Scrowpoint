@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"core-backend/internal/db"
 )
 
@@ -39,6 +41,15 @@ func TestChatStaysOpenUntilAMediatorHasTheCase(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(t, f, "contested", true)
+	})
+	t.Run("claimed early", func(t *testing.T) {
+		f := newReturnFixture(t)
+		d := openWithEvidence(t, f, "dead_on_arrival", 1)
+		mediator := uuid.New()
+		f.disputes.Mu.Lock()
+		f.disputes.DisputesByID[d.ID].AssignedAdminID = &mediator
+		f.disputes.Mu.Unlock()
+		check(t, f, "a mediator took the case", true)
 	})
 	t.Run("agreed return", func(t *testing.T) {
 		f := newReturnFixture(t)

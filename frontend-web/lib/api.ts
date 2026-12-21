@@ -1484,7 +1484,7 @@ export const ordersApi = {
 
   /**
    * The buyer's delivery address when the seller sends it with their own
-   * courier, or when Scrowpoint couldn't book one: for the buyer, the seller
+   * courier, or when the one Scrowpoint books isn't coming: for the buyer, the seller
    * once it's paid (403 before), and admins. 404 otherwise, and from 14 days
    * after the order ended.
    */

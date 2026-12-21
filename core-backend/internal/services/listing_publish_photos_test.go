@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -77,7 +78,26 @@ func TestPublishNeedsFivePhotosAndVideoFilter(t *testing.T) {
 		t.Fatalf("publish the same IMEI again = %v", err)
 	}
 
+	// Nor by unpublishing one, listing it again, then putting the first back.
+	if err := service.DelistListing(ctx, seller.ID, withVideo.ID); err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.PublishListing(ctx, seller.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RelistListing(ctx, seller.ID, withVideo.ID); !errors.Is(err, ErrGadgetAlreadyListed) {
+		t.Fatalf("relist the same IMEI = %v", err)
+	}
+	if err := service.DelistListing(ctx, seller.ID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RelistListing(ctx, seller.ID, withVideo.ID); err != nil {
+		t.Fatal(err)
+	}
+
 	fill("356938035643809")
+	addPublishPhotos(t, service, seller.ID)
 	if _, err := service.PublishListing(ctx, seller.ID); err != nil {
 		t.Fatalf("publish without a video: %v", err)
 	}

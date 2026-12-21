@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
@@ -41,6 +41,19 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
     setAddKey((k) => k + 1);
     setAddOpen(true);
   };
+  // "Add bank account" in an email, a notification or the escrow room links
+  // here with ?add=bank: open the form once we know an account can be added.
+  useEffect(() => {
+    if (!canAddAccount) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("add") !== "bank") return;
+    const timer = window.setTimeout(() => {
+      url.searchParams.delete("add");
+      window.history.replaceState(window.history.state, "", url);
+      setAddOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [canAddAccount]);
   const openStatement = () => {
     setStatementKey((k) => k + 1);
     setStatementOpen(true);

@@ -14,7 +14,7 @@ import (
 // themselves (context_docs/16_delivery_methods.md, "Seller's own courier:
 // the buyer's address"). Courier through Scrowpoint (D6) keeps its own
 // address with the courier service, on the same rules: the seller sees it
-// only when the booking failed and they were told to send it themselves. Park
+// only when no courier is coming and they were told to send it themselves. Park
 // delivery and meeting in person need none.
 //
 // The buyer's full address is kept apart from the order (OrderService.shipTo,
@@ -49,11 +49,15 @@ func SellerSendsByCourier(method db.FulfillmentMethod, feeMode db.DeliveryFeeMod
 	return method == db.FulfillmentShipping && feeMode != db.DeliveryFeeCourier
 }
 
-// courierBookingFailed reports whether Scrowpoint couldn't book the courier,
-// so the seller was told to send it themselves.
-func courierBookingFailed(o *db.Order) bool {
-	return o != nil && o.DeliveryFeeMode == db.DeliveryFeeCourier && o.Courier != nil &&
-		o.Courier.BookingStatus == db.CourierBookingFailed
+// sellerSendsInstead reports whether the courier Scrowpoint books isn't coming
+// (it couldn't be booked, it cancelled, or it failed to collect), so the
+// seller was told to send it themselves.
+func sellerSendsInstead(o *db.Order) bool {
+	if o == nil || o.DeliveryFeeMode != db.DeliveryFeeCourier || o.Courier == nil || o.Courier.PickedUpAt != nil {
+		return false
+	}
+	return o.Courier.BookingStatus == db.CourierBookingFailed || o.Courier.BookingStatus == db.CourierBookingCancelled ||
+		o.Courier.PickupFailedAt != nil
 }
 
 func orderNeedsShipTo(o *db.Order) bool {
@@ -158,11 +162,16 @@ func (s *OrderService) ShipToFor(ctx context.Context, orderID, viewerID uuid.UUI
 		viewer = "seller"
 	}
 	ownCourier := orderNeedsShipTo(order)
-	if (!ownCourier && !courierBookingFailed(order)) || shipToExpired(order, now) {
+	if (!ownCourier && !sellerSendsInstead(order)) || shipToExpired(order, now) {
 		return nil, ErrNoShipTo
 	}
 	if viewer == "seller" && (orderUnpaid(*order) || order.EscrowState == db.EscrowStateCancelled) {
 		return nil, ErrShipToNotYet
+	}
+	// Told to send it only while the sale is on: not once it was refunded or is
+	// being cancelled without ever being sent.
+	if viewer == "seller" && !ownCourier && order.EscrowState != db.EscrowStateFundsHeld && order.ShippedAt == nil {
+		return nil, ErrNoShipTo
 	}
 	addr := s.shipToCopy(orderID)
 	if !ownCourier {

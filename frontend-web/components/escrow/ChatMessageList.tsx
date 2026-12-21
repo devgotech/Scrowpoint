@@ -464,7 +464,7 @@ export function ChatMessageList({
       : stage === "on_the_way" && (deliveryMethod === "park" || deliveryMethod === "local_handoff")
         ? ON_THE_WAY_WITHOUT_TRACKING[deliveryMethod][viewerRole]
         : SUGGESTIONS[viewerRole][stage];
-  const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
+  const showSuggestions = !isDisputed && !inputText && !lastIsMine && suggestions.length > 0;
 
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();

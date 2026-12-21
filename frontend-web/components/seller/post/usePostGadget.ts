@@ -195,6 +195,14 @@ export interface PhotoFailure {
   replacing?: string;
 }
 
+/** Keeps a request in `pending` until it settles. */
+function trackWrite<T>(pending: Set<Promise<unknown>>, request: Promise<T>): Promise<T> {
+  pending.add(request);
+  const done = () => void pending.delete(request);
+  request.then(done, done);
+  return request;
+}
+
 export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSuccess">) {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -412,8 +420,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
 
   /** The draft is thrown away or being published: nothing may save it now. */
   const discardedRef = useRef(false);
-  /** The latest autosave, which publishing waits for. */
-  const savingRef = useRef<Promise<unknown> | null>(null);
+  /** Saves still on their way to the server; publishing waits for them all. */
+  const pendingWrites = useRef(new Set<Promise<unknown>>());
 
   // Keep the server's photo order the same as the slots (the first photo is
   // the cover). The server adds each new photo at the end, so this runs after
@@ -428,7 +436,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
     const timer = window.setTimeout(() => {
       if (discardedRef.current) return;
-      void listingsApi.reorderDraftMedia(ids).then((res) => {
+      void trackWrite(pendingWrites.current, listingsApi.reorderDraftMedia(ids)).then((res) => {
         if (res.ok) serverOrderRef.current = photoOrderKey;
       });
     }, 400);
@@ -476,9 +484,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     if (discardedRef.current) return false;
     const seq = ++saveSeq.current;
     setSaveState({ kind: "saving" });
-    const request = listingsApi.updateDraft(JSON.parse(key) as ListingDraftInput);
-    savingRef.current = request;
-    const res = await request;
+    const res = await trackWrite(pendingWrites.current, listingsApi.updateDraft(JSON.parse(key) as ListingDraftInput));
     // A newer save has started: let it report.
     if (seq !== saveSeq.current) return res.ok;
     if (res.ok) {
@@ -491,7 +497,10 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     return res.ok;
   };
 
+  /** What's on screen now, for a publish that started before the last edit. */
+  const latestKey = useRef(autosaveKey);
   useEffect(() => {
+    latestKey.current = autosaveKey;
     if (!draftLoaded || publishedListingId || discardedRef.current) return;
     // The first run is the draft as loaded: nothing new to save.
     if (savedKey.current === null) {
@@ -1036,13 +1045,17 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     // would start a new draft with this listing's details.
     discardedRef.current = true;
     unsavedKey.current = null;
-    await savingRef.current?.catch(() => undefined);
+    await Promise.allSettled([...pendingWrites.current]);
     const publishingKey = autosaveKey;
-    /** Publishing didn't happen: autosave takes over again. */
+    /** Publishing didn't happen: autosave takes over again, with anything typed meanwhile. */
     const resumeAutosave = (detailsSaved: boolean) => {
       discardedRef.current = false;
       if (detailsSaved) savedKey.current = publishingKey;
-      else unsavedKey.current = publishingKey;
+      const key = latestKey.current;
+      if (key !== savedKey.current) {
+        unsavedKey.current = key;
+        void saveDraft(key);
+      }
       setIsSubmitting(false);
     };
     // Make sure the server has the cover first before publishing.
