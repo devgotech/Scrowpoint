@@ -422,6 +422,15 @@ func inAppNotices(ev services.Event) []inAppNotice {
 
 type addNotice func(to uuid.UUID, title, message, link string)
 
+// heldPayoutLink opens the add-bank form when the reason says to add an
+// account ("Add a bank account..."), and the wallet otherwise.
+func heldPayoutLink(reason string) string {
+	if strings.HasPrefix(reason, "Add ") {
+		return "/seller/wallet?add=bank"
+	}
+	return "/seller/wallet"
+}
+
 func payoutNotices(ev services.Event, add addNotice) {
 	payout := ev.Payout
 	if payout == nil {
@@ -433,7 +442,7 @@ func payoutNotices(ev services.Event, add addNotice) {
 		case services.EventPayoutSent:
 			add(payout.SellerID, "Your return delivery cost is on its way", amount+" is on its way to your bank account.", "/seller/wallet")
 		case services.EventPayoutHeld, services.EventPayoutFailed:
-			add(payout.SellerID, "Add a bank account for your return cost", withReason("We're ready to send "+amount+" but can't yet.", ev.Reason), "/seller/wallet")
+			add(payout.SellerID, "Add a bank account for your return cost", withReason("We're ready to send "+amount+" but can't yet.", ev.Reason), heldPayoutLink(ev.Reason))
 		}
 		return
 	}
@@ -445,7 +454,7 @@ func payoutNotices(ev services.Event, add addNotice) {
 		}
 		add(payout.SellerID, "Your payout is on its way", message, "/seller/wallet")
 	case services.EventPayoutHeld:
-		add(payout.SellerID, "Your payout is on hold", withReason("We can't send "+amount+" yet.", ev.Reason), "/seller/wallet")
+		add(payout.SellerID, "Your payout is on hold", withReason("We can't send "+amount+" yet.", ev.Reason), heldPayoutLink(ev.Reason))
 	case services.EventPayoutFailed:
 		add(payout.SellerID, "Your payout didn't go through", withReason("The bank didn't accept "+amount+".", ev.Reason), "/seller/wallet")
 	}

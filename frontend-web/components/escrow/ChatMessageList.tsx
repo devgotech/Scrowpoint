@@ -75,6 +75,8 @@ export interface ChatMessageListProps {
   /** Short code shown in the header; defaults to the start of orderId. */
   orderLabel?: string;
   isDisputed?: boolean;
+  /** A mediator has the case: neither side can write. */
+  isPaused?: boolean;
   buyerName?: string;
   sellerName?: string;
   /** Which side of the trade is looking: decides "You" and the quick replies. Staff only read: no box to write in. */
@@ -180,6 +182,7 @@ export function ChatMessageList({
   orderId,
   orderLabel,
   isDisputed = false,
+  isPaused = false,
   buyerName = "Buyer",
   sellerName = "Seller",
   viewerRole = "buyer",
@@ -369,7 +372,7 @@ export function ChatMessageList({
   const pushMessage = async (rawText: string, photo?: PendingPhoto | null, photoCaption = "") => {
     const attachmentKey = photo?.key;
     if (viewerRole === "staff") return;
-    if ((!rawText.trim() && !attachmentKey) || isDisputed) return;
+    if ((!rawText.trim() && !attachmentKey) || isPaused) return;
     setSendError(null);
 
     const { masked, hidden } = maskForbiddenData(rawText);
@@ -461,7 +464,7 @@ export function ChatMessageList({
       : stage === "on_the_way" && (deliveryMethod === "park" || deliveryMethod === "local_handoff")
         ? ON_THE_WAY_WITHOUT_TRACKING[deliveryMethod][viewerRole]
         : SUGGESTIONS[viewerRole][stage];
-  const showSuggestions = !inputText && !lastIsMine && suggestions.length > 0;
+  const showSuggestions = !isDisputed && !inputText && !lastIsMine && suggestions.length > 0;
 
   const handleSendMessage = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -524,7 +527,11 @@ export function ChatMessageList({
         <p className="flex items-start gap-2 border-b border-state-error/20 bg-state-error/10 px-4 py-3 text-sm text-state-error-strong sm:px-5">
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span>
-            Messages are paused while a mediator looks at the problem.
+            {isPaused
+              ? "Messages are paused while a mediator looks at the problem."
+              : viewerRole === "staff"
+                ? "A problem was reported. Both sides can still message each other until a mediator has the case."
+                : `A problem was reported. You and ${counterpartName} can still sort it out here.`}
             {heldAmountLabel
               ? ` The ${heldAmountLabel} ${viewerRole === "seller" ? "the buyer paid" : "you paid"}${heldBreakdown ? ` (${heldBreakdown})` : ""} stays held until it's decided.`
               : " The money stays held until it's decided."}
@@ -543,7 +550,7 @@ export function ChatMessageList({
           <div className="flex flex-col items-center gap-2 py-4 text-center">
             <StateFigure kind="no-messages" className="max-w-[14rem]" />
             <p className="max-w-xs text-sm text-ink-medium">
-              {viewerRole === "staff"
+              {viewerRole === "staff" || isPaused
                 ? unreadable
                   ? "You can't read this chat."
                   : "No messages yet."
@@ -672,7 +679,7 @@ export function ChatMessageList({
       <div className="space-y-2.5 border-t border-ink/10 bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4">
         {viewerRole === "staff" ? (
           <p className="text-center text-sm text-ink-medium">Staff view. You can read this chat but not write in it.</p>
-        ) : isDisputed ? (
+        ) : isPaused ? (
           <p className="text-center text-sm text-ink-medium">You can write again once the mediator has decided.</p>
         ) : (
           <>

@@ -671,6 +671,9 @@ type Order struct {
 	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
 	EscrowState       EscrowState       `json:"escrowState" db:"escrow_state"`
 	ItemPrice         float64           `json:"itemPrice" db:"item_price"`
+	// ChatPaused: a mediator has the case, so the two sides can't message each
+	// other. Worked out for GET /api/orders/{id}; never saved.
+	ChatPaused bool `json:"chatPaused,omitempty" db:"-"`
 	// DeliveryFee is the seller's delivery fee paid at checkout. It is held in
 	// escrow with the item price: paid to the seller on release, refunded to
 	// the buyer with the item. Zero when delivery is paid on collection or in

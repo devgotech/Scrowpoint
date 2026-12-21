@@ -87,8 +87,8 @@ const LOOK: Record<EscrowDisplayState, Look> = {
     accent: "text-red-300 dark:text-red-800",
   },
   COMPLETED: {
-    label: "Completed · seller paid",
-    detail: "The buyer has the gadget and the seller has been paid. This order is closed.",
+    label: "Completed",
+    detail: "The buyer has the gadget and the money was released to the seller. This order is closed.",
     icon: CheckCircle2,
     accent: "text-emerald-300 dark:text-emerald-800",
   },

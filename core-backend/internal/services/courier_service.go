@@ -549,6 +549,49 @@ func (c *CourierService) DeliveryAddress(orderID uuid.UUID) (*db.CourierAddress,
 	return &out, true
 }
 
+// deliveryAddressOrders lists the orders a delivery address is kept for. Safe
+// on nil.
+func (c *CourierService) deliveryAddressOrders() []uuid.UUID {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := make([]uuid.UUID, 0, len(c.delivery))
+	for id := range c.delivery {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// forgetDeliveryAddresses deletes orders' delivery addresses and returns how
+// many there were. Safe on nil.
+func (c *CourierService) forgetDeliveryAddresses(orderIDs ...uuid.UUID) int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, id := range orderIDs {
+		if _, ok := c.delivery[id]; ok {
+			delete(c.delivery, id)
+			n++
+		}
+	}
+	return n
+}
+
+// forgetPickupAddress deletes a seller's pickup address. Safe on nil.
+func (c *CourierService) forgetPickupAddress(userID uuid.UUID) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.pickup, userID)
+}
+
 // ---- Booking ----
 
 // updateCourierLocked replaces the order's courier record with an edited

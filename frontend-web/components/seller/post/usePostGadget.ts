@@ -195,6 +195,14 @@ export interface PhotoFailure {
   replacing?: string;
 }
 
+/** Keeps a request in `pending` until it settles. */
+function trackWrite<T>(pending: Set<Promise<unknown>>, request: Promise<T>): Promise<T> {
+  pending.add(request);
+  const done = () => void pending.delete(request);
+  request.then(done, done);
+  return request;
+}
+
 export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSuccess">) {
   const router = useRouter();
   const [currentStep, setCurrentStep] = useState<number>(1);
@@ -410,6 +418,11 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
   }, [draftId, slotOf]);
 
+  /** The draft is thrown away or being published: nothing may save it now. */
+  const discardedRef = useRef(false);
+  /** Saves still on their way to the server; publishing waits for them all. */
+  const pendingWrites = useRef(new Set<Promise<unknown>>());
+
   // Keep the server's photo order the same as the slots (the first photo is
   // the cover). The server adds each new photo at the end, so this runs after
   // adds, removals and replacements.
@@ -422,7 +435,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       return;
     }
     const timer = window.setTimeout(() => {
-      void listingsApi.reorderDraftMedia(ids).then((res) => {
+      if (discardedRef.current) return;
+      void trackWrite(pendingWrites.current, listingsApi.reorderDraftMedia(ids)).then((res) => {
         if (res.ok) serverOrderRef.current = photoOrderKey;
       });
     }, 400);
@@ -462,7 +476,6 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
   const savedKey = useRef<string | null>(null);
   /** A key not yet confirmed by the server, saved at once if the page closes. */
   const unsavedKey = useRef<string | null>(null);
-  const discardedRef = useRef(false);
   const saveSeq = useRef(0);
   const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
 
@@ -471,7 +484,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     if (discardedRef.current) return false;
     const seq = ++saveSeq.current;
     setSaveState({ kind: "saving" });
-    const res = await listingsApi.updateDraft(JSON.parse(key) as ListingDraftInput);
+    const res = await trackWrite(pendingWrites.current, listingsApi.updateDraft(JSON.parse(key) as ListingDraftInput));
     // A newer save has started: let it report.
     if (seq !== saveSeq.current) return res.ok;
     if (res.ok) {
@@ -484,7 +497,10 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     return res.ok;
   };
 
+  /** What's on screen now, for a publish that started before the last edit. */
+  const latestKey = useRef(autosaveKey);
   useEffect(() => {
+    latestKey.current = autosaveKey;
     if (!draftLoaded || publishedListingId || discardedRef.current) return;
     // The first run is the draft as loaded: nothing new to save.
     if (savedKey.current === null) {
@@ -1025,6 +1041,23 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
 
     setIsSubmitting(true);
+    // Stop autosave first. A save that reached the server after publishing
+    // would start a new draft with this listing's details.
+    discardedRef.current = true;
+    unsavedKey.current = null;
+    await Promise.allSettled([...pendingWrites.current]);
+    const publishingKey = autosaveKey;
+    /** Publishing didn't happen: autosave takes over again, with anything typed meanwhile. */
+    const resumeAutosave = (detailsSaved: boolean) => {
+      discardedRef.current = false;
+      if (detailsSaved) savedKey.current = publishingKey;
+      const key = latestKey.current;
+      if (key !== savedKey.current) {
+        unsavedKey.current = key;
+        void saveDraft(key);
+      }
+      setIsSubmitting(false);
+    };
     // Make sure the server has the cover first before publishing.
     const orderIds = orderedPhotos.map((photo) => photo.id);
     if (orderIds.length > 1 && photoOrderKey !== serverOrderRef.current) {
@@ -1053,7 +1086,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       deliveryFeeOtherState: feeOtherStateNaira,
     });
     if (!saved.ok) {
-      setIsSubmitting(false);
+      resumeAutosave(false);
       setPublishError({
         message:
           saved.status === 401
@@ -1065,8 +1098,8 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
     }
 
     const published = await listingsApi.publish();
-    setIsSubmitting(false);
     if (published.ok && published.data) {
+      setIsSubmitting(false);
       const listing: BackendListingDTO = published.data;
       setPublishedListingId(listing.id);
       if (draftId) {
@@ -1080,6 +1113,7 @@ export function usePostGadget({ onSuccess }: Pick<PostGadgetPageProps, "onSucces
       return;
     }
     // The backend refused the listing (e.g. identity not verified yet).
+    resumeAutosave(true);
     setPublishError({
       message:
         published.status === 401

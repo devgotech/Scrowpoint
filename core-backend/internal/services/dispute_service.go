@@ -113,7 +113,7 @@ func NewDisputeService(
 	escrowService *EscrowService,
 	authService *AuthService,
 ) *DisputeService {
-	return &DisputeService{
+	s := &DisputeService{
 		DisputesByID:  make(map[uuid.UUID]*db.Dispute),
 		EvidenceByDsp: make(map[uuid.UUID][]db.DisputeEvidence),
 		AppealsByDsp:  make(map[uuid.UUID]*db.Appeal),
@@ -123,6 +123,40 @@ func NewDisputeService(
 		escrowService: escrowService,
 		authService:   authService,
 	}
+	if orderService != nil {
+		orderService.caseWithMediator = s.CaseWithMediator
+	}
+	return s
+}
+
+// CaseWithMediator reports whether a disputed order's case has reached a
+// mediator: claimed by one, contested, unanswered, appealed or ruled on. It is not with one
+// while the buyer adds evidence, the seller answers, or the return they agreed
+// between them is under way. An order with no case on file counts as with one.
+func (s *DisputeService) CaseWithMediator(orderID uuid.UUID) bool {
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	found := false
+	for _, d := range s.DisputesByID {
+		if d.OrderID != orderID || d.DeletedAt != nil {
+			continue
+		}
+		found = true
+		if d.AssignedAdminID != nil {
+			return true
+		}
+		switch d.Status {
+		case db.DisputeStatusOpen, db.DisputeStatusEvidenceCollection, db.DisputeStatusSellerReview:
+			continue
+		case db.DisputeStatusAdminMediation:
+			if !d.RulingReturn && d.MediationOutcome == nil &&
+				(d.ReturnStage == db.ReturnStageAwaitingReturn || d.ReturnStage == db.ReturnStageShipped) {
+				continue
+			}
+		}
+		return true
+	}
+	return !found
 }
 
 func (s *DisputeService) OpenDispute(ctx context.Context, buyerID uuid.UUID, in OpenDisputeInput) (*db.Dispute, error) {

@@ -2035,8 +2035,10 @@ paths:
     get:
       tags:
       - Orders
-      summary: Where the seller sends it (the seller's own courier)
-      description: The buyer's delivery address for an order sent by courier that the seller books themselves. Same
+      summary: Where the seller sends it (when the seller sends it by courier themselves)
+      description: The buyer's delivery address for an order sent by courier that the seller books themselves, or whose
+        courier booked through Scrowpoint isn't coming (booking failed, cancelled, or not collected) so the seller was
+        told to send it. Same
         access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only
         once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later
         while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).
@@ -5220,6 +5222,9 @@ paths:
       tags:
       - Orders
       summary: Send a trade chat message
+      description: Refused with 400 while a mediator has the order's case (GET /api/orders/{id} then says chatPaused).
+        Before that, while the buyer adds evidence, the seller answers or an agreed return is on its way, both sides can
+        still write.
       operationId: sendOrderMessage
       security:
       - BearerAuth: []

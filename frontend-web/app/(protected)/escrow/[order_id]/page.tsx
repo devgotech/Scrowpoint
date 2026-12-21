@@ -137,6 +137,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     mutualCancel: order?.cancelReason === "mutual" ? { refund: order.buyerRefundAmount ?? order.totalAmount ?? 0 } : undefined,
     lateRefund: order?.buyerRefundAmount ?? 0,
     payoutNote: room.payoutNote,
+    addBankNeeded: room.addBankNeeded,
     dispute: check?.dispute,
     shipBy: order?.shipBy,
     shipExtension: order?.shipExtension,
@@ -260,6 +261,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       orderId={orderId}
       orderLabel={shortId}
       isDisputed={state === "disputed"}
+      isPaused={state === "disputed" && order?.chatPaused === true}
       buyerName={orderData.buyerName}
       sellerName={orderData.sellerName}
       viewerRole={viewer}
@@ -384,6 +386,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         shipCancel={order.shipCancel}
                         onOrder={shipStepDone}
                         sellerCourier={sellerCourier}
+                        addBankNeeded={room.addBankNeeded}
                         courier={courierStep}
                       />
                     ) : (
@@ -401,6 +404,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         listingId={listingId}
                         itemName={itemName}
                         imeiLast4={check?.listingImeiLast4 ?? listing?.imeiLast4}
+                        faults={(order.listingSnapshot ?? listing)?.faults}
                         check={check}
                         busy={busy}
                         error={actionError}
@@ -440,6 +444,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                       orderId={orderId}
                       isSeller={isSeller}
                       refreshKey={state}
+                      waitingToSend={state === "funds_held"}
                       staff={isStaff}
                       showLabel={Boolean(order.courier.pickupFailedAt)}
                     />

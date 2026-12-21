@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { knownFaults } from "@/components/listing/ListingDetails";
 import { AlertCircle, CheckCircle2, CreditCard, RefreshCw } from "lucide-react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -37,6 +38,8 @@ export interface BuyerNextStepProps {
   /** What the listing says it is, for the checklist. */
   itemName: string;
   imeiLast4?: string;
+  /** The faults on the listing, as ordered. */
+  faults?: string[];
   check: DeviceCheckDTO | null;
   busy: boolean;
   error: string | null;
@@ -224,6 +227,7 @@ export function BuyerNextStep(props: BuyerNextStepProps) {
  * nobody pays out without looking at the IMEI and the gadget first.
  */
 function InspectionChecklist(props: BuyerNextStepProps & { errorNode: React.ReactNode }) {
+  const faults = knownFaults(props.faults);
   const checks = [
     {
       id: "imei",
@@ -231,7 +235,13 @@ function InspectionChecklist(props: BuyerNextStepProps & { errorNode: React.Reac
       hint: "Dial *#06# on a phone, or read the label or the About screen in settings.",
     },
     { id: "model", title: `It's the ${props.itemName} on the listing`, hint: "Same model, storage and colour." },
-    { id: "works", title: "Everything works", hint: "It turns on and charges; the screen, buttons, cameras and sound work." },
+    faults.length > 0
+      ? {
+          id: "works",
+          title: "Nothing is wrong apart from the known faults",
+          hint: `The seller listed: ${faults.join(", ")}. Anything else that doesn't work is a problem to report.`,
+        }
+      : { id: "works", title: "Everything works", hint: "It turns on and charges; the screen, buttons, cameras and sound work." },
     { id: "account", title: "It isn't signed in to someone else's account", hint: "No iCloud, Google or other account lock." },
   ];
   const [ticked, setTicked] = useState<string[]>([]);

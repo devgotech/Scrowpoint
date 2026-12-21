@@ -20,10 +20,13 @@ function expectedDelivery(raw: string): string {
   return /^within\b/i.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }
 
-function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; body: string } {
+function headline(v: CourierOrderViewDTO, isSeller: boolean, waitingToSend: boolean): { title: string; body: string } {
   if (v.returnedAt) return { title: "Returned to the seller", body: "The courier says it went back to the seller. No money has moved; our team will contact you." };
   if (v.deliveredAt) return { title: "Delivered", body: isSeller ? "The buyer has 48 hours to check it." : "Check it now. You have 48 hours to report a problem." };
   if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it.${v.deliveryTime ? ` Expected delivery: ${expectedDelivery(v.deliveryTime)}.` : ""}` };
+  // The order has moved on: nobody is being asked to send it any more.
+  if (!waitingToSend && (v.bookingStatus === "failed" || v.bookingStatus === "cancelled"))
+    return { title: "Courier not used", body: `This order didn't go through ${v.courier}.` };
   switch (v.bookingStatus) {
     case "booked":
       return isSeller
@@ -31,12 +34,12 @@ function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; b
         : { title: "Courier booked", body: `${v.courier} will collect it from the seller and bring it to you.` };
     case "failed":
       return isSeller
-        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it the usual way and add the courier and tracking number here. The delivery fee is paid to you." }
+        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it to the address shown here and add the courier and tracking number. The delivery fee is paid to you." }
         : { title: "The seller will send it", body: "We couldn't book the courier, so the seller will send it themselves. Your payment stays held." };
     case "cancelled":
     case "cancelling":
     case "cancel_failed":
-      return { title: "Courier cancelled", body: isSeller ? "Send it the usual way and add the tracking here." : "The courier booking was cancelled." };
+      return { title: "Courier cancelled", body: isSeller ? "Send it to the address shown here and add the courier and tracking number." : "The courier booking was cancelled." };
     case "booking":
       return { title: "Booking the courier", body: "This usually takes a minute." };
     default:
@@ -120,12 +123,15 @@ export function CourierPanel({
   refreshKey,
   staff = false,
   showLabel = false,
+  waitingToSend,
 }: {
   orderId: string;
   isSeller: boolean;
   refreshKey?: string;
   /** Staff reading the order: the courier facts and the staff details, no buttons. */
   staff?: boolean;
+  /** Paid and not sent yet. */
+  waitingToSend: boolean;
   /** The courier's pickup failed: the seller may need the label to take it to the courier. */
   showLabel?: boolean;
 }) {
@@ -164,7 +170,7 @@ export function CourierPanel({
     );
   }
 
-  const { title, body } = staff ? staffHeadline(view) : headline(view, isSeller);
+  const { title, body } = staff ? staffHeadline(view) : headline(view, isSeller, waitingToSend);
   const tracking = view.bookedAt && view.bookingStatus === "booked";
   const events = [...view.events].reverse();
   const address = view.deliveryAddress;

@@ -127,6 +127,67 @@
       }
     },
     "schemas": {
+      "PayoutAccount": {
+        "type": "object",
+        "description": "A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check and the safety hold.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "maskedDetails": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "accountNumberLast4": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "nameMatchStatus": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "review",
+              "approved",
+              "rejected"
+            ]
+          },
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "business"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "trustedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account became trusted (paid before, confirmed by code, or the first account ever). Trusted accounts are never held."
+          },
+          "payoutHoldUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Payouts to this untrusted account start at this time. In the past means the hold has ended."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "StandardResponse": {
         "type": "object",
         "properties": {
@@ -1054,67 +1115,6 @@
             }
           },
           "generatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "PayoutAccount": {
-        "type": "object",
-        "description": "A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check and the safety hold.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "type": "string"
-          },
-          "maskedDetails": {
-            "type": "string"
-          },
-          "bankName": {
-            "type": "string"
-          },
-          "bankCode": {
-            "type": "string"
-          },
-          "accountNumberLast4": {
-            "type": "string"
-          },
-          "accountName": {
-            "type": "string"
-          },
-          "nameMatchStatus": {
-            "type": "string",
-            "enum": [
-              "matched",
-              "review",
-              "approved",
-              "rejected"
-            ]
-          },
-          "accountType": {
-            "type": "string",
-            "enum": [
-              "personal",
-              "business"
-            ]
-          },
-          "isDefault": {
-            "type": "boolean"
-          },
-          "trustedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the account became trusted (paid before, confirmed by code, or the first account ever). Trusted accounts are never held."
-          },
-          "payoutHoldUntil": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Payouts to this untrusted account start at this time. In the past means the hold has ended."
-          },
-          "createdAt": {
             "type": "string",
             "format": "date-time"
           }
@@ -3096,8 +3096,8 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Where the seller sends it (the seller's own courier)",
-        "description": "The buyer's delivery address for an order sent by courier that the seller books themselves. Same access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).",
+        "summary": "Where the seller sends it (when the seller sends it by courier themselves)",
+        "description": "The buyer's delivery address for an order sent by courier that the seller books themselves, or whose courier booked through Scrowpoint isn't coming (booking failed, cancelled, or not collected) so the seller was told to send it. Same access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).",
         "operationId": "orderDeliveryAddress",
         "security": [
           {
@@ -8068,6 +8068,7 @@
           "Orders"
         ],
         "summary": "Send a trade chat message",
+        "description": "Refused with 400 while a mediator has the order's case (GET /api/orders/{id} then says chatPaused). Before that, while the buyer adds evidence, the seller answers or an agreed return is on its way, both sides can still write.",
         "operationId": "sendOrderMessage",
         "security": [
           {
@@ -8603,75 +8604,6 @@
         }
       }
     },
-    "/api/admin/disputes/{disputeId}/escalate": {
-      "post": {
-        "tags": [
-          "Mediation"
-        ],
-        "summary": "Escalate a case to a senior mediator",
-        "operationId": "escalateDispute",
-        "description": "A mediator (or admin) hands an undecided case, or one under appeal, to a senior mediator. An ordinary mediator gives the case up (it returns to the queue). After this only a senior mediator or admin can rule on it or decide its appeal. Once per case.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "disputeId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "reason"
-                ],
-                "properties": {
-                  "reason": {
-                    "type": "string",
-                    "enum": [
-                      "complex",
-                      "fraud",
-                      "legal",
-                      "other"
-                    ]
-                  },
-                  "note": {
-                    "type": "string",
-                    "maxLength": 1000,
-                    "description": "Required for other"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The dispute, with staff.escalatedAt set"
-          },
-          "403": {
-            "description": "Not the case's mediator"
-          },
-          "409": {
-            "description": "Already escalated"
-          }
-        }
-      }
-    },
     "/api/admin/disputes/{disputeId}/extend-return-address": {
       "post": {
         "tags": [
@@ -8741,6 +8673,75 @@
           },
           "409": {
             "description": "Not waiting for the seller's return address, or already extended once"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/escalate": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Escalate a case to a senior mediator",
+        "operationId": "escalateDispute",
+        "description": "A mediator (or admin) hands an undecided case, or one under appeal, to a senior mediator. An ordinary mediator gives the case up (it returns to the queue). After this only a senior mediator or admin can rule on it or decide its appeal. Once per case.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "complex",
+                      "fraud",
+                      "legal",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Required for other"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute, with staff.escalatedAt set"
+          },
+          "403": {
+            "description": "Not the case's mediator"
+          },
+          "409": {
+            "description": "Already escalated"
           }
         }
       }

@@ -648,6 +648,10 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, err
 	}
 
+	if s.gadgetAlreadyListedLocked(draft) {
+		return nil, ErrGadgetAlreadyListed
+	}
+
 	if draft.SKU == "" || strings.HasPrefix(draft.SKU, "--") {
 		draft.SKU = db.GenerateSKU(draft.Category, draft.Brand, draft.Model, "STD", draft.Condition)
 	}
@@ -1092,6 +1096,25 @@ func (s *ListingService) DelistListing(ctx context.Context, sellerID, listingID 
 	return nil
 }
 
+// ErrGadgetAlreadyListed is shown to the seller as it is.
+var ErrGadgetAlreadyListed = errors.New("You already have a listing for this IMEI or serial number. Edit that one instead.")
+
+// gadgetAlreadyListedLocked reports whether the seller has another listing up
+// (or in a sale) for the same gadget: it could be sold to two buyers. The
+// caller holds s.Mu.
+func (s *ListingService) gadgetAlreadyListedLocked(listing *db.Listing) bool {
+	if listing.IMEI == "" {
+		return false
+	}
+	for _, l := range s.ListingsByID {
+		if l.ID != listing.ID && l.SellerID == listing.SellerID && l.DeletedAt == nil && l.IMEI == listing.IMEI &&
+			(l.Status == db.ListingLive || l.Status == db.ListingLocked) {
+			return true
+		}
+	}
+	return false
+}
+
 // RelistListing puts an unpublished listing back on the marketplace, with
 // the same checks as publishing.
 func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID uuid.UUID) (*db.Listing, error) {
@@ -1129,6 +1152,9 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	}
 	if err := checkDeliveryReady(listing); err != nil {
 		return nil, err
+	}
+	if s.gadgetAlreadyListedLocked(listing) {
+		return nil, ErrGadgetAlreadyListed
 	}
 
 	listing.Status = db.ListingLive

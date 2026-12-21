@@ -245,7 +245,7 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
 
           <div className="lg:col-span-7 lg:row-start-2">
             <div className="space-y-6">
-              <ListingFacts gadget={gadget} />
+              <ListingFacts gadget={gadget} faults={listing?.faults} />
               {listing && <ListingDetails listing={listing} />}
             </div>
           </div>

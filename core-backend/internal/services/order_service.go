@@ -197,6 +197,10 @@ type OrderService struct {
 	escrow *EscrowService
 	// pricer applies founding / friend discounts and fee credit (W6).
 	pricer FeePricer
+	// caseWithMediator reports whether a disputed order's case is with a
+	// mediator (DisputeService.CaseWithMediator). Asked without s.Mu held:
+	// the dispute service takes its own lock, then this one.
+	caseWithMediator func(orderID uuid.UUID) bool
 	// couriers prices and books courier delivery through Scrowpoint (D6);
 	// nil when it's off.
 	couriers *CourierService
@@ -1066,6 +1070,20 @@ func (s *OrderService) GetOrderMessages(ctx context.Context, orderIDKey string, 
 	return out, nil
 }
 
+// ErrOrderChatPaused is shown to the buyer or seller as it is.
+var ErrOrderChatPaused = errors.New("Messages are paused while a mediator looks at the problem.")
+
+// ChatPaused reports whether the buyer and seller can't message each other: a
+// mediator has their case. While the buyer adds evidence, the seller answers,
+// or an agreed return is on its way, they still can: that is when they need to
+// talk. The caller must not hold s.Mu.
+func (s *OrderService) ChatPaused(orderID uuid.UUID, state db.EscrowState) bool {
+	if state != db.EscrowStateDisputed {
+		return false
+	}
+	return s.caseWithMediator == nil || s.caseWithMediator(orderID)
+}
+
 func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, userID uuid.UUID, in SendOrderMessageInput) (*db.OrderChatMessage, error) {
 	cleanID := strings.TrimSpace(orderIDKey)
 	if cleanID == "" {
@@ -1082,13 +1100,17 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 		return nil, err
 	}
 
-	// If order exists in memory and is disputed, reject direct P2P messages
+	// Once a mediator has the case, the two sides write to the mediator, not
+	// to each other.
 	if parsedUUID, err := uuid.Parse(cleanID); err == nil {
 		s.Mu.RLock()
-		ord, exists := s.OrdersByID[parsedUUID]
+		var state db.EscrowState
+		if ord, exists := s.OrdersByID[parsedUUID]; exists {
+			state = ord.EscrowState
+		}
 		s.Mu.RUnlock()
-		if exists && ord.EscrowState == db.EscrowStateDisputed {
-			return nil, errors.New("direct trade chat is paused while an active dispute is under mediation")
+		if s.ChatPaused(parsedUUID, state) {
+			return nil, ErrOrderChatPaused
 		}
 	}
 
