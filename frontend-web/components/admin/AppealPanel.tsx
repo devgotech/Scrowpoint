@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import React, { useState } from "react";
 import { Gavel } from "lucide-react";
 import { adminApi, type AdminAppealDTO, type ProofPhotoDTO } from "@/lib/api";
@@ -10,10 +11,7 @@ import { Textarea } from "@/components/ui/input";
 import { PhotoThumbs } from "@/components/admin/dispute-case/EvidenceLightbox";
 import { VerdictActionGroup, type VerdictOptions, type VerdictType } from "@/components/admin/VerdictActionGroup";
 
-const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-    : "";
+const when = lagosStamp;
 
 export interface AppealPanelProps {
   appeal: AdminAppealDTO;

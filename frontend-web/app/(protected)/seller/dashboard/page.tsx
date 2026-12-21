@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDay } from "@/lib/lagosTime";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, Clock, Package, Plus, Search, Smartphone, Truck, Undo2, XCircle } from "lucide-react";
@@ -416,8 +417,7 @@ function needsYouAction(o: BackendOrderDTO): string | undefined {
 }
 
 function dateOf(o: BackendOrderDTO): string {
-  const created = o.createdAt || o.created_at;
-  return created ? new Date(created).toLocaleDateString("en-NG", { day: "numeric", month: "short" }) : "";
+  return lagosDay(o.createdAt || o.created_at);
 }
 
 /** "Buyer is checking · 14h left" while the 48-hour check runs. */

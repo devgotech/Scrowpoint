@@ -1,9 +1,10 @@
+import { LAGOS_TIME_ZONE, sameLagosYear } from "@/lib/lagosTime";
+
 /**
  * Dates, money and status pills for every staff page, in one place. Dates are
- * en-GB with a 24-hour clock ("9 Dec, 14:14") whatever the browser's locale.
+ * en-GB with a 24-hour clock in Lagos time ("9 Dec, 14:14 WAT") whatever the
+ * browser's locale or time zone.
  */
-
-const sameYear = (date: Date) => date.getFullYear() === new Date().getFullYear();
 
 function parse(iso?: string): Date | null {
   if (!iso) return null;
@@ -11,25 +12,27 @@ function parse(iso?: string): Date | null {
   return Number.isNaN(ms) ? null : new Date(ms);
 }
 
-/** "9 Dec, 14:14", with the year when it isn't this year ("9 Dec 2025, 14:14"). Empty for a missing or bad date. */
+/** "9 Dec, 14:14 WAT", with the year when it isn't this year ("9 Dec 2025, 14:14 WAT"). Empty for a missing or bad date. */
 export function formatWhen(iso?: string): string {
   const date = parse(iso);
   if (!date) return "";
-  return date.toLocaleString("en-GB", {
+  const text = date.toLocaleString("en-GB", {
+    timeZone: LAGOS_TIME_ZONE,
     day: "numeric",
     month: "short",
-    ...(sameYear(date) ? {} : { year: "numeric" }),
+    ...(sameLagosYear(date) ? {} : { year: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
   });
+  return `${text} WAT`;
 }
 
 /** "9 Dec", with the year when it isn't this year. */
 export function formatDay(iso?: string): string {
   const date = parse(iso);
   if (!date) return "";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear(date) ? {} : { year: "numeric" }) });
+  return date.toLocaleDateString("en-GB", { timeZone: LAGOS_TIME_ZONE, day: "numeric", month: "short", ...(sameLagosYear(date) ? {} : { year: "numeric" }) });
 }
 
 /** ₦862,500 (or ₦862,500.50 with `kobo`). Falls back to "XYZ 1,000" for a currency the browser doesn't know. */

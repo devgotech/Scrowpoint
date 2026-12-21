@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosInputValue, parseLagosInput } from "@/lib/lagosTime";
 import React, { useState } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -280,13 +281,6 @@ export function BuyerShipProofDispute({ orderId, onDone }: { orderId: string; on
   );
 }
 
-/** A datetime-local value ("2026-12-08T14:30") for a time, in local time. */
-function localInputValue(ms: number): string {
-  const d = new Date(ms);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 /**
  * During the 24 hours after a cancel: the seller shows the waybill or
  * courier receipt, dated before the cancel. Proof dated after it is refused.
@@ -309,7 +303,7 @@ export function SellerShipObjection({
   const [tracking, setTracking] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const latest = startedAt ? localInputValue(Date.parse(startedAt)) : undefined;
+  const latest = startedAt ? lagosInputValue(startedAt) : undefined;
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -318,7 +312,7 @@ export function SellerShipObjection({
       setError("Add a photo of the waybill or courier receipt.");
       return;
     }
-    const when = Date.parse(sentAt);
+    const when = parseLagosInput(sentAt);
     if (!sentAt || Number.isNaN(when)) {
       setError("Enter the date and time on the waybill.");
       return;
@@ -356,7 +350,7 @@ export function SellerShipObjection({
         label="The waybill or courier receipt"
         hint="A clear photo showing the date it was sent. Only the buyer and a mediator can see it."
       />
-      <Field label="Date and time on the waybill" required hint="It must be before the order was cancelled.">
+      <Field label="Date and time on the waybill" required hint="Lagos time. It must be before the order was cancelled.">
         <Input type="datetime-local" value={sentAt} max={latest} onChange={(e) => setSentAt(e.target.value)} />
       </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

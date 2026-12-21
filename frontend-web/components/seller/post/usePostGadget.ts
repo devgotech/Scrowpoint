@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosClock } from "@/lib/lagosTime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -65,11 +66,9 @@ export function formatKoboToNgn(kobo: number): string {
   return `₦${naira.toLocaleString("en-NG")}`;
 }
 
-/** "2:14 pm" */
+/** "2:14 pm WAT" */
 export function formatSavedTime(date: Date): string {
-  const hours = date.getHours();
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  return `${hours % 12 || 12}:${minutes} ${hours < 12 ? "am" : "pm"}`;
+  return lagosClock(date);
 }
 
 /** Errors by field: this page's own fields, and the details questions ("origin", "spec.ram" and so on). */

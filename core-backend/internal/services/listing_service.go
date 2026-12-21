@@ -39,6 +39,17 @@ type ListingFilter struct {
 	VerifiedOnly bool
 	// WithVideo keeps listings that have the seller's inspection video.
 	WithVideo bool
+	// What the seller declared: no faults, never repaired, battery health at
+	// least MinBattery percent, a warranty that hasn't ended, and willing to
+	// meet in person. Listings without the answer are left out only while
+	// that filter is set.
+	NoFaults     bool
+	NoRepairs    bool
+	MinBattery   int
+	Warranty     bool
+	MeetInPerson bool
+	// State keeps listings that ship from this state ("Lagos", "FCT").
+	State string
 	Page      int
 	Limit        int
 }
@@ -679,6 +690,25 @@ func (s *ListingService) GetListingByID(ctx context.Context, id uuid.UUID) (*db.
 	return &listingCopy, nil
 }
 
+// matchesDeclared applies the filters on what the seller declared. month is
+// the current one in Lagos ("2026-12"): a warranty lasts to the end of its month.
+func matchesDeclared(l *db.Listing, f ListingFilter, month string) bool {
+	switch {
+	case f.NoFaults && !onlyNone(l.Faults),
+		f.NoRepairs && !onlyNone(l.Repairs),
+		f.MinBattery > 0 && l.BatteryHealth < f.MinBattery,
+		f.Warranty && l.WarrantyUntil < month,
+		f.MeetInPerson && !l.Accepts(db.FulfillmentLocalHandoff):
+		return false
+	}
+	return true
+}
+
+// onlyNone reports whether the seller answered "none" (not merely nothing).
+func onlyNone(answers []string) bool {
+	return len(answers) == 1 && answers[0] == "none"
+}
+
 func hasVideo(media []db.ListingMedia) bool {
 	for _, m := range media {
 		if m.MediaType == "video" {
@@ -694,6 +724,7 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 
 	results := []db.Listing{}
 	terms := strings.Fields(strings.ToLower(filter.Search))
+	month := time.Now().In(lagos).Format("2006-01")
 
 	for _, l := range s.ListingsByID {
 		if l.Status != db.ListingLive || l.DeletedAt != nil {
@@ -709,6 +740,14 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 		}
 
 		if filter.Condition != "" && l.Condition != filter.Condition {
+			continue
+		}
+
+		if !matchesDeclared(l, filter, month) {
+			continue
+		}
+
+		if filter.State != "" && !db.SameState(l.LocationState, filter.State) {
 			continue
 		}
 

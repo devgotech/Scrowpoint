@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDate } from "@/lib/lagosTime";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, Minus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -72,10 +73,7 @@ function useDeclaredListing(listingId?: string, snapshot?: ListingSnapshotDTO) {
   return { listing, loading: Boolean(listingId) && !done };
 }
 
-function takenOn(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
+const takenOn = (iso: string) => lagosDate(iso);
 
 const subhead = "text-sm font-semibold text-ink";
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDate } from "@/lib/lagosTime";
 import React, { useEffect, useState } from "react";
 import { Flag, MessageSquareReply, Star } from "lucide-react";
 import { reviewsApi, type OrderReviewDTO, type PublicReviewDTO, type SellerReviewsDTO } from "@/lib/api";
@@ -19,8 +20,7 @@ const MAX_TEXT = 1000;
 
 const STAR_WORDS = ["", "Very poor", "Poor", "OK", "Good", "Excellent"];
 
-const shortDate = (iso?: string) =>
-  iso ? new Date(iso).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" }) : "";
+const shortDate = (iso?: string) => lagosDate(iso);
 
 const labelClass = "block text-sm font-medium text-ink";
 

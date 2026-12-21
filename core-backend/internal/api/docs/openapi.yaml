@@ -1456,6 +1456,36 @@ paths:
         schema:
           type: boolean
         description: When true, only listings with the seller's inspection video.
+      - name: state
+        in: query
+        schema:
+          type: string
+        description: The state it ships from (e.g. Lagos, FCT). Case and a trailing "State" are ignored.
+      - name: noFaults
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller said it has no faults.
+      - name: noRepairs
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller said it was never repaired.
+      - name: minBattery
+        in: query
+        schema:
+          type: integer
+        description: Battery health of at least this percent (1 to 100).
+      - name: warranty
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings with a maker's or shop warranty that hasn't ended.
+      - name: meet
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller will meet in person.
       - name: page
         in: query
         schema:

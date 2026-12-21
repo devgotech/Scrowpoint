@@ -1,5 +1,6 @@
 "use client";
 
+import { LAGOS_TIME_ZONE } from "@/lib/lagosTime";
 import React, { useEffect, useState } from "react";
 import { Award, Gift, Share2, ShoppingBag, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,7 @@ function formatDate(value?: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
+  return date.toLocaleDateString("en-NG", { timeZone: LAGOS_TIME_ZONE, day: "numeric", month: "long", year: "numeric" });
 }
 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;

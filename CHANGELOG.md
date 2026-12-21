@@ -5,6 +5,8 @@ All notable changes to the **Scrowpoint** full-stack workspace (`core-backend`, 
 ---
 
 ## [Unreleased]
+- **Marketplace: Location and quick filters (owner, 21 Dec 2026).** Filter by the state a gadget ships from (`state`), and one-tap filters beside Has video: no known faults (`noFaults`), never repaired (`noRepairs`), battery 85%+ (`minBattery`), under warranty (`warranty`) and meet in person (`meet`). They go by what the seller declared.
+- **Every time is in Lagos time (QA).** Chat, support, settings, wallet and staff pages showed UTC or the device's time zone; all now use one Lagos formatter and say WAT. The waybill date a seller types is read as Lagos time. Staff: support agents' ruling limit shows "—", and the dispute queue labels its amount "Buyer paid".
 - **Order chat stays open until a mediator has the case (QA, owner agreed 21 Dec 2026).** Reporting a problem used to lock the chat at once. The buyer and seller can now write while the buyer adds evidence, the seller answers, and during a return they agreed. It locks when the seller contests, doesn't answer in time, or a mediator takes the case (`chatPaused` on `GET /api/orders/{id}`).
 - **Known faults show beside the condition (QA, owner agreed 21 Dec 2026).** With a fault ticked, "Everything works" is dropped from the condition, and the faults show on the listing, at checkout, in the escrow room and in the buyer's 48-hour check.
 - **Held payouts mention business accounts.** The reason, emails, wallet and policy text say "your name or your verified business's name", and the wallet, escrow room, email and notification open the add-bank form directly (`/seller/wallet?add=bank`).

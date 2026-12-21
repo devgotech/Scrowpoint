@@ -1,3 +1,4 @@
+import { lagosStamp } from "@/lib/lagosTime";
 import type { BusinessType, PayoutAccountDTO, PayoutDTO } from "@/lib/api";
 
 /** Banks a seller can be paid into, with the short name we show in sentences. Matches the server's list. */
@@ -28,8 +29,7 @@ export const businessPrefix = (type: BusinessType) => BUSINESS_TYPES.find((t) =>
 export const naira = (n: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(n);
 
-export const when = (iso?: string) =>
-  iso ? new Date(iso).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "";
+export const when = (iso?: string) => lagosStamp(iso);
 
 export const shortOrder = (id?: string) => (id ? `#${id.slice(0, 8).toUpperCase()}` : "");
 

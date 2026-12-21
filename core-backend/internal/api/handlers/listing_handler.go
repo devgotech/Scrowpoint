@@ -62,6 +62,21 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 		JSONError(w, http.StatusBadRequest, "storage isn't a valid filter")
 		return
 	}
+	state := strings.TrimSpace(q.Get("state"))
+	if len(state) > 40 {
+		JSONError(w, http.StatusBadRequest, "state isn't a valid filter")
+		return
+	}
+	minBattery := 0
+	if v := strings.TrimSpace(q.Get("minBattery")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			JSONError(w, http.StatusBadRequest, "minBattery isn't a valid filter (1 to 100 percent)")
+			return
+		}
+		minBattery = n
+	}
+	on := func(name string) bool { return q.Get(name) == "true" || q.Get(name) == "1" }
 	minRAM := 0
 	if v := strings.TrimSpace(q.Get("minRam")); v != "" {
 		n, err := strconv.Atoi(v)
@@ -74,6 +89,7 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 
 	filter := services.ListingFilter{
 		Origin:       origin,
+		State:        state,
 		Storage:      storage,
 		MinRAM:       minRAM,
 		Category:     q.Get("category"),
@@ -82,8 +98,13 @@ func (h *ListingHandler) searchListings(w http.ResponseWriter, r *http.Request) 
 		MinPrice:     minPrice,
 		MaxPrice:     maxPrice,
 		Search:       q.Get("search"),
-		VerifiedOnly: q.Get("verified") == "true" || q.Get("verified") == "1",
-		WithVideo:    q.Get("video") == "true" || q.Get("video") == "1",
+		VerifiedOnly: on("verified"),
+		WithVideo:    on("video"),
+		NoFaults:     on("noFaults"),
+		NoRepairs:    on("noRepairs"),
+		MinBattery:   minBattery,
+		Warranty:     on("warranty"),
+		MeetInPerson: on("meet"),
 		Page:         page,
 		Limit:        limit,
 	}

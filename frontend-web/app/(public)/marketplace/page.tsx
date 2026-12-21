@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Gamepad2, LayoutGrid, Laptop, Play, Search, ShieldCheck, Smartphone, Tablet, Watch, X } from "lucide-react";
+import { BatteryFull, CircleCheck, Gamepad2, Handshake, LayoutGrid, Laptop, Play, Search, ShieldCheck, Smartphone, Tablet, Watch, Wrench, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { GadgetListingCard, type GadgetListingData } from "@/components/GadgetListingCard";
@@ -13,7 +13,7 @@ import { Select } from "@/components/ui/input";
 import { LoadError } from "@/components/ui/states";
 import { InfoTip } from "@/components/ui/info-tip";
 import { Pagination } from "@/components/ui/pagination";
-import { listingsApi, type BackendListingDTO } from "@/lib/api";
+import { listingsApi, NIGERIAN_STATES, type BackendListingDTO } from "@/lib/api";
 import { toGadgetListing } from "@/lib/listingView";
 import { CATEGORIES as SELL_CATEGORIES } from "@/lib/listingCategories";
 import { LISTING_ORIGINS } from "@/lib/listingSpecs";
@@ -67,6 +67,22 @@ function uniqueSorted(list: string[], compare?: (a: string, b: string) => number
 const CATEGORIES_WITH_RAM = ["smartphone", "tablet", "laptop"];
 const RAM_STEPS = [4, 8, 12, 16];
 
+/** "Battery 85%+": enough to last a day, and where Apple and most sellers call it healthy. */
+const GOOD_BATTERY = 85;
+
+/** One-tap filters on what the seller declared. The id is also the address parameter ("?noFaults=1"). */
+const TOGGLES = [
+  { id: "video", label: "Has video", icon: Play },
+  { id: "noFaults", label: "No known faults", icon: CircleCheck },
+  { id: "noRepairs", label: "Never repaired", icon: Wrench },
+  { id: "battery", label: `Battery ${GOOD_BATTERY}%+`, icon: BatteryFull },
+  { id: "warranty", label: "Under warranty", icon: ShieldCheck },
+  { id: "meet", label: "Meet in person", icon: Handshake },
+] as const;
+type ToggleId = (typeof TOGGLES)[number]["id"];
+/** The toggles' part of the address: "1" when on, nothing when off. */
+const toggleParams = (f: Record<ToggleId, boolean>) => Object.fromEntries(TOGGLES.map((t) => [t.id, f[t.id] ? "1" : null]));
+
 const CONDITIONS = [
   { id: "mint", label: "Like new" },
   { id: "good", label: "Good" },
@@ -78,18 +94,18 @@ const CONDITIONS = [
 const PRICE_CAPS = [100_000, 200_000, 300_000, 500_000, 750_000, 1_000_000];
 const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
 
-interface Filters {
+interface Filters extends Record<ToggleId, boolean> {
   category: string;
   brand: string;
   condition: string;
   maxPrice: number;
   origin: string;
+  state: string;
   storage: string;
   minRam: number;
-  video: boolean;
 }
 
-const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0, origin: "all", storage: "all", minRam: 0, video: false };
+const DEFAULT_FILTERS: Filters = { category: "all", brand: "all", condition: "all", maxPrice: 0, origin: "all", state: "all", storage: "all", minRam: 0, video: false, noFaults: false, noRepairs: false, battery: false, warranty: false, meet: false };
 
 /** The address keeps the search, every filter and the page, so links and Back work. */
 function readUrl(): { filters: Filters; search: string; page: number } {
@@ -109,9 +125,10 @@ function readUrl(): { filters: Filters; search: string; page: number } {
       condition: pick("condition", CONDITIONS.map((c) => c.id)),
       maxPrice: num("maxPrice"),
       origin: pick("origin", LISTING_ORIGINS),
+      state: pick("state", NIGERIAN_STATES),
       storage: pick("storage"),
       minRam: Math.min(num("minRam"), 128),
-      video: num("video") === 1,
+      ...(Object.fromEntries(TOGGLES.map((t) => [t.id, num(t.id) === 1])) as Record<ToggleId, boolean>),
     },
     search: (q.get("q") ?? "").trim().slice(0, 100),
     page: pageFromUrl(),
@@ -211,9 +228,15 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
       condition: filters.condition,
       maxPrice: filters.maxPrice || undefined,
       origin: filters.origin,
+      state: filters.state,
       storage: filters.storage,
       minRam: filters.minRam || undefined,
       withVideo: filters.video || undefined,
+      noFaults: filters.noFaults || undefined,
+      noRepairs: filters.noRepairs || undefined,
+      minBattery: filters.battery ? GOOD_BATTERY : undefined,
+      warranty: filters.warranty || undefined,
+      meet: filters.meet || undefined,
     }),
     [debouncedSearch, filters],
   );
@@ -247,9 +270,10 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     filters.condition !== "all",
     filters.maxPrice > 0,
     filters.origin !== "all",
+    filters.state !== "all",
     filters.storage !== "all",
     filters.minRam > 0,
-    filters.video,
+    ...TOGGLES.map((t) => filters[t.id]),
   ].filter(Boolean).length;
   const isFiltered = debouncedSearch !== "" || filters.category !== "all" || activeFilters > 0;
 
@@ -260,13 +284,14 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
   // A filter change starts again on page 1.
   const set = <K extends keyof Filters>(key: K, value: Filters[K]) => {
     const next: Filters = { ...filters, [key]: value };
-    // Choosing another category drops brand, storage and RAM choices it doesn't offer.
+    // Choosing another category drops brand, storage, RAM and battery choices it doesn't offer.
     if (key === "category") {
       const cat = SELL_CATEGORIES.find((c) => c.id === value);
       if (cat) {
         if (!cat.brands.some((b) => b.toLowerCase() === next.brand.toLowerCase())) next.brand = "all";
         if (!cat.storages.includes(next.storage)) next.storage = "all";
         if (!CATEGORIES_WITH_RAM.includes(cat.id)) next.minRam = 0;
+        if (cat.id === "gaming") next.battery = false;
       }
     }
     setFilters(next);
@@ -278,9 +303,10 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
         condition: next.condition,
         maxPrice: String(next.maxPrice),
         origin: next.origin,
+        state: next.state,
         storage: next.storage,
         minRam: String(next.minRam),
-        video: next.video ? "1" : null,
+        ...toggleParams(next),
         page: null,
       },
       true,
@@ -292,7 +318,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     setDebouncedSearch("");
     setPage(1);
     patchUrl(
-      { category: null, brand: null, condition: null, maxPrice: null, origin: null, storage: null, minRam: null, video: null, q: null, page: null },
+      { category: null, brand: null, condition: null, maxPrice: null, origin: null, state: null, storage: null, minRam: null, ...toggleParams(DEFAULT_FILTERS), q: null, page: null },
       true,
     );
   };
@@ -300,6 +326,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
   const chosenCategory = SELL_CATEGORIES.find((c) => c.id === filters.category);
   const brandOptions = withChosen(chosenCategory ? uniqueSorted(chosenCategory.brands) : ALL_BRANDS, filters.brand);
   const storageOptions = withChosen(chosenCategory ? chosenCategory.storages : ALL_STORAGES, filters.storage);
+  const showBattery = filters.category !== "gaming";
   const showRam = !chosenCategory || CATEGORIES_WITH_RAM.includes(chosenCategory.id);
 
   return (
@@ -382,7 +409,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
 
         <section aria-label="Gadgets for sale" className="mx-auto max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8">
           {/* Filters and count */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-4">
             <p ref={resultsTop} tabIndex={-1} aria-live="polite" className="rounded-ui text-base text-ink-medium focus:outline-none">
               {isLoading ? (
                 "Loading gadgets…"
@@ -395,6 +422,12 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
               )}
             </p>
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:items-center sm:overflow-visible sm:px-0">
+              <FilterSelect label="Location" value={filters.state} onChange={(v) => set("state", v)}>
+                <option value="all">Any location</option>
+                {NIGERIAN_STATES.map((st) => (
+                  <option key={st} value={st}>{st === "FCT" ? "Abuja (FCT)" : st}</option>
+                ))}
+              </FilterSelect>
               <FilterSelect label="Brand" value={filters.brand} onChange={(v) => set("brand", v)}>
                 <option value="all">All brands</option>
                 {brandOptions.map((b) => (
@@ -422,7 +455,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                 </InfoTip>
               </span>
               <FilterSelect label="Where it's from" value={filters.origin} onChange={(v) => set("origin", v)}>
-                <option value="all">Anywhere</option>
+                <option value="all">New or used</option>
                 {ORIGIN_CHOICES.map((o) => (
                   <option key={o.id} value={o.id}>{o.title}</option>
                 ))}
@@ -447,24 +480,29 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                   <option key={cap} value={cap}>Up to {naira(cap)}</option>
                 ))}
               </FilterSelect>
+            </div>
+          </div>
+          <div role="group" aria-label="Quick filters" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
+            {TOGGLES.filter((t) => t.id !== "battery" || showBattery).map(({ id, label, icon: Icon }) => (
               <button
+                key={id}
                 type="button"
-                aria-pressed={filters.video}
-                onClick={() => set("video", !filters.video)}
+                aria-pressed={filters[id]}
+                onClick={() => set(id, !filters[id])}
                 className={cn(
                   "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper",
-                  filters.video ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
+                  filters[id] ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
                 )}
               >
-                <Play className="size-3.5 fill-current" aria-hidden="true" />
-                Has video
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
               </button>
-              {isFiltered && (
-                <Button variant="ghost" onClick={reset} className="shrink-0">
-                  Clear all
-                </Button>
-              )}
-            </div>
+            ))}
+            {isFiltered && (
+              <Button variant="ghost" onClick={reset} className="shrink-0">
+                Clear all
+              </Button>
+            )}
           </div>
 
           <div className="mt-6">
@@ -488,7 +526,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
               <EmptyState
                 figure={<StateFigure kind="no-match" />}
                 title="No gadgets match these filters"
-                description="Try fewer words, another brand, a lower storage size or a higher price. Older listings may not list RAM or where it's from."
+                description="Try fewer words, another brand or location, a lower storage size or a higher price. Older listings may not say everything these filters ask."
                 actionLabel="Clear all filters"
                 onAction={reset}
               />
