@@ -1,7 +1,7 @@
 fastapi>=0.167.0
 uvicorn>=0.56.0
 pillow>=13.0.0
-python-multipart>=0.0.34
+python-multipart>=0.0.37
 pydantic>=2.14.4
 python-dotenv>=1.2.4
 boto3>=1.44.23
