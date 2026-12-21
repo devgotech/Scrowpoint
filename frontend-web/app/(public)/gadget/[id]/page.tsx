@@ -275,6 +275,8 @@ export default function GadgetDetailPage({ gadgetId: providedGadgetId, onBackToM
       )}
 
       <Footer />
+      {/* Room for the fixed buy bar, so it never covers the end of the footer. */}
+      {!ownListing && !isStaff && <div aria-hidden="true" className="h-[calc(5.25rem+env(safe-area-inset-bottom))] shrink-0 lg:hidden" />}
     </div>
   );
 }
