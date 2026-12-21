@@ -45,7 +45,7 @@ func Samples() []Email {
 		ReturnCostCharged{UserName: "Tunde Bakare", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
 		CourierCostCharged{UserName: "Tunde Bakare", Amount: "₦3,200", Order: "#1A2B3C4D", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
 		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Account: "Access Bank •••• 1180"},
-		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
+		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Held: true, Reason: "Add a bank account in your name or your verified business's name so we can pay you."},
 		ListingTakenDown{UserName: "Tunde Bakare", Item: "Apple iPhone 14 Pro", Reason: "The IMEI is on a stolen-phone list."},
 
 		OrderPlaced{BuyerName: "Ada Obi", Order: order},
@@ -106,7 +106,7 @@ func Samples() []Email {
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},
 		PayoutSent{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reference: "PSTK-93820144"},
 		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Order: "#3F2A9C1B", Reason: "Your bank didn't accept the payout (failed). Check your bank details or add another account; we'll try again."},
-		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Order: "#3F2A9C1B", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
+		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Order: "#3F2A9C1B", Held: true, Reason: "Add a bank account in your name or your verified business's name so we can pay you."},
 		RefundIssued{UserName: "Ada Obi", Order: order, Refund: "₦685,000"},
 		PayoutAccountHeld{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountApproved{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},

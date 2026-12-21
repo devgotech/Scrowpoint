@@ -34,6 +34,7 @@ import {
   type DeliveryFeeMode,
   type DeliveryMethod,
 } from "@/lib/api";
+import { conditionNote } from "@/components/listing/ListingDetails";
 import { LISTING_CONDITIONS, asCategory, categoryConfig, type ListingCondition } from "@/lib/listingCategories";
 import { listingPhotoUrls } from "@/lib/listingView";
 import ListingVideoField from "@/components/listing/ListingVideoField";
@@ -259,7 +260,7 @@ export default function EditListingPage() {
                           checked={condition === item.id}
                           onChange={() => setCondition(item.id)}
                           title={item.title}
-                          description={item.description}
+                          description={conditionNote(item.description, details.faults)}
                         />
                       ))}
                     </div>

@@ -73,6 +73,7 @@ export default function SellerWalletPage({ onBackToDashboard }: SellerWalletPage
             payoutHoldUntil={wallet.payoutHoldUntil}
             kycApproved={wallet.kycApproved}
             needsAction={wallet.needsAction}
+            onAddAccount={canAddAccount ? openAdd : undefined}
           />
 
           <WalletBalance earnings={wallet.earnings} onRetry={wallet.loadEarnings} />

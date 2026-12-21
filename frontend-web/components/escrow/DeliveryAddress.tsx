@@ -6,7 +6,8 @@ import { ordersApi, type CourierAddressDTO } from "@/lib/api";
 
 /**
  * The buyer's delivery address when the seller sends it with their own
- * courier (context_docs/16_delivery_methods.md). The server decides who may
+ * courier, or because Scrowpoint couldn't book one
+ * (context_docs/16_delivery_methods.md). The server decides who may
  * see it: the buyer, the seller once it's paid, and admins; it's gone 14
  * days after the order ends. Anything else (other delivery methods, before
  * payment for the seller, deleted) shows nothing here.

@@ -165,16 +165,16 @@ func (PayoutAccountHeld) Name() string { return "payout_account_held" }
 func (e PayoutAccountHeld) Build(links Links) (string, Content) {
 	reason := e.Reason
 	if reason == "" {
-		reason = "The name on the account doesn't match your verified legal name."
+		reason = "The name on the account doesn't match your verified legal name or business name."
 	}
 	return "We're checking your payout account", Content{
 		Preheader:  "Withdrawals to this account are on hold while we check it.",
 		Heading:    "We're checking your payout account",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"Payouts only go to bank accounts in your verified legal name. We're holding the account you added while our team checks it."},
+		Paragraphs: []string{"Payouts only go to bank accounts in your verified legal name or your verified business's name. We're holding the account you added while our team checks it."},
 		Details:    []Detail{{Label: "Account", Value: e.Account}, {Label: "Why", Value: reason}},
 		Action:     wallet(links),
-		Note:       "We'll email you when it's approved. If the name is wrong, add an account in your own name.",
+		Note:       "We'll email you when it's approved. If the name is wrong, add an account in your name or your verified business's name.",
 	}
 }
 
@@ -214,13 +214,13 @@ func (e PayoutAccountRejected) Build(links Links) (string, Content) {
 		rows = append(rows, Detail{Label: "Why", Value: e.Reason})
 	}
 	return "We couldn't approve your payout account", Content{
-		Preheader:  "Add a bank account in your verified legal name to withdraw.",
+		Preheader:  "Add a bank account in your verified legal name or business name.",
 		Heading:    "We couldn't approve your payout account",
 		Greeting:   greet(e.UserName),
-		Paragraphs: []string{"Payouts only go to bank accounts in your verified legal name, and we couldn't confirm that this one is yours. It can't receive payouts."},
+		Paragraphs: []string{"Payouts only go to bank accounts in your verified legal name or your verified business's name, and we couldn't confirm that this one is yours. It can't receive payouts."},
 		Details:    rows,
 		Action:     wallet(links),
-		After:      []string{"Add an account in your own name from your wallet. Your balance is safe and stays in your Scrowpoint wallet until then."},
+		After:      []string{"Add an account in your name or your verified business's name from your wallet. Your balance is safe and stays in your Scrowpoint wallet until then."},
 		Note:       "Think this is a mistake? Reply to this email.",
 	}
 }

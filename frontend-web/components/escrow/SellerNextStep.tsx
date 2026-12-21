@@ -59,7 +59,7 @@ export function SellerNextStep(props: SellerNextStepProps) {
       const beforeDeadline = Boolean(props.shipBy && Date.parse(props.shipBy) > now);
       return (
         <div className="space-y-6">
-          {props.sellerCourier && (
+          {(props.sellerCourier || props.courier?.bookingStatus === "failed") && (
             <DeliveryAddress
               orderId={props.orderId}
               title="Send it to"

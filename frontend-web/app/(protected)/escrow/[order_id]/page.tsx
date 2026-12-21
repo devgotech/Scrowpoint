@@ -260,6 +260,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       orderId={orderId}
       orderLabel={shortId}
       isDisputed={state === "disputed"}
+      isPaused={state === "disputed" && order?.chatPaused === true}
       buyerName={orderData.buyerName}
       sellerName={orderData.sellerName}
       viewerRole={viewer}
@@ -401,6 +402,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         listingId={listingId}
                         itemName={itemName}
                         imeiLast4={check?.listingImeiLast4 ?? listing?.imeiLast4}
+                        faults={(order.listingSnapshot ?? listing)?.faults}
                         check={check}
                         busy={busy}
                         error={actionError}

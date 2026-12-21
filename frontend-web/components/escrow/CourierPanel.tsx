@@ -31,7 +31,7 @@ function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; b
         : { title: "Courier booked", body: `${v.courier} will collect it from the seller and bring it to you.` };
     case "failed":
       return isSeller
-        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it the usual way and add the courier and tracking number here. The delivery fee is paid to you." }
+        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it to the address shown here and add the courier and tracking number. The delivery fee is paid to you." }
         : { title: "The seller will send it", body: "We couldn't book the courier, so the seller will send it themselves. Your payment stays held." };
     case "cancelled":
     case "cancelling":

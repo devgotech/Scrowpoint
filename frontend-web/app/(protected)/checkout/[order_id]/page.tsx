@@ -32,6 +32,7 @@ import {
   type EscrowQuoteDTO,
 } from "@/lib/api";
 import { CourierAddressFields, EMPTY_COURIER_ADDRESS, courierAddressErrors, useCourierEnabled } from "@/components/delivery/courier";
+import { KnownFaults } from "@/components/listing/ListingDetails";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { toGadgetListing } from "@/lib/listingView";
 
@@ -55,7 +56,7 @@ const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG
 /** Orders that exist but aren't paid yet: the buyer finishes paying in the escrow room. */
 const UNPAID = ["created", "pending_payment"];
 
-type Load = { id: string; gadget: GadgetListingData | null; status: string };
+type Load = { id: string; gadget: GadgetListingData | null; status: string; faults?: string[] };
 
 /** What one delivery method costs and how it works, for its choice. */
 function methodNote(method: DeliveryMethod, d: GadgetDelivery, courierPaused = false): string {
@@ -164,7 +165,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
           setLoad({ id: listingId, gadget: null, status: res.status === 404 ? "missing" : "failed" });
           return;
         }
-        setLoad({ id: listingId, gadget: toGadgetListing(res.data, { imageWidth: 640 }), status: res.data.status?.toLowerCase() ?? "" });
+        setLoad({ id: listingId, gadget: toGadgetListing(res.data, { imageWidth: 640 }), status: res.data.status?.toLowerCase() ?? "", faults: res.data.faults });
       })
       .catch(() => active && setLoad({ id: listingId, gadget: null, status: "failed" }));
     return () => {
@@ -376,6 +377,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
             <div className="min-w-0 space-y-1">
               <p className="text-base font-semibold sm:text-lg">{gadget.title}</p>
               <p className="text-sm text-ink-medium">{[gadget.storage, condition].filter(Boolean).join(" · ")}</p>
+              <KnownFaults faults={current?.faults} />
               {gadget.sellerName && (
                 <p className="text-sm text-ink-medium">
                   From {gadget.sellerName}

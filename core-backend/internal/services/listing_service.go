@@ -648,6 +648,15 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, err
 	}
 
+	// The same gadget can't be up twice: a second listing of one phone could be
+	// sold to two buyers.
+	for _, l := range s.ListingsByID {
+		if l.ID != draft.ID && l.SellerID == sellerID && l.DeletedAt == nil && l.IMEI == draft.IMEI &&
+			(l.Status == db.ListingLive || l.Status == db.ListingLocked) {
+			return nil, errors.New("you already have a listing for this IMEI or serial number; edit that one instead")
+		}
+	}
+
 	if draft.SKU == "" || strings.HasPrefix(draft.SKU, "--") {
 		draft.SKU = db.GenerateSKU(draft.Category, draft.Brand, draft.Model, "STD", draft.Condition)
 	}

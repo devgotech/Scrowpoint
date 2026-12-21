@@ -52,7 +52,7 @@ const (
 	reasonNeedsKYC      = "Verify your identity so we can pay you."
 	reasonStaffAccount  = "This is a staff account, and staff accounts aren't paid out."
 	reasonRecoveryHold  = "Payouts are paused for a few days after your account was recovered."
-	reasonNoAccount     = "Add a bank account in your own name so we can pay you."
+	reasonNoAccount     = "Add a bank account in your name or your verified business's name so we can pay you."
 	reasonReaddAccount  = "Add your bank account again so we can pay you (we need to re-check it with Paystack)."
 	reasonAccountReview = "Your bank account is waiting for our review."
 	reasonNotSwitchedOn = "Payouts aren't switched on yet. Our team has been told."

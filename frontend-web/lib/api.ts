@@ -838,6 +838,8 @@ export interface ListingSnapshotDTO {
 
 export interface BackendOrderDTO {
   id: string;
+  /** A mediator has the case, so the two sides can't message each other. Only on GET /api/orders/{id}. */
+  chatPaused?: boolean;
   listing_id: string;
   listing_title?: string;
   buyer_id: string;
@@ -919,6 +921,7 @@ export interface BackendOrderDTO {
   /** Last 4 of the IMEI or serial the seller read off the device when packing. */
   shippedImeiLast4?: string;
   listing?: {
+    faults?: string[];
     sellerId?: string;
     /** Last 4 of the IMEI or serial recorded at listing. */
     imeiLast4?: string;
@@ -1481,8 +1484,9 @@ export const ordersApi = {
 
   /**
    * The buyer's delivery address when the seller sends it with their own
-   * courier: for the buyer, the seller once it's paid (403 before), and
-   * admins. 404 for other delivery methods and after the order has ended.
+   * courier, or when Scrowpoint couldn't book one: for the buyer, the seller
+   * once it's paid (403 before), and admins. 404 otherwise, and from 14 days
+   * after the order ended.
    */
   deliveryAddress: (id: string) =>
     apiFetch<{ deliveryAddress: CourierAddressDTO; viewer: "buyer" | "seller" | "staff" }>(

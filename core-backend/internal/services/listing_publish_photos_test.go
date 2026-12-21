@@ -70,8 +70,14 @@ func TestPublishNeedsFivePhotosAndVideoFilter(t *testing.T) {
 		t.Fatalf("publish with all five: %v", err)
 	}
 
-	fill("356938035643809")
+	// The same phone can't be up twice.
+	fill("490154203237518")
 	addPublishPhotos(t, service, seller.ID)
+	if _, err := service.PublishListing(ctx, seller.ID); err == nil || !strings.Contains(err.Error(), "already have a listing") {
+		t.Fatalf("publish the same IMEI again = %v", err)
+	}
+
+	fill("356938035643809")
 	if _, err := service.PublishListing(ctx, seller.ID); err != nil {
 		t.Fatalf("publish without a video: %v", err)
 	}

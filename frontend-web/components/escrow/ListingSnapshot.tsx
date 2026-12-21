@@ -7,7 +7,7 @@ import { MediaPhoto } from "@/components/ui/MediaPhoto";
 import { Button } from "@/components/ui/button";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import type { BackendOrderDTO, ListingSnapshotDTO } from "@/lib/api";
-import { hasListingDetails, ListingDetails } from "@/components/listing/ListingDetails";
+import { conditionNote, hasListingDetails, KnownFaults, ListingDetails } from "@/components/listing/ListingDetails";
 import { PrivateImeiPhoto } from "@/components/listing/PrivateImeiPhoto";
 
 type OrderListing = NonNullable<BackendOrderDTO["listing"]>;
@@ -48,7 +48,7 @@ export function ListingSnapshot({
   const [open, setOpen] = useState<number | null>(null);
   const condition = LISTING_CONDITIONS.find((c) => c.id === source.condition);
   const facts = [
-    condition && { label: "Condition", value: condition.title, note: condition.description },
+    condition && { label: "Condition", value: condition.title, note: conditionNote(condition.description, source.faults) },
     source.storage && { label: "Storage", value: source.storage },
     source.color && { label: "Colour", value: source.color },
     source.batteryHealth ? { label: "Battery health", value: `${source.batteryHealth}%` } : null,
@@ -109,6 +109,8 @@ export function ListingSnapshot({
           ))}
         </dl>
       )}
+
+      <KnownFaults faults={source.faults} className="rounded-ui bg-state-warning/15 px-4 py-3" />
 
       {source.description && (
         <div>

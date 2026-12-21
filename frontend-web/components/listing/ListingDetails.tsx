@@ -1,4 +1,6 @@
 import React from "react";
+import { TriangleAlert } from "lucide-react";
+import { cn } from "@/lib/utils";
 import type { BackendListingDTO } from "@/lib/api";
 import { asCategory, LISTING_CONDITIONS } from "@/lib/listingCategories";
 import {
@@ -103,6 +105,29 @@ export function faultLines(faults: string[] | undefined): string[] {
   if (!faults?.length) return [];
   if (faults.length === 1 && faults[0] === "none") return ["No faults reported"];
   return faults.map((f) => (f === "other" ? "Other (see the seller's notes)" : (FAULT_LABELS[f] ?? f)));
+}
+
+/** The faults the seller ticked, in words; empty when there are none or they weren't asked. */
+export function knownFaults(faults: string[] | undefined): string[] {
+  return faultLines((faults ?? []).filter((f) => f !== "none"));
+}
+
+/** The condition's description, without "Everything works." once a fault is known. */
+export function conditionNote(description: string | undefined, faults: string[] | undefined): string | undefined {
+  if (!description || knownFaults(faults).length === 0) return description;
+  return description.replace(/\s*Everything works\.$/, "");
+}
+
+/** Known faults, said right beside the condition so a buyer can't miss them. */
+export function KnownFaults({ faults, className }: { faults: string[] | undefined; className?: string }) {
+  const lines = knownFaults(faults);
+  if (lines.length === 0) return null;
+  return (
+    <p className={cn("flex items-start gap-1.5 text-sm font-medium text-ink", className)}>
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-state-warning-strong" aria-hidden="true" />
+      <span>Known faults: {lines.join(", ")}</span>
+    </p>
+  );
 }
 
 export function repairLines(repairs: string[] | undefined): string[] {
