@@ -13,19 +13,19 @@
     "check:next": "node --experimental-strip-types --no-warnings scripts/check-safe-next.ts"
   },
   "dependencies": {
-    "@base-ui/react": "^1.9.0",
-    "@tabler/icons-react": "^3.57.0",
+    "@base-ui/react": "^1.10.0",
+    "@tabler/icons-react": "^3.60.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
-    "lucide-react": "^1.90.0",
-    "next": "16.5.1",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
     "qrcode": "1.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "^3.7.3",
     "tailwindcss-animate": "^1.0.7",
-    "tw-animate-css": "^1.4.0"
+    "tw-animate-css": "^1.5.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
@@ -34,7 +34,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.5.1",
+    "eslint-config-next": "16.5.3",
     "shadcn": "^4.24.1",
     "tailwindcss": "^4",
     "typescript": "^5"
