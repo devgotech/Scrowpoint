@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosClock } from "@/lib/lagosTime";
 import React, { useId, useRef, useState } from "react";
 import { CLIENT_HEADERS, type DeliveryMethod } from "@/lib/api";
 import { StateFigure } from "@/components/empty-states/StateFigure";
@@ -60,11 +61,11 @@ const CHAT_REFRESH_MS = 5000;
  */
 const PHOTO_LINK_REUSE_MS = 4 * 60 * 1000;
 
-/** A message's time in the reader's own time zone. */
+/** A message's time in Lagos, like every other time in the room. */
 function chatTime(createdAt: unknown, fallback?: unknown): string {
   const ms = typeof createdAt === "string" ? Date.parse(createdAt) : NaN;
   if (!Number.isNaN(ms) && ms > 0) {
-    return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return lagosClock(ms);
   }
   return fallback ? String(fallback) : "";
 }

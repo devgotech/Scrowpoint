@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDate, lagosStamp } from "@/lib/lagosTime";
 import React, { useCallback, useEffect, useState } from "react";
 import { Loader2, LogOut, Monitor, Smartphone } from "lucide-react";
 import { ConfirmDialog, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -18,11 +19,10 @@ const when = (iso: string) => {
   const mins = Math.round((Date.now() - t.getTime()) / 60000);
   if (mins < 2) return "Active now";
   if (mins < 60) return `Active ${mins} minutes ago`;
-  return `Active ${t.toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}`;
+  return `Active ${lagosStamp(t)}`;
 };
 
-const signedIn = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-NG", { day: "numeric", month: "short", year: "numeric" });
+const signedIn = (iso: string) => lagosDate(iso);
 
 const isPhone = (device: string) => /android|iphone|ipad|phone/i.test(device);
 

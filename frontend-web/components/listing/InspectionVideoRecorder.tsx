@@ -1,5 +1,6 @@
 "use client";
 
+import { LAGOS_TIME_ZONE } from "@/lib/lagosTime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Camera, ChevronRight, Clock, EyeOff, Smartphone, SwitchCamera, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,7 @@ const MAX_SIDE = 1280;
 const VIDEO_BITS = 2_500_000;
 const COUNTDOWN_FROM = 3;
 
-const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { timeZone: LAGOS_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
 
 /**
  * Full-screen guided recorder for a listing's inspection video. The camera

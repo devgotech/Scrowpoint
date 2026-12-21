@@ -142,7 +142,7 @@ func customerCopy(m *db.SupportMessage) db.SupportMessage {
 	out := *m
 	out.StaffUserID = ""
 	if out.Time == "" && !out.CreatedAt.IsZero() {
-		out.Time = out.CreatedAt.Format("03:04 PM")
+		out.Time = chatClock(out.CreatedAt)
 	}
 	return out
 }
@@ -291,7 +291,7 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 		Sender:     "user",
 		SenderName: senderName,
 		Text:       text,
-		Time:       now.Format("03:04 PM"),
+		Time:       chatClock(now),
 		CreatedAt:  now,
 	}
 	s.messagesBySession[sessionID] = append(s.messagesBySession[sessionID], userMsg)
@@ -305,7 +305,7 @@ func (s *SupportService) SendMessage(ctx context.Context, in SendSupportMessageI
 			Sender:     "agent",
 			SenderName: SupportTeamName,
 			Text:       supportAcknowledgement(ticket),
-			Time:       now.Format("03:04 PM"),
+			Time:       chatClock(now),
 			CreatedAt:  now.Add(time.Millisecond),
 		}
 		s.messagesBySession[sessionID] = append(s.messagesBySession[sessionID], ack)
@@ -518,7 +518,7 @@ func (s *SupportService) ReplyAsStaff(ctx context.Context, ticketNumber string, 
 		SenderName:  name,
 		StaffUserID: staffID.String(),
 		Text:        text,
-		Time:        now.Format("03:04 PM"),
+		Time:        chatClock(now),
 		CreatedAt:   now,
 	}
 	s.messagesBySession[ticket.SessionID] = append(s.messagesBySession[ticket.SessionID], reply)

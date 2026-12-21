@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDate, lagosStamp } from "@/lib/lagosTime";
 import { useEffect, useState, type ReactNode } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { AlertTriangle, Check, ExternalLink, ImageOff, Info, Search, X } from "lucide-react";
@@ -12,15 +13,11 @@ import { cn } from "@/lib/utils";
 export const deskCard = "rounded-xl border border-ink-faint bg-surface";
 
 export function fmtDateTime(value?: string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
+  return lagosStamp(value) || value || "";
 }
 
 export function fmtDate(value?: string | null) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? value : d.toLocaleDateString("en-NG", { dateStyle: "medium" });
+  return lagosDate(value) || value || "";
 }
 
 /** How long something has waited: "12 min", "19 h", "3 d". */

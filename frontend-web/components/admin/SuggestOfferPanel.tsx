@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import React, { useId, useState } from "react";
 import { ChevronDown, HandCoins } from "lucide-react";
 import { adminApi, type PartialRefundOfferDTO } from "@/lib/api";
@@ -9,8 +10,7 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const naira = (n: number) => `₦${n.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
-const when = (iso?: string) =>
-  iso ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }) : "";
+const when = lagosStamp;
 
 /**
  * The latest offer on a case, and the mediator's way to suggest a partial refund that

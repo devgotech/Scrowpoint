@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosDateTime } from "@/lib/lagosTime";
 import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -228,7 +229,7 @@ export function EscrowStatusBar({
                 <span className="text-right">
                   <span className={cn("block font-primary text-lg font-semibold tabular-nums", urgent && "text-amber-300 dark:text-amber-800")}>{long(seconds)}</span>
                   <span className="block text-xs text-surface/60">
-                    {endsAt.toLocaleString("en-NG", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                    {lagosDateTime(endsAt.toISOString())}
                   </span>
                 </span>
               </div>

@@ -1063,7 +1063,7 @@ func (s *OrderService) GetOrderMessages(ctx context.Context, orderIDKey string, 
 	for i, m := range raw {
 		msgCopy := *m
 		if msgCopy.Timestamp == "" {
-			msgCopy.Timestamp = msgCopy.CreatedAt.Format("03:04 PM")
+			msgCopy.Timestamp = chatClock(msgCopy.CreatedAt)
 		}
 		out[i] = msgCopy
 	}
@@ -1166,7 +1166,7 @@ func (s *OrderService) AddOrderMessage(ctx context.Context, orderIDKey string, u
 		Sanitized:         sanitized,
 		SanitizedReason:   reason,
 		IsMilestone:       false,
-		Timestamp:         now.Format("03:04 PM"),
+		Timestamp:         chatClock(now),
 		CreatedAt:         now,
 	}
 

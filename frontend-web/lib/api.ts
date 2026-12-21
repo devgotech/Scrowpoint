@@ -647,6 +647,8 @@ export const listingsApi = {
     condition?: string;
     /** Where it's from: new_sealed, open_box, foreign_used or nigerian_used. */
     origin?: string;
+    /** The state it ships from, e.g. "Lagos" or "FCT". */
+    state?: string;
     /** Whole storage size, e.g. "256GB". */
     storage?: string;
     /** RAM in GB: listings with at least this much (1 to 128). */
@@ -656,6 +658,13 @@ export const listingsApi = {
     verifiedOnly?: boolean;
     /** Only listings with the seller's inspection video. */
     withVideo?: boolean;
+    /** What the seller declared: no faults, never repaired, under warranty, will meet in person. */
+    noFaults?: boolean;
+    noRepairs?: boolean;
+    warranty?: boolean;
+    meet?: boolean;
+    /** Battery health of at least this percent (1 to 100). */
+    minBattery?: number;
     page?: number;
     limit?: number;
   }) => {
@@ -664,12 +673,15 @@ export const listingsApi = {
     if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
     if (params?.origin && params.origin !== "all") qs.set("origin", params.origin);
+    if (params?.state && params.state !== "all") qs.set("state", params.state);
     if (params?.storage && params.storage !== "all") qs.set("storage", params.storage);
     if (params?.minRam && params.minRam > 0) qs.set("minRam", String(params.minRam));
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
     if (params?.verifiedOnly) qs.set("verified", "true");
     if (params?.withVideo) qs.set("video", "true");
+    for (const name of ["noFaults", "noRepairs", "warranty", "meet"] as const) if (params?.[name]) qs.set(name, "true");
+    if (params?.minBattery && params.minBattery > 0) qs.set("minBattery", String(params.minBattery));
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();

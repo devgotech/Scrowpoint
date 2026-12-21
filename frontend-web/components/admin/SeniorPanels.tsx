@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import React, { useId, useState } from "react";
 import { ArrowUpCircle, ChevronDown, Flag, Stamp } from "lucide-react";
 import {
@@ -18,10 +19,7 @@ import { cn } from "@/lib/utils";
 const naira = (amount: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
 
-const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-    : "";
+const when = lagosStamp;
 
 const heading = "flex items-center gap-2 font-primary text-base font-semibold tracking-[-0.02em] text-ink";
 const errorBox = "rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong";

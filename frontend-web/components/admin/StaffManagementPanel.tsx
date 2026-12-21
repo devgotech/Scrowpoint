@@ -143,6 +143,8 @@ export function StaffManagementPanel({ refreshKey = 0 }: { refreshKey?: number }
 
   const limit = (row: Row) => {
     if (row.kind === "invite") return row.invite.rulingLimit ? `Up to ${formatMoney(row.invite.rulingLimit)}` : "—";
+    // Support agents don't rule on cases.
+    if (row.member.role === "support") return "—";
     if (row.member.role !== "mediator") return <span className="text-ink/65">No limit</span>;
     return <RulingLimit member={row.member} onSaved={limitSaved} />;
   };
