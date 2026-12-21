@@ -160,8 +160,6 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
               </div>
 
               {/* Phones and tablets: back, preview and next stay in reach, above the app's tab bar. */}
-              {/* Room for the fixed bar, so the last field can scroll clear of it. */}
-              <div aria-hidden="true" className="h-16 lg:hidden" />
               <div
                 className={cn(
                   "fixed inset-x-0 bottom-0 z-30 border-t border-ink/15 bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-8 lg:hidden",
@@ -249,6 +247,8 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       </Dialog>
 
       <MinimalistAuthFooter />
+      {/* Room for the fixed bar, so it never covers the end of the page. */}
+      <div aria-hidden="true" className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 lg:hidden" />
     </div>
   );
 }

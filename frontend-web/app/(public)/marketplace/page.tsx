@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BatteryFull, CircleCheck, Gamepad2, Handshake, LayoutGrid, Laptop, Play, Search, ShieldCheck, Smartphone, Tablet, Watch, Wrench, X } from "lucide-react";
+import { BatteryFull, CircleCheck, Gamepad2, Handshake, LayoutGrid, Laptop, Play, Search, ShieldCheck, SlidersHorizontal, Smartphone, Tablet, Watch, Wrench, X } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { GadgetListingCard, type GadgetListingData } from "@/components/GadgetListingCard";
@@ -9,6 +9,8 @@ import { GadgetListingSkeleton } from "@/components/GadgetListingSkeleton";
 import { EmptyState } from "@/components/EmptyState";
 import { StateFigure } from "@/components/empty-states/StateFigure";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/input";
 import { LoadError } from "@/components/ui/states";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -171,6 +173,7 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
   const [results, setResults] = useState<CatalogResults | null>(null);
   const [retry, setRetry] = useState(0);
   const [page, setPage] = useState(1);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsTop = useRef<HTMLParagraphElement>(null);
 
   // Search, filters and page come from the address, and the back button moves between them.
@@ -323,11 +326,83 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
     );
   };
 
+  /** Clears the filters but keeps the search and the category chosen on the page. */
+  const clearFilters = () => {
+    setFilters({ ...DEFAULT_FILTERS, category: filters.category });
+    setPage(1);
+    patchUrl(
+      { brand: null, condition: null, maxPrice: null, origin: null, state: null, storage: null, minRam: null, ...toggleParams(DEFAULT_FILTERS), page: null },
+      true,
+    );
+  };
+
   const chosenCategory = SELL_CATEGORIES.find((c) => c.id === filters.category);
   const brandOptions = withChosen(chosenCategory ? uniqueSorted(chosenCategory.brands) : ALL_BRANDS, filters.brand);
   const storageOptions = withChosen(chosenCategory ? chosenCategory.storages : ALL_STORAGES, filters.storage);
   const showBattery = filters.category !== "gaming";
   const showRam = !chosenCategory || CATEGORIES_WITH_RAM.includes(chosenCategory.id);
+
+  /** The dropdown filters: pills in a row on wider screens, labelled fields in the sheet on phones. */
+  const option = (value: string | number, label: string = String(value)) => (
+    <option key={value} value={value}>
+      {label}
+    </option>
+  );
+  const selects: { key: string; label: string; value: string; onChange: (value: string) => void; options: React.ReactNode }[] = [
+    {
+      key: "state",
+      label: "Location",
+      value: filters.state,
+      onChange: (v) => set("state", v),
+      options: [option("all", "Any location"), ...NIGERIAN_STATES.map((st) => option(st, st === "FCT" ? "Abuja (FCT)" : st))],
+    },
+    {
+      key: "maxPrice",
+      label: "Highest price",
+      value: String(filters.maxPrice),
+      onChange: (v) => set("maxPrice", Number(v)),
+      options: [option(0, "Any price"), ...PRICE_CAPS.map((cap) => option(cap, `Up to ${naira(cap)}`))],
+    },
+    {
+      key: "brand",
+      label: "Brand",
+      value: filters.brand,
+      onChange: (v) => set("brand", v),
+      options: [option("all", "All brands"), ...brandOptions.map((b) => option(b))],
+    },
+    {
+      key: "condition",
+      label: "Condition",
+      value: filters.condition,
+      onChange: (v) => set("condition", v),
+      options: [option("all", "Any condition"), ...CONDITIONS.map((c) => option(c.id, c.label))],
+    },
+    {
+      key: "origin",
+      label: "New or used",
+      value: filters.origin,
+      onChange: (v) => set("origin", v),
+      options: [option("all", "New or used"), ...ORIGIN_CHOICES.map((o) => option(o.id, o.title))],
+    },
+    {
+      key: "storage",
+      label: "Storage",
+      value: filters.storage,
+      onChange: (v) => set("storage", v),
+      options: [option("all", "Any storage"), ...storageOptions.map((st) => option(st))],
+    },
+    ...(showRam
+      ? [
+          {
+            key: "minRam",
+            label: "RAM",
+            value: String(filters.minRam),
+            onChange: (v: string) => set("minRam", Number(v)),
+            options: [option(0, "Any RAM"), ...RAM_STEPS.map((gb) => option(gb, `${gb} GB or more`))],
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="flex min-h-screen flex-col bg-paper font-secondary text-ink antialiased">
@@ -421,89 +496,69 @@ export default function MarketplacePage({ onSelectGadget }: MarketplacePageProps
                 </>
               )}
             </p>
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:items-center sm:overflow-visible sm:px-0">
-              <FilterSelect label="Location" value={filters.state} onChange={(v) => set("state", v)}>
-                <option value="all">Any location</option>
-                {NIGERIAN_STATES.map((st) => (
-                  <option key={st} value={st}>{st === "FCT" ? "Abuja (FCT)" : st}</option>
-                ))}
-              </FilterSelect>
-              <FilterSelect label="Brand" value={filters.brand} onChange={(v) => set("brand", v)}>
-                <option value="all">All brands</option>
-                {brandOptions.map((b) => (
-                  <option key={b} value={b}>{b}</option>
-                ))}
-              </FilterSelect>
-              <FilterSelect label="Condition" value={filters.condition} onChange={(v) => set("condition", v)}>
-                <option value="all">Any condition</option>
-                {CONDITIONS.map((c) => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
-                ))}
-              </FilterSelect>
-              <span className="flex shrink-0 items-center px-1 text-ink-medium">
-                <InfoTip label="What the conditions mean" title="Conditions" side="bottom">
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                    <dt className="font-semibold">Like new</dt>
-                    <dd>No dents or scratches.</dd>
-                    <dt className="font-semibold">Good</dt>
-                    <dd>Faint marks you only see in direct light.</dd>
-                    <dt className="font-semibold">Fair</dt>
-                    <dd>Visible wear or scratches. Everything works.</dd>
-                    <dt className="font-semibold">For parts</dt>
-                    <dd>Doesn&apos;t fully work.</dd>
-                  </dl>
-                </InfoTip>
-              </span>
-              <FilterSelect label="Where it's from" value={filters.origin} onChange={(v) => set("origin", v)}>
-                <option value="all">New or used</option>
-                {ORIGIN_CHOICES.map((o) => (
-                  <option key={o.id} value={o.id}>{o.title}</option>
-                ))}
-              </FilterSelect>
-              <FilterSelect label="Storage" value={filters.storage} onChange={(v) => set("storage", v)}>
-                <option value="all">Any storage</option>
-                {storageOptions.map((st) => (
-                  <option key={st} value={st}>{st}</option>
-                ))}
-              </FilterSelect>
-              {showRam && (
-                <FilterSelect label="RAM" value={String(filters.minRam)} onChange={(v) => set("minRam", Number(v))}>
-                  <option value="0">Any RAM</option>
-                  {RAM_STEPS.map((gb) => (
-                    <option key={gb} value={gb}>{gb} GB or more</option>
-                  ))}
-                </FilterSelect>
+            {/* Phones: every filter behind one button. */}
+            <div className="flex flex-wrap items-center gap-2 sm:hidden">
+              <Button variant="secondary" onClick={() => setFiltersOpen(true)} leadingIcon={<SlidersHorizontal aria-hidden="true" />} className="h-11">
+                {activeFilters > 0 ? `Filters (${activeFilters})` : "Filters"}
+              </Button>
+              {isFiltered && (
+                <Button variant="ghost" onClick={reset} className="h-11">
+                  Clear all
+                </Button>
               )}
-              <FilterSelect label="Highest price" value={String(filters.maxPrice)} onChange={(v) => set("maxPrice", Number(v))}>
-                <option value="0">Any price</option>
-                {PRICE_CAPS.map((cap) => (
-                  <option key={cap} value={cap}>Up to {naira(cap)}</option>
-                ))}
-              </FilterSelect>
+            </div>
+
+            <div className="hidden flex-wrap items-center gap-2 sm:flex">
+              {selects.map((s) => (
+                <React.Fragment key={s.key}>
+                  <FilterSelect label={s.label} value={s.value} onChange={s.onChange}>
+                    {s.options}
+                  </FilterSelect>
+                  {s.key === "condition" && (
+                    <span className="flex shrink-0 items-center px-1 text-ink-medium">
+                      <ConditionTip />
+                    </span>
+                  )}
+                </React.Fragment>
+              ))}
             </div>
           </div>
-          <div role="group" aria-label="Quick filters" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0">
-            {TOGGLES.filter((t) => t.id !== "battery" || showBattery).map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={filters[id]}
-                onClick={() => set(id, !filters[id])}
-                className={cn(
-                  "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper",
-                  filters[id] ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
-                )}
-              >
-                <Icon className="size-4" aria-hidden="true" />
-                {label}
-              </button>
-            ))}
+          <div role="group" aria-label="Quick filters" className="mt-4 hidden flex-wrap gap-2 sm:flex">
+            <Toggles filters={filters} showBattery={showBattery} onChange={(id) => set(id, !filters[id])} />
             {isFiltered && (
               <Button variant="ghost" onClick={reset} className="shrink-0">
                 Clear all
               </Button>
             )}
           </div>
+
+          <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+            <DialogContent className="gap-0 p-0 pb-0 sm:p-0">
+              <DialogHeader className="px-6 pb-4 pt-6">
+                <DialogTitle>Filters</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-5 px-6 pb-6">
+                <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-2">
+                  <Toggles filters={filters} showBattery={showBattery} onChange={(id) => set(id, !filters[id])} />
+                </div>
+                {selects.map((s) => (
+                  <Field key={s.key} label={s.label} labelAside={s.key === "condition" ? <ConditionTip /> : undefined}>
+                    <Select value={s.value} onChange={(e) => s.onChange(e.target.value)}>
+                      {s.options}
+                    </Select>
+                  </Field>
+                ))}
+              </div>
+              <div className="sticky bottom-0 flex gap-2 border-t border-ink/15 bg-surface px-6 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                <Button variant="ghost" onClick={clearFilters} disabled={activeFilters === 0} className="px-3">
+                  Clear filters
+                </Button>
+                <Button onClick={() => setFiltersOpen(false)} className="flex-1 px-4">
+                  {isStale || isLoading ? "Checking…" : total === 0 ? "No matches" : `Show ${total.toLocaleString("en-NG")} ${total === 1 ? "gadget" : "gadgets"}`}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
 
           <div className="mt-6">
             {loadError && listings.length === 0 ? (
@@ -570,6 +625,42 @@ function withChosen(options: string[], chosen: string): string[] {
 function Grid({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 2xl:grid-cols-5">{children}</div>
+  );
+}
+
+/** The one-tap filters, on the page and in the phone sheet. */
+function Toggles({ filters, showBattery, onChange }: { filters: Filters; showBattery: boolean; onChange: (id: ToggleId) => void }) {
+  return TOGGLES.filter((t) => t.id !== "battery" || showBattery).map(({ id, label, icon: Icon }) => (
+    <button
+      key={id}
+      type="button"
+      aria-pressed={filters[id]}
+      onClick={() => onChange(id)}
+      className={cn(
+        "inline-flex h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-paper",
+        filters[id] ? "border-ink bg-ink text-surface" : "border-ink/25 bg-surface text-ink hover:border-ink/60",
+      )}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      {label}
+    </button>
+  ));
+}
+
+function ConditionTip() {
+  return (
+    <InfoTip label="What the conditions mean" title="Conditions" side="bottom">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        <dt className="font-semibold">Like new</dt>
+        <dd>No dents or scratches.</dd>
+        <dt className="font-semibold">Good</dt>
+        <dd>Faint marks you only see in direct light.</dd>
+        <dt className="font-semibold">Fair</dt>
+        <dd>Visible wear or scratches.</dd>
+        <dt className="font-semibold">For parts</dt>
+        <dd>Doesn&apos;t fully work.</dd>
+      </dl>
+    </InfoTip>
   );
 }
 

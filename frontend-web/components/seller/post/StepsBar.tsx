@@ -11,7 +11,7 @@ import { STEPS, formatSavedTime, type PostGadgetForm } from "./usePostGadget";
  * steps not reached yet can't.
  */
 export function StepsBar({ form, onPreview }: { form: PostGadgetForm; onPreview?: () => void }) {
-  const { currentStep, furthestStep, goForward, isAdvancing } = form;
+  const { currentStep, furthestStep, goForward, isAdvancing, missingSlots, draftLoaded } = form;
 
   return (
     <div className="mt-6">
@@ -19,9 +19,12 @@ export function StepsBar({ form, onPreview }: { form: PostGadgetForm; onPreview?
         <ol className="grid grid-cols-4 gap-1.5 sm:gap-2">
           {STEPS.map((step) => {
             const isCurrent = currentStep === step.num;
-            const isDone = !isCurrent && (step.num < currentStep || step.num < furthestStep);
+            const passed = !isCurrent && (step.num < currentStep || step.num < furthestStep);
+            // Photos can be left for later, so passing the step doesn't finish it.
+            const missing = passed && step.num === 3 && draftLoaded ? missingSlots.length : 0;
+            const isDone = passed && missing === 0;
             const reachable = !isCurrent && step.num <= furthestStep;
-            const stateText = isDone ? ", done" : isCurrent ? ", current step" : reachable ? "" : ", not reached yet";
+            const stateText = missing > 0 ? `, ${missing} ${missing === 1 ? "photo" : "photos"} missing` : isDone ? ", done" : isCurrent ? ", current step" : reachable ? "" : ", not reached yet";
 
             const inner = (
               <>
@@ -29,7 +32,7 @@ export function StepsBar({ form, onPreview }: { form: PostGadgetForm; onPreview?
                   aria-hidden="true"
                   className={cn(
                     "h-1 w-full rounded-full transition-colors motion-reduce:transition-none",
-                    isCurrent ? "bg-ink" : isDone ? "bg-trust-strong" : "bg-ink/15",
+                    isCurrent ? "bg-ink" : isDone ? "bg-trust-strong" : missing > 0 ? "bg-state-warning-strong" : "bg-ink/15",
                   )}
                 />
                 <span className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2" aria-hidden="true">
@@ -40,10 +43,12 @@ export function StepsBar({ form, onPreview }: { form: PostGadgetForm; onPreview?
                         ? "bg-ink text-surface"
                         : isDone
                         ? "bg-trust-strong/10 text-trust-strong"
+                        : missing > 0
+                        ? "bg-state-warning/20 text-ink"
                         : "border border-ink/25 text-ink-medium",
                     )}
                   >
-                    {isDone ? <Check className="size-3.5" strokeWidth={3} /> : step.num}
+                    {isDone ? <Check className="size-3.5" strokeWidth={3} /> : missing > 0 ? "!" : step.num}
                   </span>
                   <span
                     className={cn(

@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+import { HIDE_ON_SCROLL, useHideOnScroll } from "@/lib/useHideOnScroll";
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -86,6 +88,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const [cancelResult, setCancelResult] = useState<SellerCancelResultDTO | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isDesktop = useIsDesktop();
+  const pillAway = useHideOnScroll();
   const now = useNow();
   const [chatOpen, setChatOpen] = useState(false);
 
@@ -497,7 +500,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           <button
             type="button"
             onClick={() => setChatOpen(true)}
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-surface shadow-soft-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6"
+            className={cn(
+              "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-surface shadow-soft-lg transition-[opacity,translate,scale] duration-200 motion-reduce:transition-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6",
+              pillAway && HIDE_ON_SCROLL,
+            )}
           >
             <MessagesSquare className="size-5" aria-hidden="true" />
             {isStaff ? "Read the messages" : `Message ${counterpart}`}
@@ -534,6 +540,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       )}
 
       <DashboardUtilityBar />
+      {/* Phones: room for the floating message button at the end of the page. */}
+      {order && !isDesktop && <div aria-hidden="true" className="h-[calc(8.5rem+env(safe-area-inset-bottom))] shrink-0" />}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { HIDE_ON_SCROLL, useHideOnScroll } from "@/lib/useHideOnScroll";
 import React, { useEffect, useState } from "react";
 import { MessageCircle } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -14,6 +15,7 @@ import { hasBuyBar, hasStepActionBar, hidesBottomBar, hidesChatButton, hidesSupp
  * Requirements (5_screen_flows.md & 4_ui_system.md):
  * - Floating Action Button (FAB) + Collapsible Support Chat Window.
  * - Components: SupportChatWindow, FAQQuickLinks.
+ * - On phones it slides away while the page is scrolled down, so it doesn't sit on listings.
  * - Responsive: Placed bottom-20 on mobile to not obscure MobileBottomNav, bottom-6 on desktop.
  */
 
@@ -25,6 +27,7 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
   const { isAuthenticated, user } = useAuth();
   const pathname = usePathname();
+  const away = useHideOnScroll();
   // Each account (and guests) has its own conversation; remounting on a
   // change of account clears whatever the previous person's chat showed.
   const owner = isAuthenticated && user?.id ? user.id : "guest";
@@ -46,7 +49,8 @@ export function LiveChatWidget({ className }: LiveChatWidgetProps) {
   return (
     <div
       className={cn(
-        "fixed right-4 z-50 flex flex-col items-end sm:right-6",
+        "fixed right-4 z-50 flex flex-col items-end transition-[opacity,translate] duration-200 motion-reduce:transition-none sm:right-6",
+        away && !isOpen && HIDE_ON_SCROLL,
         // Sit above the mobile bottom bar or a listing's buy bar, only where they show.
         hasBuyBar(pathname)
           ? "bottom-28 lg:bottom-6"
