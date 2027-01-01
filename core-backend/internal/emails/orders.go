@@ -365,17 +365,37 @@ type OrderFundsReleased struct {
 	orders
 	SellerName string
 	Order      Order
+	// ItemPrice and DeliveryFee break the amount down when the buyer paid a
+	// delivery fee that goes to the seller. Both optional.
+	ItemPrice   string
+	DeliveryFee string
+	// CourierPaid is what the buyer paid for the courier Scrowpoint booked. It
+	// paid for the courier, so it isn't part of the seller's amount. Optional.
+	CourierPaid string
 }
 
 func (OrderFundsReleased) Name() string { return "order_funds_released" }
 
 func (e OrderFundsReleased) Build(links Links) (string, Content) {
+	paragraphs := []string{"The money for " + e.Order.itemOr("this order") + " has been released to you. We send it to your payout bank account automatically, and email you when the transfer goes out."}
+	if e.CourierPaid != "" {
+		paragraphs = append(paragraphs, "The buyer also paid "+e.CourierPaid+" for delivery. That paid for the courier Scrowpoint booked, so it isn't part of your payout.")
+	}
+	rows := e.Order.details()
+	if e.DeliveryFee != "" {
+		base := e.Order
+		base.Amount = ""
+		rows = append(base.details(),
+			Detail{Label: "Item price", Value: e.ItemPrice},
+			Detail{Label: "Delivery fee", Value: e.DeliveryFee},
+			Detail{Label: "Total released", Value: e.Order.Amount})
+	}
 	return "Funds released for order " + e.Order.ref(), Content{
 		Preheader:  e.Order.Amount + " is on its way to your bank account.",
 		Heading:    "Your funds are released",
 		Greeting:   greet(e.SellerName),
-		Paragraphs: []string{"The money for " + e.Order.itemOr("this order") + " has been released to you. We send it to your payout bank account automatically, and email you when the transfer goes out."},
-		Details:    e.Order.details(),
+		Paragraphs: paragraphs,
+		Details:    rows,
 		Action:     &Action{Label: "See my payouts", URL: links.URL("/seller/wallet")},
 		Note:       "Payouts go to the bank account in your verified legal name. If you haven't added one yet, add it so we can pay you.",
 	}
@@ -387,7 +407,11 @@ type OrderReceipt struct {
 	BuyerName string
 	Order     Order
 	Price     string
-	EscrowFee string // the fee before any discount or credit
+	// Delivery is the delivery fee paid with the order (optional), with
+	// DeliveryLabel saying what it was for.
+	Delivery      string
+	DeliveryLabel string
+	EscrowFee     string // the fee before any discount or credit
 	// Discount is the founding or friend discount (e.g. "₦1,500"), with
 	// DiscountLabel naming it; Credit is the fee credit used. Both optional.
 	Discount      string
@@ -405,7 +429,15 @@ func (e OrderReceipt) Build(links Links) (string, Content) {
 	if e.Order.Item != "" {
 		rows = append(rows, Detail{Label: "Item", Value: e.Order.Item})
 	}
-	rows = append(rows, Detail{Label: "Price", Value: e.Price}, Detail{Label: "Escrow fee", Value: e.EscrowFee})
+	rows = append(rows, Detail{Label: "Price", Value: e.Price})
+	if e.Delivery != "" {
+		label := e.DeliveryLabel
+		if label == "" {
+			label = "Delivery"
+		}
+		rows = append(rows, Detail{Label: label, Value: e.Delivery})
+	}
+	rows = append(rows, Detail{Label: "Escrow fee", Value: e.EscrowFee})
 	if e.Discount != "" {
 		label := e.DiscountLabel
 		if label == "" {

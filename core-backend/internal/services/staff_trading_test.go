@@ -89,7 +89,7 @@ func TestStaffCannotStartIdentityCheck(t *testing.T) {
 func TestStaffGetNoReferralCodeOrFoundingPlace(t *testing.T) {
 	auth, waitlist, founding := foundingFixture(t)
 	ctx := t.Context()
-	user, err := auth.SignUp(ctx, SignUpInput{Email: "mod@example.com", Password: "password-123", Name: "Mo Dera"})
+	user, err := auth.SignUp(ctx, SignUpInput{Email: "mod@example.com", Password: "test-pass-123", Name: "Mo Dera"})
 	if err != nil {
 		t.Fatal(err)
 	}

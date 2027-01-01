@@ -1,5 +1,7 @@
 "use client";
 
+import { cn } from "@/lib/utils";
+import { HIDE_ON_SCROLL, useHideOnScroll } from "@/lib/useHideOnScroll";
 import React, { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -86,6 +88,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const [cancelResult, setCancelResult] = useState<SellerCancelResultDTO | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isDesktop = useIsDesktop();
+  const pillAway = useHideOnScroll();
   const now = useNow();
   const [chatOpen, setChatOpen] = useState(false);
 
@@ -107,6 +110,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
   const listingId = order?.listingId ?? order?.listing_id ?? "";
   const releaseAmount = order?.sellerPayoutAmount ?? (order?.itemPrice ?? 0) + (order?.deliveryFee ?? 0);
 
+  // The courier Scrowpoint booked, for the Next step wording and the seller's steps.
+  const courierStep = order?.courier
+    ? { name: order.courier.courierName, bookingStatus: order.courier.bookingStatus, pickupFailed: Boolean(order.courier.pickupFailedAt) }
+    : null;
   const action = nextAction({
     role: isSeller ? "seller" : "buyer",
     state,
@@ -133,12 +140,14 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
     mutualCancel: order?.cancelReason === "mutual" ? { refund: order.buyerRefundAmount ?? order.totalAmount ?? 0 } : undefined,
     lateRefund: order?.buyerRefundAmount ?? 0,
     payoutNote: room.payoutNote,
+    addBankNeeded: room.addBankNeeded,
     dispute: check?.dispute,
     shipBy: order?.shipBy,
     shipExtension: order?.shipExtension,
     shipCancel: order?.shipCancel,
     shipCancelRefund:
       order?.cancelReason === "ship_deadline_missed" ? order.buyerRefundAmount ?? order.totalAmount : undefined,
+    courier: courierStep,
     now,
   });
 
@@ -255,6 +264,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       orderId={orderId}
       orderLabel={shortId}
       isDisputed={state === "disputed"}
+      isPaused={state === "disputed" && order?.chatPaused === true}
       buyerName={orderData.buyerName}
       sellerName={orderData.sellerName}
       viewerRole={viewer}
@@ -310,6 +320,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
             : null
         }
         itemTitle={itemName}
+        courierBooked={order.courier?.bookingStatus === "booked"}
       />
       )}
 
@@ -378,6 +389,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         shipCancel={order.shipCancel}
                         onOrder={shipStepDone}
                         sellerCourier={sellerCourier}
+                        addBankNeeded={room.addBankNeeded}
+                        courier={courierStep}
                       />
                     ) : (
                       <BuyerNextStep
@@ -394,6 +407,7 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                         listingId={listingId}
                         itemName={itemName}
                         imeiLast4={check?.listingImeiLast4 ?? listing?.imeiLast4}
+                        faults={(order.listingSnapshot ?? listing)?.faults}
                         check={check}
                         busy={busy}
                         error={actionError}
@@ -428,13 +442,23 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
                     />
                   )}
 
-                  {order?.courier && <CourierPanel orderId={orderId} isSeller={isSeller} refreshKey={state} staff={isStaff} />}
+                  {order?.courier && (
+                    <CourierPanel
+                      orderId={orderId}
+                      isSeller={isSeller}
+                      refreshKey={state}
+                      waitingToSend={state === "funds_held"}
+                      staff={isStaff}
+                      showLabel={Boolean(order.courier.pickupFailedAt)}
+                    />
+                  )}
 
                   {state !== "cancelled" && (
                     <EscrowTrackerStepper
                       currentState={state}
                       trackingNumber={orderData.courierWaybill}
                       courierName={orderData.courierPartner}
+                      bookedCourier={order?.courier?.bookingStatus === "booked" ? order.courier.courierName : undefined}
                       orderNumber={shortId}
                       times={stepTimes}
                       settledNote={room.payoutNote}
@@ -476,7 +500,10 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
           <button
             type="button"
             onClick={() => setChatOpen(true)}
-            className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-surface shadow-soft-lg transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6"
+            className={cn(
+              "fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] start-4 z-30 inline-flex h-12 items-center gap-2 rounded-full bg-ink ps-4 pe-5 text-sm font-semibold text-surface shadow-soft-lg transition-[opacity,translate,scale] duration-200 motion-reduce:transition-none active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 md:bottom-6",
+              pillAway && HIDE_ON_SCROLL,
+            )}
           >
             <MessagesSquare className="size-5" aria-hidden="true" />
             {isStaff ? "Read the messages" : `Message ${counterpart}`}
@@ -513,6 +540,8 @@ export default function EscrowRoomPage({ orderId: providedOrderId }: EscrowRoomP
       )}
 
       <DashboardUtilityBar />
+      {/* Phones: room for the floating message button at the end of the page. */}
+      {order && !isDesktop && <div aria-hidden="true" className="h-[calc(8.5rem+env(safe-area-inset-bottom))] shrink-0" />}
     </div>
   );
 }

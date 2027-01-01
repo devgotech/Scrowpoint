@@ -13,7 +13,7 @@ func TestSuspendUserAndAdminSummary(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	target, err := auth.SignUp(ctx, SignUpInput{
-		Email: "moderation-user@example.com", Password: "password-123", Name: "Target",
+		Email: "moderation-user@example.com", Password: "test-pass-123", Name: "Target",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)

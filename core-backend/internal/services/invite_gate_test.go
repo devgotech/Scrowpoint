@@ -14,7 +14,7 @@ import (
 func TestClaimRefusesInviteOpenedByAnOlderAccount(t *testing.T) {
 	auth, waitlist, founding := foundingFixture(t)
 	ctx := context.Background()
-	admin, err := auth.SignUp(ctx, SignUpInput{Email: "admin@example.com", Password: "password-123", Name: "Admin"})
+	admin, err := auth.SignUp(ctx, SignUpInput{Email: "admin@example.com", Password: "test-pass-123", Name: "Admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestClaimRefusesInviteOpenedByAnOlderAccount(t *testing.T) {
 	}
 
 	// Divine can still use it.
-	own, err := auth.SignUp(ctx, SignUpInput{Email: "divine@example.com", Password: "password-123", Name: "Divine N"})
+	own, err := auth.SignUp(ctx, SignUpInput{Email: "divine@example.com", Password: "test-pass-123", Name: "Divine N"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,10 +50,10 @@ func TestInviteGateLetsOnlyInvitedPeopleSignUp(t *testing.T) {
 	_, _ = waitlist.JoinWaitlist(ctx, WaitlistSignupInput{FullName: "Bola Ade", Email: "bola@example.com"})
 	waitlist.InviteEntries(ctx, 0, []uuid.UUID{invited.Entry.ID}, time.Now())
 
-	if _, err := auth.SignUp(ctx, SignUpInput{Email: "stranger@example.com", Password: "password-123", Name: "Stranger"}); !errors.Is(err, ErrInviteRequired) {
+	if _, err := auth.SignUp(ctx, SignUpInput{Email: "stranger@example.com", Password: "test-pass-123", Name: "Stranger"}); !errors.Is(err, ErrInviteRequired) {
 		t.Fatalf("stranger sign-up err = %v, want ErrInviteRequired", err)
 	}
-	if _, err := auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "password-123", Name: "Bola"}); !errors.Is(err, ErrInviteRequired) {
+	if _, err := auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "test-pass-123", Name: "Bola"}); !errors.Is(err, ErrInviteRequired) {
 		t.Fatalf("waiting (not invited) sign-up err = %v, want ErrInviteRequired", err)
 	}
 	if _, _, err := auth.GoogleLogin(&GoogleIdentity{Subject: "g-stranger", Email: "g@example.com"}, "ua", "ip", true, "v1"); !errors.Is(err, ErrInviteRequired) {
@@ -61,7 +61,7 @@ func TestInviteGateLetsOnlyInvitedPeopleSignUp(t *testing.T) {
 	}
 
 	// The invited email works without the link; the link works with any email.
-	if _, err := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "password-123", Name: "Ada"}); err != nil {
+	if _, err := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "test-pass-123", Name: "Ada"}); err != nil {
 		t.Fatalf("invited email: %v", err)
 	}
 	if _, _, err := auth.GoogleLogin(&GoogleIdentity{Subject: "g-ada", Email: "ada.personal@gmail.com", InviteCode: invited.Entry.ReferralCode}, "ua", "ip", true, "v1"); err != nil {
@@ -81,14 +81,14 @@ func TestInviteGateRefusesUsedInvite(t *testing.T) {
 	waitlist.InviteEntries(ctx, 0, []uuid.UUID{entry.Entry.ID}, time.Now())
 	auth.SignupGate = InviteGate(waitlist)
 
-	first, err := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "password-123", Name: "Ada", InviteCode: entry.Entry.ReferralCode})
+	first, err := auth.SignUp(ctx, SignUpInput{Email: "ada@example.com", Password: "test-pass-123", Name: "Ada", InviteCode: entry.Entry.ReferralCode})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := founding.Claim(ctx, first.ID, ReferralClaimInput{Invite: entry.Entry.ReferralCode}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := auth.SignUp(ctx, SignUpInput{Email: "copy@example.com", Password: "password-123", Name: "Copy", InviteCode: entry.Entry.ReferralCode}); !errors.Is(err, ErrInviteRequired) {
+	if _, err := auth.SignUp(ctx, SignUpInput{Email: "copy@example.com", Password: "test-pass-123", Name: "Copy", InviteCode: entry.Entry.ReferralCode}); !errors.Is(err, ErrInviteRequired) {
 		t.Fatalf("reused invite err = %v, want ErrInviteRequired", err)
 	}
 }

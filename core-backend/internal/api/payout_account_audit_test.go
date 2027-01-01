@@ -55,7 +55,7 @@ func TestPayoutAccountChangesAreAuditedThroughTheRouter(t *testing.T) {
 
 	ctx := context.Background()
 	auth := services.NewAuthService()
-	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "audit-seller@example.com", Password: "password-123", Name: "Ada Obi", Role: db.RoleSeller})
+	seller, err := auth.SignUp(ctx, services.SignUpInput{Email: "audit-seller@example.com", Password: "test-pass-123", Name: "Ada Obi", Role: db.RoleSeller})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestPayoutAccountChangesAreAuditedThroughTheRouter(t *testing.T) {
 	auth.UsersByID[seller.ID].KYCStatus = db.KYCApproved
 	auth.UsersByID[seller.ID].LegalName = "ADA OBI"
 	auth.Mu.Unlock()
-	other, _ := auth.SignUp(ctx, services.SignUpInput{Email: "audit-other@example.com", Password: "password-123", Name: "Chidi Obi", Role: db.RoleSeller})
+	other, _ := auth.SignUp(ctx, services.SignUpInput{Email: "audit-other@example.com", Password: "test-pass-123", Name: "Chidi Obi", Role: db.RoleSeller})
 	tokens := middleware.NewAuthMiddleware("payout-audit-secret")
 	token := func(u *db.User) string {
 		tok, err := tokens.GenerateToken(u, uuid.New(), time.Hour)

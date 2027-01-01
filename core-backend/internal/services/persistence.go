@@ -96,6 +96,9 @@ type paymentState struct {
 	Businesses map[uuid.UUID]*db.BusinessVerification `json:",omitempty"`
 	// ReturnCosts are return delivery costs sellers owe buyers (D4).
 	ReturnCosts map[uuid.UUID]*db.ReturnCost `json:",omitempty"`
+	// CourierRecharges are courier costs charged to sellers after at-fault
+	// refunds (courier_recharge.go).
+	CourierRecharges map[uuid.UUID]*db.CourierRecharge `json:",omitempty"`
 }
 
 type disputeState struct {
@@ -209,7 +212,7 @@ func (s PersistentServices) Export() (map[string][]byte, error) {
 		}
 	}
 	err = collect("payments", paymentState{s.Payments.payments, s.Payments.paymentMethods, s.Payments.payouts,
-		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses, s.Payments.returnCosts})
+		s.Payments.refunds, s.Payments.recipientCodes, payoutRecipients, s.Payments.businesses, s.Payments.returnCosts, s.Payments.courierRecharges})
 	s.Payments.mu.RUnlock()
 	if err != nil {
 		return nil, err
@@ -434,6 +437,9 @@ func (s PersistentServices) Restore(states map[string][]byte) error {
 	}
 	if payments.ReturnCosts != nil {
 		s.Payments.returnCosts = payments.ReturnCosts
+	}
+	if payments.CourierRecharges != nil {
+		s.Payments.courierRecharges = payments.CourierRecharges
 	}
 	if payments.Payouts != nil {
 		s.Payments.payouts = payments.Payouts

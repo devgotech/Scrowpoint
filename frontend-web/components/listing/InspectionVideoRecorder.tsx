@@ -1,13 +1,13 @@
 "use client";
 
+import { LAGOS_TIME_ZONE } from "@/lib/lagosTime";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Camera, Check, ChevronRight, Circle, RefreshCw, Square, SwitchCamera, X } from "lucide-react";
+import { ArrowLeft, Camera, ChevronRight, Clock, EyeOff, Smartphone, SwitchCamera, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   INSPECTION_STEPS,
   MAX_VIDEO_SECONDS,
   MIN_VIDEO_SECONDS,
-  SECONDS_PER_STEP,
   formatVideoTime,
   recorderFormat,
 } from "@/lib/listingVideo";
@@ -25,32 +25,40 @@ interface Props {
   onClose: () => void;
 }
 
-type Phase = "starting" | "ready" | "recording" | "review" | "error";
+type Phase = "prepare" | "starting" | "ready" | "countdown" | "recording" | "review" | "error";
 
 // The longest side of the recording. 720p keeps a 90-second video near 30 MB.
 const MAX_SIDE = 1280;
 const VIDEO_BITS = 2_500_000;
+const COUNTDOWN_FROM = 3;
 
-const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+const STAMP_DATE = new Intl.DateTimeFormat("en-GB", { timeZone: LAGOS_TIME_ZONE, day: "numeric", month: "short", year: "numeric" });
 
 /**
  * Full-screen guided recorder for a listing's inspection video. The camera
  * picture is drawn onto a canvas with a stamp ("SCROWPOINT · CODE 4821" and
  * the date), and the canvas is what gets recorded, so the stamp is part of
- * the video. Prompts on screen walk the seller through what to show; they are
- * not recorded.
+ * the video. Two short screens come first (what to know, what to show), so the
+ * seller knows the whole list before the camera opens. While recording they
+ * move through that list at their own pace. It is one take, with no pausing:
+ * a cut would let someone swap the gadget part-way.
  */
 export default function InspectionVideoRecorder({ code, onUse, onClose }: Props) {
-  const [phase, setPhase] = useState<Phase>("starting");
+  const [phase, setPhase] = useState<Phase>("prepare");
   const [error, setError] = useState<string | null>(null);
   const [facing, setFacing] = useState<"environment" | "user">("environment");
   const [elapsed, setElapsed] = useState(0);
-  const [stepOffset, setStepOffset] = useState(0);
+  const [step, setStep] = useState(0);
+  const [prepareStep, setPrepareStep] = useState<0 | 1>(0);
+  const [countdown, setCountdown] = useState(COUNTDOWN_FROM);
+  const [canSwitch, setCanSwitch] = useState(false);
+  // A computer works, but a phone films better; say so there only.
+  const [onComputer] = useState(() => typeof window !== "undefined" && !window.matchMedia("(pointer: coarse)").matches);
   const [recording, setRecording] = useState<RecordedVideo | null>(null);
   const [reviewUrl, setReviewUrl] = useState<string | null>(null);
   // Bumped to start the camera again after an error or a review.
   const [attempt, setAttempt] = useState(0);
-  const reviewing = phase === "review";
+  const cameraOff = phase === "review" || phase === "prepare";
 
   const cameraRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -67,7 +75,7 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
   // Start (or switch) the camera. Ask for sound too, and fall back to video
   // only if the microphone is refused.
   useEffect(() => {
-    if (reviewing) return;
+    if (cameraOff) return;
     let cancelled = false;
     const video = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } };
     navigator.mediaDevices
@@ -84,6 +92,10 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
           camera.srcObject = stream;
           void camera.play().catch(() => {});
         }
+        void navigator.mediaDevices
+          .enumerateDevices()
+          .then((devices) => setCanSwitch(devices.filter((d) => d.kind === "videoinput").length > 1))
+          .catch(() => {});
         setPhase((current) => (current === "starting" || current === "error" ? "ready" : current));
       })
       .catch((err: unknown) => {
@@ -100,11 +112,11 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
       cancelled = true;
       stopCamera();
     };
-  }, [facing, reviewing, attempt, stopCamera]);
+  }, [facing, cameraOff, attempt, stopCamera]);
 
   // Draw the camera onto the canvas with the stamp, every frame.
   useEffect(() => {
-    if (phase !== "ready" && phase !== "recording") return;
+    if (phase !== "ready" && phase !== "countdown" && phase !== "recording") return;
     stampRef.current = `SCROWPOINT · CODE ${code} · ${STAMP_DATE.format(new Date())}`;
     let frame = 0;
     const draw = () => {
@@ -209,9 +221,28 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
     recorderRef.current = recorder;
     startedAtRef.current = Date.now();
     setElapsed(0);
-    setStepOffset(0);
+    setStep(0);
     recorder.start(1000);
     setPhase("recording");
+  };
+
+  // Three seconds to get the gadget in view before it starts.
+  const startRef = useRef(startRecording);
+  useEffect(() => {
+    startRef.current = startRecording;
+  });
+  useEffect(() => {
+    if (phase !== "countdown") return;
+    const timer = window.setTimeout(() => {
+      if (countdown > 1) setCountdown(countdown - 1);
+      else startRef.current();
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [phase, countdown]);
+
+  const beginCountdown = () => {
+    setCountdown(COUNTDOWN_FROM);
+    setPhase("countdown");
   };
 
   const stopRecording = () => {
@@ -236,170 +267,301 @@ export default function InspectionVideoRecorder({ code, onUse, onClose }: Props)
     onClose();
   };
 
-  const step = Math.min(INSPECTION_STEPS.length - 1, Math.floor(elapsed / SECONDS_PER_STEP) + stepOffset);
+  // Escape closes. The page behind is held still by data-scroll-lock (globals.css).
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      before?.focus?.();
+    };
+  }, []);
+
+  const secondsLeft = Math.max(0, Math.ceil(MAX_VIDEO_SECONDS - elapsed));
+  const prepareHeadingRef = useRef<HTMLHeadingElement>(null);
+  const firstPrepare = useRef(true);
+  // Moving between the two opening screens reads the new heading out.
+  useEffect(() => {
+    if (firstPrepare.current) firstPrepare.current = false;
+    else prepareHeadingRef.current?.focus();
+  }, [prepareStep]);
+
   const canFinish = elapsed >= MIN_VIDEO_SECONDS;
-  const live = phase === "ready" || phase === "recording" || phase === "starting";
+  const live = phase === "ready" || phase === "countdown" || phase === "recording" || phase === "starting";
 
   // A camera screen: black in both themes (it frames a live camera), so its text and controls stay white.
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Record an inspection video"
-      className="fixed inset-0 z-[80] bg-scrim text-white flex flex-col"
+      data-scroll-lock=""
+      aria-label="Record a video of your gadget"
+      className="fixed inset-0 z-[80] flex flex-col bg-scrim font-secondary text-white"
     >
-      <div className="flex items-center justify-between px-4 h-14 shrink-0 border-b border-white/10">
-        <div className="min-w-0">
-          <p className="font-mono text-micro uppercase tracking-wider text-white/60">Inspection video</p>
-          <p className="font-primary text-sm font-bold truncate">
-            {phase === "review"
-              ? "Watch it back, then use it or record again"
-              : `Code ${code} and today's date are stamped on the video`}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={close}
-          className="h-10 w-10 rounded-full hover:bg-white/10 flex items-center justify-center"
-          aria-label="Close the recorder"
-        >
-          <X className="h-5 w-5" />
+      <div className="flex h-16 shrink-0 items-center justify-between px-3">
+        <button ref={closeButtonRef} type="button" onClick={close} className={roundButton} aria-label="Close the recorder">
+          <X className="size-5" aria-hidden="true" />
         </button>
+        {phase === "recording" && (
+          <p className="flex items-center gap-2 text-base font-semibold tabular-nums">
+            <span className="size-2.5 animate-pulse rounded-full bg-state-error motion-reduce:animate-none" aria-hidden="true" />
+            <span>
+              {formatVideoTime(elapsed)} <span className="font-normal text-white/70">of {formatVideoTime(MAX_VIDEO_SECONDS)}</span>
+            </span>
+          </p>
+        )}
+        {phase === "review" && <p className="text-base font-semibold">Happy with it?</p>}
+        {phase === "ready" && canSwitch ? (
+          <button
+            type="button"
+            onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
+            className={roundButton}
+            aria-label="Switch camera"
+          >
+            <SwitchCamera className="size-5" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="size-11" aria-hidden="true" />
+        )}
       </div>
 
-      <div className="relative flex-1 min-h-0 flex items-center justify-center bg-scrim">
+      {phase === "prepare" && (
+        <div className="mx-auto flex min-h-0 w-full max-w-lg flex-1 flex-col overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="flex gap-1.5" aria-hidden="true">
+            {[0, 1].map((i) => (
+              <span key={i} className={cn("h-1 flex-1 rounded-full", i <= prepareStep ? "bg-white" : "bg-white/25")} />
+            ))}
+          </div>
+          <div className="my-auto py-8">
+            <h2
+              key={prepareStep}
+              ref={prepareHeadingRef}
+              tabIndex={-1}
+              className="font-primary text-[2rem] font-semibold leading-tight tracking-[-0.03em] outline-none"
+            >
+              {prepareStep === 0 ? "Before you film" : "Four things to show"}
+            </h2>
+            {prepareStep === 0 ? (
+              <ul className="mt-8 space-y-6 text-lg text-white/90">
+                <li className="flex items-start gap-4">
+                  <Clock className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  One take, 30 to 90 seconds
+                </li>
+                <li className="flex items-start gap-4">
+                  <Smartphone className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  {onComputer
+                    ? "A phone is easier. Sign in there and your listing will be waiting"
+                    : "Film with a different device from the one you're selling"}
+                </li>
+                <li className="flex items-start gap-4">
+                  <EyeOff className="mt-0.5 size-6 shrink-0" aria-hidden="true" />
+                  Keep the IMEI, faces and addresses out. Buyers hear the sound too
+                </li>
+              </ul>
+            ) : (
+              <ol className="mt-8 space-y-5">
+                {INSPECTION_STEPS.map((item, idx) => (
+                  <li key={item.title} className="flex items-start gap-4">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-white/40 text-sm font-semibold tabular-nums" aria-hidden="true">
+                      {idx + 1}
+                    </span>
+                    <span>
+                      <span className="block text-lg font-semibold">{item.title}</span>
+                      <span className="block text-base text-white/80">{item.text}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+          <div className="flex shrink-0 gap-3">
+            {prepareStep === 1 && (
+              <button type="button" onClick={() => setPrepareStep(0)} className={outlineButton} aria-label="Back">
+                <ArrowLeft className="size-5" aria-hidden="true" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => (prepareStep === 0 ? setPrepareStep(1) : setPhase("starting"))}
+              className={cn(whiteButton, "flex-1")}
+            >
+              {prepareStep === 1 ? "Open the camera" : onComputer ? "Use this computer" : "Next"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className={cn("relative flex min-h-0 flex-1 items-center justify-center", phase === "prepare" && "hidden")}>
         {/* The camera feeds the canvas; only the canvas is shown and recorded. */}
         <video ref={cameraRef} playsInline muted className="hidden" />
         {live && <canvas ref={canvasRef} className="max-h-full max-w-full" />}
         {phase === "starting" && (
-          <p className="absolute font-mono text-xs uppercase tracking-wider text-white/70">Starting the camera…</p>
+          <p role="status" className="absolute text-base text-white/80">
+            Starting the camera…
+          </p>
         )}
-        {phase === "review" && reviewUrl && (
-          <video src={reviewUrl} controls playsInline className="max-h-full max-w-full" />
+        {phase === "countdown" && (
+          <p role="status" className="absolute flex size-32 items-center justify-center rounded-full bg-scrim/70 font-primary text-7xl font-semibold tabular-nums">
+            {countdown}
+          </p>
         )}
+        {phase === "review" && reviewUrl && <video src={reviewUrl} controls playsInline className="max-h-full max-w-full" />}
         {phase === "error" && (
-          <div className="max-w-sm px-6 text-center space-y-4">
-            <Camera className="h-8 w-8 mx-auto text-accent-orange" />
-            <p className="text-sm text-white/85 leading-relaxed">{error}</p>
-            <button
-              type="button"
-              onClick={recordAgain}
-              className="h-10 px-5 rounded-full bg-white text-black font-primary text-sm font-bold"
-            >
+          <div role="alert" className="max-w-sm space-y-5 px-6 text-center">
+            <Camera className="mx-auto size-8 text-white/80" aria-hidden="true" />
+            <p className="text-base leading-relaxed">{error}</p>
+            <button type="button" onClick={recordAgain} className={whiteButton}>
               Try again
             </button>
           </div>
         )}
-
-        {phase === "recording" && (
-          <div className="absolute top-3 left-3 flex items-center gap-2 bg-scrim/70 px-3 py-1.5 rounded-full font-mono text-xs">
-            <span className="h-2.5 w-2.5 rounded-full bg-state-error animate-pulse" />
-            <span className="tabular-nums">
-              {formatVideoTime(elapsed)} / {formatVideoTime(MAX_VIDEO_SECONDS)}
-            </span>
-          </div>
-        )}
-        {phase === "ready" && (
-          <button
-            type="button"
-            onClick={() => setFacing((f) => (f === "environment" ? "user" : "environment"))}
-            className="absolute top-3 right-3 h-10 px-3 rounded-full bg-scrim/70 hover:bg-scrim/85 flex items-center gap-2 font-mono text-micro uppercase tracking-wider"
-          >
-            <SwitchCamera className="h-4 w-4" />
-            Switch camera
-          </button>
-        )}
       </div>
 
-      {/* Prompts: what to show next. Not part of the video. */}
-      {(phase === "ready" || phase === "recording") && (
-        <div className="shrink-0 px-4 pt-3 pb-2 border-t border-white/10 bg-scrim">
-          {phase === "ready" ? (
-            <p className="text-xs text-white/75 leading-relaxed max-w-2xl">
-              Film the phone you&apos;re selling with another phone or a laptop camera, in good light. Record{" "}
-              {MIN_VIDEO_SECONDS} to {MAX_VIDEO_SECONDS} seconds; prompts tell you what to show. The video is public, with
-              sound: don&apos;t show the IMEI, your face or your address, or say personal details.
-            </p>
-          ) : (
-            <div className="flex items-start gap-3 max-w-2xl">
-              <span className="font-mono text-micro uppercase tracking-wider text-accent-orange pt-0.5 shrink-0">
-                {step + 1}/{INSPECTION_STEPS.length}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="font-primary text-sm font-bold">{INSPECTION_STEPS[step].title}</p>
-                <p className="text-xs text-white/75 leading-relaxed">{INSPECTION_STEPS[step].text}</p>
-              </div>
-              {step < INSPECTION_STEPS.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => setStepOffset((o) => o + 1)}
-                  className="shrink-0 h-8 px-3 rounded-full border border-white/25 hover:bg-white/10 font-mono text-micro uppercase tracking-wider flex items-center gap-1"
-                >
-                  Next <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              )}
+      {/* What to show next. Not part of the video. */}
+      {phase === "recording" && (
+        <div className="mx-auto w-full max-w-lg shrink-0 px-5 pt-4">
+          <div className="flex gap-1.5" aria-hidden="true">
+            {INSPECTION_STEPS.map((item, idx) => (
+              <span key={item.title} className={cn("h-1 flex-1 rounded-full", idx <= step ? "bg-white" : "bg-white/25")} />
+            ))}
+          </div>
+          <div className="mt-4 flex min-h-16 items-start justify-between gap-4">
+            <div aria-live="polite">
+              <p className="font-primary text-2xl font-semibold tracking-[-0.02em]">{INSPECTION_STEPS[step].title}</p>
+              <p className="mt-1 text-base text-white/80">{INSPECTION_STEPS[step].text}</p>
             </div>
-          )}
+            {step < INSPECTION_STEPS.length - 1 && (
+              <button
+                type="button"
+                onClick={() => setStep((s) => s + 1)}
+                className="inline-flex h-11 shrink-0 items-center gap-1 rounded-full border border-white/50 pl-5 pr-3.5 text-base font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                Next
+                <ChevronRight className="size-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="shrink-0 px-4 py-4 border-t border-white/10 flex items-center justify-center gap-3">
+      {(phase === "ready" || phase === "countdown") && (
+        <div className="mx-auto w-full max-w-lg shrink-0 px-5 pt-4 text-center">
+          <p className="font-primary text-2xl font-semibold tracking-[-0.02em]">
+            {phase === "ready" ? "Get all of it in view" : "Get ready"}
+          </p>
+          <p className="mt-1 text-base text-white/80">First: {INSPECTION_STEPS[0].text.toLowerCase()}</p>
+        </div>
+      )}
+
+      <div
+        className={cn(
+          "flex shrink-0 flex-col items-center gap-2 px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5",
+          phase === "prepare" && "hidden"
+        )}
+      >
+        {phase === "countdown" && (
+          <button type="button" onClick={() => setPhase("ready")} className={cn(outlineButton, "my-3.5")}>
+            Cancel
+          </button>
+        )}
         {phase === "ready" && (
-          <button
-            type="button"
-            onClick={startRecording}
-            className="h-12 px-6 rounded-full bg-state-error-strong hover:bg-state-error-strong/90 font-primary font-bold text-sm flex items-center gap-2"
-          >
-            <Circle className="h-4 w-4 fill-current" />
-            Start recording
+          <button type="button" onClick={beginCountdown} aria-label="Start recording" className={shutterButton}>
+            <span className="size-14 rounded-full bg-state-error-strong" aria-hidden="true" />
           </button>
         )}
         {phase === "recording" && (
           <>
             <button
               type="button"
-              onClick={stopRecording}
-              disabled={!canFinish}
-              className={cn(
-                "h-12 px-6 rounded-full font-primary font-bold text-sm flex items-center gap-2 transition-colors",
-                canFinish ? "bg-white text-black hover:bg-white/90" : "bg-white/15 text-white/60"
-              )}
+              onClick={() => {
+                if (canFinish) stopRecording();
+              }}
+              aria-disabled={!canFinish}
+              aria-label="Finish recording"
+              aria-describedby="recorder-left"
+              className={cn(shutterButton, !canFinish && "cursor-not-allowed")}
             >
-              <Square className="h-4 w-4 fill-current" />
-              {canFinish ? "Finish" : `Keep going (${Math.ceil(MIN_VIDEO_SECONDS - elapsed)}s)`}
+              {/* The ring fills over the whole 90 seconds; the mark is the shortest allowed length. */}
+              <svg viewBox="0 0 80 80" className="absolute inset-0 size-full -rotate-90" aria-hidden="true">
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="37"
+                  fill="none"
+                  strokeWidth="5"
+                  className="stroke-state-error"
+                  pathLength={100}
+                  strokeDasharray={`${Math.min(100, (elapsed / MAX_VIDEO_SECONDS) * 100)} 100`}
+                />
+                {!canFinish && (
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="37"
+                    fill="none"
+                    strokeWidth="5"
+                    className="stroke-white"
+                    pathLength={100}
+                    strokeDasharray="1.5 98.5"
+                    strokeDashoffset={-(MIN_VIDEO_SECONDS / MAX_VIDEO_SECONDS) * 100}
+                  />
+                )}
+              </svg>
+              <span className={cn("size-7 rounded-md", canFinish ? "bg-white" : "bg-white/35")} aria-hidden="true" />
             </button>
-            {!canFinish && (
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="h-12 px-4 rounded-full font-mono text-micro uppercase tracking-wider text-white/70 hover:text-white"
-              >
-                Start over
-              </button>
-            )}
+            <div className="flex min-h-11 flex-wrap items-center justify-center gap-x-3 text-sm">
+              <p id="recorder-left" className="tabular-nums text-white/80">
+                {!canFinish
+                  ? `Finish any time from ${formatVideoTime(MIN_VIDEO_SECONDS)}`
+                  : secondsLeft <= 10
+                    ? `${secondsLeft} seconds left`
+                    : "Finish when you're ready"}
+              </p>
+              {!canFinish && (
+                <button
+                  type="button"
+                  onClick={stopRecording}
+                  className="min-h-11 rounded-ui px-2 font-semibold underline underline-offset-4 hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                >
+                  Start over
+                </button>
+              )}
+            </div>
           </>
         )}
         {phase === "review" && recording && (
-          <>
+          <div className="flex w-full max-w-lg gap-3">
             <button
               type="button"
               onClick={recordAgain}
-              className="h-12 px-5 rounded-full border border-white/25 hover:bg-white/10 font-primary font-bold text-sm flex items-center gap-2"
+              className={cn(outlineButton, "flex-1")}
             >
-              <RefreshCw className="h-4 w-4" />
               Record again
             </button>
-            <button
-              type="button"
-              onClick={() => onUse(recording)}
-              className="h-12 px-6 rounded-full bg-accent-orange hover:bg-accent-orange/90 font-primary font-bold text-sm flex items-center gap-2"
-            >
-              <Check className="h-4 w-4" />
-              Use this video ({formatVideoTime(recording.durationSec)})
+            <button type="button" onClick={() => onUse(recording)} className={cn(whiteButton, "flex-1")}>
+              Use this video
             </button>
-          </>
+          </div>
         )}
       </div>
     </div>
   );
 }
+
+const roundButton =
+  "flex size-11 items-center justify-center rounded-full hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white";
+const outlineButton =
+  "inline-flex h-13 items-center justify-center rounded-full border border-white/50 px-5 text-base font-semibold hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-scrim";
+const whiteButton =
+  "h-13 rounded-full bg-white px-6 text-base font-semibold text-black hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-scrim";
+const shutterButton =
+  "relative flex size-20 items-center justify-center rounded-full border-[5px] border-white/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-4 focus-visible:ring-offset-scrim";

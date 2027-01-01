@@ -14,23 +14,32 @@ import { lagosDateTime } from "@/lib/lagosTime";
 
 const when = (iso?: string) => lagosDateTime(iso);
 
-function headline(v: CourierOrderViewDTO, isSeller: boolean): { title: string; body: string } {
+/** Terminal's delivery time reads like "Within 3 business days": keep it as a phrase, lower-cased at the start. */
+function expectedDelivery(raw: string): string {
+  const text = raw.trim().replace(/\.$/, "");
+  return /^within\b/i.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+}
+
+function headline(v: CourierOrderViewDTO, isSeller: boolean, waitingToSend: boolean): { title: string; body: string } {
   if (v.returnedAt) return { title: "Returned to the seller", body: "The courier says it went back to the seller. No money has moved; our team will contact you." };
   if (v.deliveredAt) return { title: "Delivered", body: isSeller ? "The buyer has 48 hours to check it." : "Check it now. You have 48 hours to report a problem." };
-  if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it${v.deliveryTime ? ` and usually delivers in ${v.deliveryTime}` : ""}.` };
+  if (v.pickedUpAt) return { title: "On its way", body: `${v.courier} collected it.${v.deliveryTime ? ` Expected delivery: ${expectedDelivery(v.deliveryTime)}.` : ""}` };
+  // The order has moved on: nobody is being asked to send it any more.
+  if (!waitingToSend && (v.bookingStatus === "failed" || v.bookingStatus === "cancelled"))
+    return { title: "Courier not used", body: `This order didn't go through ${v.courier}.` };
   switch (v.bookingStatus) {
     case "booked":
       return isSeller
-        ? { title: "Courier booked", body: `${v.courier} will collect it from your pickup address. Pack it well and print the label if you can.` }
+        ? { title: "Courier booked", body: `${v.courier} will collect it from your pickup address. Pack it well and keep it ready.` }
         : { title: "Courier booked", body: `${v.courier} will collect it from the seller and bring it to you.` };
     case "failed":
       return isSeller
-        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it the usual way and add the courier and tracking number here. The delivery fee is paid to you." }
+        ? { title: "Please send it yourself", body: "We couldn't book the courier. Send it to the address shown here and add the courier and tracking number. The delivery fee is paid to you." }
         : { title: "The seller will send it", body: "We couldn't book the courier, so the seller will send it themselves. Your payment stays held." };
     case "cancelled":
     case "cancelling":
     case "cancel_failed":
-      return { title: "Courier cancelled", body: isSeller ? "Send it the usual way and add the tracking here." : "The courier booking was cancelled." };
+      return { title: "Courier cancelled", body: isSeller ? "Send it to the address shown here and add the courier and tracking number." : "The courier booking was cancelled." };
     case "booking":
       return { title: "Booking the courier", body: "This usually takes a minute." };
     default:
@@ -113,12 +122,18 @@ export function CourierPanel({
   isSeller,
   refreshKey,
   staff = false,
+  showLabel = false,
+  waitingToSend,
 }: {
   orderId: string;
   isSeller: boolean;
   refreshKey?: string;
   /** Staff reading the order: the courier facts and the staff details, no buttons. */
   staff?: boolean;
+  /** Paid and not sent yet. */
+  waitingToSend: boolean;
+  /** The courier's pickup failed: the seller may need the label to take it to the courier. */
+  showLabel?: boolean;
 }) {
   const [view, setView] = useState<CourierOrderViewDTO | null>(null);
   const [failed, setFailed] = useState(false);
@@ -155,7 +170,7 @@ export function CourierPanel({
     );
   }
 
-  const { title, body } = staff ? staffHeadline(view) : headline(view, isSeller);
+  const { title, body } = staff ? staffHeadline(view) : headline(view, isSeller, waitingToSend);
   const tracking = view.bookedAt && view.bookingStatus === "booked";
   const events = [...view.events].reverse();
   const address = view.deliveryAddress;
@@ -207,14 +222,14 @@ export function CourierPanel({
             Track it <ExternalLink className="size-3.5" aria-hidden="true" />
           </a>
         )}
-        {isSeller && view.labelUrl && !view.pickedUpAt && (
+        {isSeller && showLabel && view.labelUrl && !view.pickedUpAt && (
           <a
             href={view.labelUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex h-9 items-center gap-1.5 rounded-full border border-ink/45 px-4 text-sm font-medium text-ink hover:bg-paper"
           >
-            <Printer className="size-3.5" aria-hidden="true" /> Print the label
+            <Printer className="size-3.5" aria-hidden="true" /> Open the label
           </a>
         )}
         {tracking && !staff && (

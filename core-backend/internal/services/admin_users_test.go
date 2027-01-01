@@ -30,7 +30,7 @@ func newAdminUsersFixture(t *testing.T) *adminUsersFixture {
 	ctx := context.Background()
 	f := &adminUsersFixture{auth: NewAuthService()}
 	signUp := func(email, name string, role db.UserRole) *db.User {
-		u, err := f.auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: name, Role: role})
+		u, err := f.auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: name, Role: role})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}
@@ -111,7 +111,7 @@ func TestAdminSuspendAndReinstate(t *testing.T) {
 		{"short reason", f.seller.ID, "fraud", ErrActionReasonMissing},
 		{"self", f.admin.ID, "Testing my own account", ErrAccountSuspendSelf},
 		{"staff", func() uuid.UUID {
-			m, _ := f.auth.SignUp(ctx, SignUpInput{Email: "med@example.com", Password: "password-123", Name: "Med", Role: db.RoleMediator})
+			m, _ := f.auth.SignUp(ctx, SignUpInput{Email: "med@example.com", Password: "test-pass-123", Name: "Med", Role: db.RoleMediator})
 			return m.ID
 		}(), "Staff should use the staff panel", ErrAccountIsStaff},
 		{"unknown", uuid.New(), "Nobody has this account", ErrAccountNotFound},
@@ -182,7 +182,7 @@ func TestAdminSuspendAndReinstate(t *testing.T) {
 func TestAccountActionsSurviveRestart(t *testing.T) {
 	ctx := context.Background()
 	svc := newTestPersistentServices()
-	user, err := svc.Auth.SignUp(ctx, SignUpInput{Email: "keep@example.com", Password: "password-123", Name: "Keep"})
+	user, err := svc.Auth.SignUp(ctx, SignUpInput{Email: "keep@example.com", Password: "test-pass-123", Name: "Keep"})
 	if err != nil {
 		t.Fatal(err)
 	}

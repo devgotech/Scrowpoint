@@ -23,11 +23,11 @@ func (f *shipFixture) sellerCancel(userID uuid.UUID, rawID, body string) *httpte
 func TestSellerCancelRoute(t *testing.T) {
 	f := newShipFixture(t)
 	id := f.order.ID.String()
-	staff, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "cancel-staff@example.com", Password: "password-123", Name: "Staff", Role: db.RoleAdmin})
+	staff, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "cancel-staff@example.com", Password: "test-pass-123", Name: "Staff", Role: db.RoleAdmin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "cancel-stranger@example.com", Password: "password-123", Name: "Stranger"})
+	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "cancel-stranger@example.com", Password: "test-pass-123", Name: "Stranger"})
 	if err != nil {
 		t.Fatal(err)
 	}

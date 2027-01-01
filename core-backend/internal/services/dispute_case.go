@@ -57,7 +57,10 @@ type DisputeCase struct {
 	RulingSettleError  string     `json:"rulingSettleError,omitempty"`
 	// RulingNoReturnReason: the full refund needs no return, and why.
 	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty"`
-	MediatorNotes        string `json:"mediatorNotes,omitempty"`
+	// CourierCost is set when a courier Scrowpoint booked had collected the
+	// item: a full refund charges it to the seller unless the ruling waives it.
+	CourierCost   *CourierCostView `json:"courierCost,omitempty"`
+	MediatorNotes string           `json:"mediatorNotes,omitempty"`
 	// VerdictIssuedBy is who ruled; a mediator can't decide the appeal of
 	// their own ruling.
 	VerdictIssuedBy *uuid.UUID `json:"verdictIssuedBy,omitempty"`
@@ -166,6 +169,9 @@ func (s *DisputeService) Case(ctx context.Context, disputeID, actorID uuid.UUID,
 	c.EscrowState, c.Currency = o.escrowState, o.currency
 	c.ItemPrice, c.DeliveryFee, c.Fees, c.TotalAmount = o.itemPrice, o.deliveryFee, o.fees, o.total
 	c.BuyerName, c.SellerName, c.Gadget = o.buyerName, o.sellerName, o.gadget
+	if order, ok := s.orderService.orderCopy(dispute.OrderID); ok {
+		c.CourierCost = courierCostView(order, dispute)
+	}
 	if o.listingID != uuid.Nil {
 		c.ListingID = o.listingID.String()
 	}

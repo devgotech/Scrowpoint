@@ -18,7 +18,7 @@ import (
 // v3Webhook builds a signed v3 Biometric KYC result for sessionID.
 func v3Webhook(t *testing.T, sessionID, status, idFields string) (string, string, []byte) {
 	t.Helper()
-	timestamp := "2026-11-30T10:00:00.000Z"
+	timestamp := freshTimestamp()
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
 	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
 	body := fmt.Sprintf(`{"status":%q,"message":"Verification successful","reason":null,"product":"biometric_kyc",`+
@@ -30,7 +30,7 @@ func v3Webhook(t *testing.T, sessionID, status, idFields string) (string, string
 func newLegalNameFixture(t *testing.T) (*KYCService, *AuthService, *UserService, *db.User, string) {
 	t.Helper()
 	auth := NewAuthService()
-	user, err := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "password-123", Name: "Seun F"})
+	user, err := auth.SignUp(context.Background(), SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Seun F"})
 	if err != nil {
 		t.Fatal(err)
 	}

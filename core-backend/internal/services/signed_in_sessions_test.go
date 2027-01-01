@@ -10,13 +10,13 @@ import (
 func TestSignedInSessionsAndSignOutOthers(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, err := auth.SignUp(ctx, SignUpInput{Email: "devices@example.com", Password: "password-123", Name: "Device User"})
+	user, err := auth.SignUp(ctx, SignUpInput{Email: "devices@example.com", Password: "test-pass-123", Name: "Device User"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
 	var ids []uuid.UUID
 	for _, ua := range []string{"phone", "laptop", "tablet"} {
-		_, s, err := auth.Login(ctx, user.Email, "password-123", ua, "10.0.0.1")
+		_, s, err := auth.Login(ctx, user.Email, "test-pass-123", ua, "10.0.0.1")
 		if err != nil {
 			t.Fatalf("Login: %v", err)
 		}
@@ -43,7 +43,7 @@ func TestSignedInSessionsAndSignOutOthers(t *testing.T) {
 
 func TestLinkGoogleAccountChanged(t *testing.T) {
 	auth := NewAuthService()
-	user, err := auth.SignUp(context.Background(), SignUpInput{Email: "link@example.com", Password: "password-123", Name: "Link User"})
+	user, err := auth.SignUp(context.Background(), SignUpInput{Email: "link@example.com", Password: "test-pass-123", Name: "Link User"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}

@@ -52,7 +52,7 @@ const (
 	reasonNeedsKYC      = "Verify your identity so we can pay you."
 	reasonStaffAccount  = "This is a staff account, and staff accounts aren't paid out."
 	reasonRecoveryHold  = "Payouts are paused for a few days after your account was recovered."
-	reasonNoAccount     = "Add a bank account in your own name so we can pay you."
+	reasonNoAccount     = "Add a bank account in your name or your verified business's name so we can pay you."
 	reasonReaddAccount  = "Add your bank account again so we can pay you (we need to re-check it with Paystack)."
 	reasonAccountReview = "Your bank account is waiting for our review."
 	reasonNotSwitchedOn = "Payouts aren't switched on yet. Our team has been told."
@@ -259,9 +259,10 @@ func (s *PaymentService) queueSettlements(now time.Time) bool {
 		ids = append(ids, id)
 	}
 	sort.Slice(ids, func(i, j int) bool { return orders[ids[i]].CreatedAt.Before(orders[ids[j]].CreatedAt) })
+	// Disputes are read before s.mu is taken (the dispute service has its own lock).
+	recharges := s.courierRechargeCandidates(orders)
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	changed := false
 	for _, id := range ids {
 		o := orders[id]
@@ -288,6 +289,18 @@ func (s *PaymentService) queueSettlements(now time.Time) bool {
 	}
 	if s.collectReturnCostsLocked(now) {
 		changed = true
+	}
+	rechargeEvents, opened := s.openCourierRechargesLocked(recharges, now)
+	if opened {
+		changed = true
+	}
+	if s.collectCourierRechargesLocked(now) {
+		changed = true
+	}
+	s.mu.Unlock()
+	// Tell the sellers once the lock is released, as return costs do.
+	for _, ev := range rechargeEvents {
+		s.events.emit(ev)
 	}
 	return changed
 }

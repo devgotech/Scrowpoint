@@ -221,7 +221,7 @@ func newSignInFixture(t *testing.T) *signInFixture {
 	t.Helper()
 	t.Setenv("TRUSTED_PROXY_HOPS", "")
 	auth := services.NewAuthService()
-	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "owner@example.com", Password: "password-123", Name: "Owner"}); err != nil {
+	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "owner@example.com", Password: "test-pass-123", Name: "Owner"}); err != nil {
 		t.Fatal(err)
 	}
 	mailer := &shipMailer{}
@@ -263,21 +263,21 @@ func TestLoginWaitsAfterFiveFailuresAndSuccessClears(t *testing.T) {
 		assertHandlerStatus(t, f.login("owner@example.com", "wrong-pass", "41.58.1.2"), http.StatusUnauthorized)
 	}
 	// A right password clears the four failures.
-	assertHandlerStatus(t, f.login(" Owner@Example.com ", "password-123", "41.58.1.2"), http.StatusOK)
+	assertHandlerStatus(t, f.login(" Owner@Example.com ", "test-pass-123", "41.58.1.2"), http.StatusOK)
 	for i := 0; i < 5; i++ {
 		assertHandlerStatus(t, f.login("owner@example.com", "wrong-pass", "41.58.1.2"), http.StatusUnauthorized)
 	}
 	// Now even the right password waits, from any address, under any casing.
-	rec := f.login("OWNER@example.com", "password-123", "102.89.3.4")
+	rec := f.login("OWNER@example.com", "test-pass-123", "102.89.3.4")
 	assertTooMany(t, rec, 60)
 	if !strings.Contains(rec.Body.String(), "Try again in 1 minute.") {
 		t.Fatalf("message = %s", rec.Body.String())
 	}
 	f.clock.Add(time.Minute)
 	assertHandlerStatus(t, f.login("owner@example.com", "wrong-pass", "41.58.1.2"), http.StatusUnauthorized)
-	assertTooMany(t, f.login("owner@example.com", "password-123", "41.58.1.2"), 120)
+	assertTooMany(t, f.login("owner@example.com", "test-pass-123", "41.58.1.2"), 120)
 	f.clock.Add(2 * time.Minute)
-	assertHandlerStatus(t, f.login("owner@example.com", "password-123", "41.58.1.2"), http.StatusOK)
+	assertHandlerStatus(t, f.login("owner@example.com", "test-pass-123", "41.58.1.2"), http.StatusOK)
 	// Cleared: the next wrong password is free again.
 	assertHandlerStatus(t, f.login("owner@example.com", "wrong-pass", "41.58.1.2"), http.StatusUnauthorized)
 }
@@ -367,7 +367,7 @@ func TestOwnerEmailedOncePerBurstOfFailures(t *testing.T) {
 func TestWrongTwoFactorCodesCountAgainstTheAccount(t *testing.T) {
 	f := newSignInFixture(t)
 	ctx := context.Background()
-	user, _, err := f.auth.Login(ctx, "owner@example.com", "password-123", "", "")
+	user, _, err := f.auth.Login(ctx, "owner@example.com", "test-pass-123", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +379,7 @@ func TestWrongTwoFactorCodesCountAgainstTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	held := func() uuid.UUID {
-		_, sess, err := f.auth.Login(ctx, "owner@example.com", "password-123", "", "")
+		_, sess, err := f.auth.Login(ctx, "owner@example.com", "test-pass-123", "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -403,7 +403,7 @@ func TestWrongTwoFactorCodesCountAgainstTheAccount(t *testing.T) {
 	}
 	// Even the right code waits now, and so does the password.
 	assertTooMany(t, code(second, services.TOTPCodeForTest(secret, time.Now())), 60)
-	assertTooMany(t, f.login("owner@example.com", "password-123", "41.58.1.2"), 60)
+	assertTooMany(t, f.login("owner@example.com", "test-pass-123", "41.58.1.2"), 60)
 
 	// The password step doesn't clear the failures; the right code does.
 	f.clock.Add(time.Minute)
@@ -462,7 +462,7 @@ func TestPasswordResetRequestsAreLimited(t *testing.T) {
 func TestPasswordResetDeliveryFailureLooksLikeUnknownEmail(t *testing.T) {
 	t.Setenv("ENV", "production")
 	auth := services.NewAuthService()
-	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "owner@example.com", Password: "password-123", Name: "Owner"}); err != nil {
+	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "owner@example.com", Password: "test-pass-123", Name: "Owner"}); err != nil {
 		t.Fatal(err)
 	}
 	// No email sender configured: delivery fails for the known address.
@@ -477,7 +477,7 @@ func TestPasswordResetDeliveryFailureLooksLikeUnknownEmail(t *testing.T) {
 func TestResendVerificationIsLimitedPerAccount(t *testing.T) {
 	t.Setenv("ENV", "development")
 	f := newSignInFixture(t)
-	user, _, err := f.auth.Login(context.Background(), "owner@example.com", "password-123", "", "")
+	user, _, err := f.auth.Login(context.Background(), "owner@example.com", "test-pass-123", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +608,7 @@ func TestExistingLimitersUseTheTrustedAddress(t *testing.T) {
 func TestChangePasswordSlowsGuessesAndEmailsOwnerOnce(t *testing.T) {
 	f := newSignInFixture(t)
 	f.handler.passwordChanges.now = f.clock.Now
-	user, session, err := f.auth.Login(context.Background(), "owner@example.com", "password-123", "", "")
+	user, session, err := f.auth.Login(context.Background(), "owner@example.com", "test-pass-123", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestChangePasswordSlowsGuessesAndEmailsOwnerOnce(t *testing.T) {
 
 	// A rejected new password isn't a guess: it never counts.
 	for i := 0; i < signInFreeFailures+2; i++ {
-		assertHandlerStatus(t, change("password-123", "short"), http.StatusBadRequest)
+		assertHandlerStatus(t, change("test-pass-123", "short"), http.StatusBadRequest)
 	}
 
 	for i := 0; i < passwordChangeAlertAt-1; i++ {
@@ -642,14 +642,14 @@ func TestChangePasswordSlowsGuessesAndEmailsOwnerOnce(t *testing.T) {
 	for i := passwordChangeAlertAt; i < signInFreeFailures; i++ {
 		assertHandlerStatus(t, change("wrong-pass", "brand-new-pass-1"), http.StatusBadRequest)
 	}
-	assertTooMany(t, change("password-123", "brand-new-pass-1"), int(signInFirstWait/time.Second))
+	assertTooMany(t, change("test-pass-123", "brand-new-pass-1"), int(signInFirstWait/time.Second))
 	f.handler.WaitForEmails()
 	if got := f.mailer.templates(); len(got) != 1 {
 		t.Fatalf("emails = %v, want still one alert", got)
 	}
 
 	f.clock.Add(signInFirstWait)
-	assertHandlerStatus(t, change("password-123", "brand-new-pass-1"), http.StatusOK)
+	assertHandlerStatus(t, change("test-pass-123", "brand-new-pass-1"), http.StatusOK)
 	// Success forgets the run: a wrong try is answered, not delayed.
 	assertHandlerStatus(t, change("wrong-pass", "another-pass-22"), http.StatusBadRequest)
 }

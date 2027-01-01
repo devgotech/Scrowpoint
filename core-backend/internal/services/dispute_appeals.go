@@ -66,6 +66,9 @@ func (s *DisputeService) checkRuling(ctx context.Context, disputeID uuid.UUID, i
 	if in.Outcome != db.MediationOutcomeRefundBuyer || !in.NoReturn {
 		in.NoReturn, in.NoReturnReason = false, ""
 	}
+	if err := checkCourierWaive(in); err != nil {
+		return err
+	}
 	switch in.Outcome {
 	case db.MediationOutcomeRefundBuyer:
 		in.RefundAmount = 0
@@ -99,6 +102,7 @@ func (s *DisputeService) checkRuling(ctx context.Context, disputeID uuid.UUID, i
 // recordRulingLocked writes a ruling onto the dispute (not yet settled).
 // The caller holds s.Mu.
 func (s *DisputeService) recordRulingLocked(d *db.Dispute, actorID uuid.UUID, in DisputeVerdictInput, now time.Time) {
+	defer s.stampCourierChargeLocked(d)
 	outcome := in.Outcome
 	d.Status = db.DisputeStatusResolved
 	d.MediationOutcome = &outcome
@@ -107,6 +111,8 @@ func (s *DisputeService) recordRulingLocked(d *db.Dispute, actorID uuid.UUID, in
 	d.RulingRefundAmount = in.RefundAmount
 	d.RulingRefundFee = in.RefundFee
 	d.RulingNoReturnReason = in.NoReturnReason
+	d.RulingCourierWaived = in.WaiveCourierCost
+	d.RulingCourierWaiveReason = in.CourierWaiveReason
 	d.RulingSettledAt = nil
 	d.RulingSettleError = ""
 	d.UpdatedAt = now
@@ -454,6 +460,10 @@ func (s *DisputeService) emitRulingEventLocked(kind EventKind, d *db.Dispute, pa
 	var order db.Order
 	if ok {
 		order = *stored
+		if stored.Courier != nil {
+			courier := *stored.Courier
+			order.Courier = &courier
+		}
 	}
 	s.orderService.Mu.RUnlock()
 	if !ok {
@@ -468,6 +478,11 @@ func (s *DisputeService) emitRulingEventLocked(kind EventKind, d *db.Dispute, pa
 		ReturnFirst: rulingNeedsReturnLocked(d)}
 	if d.MediationOutcome != nil {
 		ev.Item = string(*d.MediationOutcome)
+	}
+	// The seller is told when the ruling charges them the courier cost.
+	if kind == EventDisputeRuled && party == partySeller && d.MediationOutcome != nil &&
+		*d.MediationOutcome == db.MediationOutcomeRefundBuyer && !d.RulingCourierWaived {
+		ev.CourierCost = courierCostAtStake(order, d)
 	}
 	switch kind {
 	case EventDisputeRuled:

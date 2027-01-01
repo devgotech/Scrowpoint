@@ -13,7 +13,7 @@ import (
 // staff signs up a staff member with role (and a ruling limit).
 func (f *returnFixture) staff(t *testing.T, email string, role db.UserRole, limit float64) *db.User {
 	t.Helper()
-	u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: email, Password: "password-123456", Name: "Staff " + email, Role: role})
+	u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: email, Password: "test-pass-123456", Name: "Staff " + email, Role: role})
 	if err != nil {
 		t.Fatalf("SignUp %s: %v", email, err)
 	}

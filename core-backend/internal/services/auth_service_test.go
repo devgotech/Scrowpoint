@@ -17,7 +17,7 @@ func TestSignUpNormalizesAccountAndRejectsDuplicateEmail(t *testing.T) {
 
 	user, err := service.SignUp(ctx, SignUpInput{
 		Email:    "  Buyer@Example.com ",
-		Password: "password-123",
+		Password: "test-pass-123",
 		Name:     "  Buyer One ",
 	})
 	if err != nil {
@@ -29,7 +29,7 @@ func TestSignUpNormalizesAccountAndRejectsDuplicateEmail(t *testing.T) {
 	if user.Role != db.RoleBuyer {
 		t.Errorf("default role = %q, want %q", user.Role, db.RoleBuyer)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("password-123")); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("test-pass-123")); err != nil {
 		t.Errorf("stored password is not a valid hash: %v", err)
 	}
 
@@ -51,9 +51,9 @@ func TestSignUpRejectsMissingFieldsAndShortPassword(t *testing.T) {
 		name  string
 		input SignUpInput
 	}{
-		{name: "missing email", input: SignUpInput{Password: "password-123", Name: "Buyer"}},
+		{name: "missing email", input: SignUpInput{Password: "test-pass-123", Name: "Buyer"}},
 		{name: "missing password", input: SignUpInput{Email: "buyer@example.com", Name: "Buyer"}},
-		{name: "missing name", input: SignUpInput{Email: "buyer@example.com", Password: "password-123"}},
+		{name: "missing name", input: SignUpInput{Email: "buyer@example.com", Password: "test-pass-123"}},
 		{name: "short password", input: SignUpInput{Email: "buyer@example.com", Password: "short", Name: "Buyer"}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestMediatorInvitationIsSingleUseAndCreatesLimitedVerifiedAccount(t *testin
 	service := NewAuthService()
 	ctx := context.Background()
 	admin, err := service.SignUp(ctx, SignUpInput{
-		Email: "admin@example.com", Password: "password-123", Name: "Admin", Role: db.RoleAdmin,
+		Email: "admin@example.com", Password: "test-pass-123", Name: "Admin", Role: db.RoleAdmin,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -88,14 +88,14 @@ func TestMediatorInvitationIsSingleUseAndCreatesLimitedVerifiedAccount(t *testin
 	if _, err := service.AcceptMediatorInvitation(ctx, token, "Mediator One", "short-pass"); err == nil {
 		t.Fatal("AcceptMediatorInvitation accepted a password shorter than 12 characters")
 	}
-	user, err := service.AcceptMediatorInvitation(ctx, token, "Mediator One", "mediator-password-123")
+	user, err := service.AcceptMediatorInvitation(ctx, token, "Mediator One", "mediator-test-pass-123")
 	if err != nil {
 		t.Fatalf("AcceptMediatorInvitation returned error: %v", err)
 	}
 	if user.Role != db.RoleMediator || user.Email != "mediator@example.com" || user.EmailVerifiedAt == nil {
 		t.Fatalf("invited account has incorrect role, email, or verification state: %+v", user)
 	}
-	if _, err := service.AcceptMediatorInvitation(ctx, token, "Mediator One", "mediator-password-123"); err == nil {
+	if _, err := service.AcceptMediatorInvitation(ctx, token, "Mediator One", "mediator-test-pass-123"); err == nil {
 		t.Fatal("AcceptMediatorInvitation accepted a token more than once")
 	}
 }
@@ -104,7 +104,7 @@ func TestMediatorInvitationRejectsExpiredAndExistingAccounts(t *testing.T) {
 	service := NewAuthService()
 	ctx := context.Background()
 	existing, err := service.SignUp(ctx, SignUpInput{
-		Email: "existing@example.com", Password: "password-123", Name: "Existing",
+		Email: "existing@example.com", Password: "test-pass-123", Name: "Existing",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestMediatorInvitationRejectsExpiredAndExistingAccounts(t *testing.T) {
 	service.Mu.Lock()
 	service.MediatorInvitations[hashInvitationToken(token)].ExpiresAt = time.Now().Add(-time.Minute)
 	service.Mu.Unlock()
-	if _, err := service.AcceptMediatorInvitation(ctx, token, "Expired", "mediator-password-123"); err == nil {
+	if _, err := service.AcceptMediatorInvitation(ctx, token, "Expired", "mediator-test-pass-123"); err == nil {
 		t.Fatal("AcceptMediatorInvitation accepted an expired invitation")
 	}
 }
@@ -130,14 +130,14 @@ func TestLoginCreatesSessionAndRejectsInvalidOrSuspendedAccounts(t *testing.T) {
 	ctx := context.Background()
 	user, err := service.SignUp(ctx, SignUpInput{
 		Email:    "buyer@example.com",
-		Password: "password-123",
+		Password: "test-pass-123",
 		Name:     "Buyer",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)
 	}
 
-	loggedInUser, session, err := service.Login(ctx, " BUYER@example.com ", "password-123", "test-agent", "127.0.0.1")
+	loggedInUser, session, err := service.Login(ctx, " BUYER@example.com ", "test-pass-123", "test-agent", "127.0.0.1")
 	if err != nil {
 		t.Fatalf("Login returned error: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestLoginCreatesSessionAndRejectsInvalidOrSuspendedAccounts(t *testing.T) {
 	}
 
 	user.IsSuspended = true
-	if _, _, err := service.Login(ctx, user.Email, "password-123", "", ""); err == nil {
+	if _, _, err := service.Login(ctx, user.Email, "test-pass-123", "", ""); err == nil {
 		t.Fatal("Login accepted a suspended account")
 	}
 }
@@ -159,7 +159,7 @@ func TestEmailVerificationTokenIsSingleUseAndExpires(t *testing.T) {
 	ctx := context.Background()
 	user, err := service.SignUp(ctx, SignUpInput{
 		Email:    "verify@example.com",
-		Password: "password-123",
+		Password: "test-pass-123",
 		Name:     "Verify",
 	})
 	if err != nil {
@@ -211,13 +211,13 @@ func TestResetPasswordConsumesTokenAndUpdatesCredentials(t *testing.T) {
 	if err != nil || token == "" {
 		t.Fatalf("RequestPasswordReset returned token=%q error=%v", token, err)
 	}
-	if err := service.ResetPassword(ctx, token, "new-password-123"); err != nil {
+	if err := service.ResetPassword(ctx, token, "new-test-pass-123"); err != nil {
 		t.Fatalf("ResetPassword returned error: %v", err)
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("new-password-123")); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte("new-test-pass-123")); err != nil {
 		t.Errorf("password hash was not updated: %v", err)
 	}
-	if _, _, err := service.Login(ctx, user.Email, "new-password-123", "", ""); err != nil {
+	if _, _, err := service.Login(ctx, user.Email, "new-test-pass-123", "", ""); err != nil {
 		t.Errorf("Login with reset password failed: %v", err)
 	}
 	if err := service.ResetPassword(ctx, token, "another-password"); err == nil {
@@ -234,12 +234,12 @@ func TestLogoutRevokesSession(t *testing.T) {
 	service := NewAuthService()
 	ctx := context.Background()
 	user, err := service.SignUp(ctx, SignUpInput{
-		Email: "logout@example.com", Password: "password-123", Name: "Logout",
+		Email: "logout@example.com", Password: "test-pass-123", Name: "Logout",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)
 	}
-	_, session, err := service.Login(ctx, user.Email, "password-123", "", "")
+	_, session, err := service.Login(ctx, user.Email, "test-pass-123", "", "")
 	if err != nil {
 		t.Fatalf("Login returned error: %v", err)
 	}

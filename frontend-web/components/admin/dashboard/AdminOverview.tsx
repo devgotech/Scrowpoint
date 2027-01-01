@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, Table2 } from "lucide-react";
@@ -219,7 +220,7 @@ function RecentActivity({
                     text
                   )}
                 </p>
-                <time dateTime={entry.at} className="shrink-0 whitespace-nowrap text-sm text-ink-medium tabular-nums" title={new Date(entry.at).toLocaleString("en-NG")}>
+                <time dateTime={entry.at} className="shrink-0 whitespace-nowrap text-sm text-ink-medium tabular-nums" title={lagosStamp(entry.at)}>
                   {now ? ago(entry.at, now) : ""}
                 </time>
               </li>

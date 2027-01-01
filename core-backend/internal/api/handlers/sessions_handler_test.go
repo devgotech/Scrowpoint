@@ -15,13 +15,13 @@ func TestSessionsListMarksThisDeviceAndRefusesEndingIt(t *testing.T) {
 	auth := services.NewAuthService()
 	handler := NewAuthHandler(auth, handlerTokenGenerator{})
 	ctx := context.Background()
-	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "sessions@example.com", Password: "password-123", Name: "Sessions"})
+	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "sessions@example.com", Password: "test-pass-123", Name: "Sessions"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
 	chrome := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-	_, here, _ := auth.Login(ctx, user.Email, "password-123", chrome, "10.0.0.1")
-	_, other, _ := auth.Login(ctx, user.Email, "password-123", "", "10.0.0.2")
+	_, here, _ := auth.Login(ctx, user.Email, "test-pass-123", chrome, "10.0.0.1")
+	_, other, _ := auth.Login(ctx, user.Email, "test-pass-123", "", "10.0.0.2")
 
 	rec := httptest.NewRecorder()
 	handler.ListSessions(rec, httptest.NewRequest(http.MethodGet, "/api/auth/sessions", nil), user.ID, here.ID)

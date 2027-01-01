@@ -22,6 +22,42 @@ const DeliveryFeeCourier DeliveryFeeMode = "courier"
 // Scrowpoint, which paid the courier for the label.
 const EscrowTxCourierFee EscrowTxType = "courier_fee"
 
+// EscrowTxCourierCostRecharge: part of the courier cost Scrowpoint paid,
+// taken from the seller's payout after an at-fault refund. It is money
+// Scrowpoint gets back from the seller, not money held in escrow, so it
+// doesn't change the escrow balance.
+const EscrowTxCourierCostRecharge EscrowTxType = "courier_cost_recharge"
+
+// CourierRechargeStatus is where a courier cost charged to a seller is.
+type CourierRechargeStatus string
+
+const (
+	// CourierRechargeOwed: being taken from the seller's next payouts.
+	CourierRechargeOwed CourierRechargeStatus = "owed"
+	// CourierRechargeCollected: all of it has been taken.
+	CourierRechargeCollected CourierRechargeStatus = "collected"
+)
+
+// CourierRecharge is the courier cost Scrowpoint paid for an order that was
+// then refunded because of the seller (a dispute ended with the buyer
+// refunded after the courier had collected it). It is taken from the
+// seller's next payouts that haven't been sent, and kept by Scrowpoint; a
+// shortfall stays owed. One per order.
+type CourierRecharge struct {
+	ID        uuid.UUID             `json:"id"`
+	DisputeID uuid.UUID             `json:"disputeId"`
+	OrderID   uuid.UUID             `json:"orderId"`
+	SellerID  uuid.UUID             `json:"sellerId"`
+	Currency  string                `json:"currency"`
+	Status    CourierRechargeStatus `json:"status"`
+	// Amount is the order's courier cost; Collected how much has been taken.
+	Amount      float64    `json:"amount"`
+	Collected   float64    `json:"collected,omitempty"`
+	CollectedAt *time.Time `json:"collectedAt,omitempty"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	UpdatedAt   time.Time  `json:"updatedAt"`
+}
+
 // CourierAddress is a pickup or delivery address for the courier, in
 // Nigeria. A seller's pickup address is never shown to a buyer; a buyer's
 // delivery address is shown in full only to the buyer and staff (the

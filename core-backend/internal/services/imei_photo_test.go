@@ -155,17 +155,17 @@ func TestOrderImeiPhotoAccess(t *testing.T) {
 	o := f.order(t)
 
 	support := func() *db.User {
-		u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-support@example.com", Password: "password-123", Name: "Support"})
+		u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-support@example.com", Password: "test-pass-123", Name: "Support"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return u
 	}()
-	otherMediator, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-mediator2@example.com", Password: "password-123", Name: "Other"})
+	otherMediator, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-mediator2@example.com", Password: "test-pass-123", Name: "Other"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	senior, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-senior@example.com", Password: "password-123", Name: "Senior"})
+	senior, err := f.auth.SignUp(f.ctx, SignUpInput{Email: "imei-senior@example.com", Password: "test-pass-123", Name: "Senior"})
 	if err != nil {
 		t.Fatal(err)
 	}

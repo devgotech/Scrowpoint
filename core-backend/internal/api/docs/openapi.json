@@ -127,6 +127,67 @@
       }
     },
     "schemas": {
+      "PayoutAccount": {
+        "type": "object",
+        "description": "A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check and the safety hold.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string"
+          },
+          "maskedDetails": {
+            "type": "string"
+          },
+          "bankName": {
+            "type": "string"
+          },
+          "bankCode": {
+            "type": "string"
+          },
+          "accountNumberLast4": {
+            "type": "string"
+          },
+          "accountName": {
+            "type": "string"
+          },
+          "nameMatchStatus": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "review",
+              "approved",
+              "rejected"
+            ]
+          },
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "personal",
+              "business"
+            ]
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "trustedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account became trusted (paid before, confirmed by code, or the first account ever). Trusted accounts are never held."
+          },
+          "payoutHoldUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Payouts to this untrusted account start at this time. In the past means the hold has ended."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "StandardResponse": {
         "type": "object",
         "properties": {
@@ -1054,67 +1115,6 @@
             }
           },
           "generatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "PayoutAccount": {
-        "type": "object",
-        "description": "A saved payment method; bank payout accounts show the bank, the last 4 digits only, the name check and the safety hold.",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "type": {
-            "type": "string"
-          },
-          "maskedDetails": {
-            "type": "string"
-          },
-          "bankName": {
-            "type": "string"
-          },
-          "bankCode": {
-            "type": "string"
-          },
-          "accountNumberLast4": {
-            "type": "string"
-          },
-          "accountName": {
-            "type": "string"
-          },
-          "nameMatchStatus": {
-            "type": "string",
-            "enum": [
-              "matched",
-              "review",
-              "approved",
-              "rejected"
-            ]
-          },
-          "accountType": {
-            "type": "string",
-            "enum": [
-              "personal",
-              "business"
-            ]
-          },
-          "isDefault": {
-            "type": "boolean"
-          },
-          "trustedAt": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the account became trusted (paid before, confirmed by code, or the first account ever). Trusted accounts are never held."
-          },
-          "payoutHoldUntil": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Payouts to this untrusted account start at this time. In the past means the hold has ended."
-          },
-          "createdAt": {
             "type": "string",
             "format": "date-time"
           }
@@ -2166,6 +2166,62 @@
             "description": "When true, only listings whose seller is ID-verified and not suspended."
           },
           {
+            "name": "video",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings with the seller's inspection video."
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "The state it ships from (e.g. Lagos, FCT). Case and a trailing \"State\" are ignored."
+          },
+          {
+            "name": "noFaults",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings whose seller said it has no faults."
+          },
+          {
+            "name": "noRepairs",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings whose seller said it was never repaired."
+          },
+          {
+            "name": "minBattery",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Battery health of at least this percent (1 to 100)."
+          },
+          {
+            "name": "warranty",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings with a maker's or shop warranty that hasn't ended."
+          },
+          {
+            "name": "meet",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "When true, only listings whose seller will meet in person."
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -2221,7 +2277,7 @@
             "description": "Listing published"
           }
         },
-        "description": "Publishes the seller's draft. Requires at least one photo, brand, model, a price, the IMEI or serial, the city it ships from, and an approved identity check (403 otherwise)."
+        "description": "Publishes the seller's draft. Requires at least 4 photos, the private IMEI or serial photo, brand, model, a price, the IMEI or serial, the city it ships from, and an approved identity check (403 otherwise)."
       }
     },
     "/api/listings/draft": {
@@ -2288,7 +2344,7 @@
             "description": "Not an uploaded listing photo or video, a duplicate, over the limit, or a video outside 30-90 seconds"
           }
         },
-        "description": "mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo or listing video of this seller. At most 10 photos per listing. With mediaType video (and durationSec), it sets the draft's one optional inspection video, replacing any earlier one; the video doesn't count as a photo, and publishing still needs at least one photo."
+        "description": "mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo or listing video of this seller. At most 10 photos per listing. With mediaType video (and durationSec), it sets the draft's one optional inspection video, replacing any earlier one; the video doesn't count as a photo, and publishing still needs at least 4 photos and the private IMEI or serial photo."
       }
     },
     "/api/listings/draft/media/reorder": {
@@ -3088,8 +3144,8 @@
         "tags": [
           "Orders"
         ],
-        "summary": "Where the seller sends it (the seller's own courier)",
-        "description": "The buyer's delivery address for an order sent by courier that the seller books themselves. Same access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).",
+        "summary": "Where the seller sends it (when the seller sends it by courier themselves)",
+        "description": "The buyer's delivery address for an order sent by courier that the seller books themselves, or whose courier booked through Scrowpoint isn't coming (booking failed, cancelled, or not collected) so the seller was told to send it. Same access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).",
         "operationId": "orderDeliveryAddress",
         "security": [
           {
@@ -7290,7 +7346,7 @@
             "description": "OK"
           }
         },
-        "description": "Mints a Smile ID Biometric KYC token. In Smile ID's sandbox the session uses a test identity, which decides the result: `sandboxOutcome` picks one (keys from `sandboxOutcomes` on GET /api/kyc/status), else SMILE_ID_SANDBOX_OUTCOME, else `clear`. Ignored in production.",
+        "description": "Mints a Smile ID Document Verification token (a photo of an ID document and a selfie; the name and date of birth come off the document). In the sandbox, `sandboxOutcome` picks the Smile ID test identity (default `clear`); sandbox checks run only on staging or a local website. Production ignores it.",
         "requestBody": {
           "required": false,
           "content": {
@@ -8060,6 +8116,7 @@
           "Orders"
         ],
         "summary": "Send a trade chat message",
+        "description": "Refused with 400 while a mediator has the order's case (GET /api/orders/{id} then says chatPaused). Before that, while the buyer adds evidence, the seller answers or an agreed return is on its way, both sides can still write.",
         "operationId": "sendOrderMessage",
         "security": [
           {
@@ -8595,75 +8652,6 @@
         }
       }
     },
-    "/api/admin/disputes/{disputeId}/escalate": {
-      "post": {
-        "tags": [
-          "Mediation"
-        ],
-        "summary": "Escalate a case to a senior mediator",
-        "operationId": "escalateDispute",
-        "description": "A mediator (or admin) hands an undecided case, or one under appeal, to a senior mediator. An ordinary mediator gives the case up (it returns to the queue). After this only a senior mediator or admin can rule on it or decide its appeal. Once per case.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "CookieAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "disputeId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "reason"
-                ],
-                "properties": {
-                  "reason": {
-                    "type": "string",
-                    "enum": [
-                      "complex",
-                      "fraud",
-                      "legal",
-                      "other"
-                    ]
-                  },
-                  "note": {
-                    "type": "string",
-                    "maxLength": 1000,
-                    "description": "Required for other"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The dispute, with staff.escalatedAt set"
-          },
-          "403": {
-            "description": "Not the case's mediator"
-          },
-          "409": {
-            "description": "Already escalated"
-          }
-        }
-      }
-    },
     "/api/admin/disputes/{disputeId}/extend-return-address": {
       "post": {
         "tags": [
@@ -8733,6 +8721,75 @@
           },
           "409": {
             "description": "Not waiting for the seller's return address, or already extended once"
+          }
+        }
+      }
+    },
+    "/api/admin/disputes/{disputeId}/escalate": {
+      "post": {
+        "tags": [
+          "Mediation"
+        ],
+        "summary": "Escalate a case to a senior mediator",
+        "operationId": "escalateDispute",
+        "description": "A mediator (or admin) hands an undecided case, or one under appeal, to a senior mediator. An ordinary mediator gives the case up (it returns to the queue). After this only a senior mediator or admin can rule on it or decide its appeal. Once per case.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "CookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "disputeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "complex",
+                      "fraud",
+                      "legal",
+                      "other"
+                    ]
+                  },
+                  "note": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "description": "Required for other"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The dispute, with staff.escalatedAt set"
+          },
+          "403": {
+            "description": "Not the case's mediator"
+          },
+          "409": {
+            "description": "Already escalated"
           }
         }
       }

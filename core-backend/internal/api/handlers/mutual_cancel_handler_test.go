@@ -22,11 +22,11 @@ func (f *shipFixture) cancelRequest(userID uuid.UUID, method, rawID, action, bod
 func TestCancelRequestRoutes(t *testing.T) {
 	f := newShipFixture(t)
 	id := f.order.ID.String()
-	staff, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "mc-staff@example.com", Password: "password-123", Name: "Staff", Role: db.RoleAdmin})
+	staff, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "mc-staff@example.com", Password: "test-pass-123", Name: "Staff", Role: db.RoleAdmin})
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "mc-stranger@example.com", Password: "password-123", Name: "Stranger"})
+	stranger, err := f.auth.SignUp(context.Background(), services.SignUpInput{Email: "mc-stranger@example.com", Password: "test-pass-123", Name: "Stranger"})
 	if err != nil {
 		t.Fatal(err)
 	}

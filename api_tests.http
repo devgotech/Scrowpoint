@@ -35,7 +35,7 @@
 
 @buyerEmail = buyer.test@example.com
 @sellerEmail = seller.test@example.com
-@testPassword = Password123!
+@testPassword = Scrow-Test-Pass-42!
 # Local dev admin: DEV_ADMIN_EMAIL / DEV_ADMIN_PASSWORD from your root .env
 @adminEmail = <dev-admin-email>
 @adminPassword = <dev-admin-password>

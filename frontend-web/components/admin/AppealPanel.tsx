@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import React, { useState } from "react";
 import { Gavel } from "lucide-react";
 import { adminApi, type AdminAppealDTO, type ProofPhotoDTO } from "@/lib/api";
@@ -10,16 +11,15 @@ import { Textarea } from "@/components/ui/input";
 import { PhotoThumbs } from "@/components/admin/dispute-case/EvidenceLightbox";
 import { VerdictActionGroup, type VerdictOptions, type VerdictType } from "@/components/admin/VerdictActionGroup";
 
-const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-    : "";
+const when = lagosStamp;
 
 export interface AppealPanelProps {
   appeal: AdminAppealDTO;
   itemPrice: number;
   deliveryFee: number;
   fees: number;
+  /** What a full refund charges the seller for the courier (a courier we booked had collected the item). */
+  courierCost?: number;
   caseId: string;
   /** Why this person can't decide the appeal (they made or approved the ruling, or it's for a senior). */
   blockedReason?: string | null;
@@ -32,7 +32,7 @@ export interface AppealPanelProps {
  * An appeal of a ruling: the reason, and (while pending) uphold the ruling or
  * replace it with a new one. Either is final and moves the money at once.
  */
-export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, blockedReason, photos = [], onDone }: AppealPanelProps) {
+export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, courierCost, caseId, blockedReason, photos = [], onDone }: AppealPanelProps) {
   const [notes, setNotes] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,6 +63,9 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
         outcome,
         ...(type === "refund_buyer" ? { refundFee: options.refundFee } : {}),
         ...(type === "refund_buyer" && options.noReturn ? { noReturn: true, noReturnReason: options.noReturnReason } : {}),
+        ...(type === "refund_buyer" && options.waiveCourierCost
+          ? { waiveCourierCost: true, courierWaiveReason: options.courierWaiveReason }
+          : {}),
         ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
       },
     });
@@ -134,6 +137,7 @@ export function AppealPanel({ appeal, itemPrice, deliveryFee, fees, caseId, bloc
               itemPrice={itemPrice}
               deliveryFee={deliveryFee}
               fees={fees}
+              courierCost={courierCost}
               caseId={caseId}
               onExecuteVerdict={overturn}
             />

@@ -141,6 +141,7 @@ export function useEscrowOrder(orderId: string) {
   // may still be waiting for a bank account, or on its way.
   const settled = state === "completed" || state === "released_manual";
   const [payoutNote, setPayoutNote] = useState<string | undefined>(undefined);
+  const [addBankNeeded, setAddBankNeeded] = useState(false);
   useEffect(() => {
     if (!settled || !isSeller || !orderId) return;
     let mounted = true;
@@ -151,6 +152,8 @@ export function useEscrowOrder(orderId: string) {
         setPayoutNote("Your payout is being prepared.");
         return;
       }
+      // The server's reason starts with what to do ("Add a bank account...").
+      setAddBankNeeded((payout.status === "held" || payout.status === "failed") && /^Add /.test(payout.failureReason ?? ""));
       const to = payout.account ? ` to ${payout.account}` : " to your bank account";
       switch (payout.status) {
         case "completed":
@@ -187,6 +190,7 @@ export function useEscrowOrder(orderId: string) {
     viewer,
     userId,
     payoutNote: settled && isSeller ? payoutNote : undefined,
+    addBankNeeded: settled && isSeller && addBankNeeded,
   };
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import React, { useId, useState } from "react";
 import { ArrowUpCircle, ChevronDown, Flag, Stamp } from "lucide-react";
 import {
@@ -18,10 +19,7 @@ import { cn } from "@/lib/utils";
 const naira = (amount: number) =>
   new Intl.NumberFormat("en-NG", { style: "currency", currency: "NGN", maximumFractionDigits: 0 }).format(amount);
 
-const when = (iso?: string) =>
-  iso
-    ? new Date(iso).toLocaleString("en-NG", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-    : "";
+const when = lagosStamp;
 
 const heading = "flex items-center gap-2 font-primary text-base font-semibold tracking-[-0.02em] text-ink";
 const errorBox = "rounded-ui bg-state-error/10 px-4 py-3 text-sm text-state-error-strong";
@@ -202,6 +200,11 @@ export function ProposedRulingPanel({
       </h3>
       <p className="text-base font-semibold text-ink tabular-nums">{ruling(p.outcome, p.refundAmount, p.refundFee)}</p>
       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">&ldquo;{p.notes}&rdquo;</p>
+      {p.courierWaiveReason && (
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+          Courier cost waived: {p.courierWaiveReason}
+        </p>
+      )}
       <p className="text-sm text-ink-medium tabular-nums">Proposed {when(p.at)}. The buyer and seller haven&apos;t been told yet.</p>
       {canReview ? (
         <>

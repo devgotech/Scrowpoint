@@ -111,10 +111,10 @@ this flow, so do not post invitation links publicly.
 | `PAYSTACK_SECRET_KEY` | Server-side secret key for initializing escrow deposits & disbursing seller payouts | `sk_test_...` (Paystack Test Secret Key — allows simulated transfers & test cards) | `sk_test_...` (Paystack Test Secret Key — used for QA escrow dispute & release testing) | `sk_live_...` (Paystack Live Secret Key — moves real NGN funds; **only** use in Production) |
 | `PAYSTACK_PUBLIC_KEY` | Paystack public key reference | `pk_test_...` | `pk_test_...` | `pk_live_...` |
 | `PAYSTACK_WEBHOOK_SECRET` | Validates `x-paystack-signature` on `POST /api/webhooks/paystack` | `sk_test_...` (Tested locally with ngrok/Hookdeck) | `sk_test_...` (Point Paystack Test Webhook URL to staging backend) | `sk_live_...` (Point Paystack Live Webhook URL to production backend) |
-| `SMILE_ID_PARTNER_ID` | Partner identifier for Nigerian NIN / BVN & Liveness verification | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
-| `SMILE_ID_API_KEY` | Secret API key for signing SmileID biometric KYC requests | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
+| `SMILE_ID_PARTNER_ID` | Partner identifier for Smile ID Document Verification (ID document and selfie) | SmileID Sandbox Partner ID (e.g. `smile_partner_test_8492`) | SmileID Sandbox Partner ID | SmileID Live Partner ID |
+| `SMILE_ID_API_KEY` | Secret API key for signing SmileID requests and checking its webhooks | SmileID Sandbox API Key | SmileID Sandbox API Key | SmileID Live API Key |
 | `SMILE_ID_ENVIRONMENT` | Toggles SmileID endpoint between Sandbox and Live | `sandbox` | `sandbox` | `production` |
-| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `not_found`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
+| `SMILE_ID_SANDBOX_OUTCOME` | Sandbox only: default test identity (`clear`, `attention`, `face_mismatch`, `document_expired`, `spoof`, …). Testers can also pick one on the verify page. Empty means `clear`; ignored in production | empty | empty | empty |
 
 **Business payout accounts** use the same Smile ID keys for **Business Verification** (a CAC lookup, job type 7). It's a separate product: ask Smile ID to activate it for your account, and keep the wallet funded. Until it's active, Smile ID answers "Need to Activate Product" (code 1016) and every business goes to the admin review queue instead, so nothing breaks. Without Smile ID keys, local and staging servers verify businesses as entered (`RC 0000001` tests the review path); production sends them all to admin review.
 
@@ -130,6 +130,7 @@ Off unless `COURIER_PROVIDER` is set: with it empty, sellers aren't offered "Cou
 | `TERMINAL_API_KEY` | Terminal Africa secret key; also checks webhook signatures | empty | `sk_test_...` (sandbox) | `sk_live_...` |
 | `TERMINAL_BASE_URL` | Terminal API address; empty means the sandbox | empty | empty (`https://sandbox.terminal.africa/v1`) | `https://api.terminal.africa/v1` |
 | `TERMINAL_WEBHOOK_SECRET` | Only if Terminal gives a separate webhook secret; otherwise the API key is used | empty | empty | empty |
+| `COURIER_CONTACT_EMAIL` | Email sent to the courier on every pickup and delivery address (Terminal requires one; it is never a user's own). Empty falls back to `SUPPORT_INBOX_EMAIL`, then `support@scrowpoint.com` | empty | `couriers@scrowpoint.com` | `couriers@scrowpoint.com` |
 
 Register the webhook in Terminal's dashboard as `https://<api host>/api/couriers/webhooks/terminal`. Labels are paid from the Terminal wallet, so keep it funded: a booking the wallet can't pay fails, the seller is told to send it the usual way, and staff see it under `GET /api/admin/couriers`.
 

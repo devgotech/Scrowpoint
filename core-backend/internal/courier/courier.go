@@ -23,8 +23,9 @@ type Address struct {
 	FirstName string
 	LastName  string
 	Phone     string // 0XXXXXXXXXX
-	Email     string
+	Email     string // not used by Terminal: the provider's contact email is sent instead
 	Line1     string
+	Line2     string // area or landmark; the city is used when empty
 	City      string
 	State     string
 	Postcode  string
@@ -93,6 +94,42 @@ type Shipment struct {
 	Events         []TrackEvent
 }
 
+// Progress is how far the parcel has got by the provider's own account: the
+// shipment's status, or the furthest of its tracking lines. It returns
+// EventDelivered, EventPickedUp (the courier has it), or "" (not collected
+// yet, or returned or cancelled, which only webhooks report), and when that
+// happened (zero if no tracking line says). Delivered comes only from a
+// status the provider gave, never from a line's words.
+func (s Shipment) Progress() (EventKind, time.Time) {
+	if s.Status == StatusReturned || s.Status == StatusCancelled {
+		// Going back or called off: no step from earlier lines.
+		return "", time.Time{}
+	}
+	picked, delivered := s.Status == StatusInTransit, s.Status == StatusDelivered
+	var pickedAt, deliveredAt time.Time
+	earliest := func(cur, t time.Time) time.Time {
+		if cur.IsZero() || (!t.IsZero() && t.Before(cur)) {
+			return t
+		}
+		return cur
+	}
+	for _, e := range s.Events {
+		switch e.Status {
+		case StatusInTransit:
+			picked, pickedAt = true, earliest(pickedAt, e.At)
+		case StatusDelivered:
+			delivered, deliveredAt = true, earliest(deliveredAt, e.At)
+		}
+	}
+	switch {
+	case delivered:
+		return EventDelivered, deliveredAt
+	case picked:
+		return EventPickedUp, pickedAt
+	}
+	return "", time.Time{}
+}
+
 // PrepareRequest makes a shipment that isn't booked yet, so its id can be
 // recorded before anything is paid for.
 type PrepareRequest struct {
@@ -126,7 +163,11 @@ const (
 
 // WebhookEvent is a verified webhook, mapped to what it means for us.
 type WebhookEvent struct {
-	Kind EventKind
+	// Progress is how far the shipment has got by its own status and lines
+	// (shipment events only; see Shipment.Progress), and when.
+	Progress   EventKind
+	ProgressAt time.Time
+	Kind       EventKind
 	// Name is the provider's event name ("pickup.completed").
 	Name string
 	// Key identifies this event for de-duplicating retries and replays.
@@ -183,6 +224,7 @@ type Config struct {
 	APIKey        string
 	WebhookSecret string
 	BaseURL       string
+	ContactEmail  string // email sent on every address, never a user's own
 }
 
 // ConfigFromEnv reads COURIER_PROVIDER, TERMINAL_API_KEY,
@@ -193,6 +235,7 @@ func ConfigFromEnv() Config {
 		APIKey:        strings.TrimSpace(os.Getenv("TERMINAL_API_KEY")),
 		WebhookSecret: strings.TrimSpace(os.Getenv("TERMINAL_WEBHOOK_SECRET")),
 		BaseURL:       strings.TrimSpace(os.Getenv("TERMINAL_BASE_URL")),
+		ContactEmail:  ContactEmailFromEnv(os.Getenv),
 	}
 }
 
@@ -207,7 +250,9 @@ func New(cfg Config, client *http.Client) (Provider, error) {
 		if cfg.APIKey == "" {
 			return nil, errors.New("COURIER_PROVIDER=terminal needs TERMINAL_API_KEY")
 		}
-		return NewTerminal(cfg.APIKey, cfg.WebhookSecret, cfg.BaseURL, client), nil
+		t := NewTerminal(cfg.APIKey, cfg.WebhookSecret, cfg.BaseURL, client)
+		t.contactEmail = cfg.ContactEmail
+		return t, nil
 	}
 	return nil, errors.New("COURIER_PROVIDER must be empty (off) or \"terminal\"")
 }

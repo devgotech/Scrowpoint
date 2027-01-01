@@ -36,7 +36,7 @@ func TestDeviceName(t *testing.T) {
 func newSecurityFixture(t *testing.T) (*AuthHandler, *services.AuthService, *shipMailer) {
 	t.Helper()
 	auth := services.NewAuthService()
-	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "alerts@example.com", Password: "password-123", Name: "Ada"}); err != nil {
+	if _, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "alerts@example.com", Password: "test-pass-123", Name: "Ada"}); err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
 	mailer := &shipMailer{}
@@ -45,7 +45,7 @@ func newSecurityFixture(t *testing.T) (*AuthHandler, *services.AuthService, *shi
 
 func signIn(handler *AuthHandler, userAgent string) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"email":"alerts@example.com","password":"password-123"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"email":"alerts@example.com","password":"test-pass-123"}`))
 	request.Header.Set("User-Agent", userAgent)
 	handler.Login(recorder, request)
 	return recorder
@@ -92,11 +92,11 @@ func TestSignInFromANewDeviceIsEmailed(t *testing.T) {
 func TestChangingThePasswordSignsOutOtherDevicesAndEmails(t *testing.T) {
 	handler, auth, mailer := newSecurityFixture(t)
 	ctx := context.Background()
-	user, here, err := auth.Login(ctx, "alerts@example.com", "password-123", chromeOnWindows, "")
+	user, here, err := auth.Login(ctx, "alerts@example.com", "test-pass-123", chromeOnWindows, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, elsewhere, err := auth.Login(ctx, "alerts@example.com", "password-123", safariOnIPhone, "")
+	_, elsewhere, err := auth.Login(ctx, "alerts@example.com", "test-pass-123", safariOnIPhone, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,14 +107,14 @@ func TestChangingThePasswordSignsOutOtherDevicesAndEmails(t *testing.T) {
 		return recorder
 	}
 	assertHandlerStatus(t, change(`{"oldPassword":"wrong-password","newPassword":"brand-new-pass-1"}`), http.StatusBadRequest)
-	assertHandlerStatus(t, change(`{"oldPassword":"password-123","newPassword":"password-123"}`), http.StatusBadRequest)
-	assertHandlerStatus(t, change(`{"oldPassword":"password-123","newPassword":"short"}`), http.StatusBadRequest)
+	assertHandlerStatus(t, change(`{"oldPassword":"test-pass-123","newPassword":"test-pass-123"}`), http.StatusBadRequest)
+	assertHandlerStatus(t, change(`{"oldPassword":"test-pass-123","newPassword":"short"}`), http.StatusBadRequest)
 	handler.WaitForEmails()
 	if got := mailer.templates(); len(got) != 0 {
 		t.Fatalf("emails after failed changes = %v", got)
 	}
 
-	assertHandlerStatus(t, change(`{"oldPassword":"password-123","newPassword":"brand-new-pass-1"}`), http.StatusOK)
+	assertHandlerStatus(t, change(`{"oldPassword":"test-pass-123","newPassword":"brand-new-pass-1"}`), http.StatusOK)
 	handler.WaitForEmails()
 	if got := mailer.templates(); len(got) != 1 || got[0] != "password_changed" {
 		t.Fatalf("emails = %v, want password_changed", got)
@@ -126,7 +126,7 @@ func TestChangingThePasswordSignsOutOtherDevicesAndEmails(t *testing.T) {
 	if _, err := auth.ValidateSession(ctx, user.ID, elsewhere.ID); err == nil {
 		t.Fatal("another device is still signed in after the password changed")
 	}
-	if _, _, err := auth.Login(ctx, "alerts@example.com", "password-123", chromeOnWindows, ""); err == nil {
+	if _, _, err := auth.Login(ctx, "alerts@example.com", "test-pass-123", chromeOnWindows, ""); err == nil {
 		t.Fatal("the old password still works")
 	}
 	if _, _, err := auth.Login(ctx, "alerts@example.com", "brand-new-pass-1", chromeOnWindows, ""); err != nil {

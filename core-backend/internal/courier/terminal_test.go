@@ -276,6 +276,8 @@ func TestTerminalWebhookMapping(t *testing.T) {
 		{shipment("shipment.delivered", "2026-12-05T11:00:00Z"), EventDelivered},
 		{shipment("shipment.returned", "2026-12-05T11:00:00Z"), EventReturned},
 		{shipment("shipment.cancelled", "2026-12-05T11:00:00Z"), EventCancelled},
+		// An update whose shipment has moved on is that step (Terminal's
+		// sandbox sends pickups this way); one that hasn't is just an update.
 		{shipment("shipment.tracking_updated", "2026-12-05T11:00:00Z"), EventUpdated},
 		{shipment("shipment.something-new", "2026-12-05T11:00:00Z"), EventIgnored},
 		{`{"event_id":"EV-x","event":"wallet.funded","data":{}}`, EventIgnored},
@@ -291,6 +293,13 @@ func TestTerminalWebhookMapping(t *testing.T) {
 		if ev.Kind != EventIgnored && (len(ev.ShipmentIDs) != 1 || ev.ShipmentIDs[0] != "SH-9" || ev.Key == "") {
 			t.Errorf("%s: event = %+v", ev.Name, ev)
 		}
+	}
+
+	// Shipment events say how far the shipment has got, whatever their name.
+	body0 := shipment("shipment.tracking_updated", "2026-12-05T11:00:00Z")
+	ev0, _ := term.ParseWebhook([]byte(body0), signed("sk_test_key", body0), now)
+	if ev0.Progress != EventPickedUp || ev0.ProgressAt.IsZero() {
+		t.Errorf("progress = %q at %v", ev0.Progress, ev0.ProgressAt)
 	}
 
 	// Shipment events carry tracking; pickup events the next action.
@@ -314,6 +323,49 @@ func TestTerminalWebhookMapping(t *testing.T) {
 	evB, _ := term.ParseWebhook([]byte(b), signed("sk_test_key", b), now)
 	if evA.Key != evA2.Key || evA.Key == evB.Key {
 		t.Errorf("keys: %q %q %q", evA.Key, evA2.Key, evB.Key)
+	}
+}
+
+// Tracking lines with a status we don't know are read by their words, for
+// collected and delivered only.
+func TestTrackingLineWords(t *testing.T) {
+	cases := map[string]string{
+		"Shipment picked up":                     StatusInTransit,
+		"Parcel collected by rider":              StatusInTransit,
+		"Shipment delivered":                     StatusUnknown,
+		"Shipment undelivered":                   StatusUnknown,
+		"To be delivered tomorrow":               StatusUnknown,
+		"Delivered to hub":                       StatusUnknown,
+		"Awaiting pickup":                        StatusUnknown,
+		"Scheduled to be picked up":              StatusUnknown,
+		"Couldn't be collected":                  StatusUnknown,
+		"Shipment not delivered":                 StatusUnknown,
+		"Delivery attempt failed":                StatusUnknown,
+		"Pickup attempt failed":                  StatusUnknown,
+		"Shipment returned, delivered to sender": StatusUnknown,
+		"Shipment arranged":                      StatusUnknown,
+	}
+	for words, want := range cases {
+		if got := statusFromWords(words); got != want {
+			t.Errorf("%q = %s, want %s", words, got, want)
+		}
+	}
+	s := tShipment{ShipmentID: "SH-1", Status: "confirmed", Events: []tEvent{{Status: "picked", Description: "Shipment picked up"}}}
+	if p, _ := s.shipment().Progress(); p != EventPickedUp {
+		t.Errorf("progress = %q", p)
+	}
+	// Delivered only from a status; a returned or cancelled shipment has no step.
+	words := tShipment{Status: "confirmed", Events: []tEvent{{Status: "x", Description: "Shipment delivered"}}}
+	if p, _ := words.shipment().Progress(); p != "" {
+		t.Errorf("delivered by words = %q", p)
+	}
+	returned := tShipment{Status: "returned", Events: []tEvent{{Status: "delivered", Description: "Delivered to origin"}}}
+	if p, _ := returned.shipment().Progress(); p != "" {
+		t.Errorf("returned = %q", p)
+	}
+	done := tShipment{Status: "delivered"}
+	if p, _ := done.shipment().Progress(); p != EventDelivered {
+		t.Errorf("delivered = %q", p)
 	}
 }
 
@@ -359,5 +411,62 @@ func TestNewProvider(t *testing.T) {
 	}
 	if p.(*Terminal).baseURL != TerminalSandboxURL {
 		t.Errorf("default base URL = %s, want the sandbox", p.(*Terminal).baseURL)
+	}
+}
+
+func TestTerminalFailuresNameTheStep(t *testing.T) {
+	// Packaging fails: the quote call is never made.
+	f, term := newFakeTerminal(t)
+	f.handlers["GET /packaging/default/terminal"] = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"status":false,"message":"Wallet\nnot active"}`)
+	}
+	_, err := term.Quote(context.Background(), testQuoteRequest())
+	got := Describe(err)
+	if want := `step=packaging status=403 message="Walletnot active"`; got != want {
+		t.Errorf("packaging: Describe = %s, want %s", got, want)
+	}
+	if n := f.count("POST /rates/shipment/quotes"); n != 0 {
+		t.Errorf("quote call made %d times after packaging failed", n)
+	}
+
+	// Packaging works, the quote call fails.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{"packaging_id":"PA-1"}}`)
+	f.handlers["POST /rates/shipment/quotes"] = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"status":false,"message":"Pickup address is invalid"}`)
+	}
+	_, err = term.Quote(context.Background(), testQuoteRequest())
+	got = Describe(err)
+	if want := `step=quotes status=422 message="Pickup address is invalid"`; got != want {
+		t.Errorf("quotes: Describe = %s, want %s", got, want)
+	}
+	if strings.Contains(got, "sk_test_key") {
+		t.Error("the log line carries the API key")
+	}
+
+	// No default packaging in the answer: a constant reason, still named.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{}}`)
+	_, err = term.Quote(context.Background(), testQuoteRequest())
+	if got, want := Describe(err), `step=packaging reason="Terminal has no default packaging"`; got != want {
+		t.Errorf("no packaging: Describe = %s, want %s", got, want)
+	}
+
+	// The sentinels still match through the step wrapper.
+	f, term = newFakeTerminal(t)
+	f.on("GET /packaging/default/terminal", `{"status":true,"data":{"packaging_id":"PA-1"}}`)
+	f.on("POST /rates/shipment/quotes", `{"status":true,"data":[]}`)
+	if _, err = term.Quote(context.Background(), testQuoteRequest()); !errors.Is(err, ErrNoRates) {
+		t.Errorf("no rates: err = %v, want ErrNoRates", err)
+	}
+	f.handlers["POST /shipments/pickup"] = func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }
+	_, err = term.Book(context.Background(), "SH-1", "RT-1")
+	if !errors.Is(err, ErrUncertain) {
+		t.Errorf("book on 502: err = %v, want ErrUncertain", err)
+	}
+	if got, want := Describe(err), `step=book reason="the courier provider didn't answer; the request may or may not have gone through (Terminal answered 502)"`; got != want {
+		t.Errorf("book: Describe = %s, want %s", got, want)
 	}
 }

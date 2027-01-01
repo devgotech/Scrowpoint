@@ -5,7 +5,7 @@
 | Media | Path | Bucket | Who sees it |
 |---|---|---|---|
 | **Listing photos** | Browser resizes (≤1600 px) and re-saves as JPEG → uploads straight to R2 with a 10-minute signed URL → Go API reads it back and checks it → attached to the seller's draft | Public (`S3_PUBLIC_BUCKET_NAME`, served from `CDN_BASE_URL`) | Everyone |
-| **IMEI / serial photo** (sell page, 4th slot "IMEI screen (private)") | Same browser preparation as listing photos → uploads with purpose `imei_photo` → same API checks (seller's folder `imei_photo/<seller id>/<uuid>.jpg`, JPEG, size, 200–4096 px, no EXIF/XMP) → put on the draft with `PUT /api/listings/draft/imei-photo`. Kept apart from the listing (`ListingService.imeiPhotos`, saved with the listings), at most one per listing, never in `media` | Private (`S3_PRIVATE_BUCKET_NAME`) | The seller; the buyer once paid; admins and the mediator handling a dispute on the order (or a senior mediator), via 5-minute links (`GET /api/orders/{id}/imei-photo`, `GET /api/listings/{id}/imei-photo`) |
+| **IMEI / serial photo** (sell page, 4th slot "IMEI screen (private)"; laptops "Serial / About screen (private)", gaming "Serial sticker (private)", wearables "About screen (private)") | Same browser preparation as listing photos → uploads with purpose `imei_photo` → same API checks (seller's folder `imei_photo/<seller id>/<uuid>.jpg`, JPEG, size, 200–4096 px, no EXIF/XMP) → put on the draft with `PUT /api/listings/draft/imei-photo`. Kept apart from the listing (`ListingService.imeiPhotos`, saved with the listings), at most one per listing, never in `media` | Private (`S3_PRIVATE_BUCKET_NAME`) | The seller; the buyer once paid; admins and the mediator handling a dispute on the order (or a senior mediator), via 5-minute links (`GET /api/orders/{id}/imei-photo`, `GET /api/listings/{id}/imei-photo`) |
 | **Dispute videos** | Browser uploads the original straight to R2 with a signed URL → Go API checks size and type | Private (`S3_PRIVATE_BUCKET_NAME`) | Buyer, seller, staff, via 5-minute links |
 | **ID documents** | Handled by Smile ID | Smile ID | Smile ID |
 
@@ -21,7 +21,7 @@ A seller could skip the website and upload an original, so after each listing ph
 3. downloads the photo and checks it is a real JPEG of 200–4096 px per side with **no EXIF or XMP segment**;
 4. deletes it and returns 422 if any check fails.
 
-The listing service then accepts only photo URLs under `CDN_BASE_URL/listing_photos/<seller id>/` (no stock or third-party images), at most 10 per listing. Publishing needs at least one photo, brand, model, price, IMEI or serial, the city it ships from, and an approved identity check.
+The listing service then accepts only photo URLs under `CDN_BASE_URL/listing_photos/<seller id>/` (no stock or third-party images), at most 10 per listing. Publishing needs at least 4 photos, the private IMEI or serial photo, brand, model, price, IMEI or serial, the city it ships from, and an approved identity check.
 
 Public listing responses never include the full IMEI (only `imeiLast4`), the private IMEI photo or a link to it, or the seller's account details: buyers see `seller.displayName` (store name or first name), `verified`, rating and member-since.
 

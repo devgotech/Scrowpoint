@@ -18,7 +18,7 @@ import (
 func TestIdentityLookupByEmailOrAccountID(t *testing.T) {
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "lookup-seller@example.com", Password: "password-123", Name: "Lookup Seller",
+		Email: "lookup-seller@example.com", Password: "test-pass-123", Name: "Lookup Seller",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)

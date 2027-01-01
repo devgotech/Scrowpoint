@@ -45,6 +45,8 @@ export interface EscrowTrackerStepperProps {
   orderNumber?: string;
   trackingNumber?: string;
   courierName?: string;
+  /** The courier Scrowpoint booked, which collects it from the seller. */
+  bookedCourier?: string;
   className?: string;
   /** When each step happened (ISO times), for a real order. Without it the sandbox shows sample times. */
   times?: { shipped?: string; delivered?: string; completed?: string };
@@ -103,6 +105,7 @@ export function EscrowTrackerStepper({
   orderNumber = "SP-ORD-94218A",
   trackingNumber,
   courierName,
+  bookedCourier,
   times,
   settledNote,
   hideHeadline = false,
@@ -237,6 +240,8 @@ export function EscrowTrackerStepper({
             ? trackingNumber
               ? `${courierName || "Courier"} tracking: ${trackingNumber}`
               : "The seller has sent it."
+            : bookedCourier
+            ? `${bookedCourier} collects it from the seller.`
             : "The seller sends it and adds the delivery details.",
         timestamp: r >= 2 ? at("2:30 pm · 15 Oct", times?.shipped) : undefined,
         isCompleted: done(2),
@@ -319,7 +324,7 @@ export function EscrowTrackerStepper({
       },
     ];
     return [...base.slice(0, 4), ...returnSteps, base[4]];
-  }, [currentState, courierName, trackingNumber, times, settledNote, dispute]);
+  }, [currentState, courierName, bookedCourier, trackingNumber, times, settledNote, dispute]);
 
   const now = NOW[currentState] ?? NOW.funds_held;
   const currentIndex = steps.findIndex((s) => s.isCurrent);

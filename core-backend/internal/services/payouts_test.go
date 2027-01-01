@@ -152,7 +152,7 @@ func newMoneyFixture(t *testing.T, secret string) *moneyFixture {
 
 func (f *moneyFixture) signUp(email, name string, verified bool) *db.User {
 	f.t.Helper()
-	u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: email, Password: "password-123", Name: name})
+	u, err := f.auth.SignUp(f.ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: name})
 	if err != nil {
 		f.t.Fatal(err)
 	}

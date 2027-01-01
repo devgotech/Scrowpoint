@@ -17,7 +17,7 @@ export const VERIFY_COPY = {
 
   start: {
     title: "Verify your ID",
-    lead: "We check your NIN or BVN and a quick selfie. It takes about two minutes.",
+    lead: "Take a photo of your passport, driver's licence or voter's card, then a quick selfie. It takes about two minutes.",
     action: "Verify my ID",
     actionBusy: "Opening the check…",
     actionPreparing: "Getting the check ready…",
@@ -43,21 +43,8 @@ export const VERIFY_COPY = {
     test: {
       label: "Test result (staging only)",
       note: (result: string) =>
-        `The check always returns this result: ${result}. Any ID number in the right format works. Hidden on the live site.`,
+        `The check always returns this result: ${result}. Hidden on the live site.`,
     },
-  },
-
-  details: {
-    title: "Your ID details",
-    lead: "Type them exactly as they are on your ID. Next, you'll take a quick selfie.",
-    idType: "Type of ID",
-    firstNames: "First name(s)",
-    lastName: "Last name",
-    dob: "Date of birth",
-    testNumber: (n: string) => `Test number: ${n}`,
-    back: "Back",
-    submit: "Continue to selfie",
-    submitBusy: "Opening…",
   },
 
   manual: {
@@ -141,7 +128,7 @@ export const VERIFY_COPY = {
   errors: {
     notLoaded: "We couldn't open the ID check. Check your connection and try again.",
     cantStart: "We couldn't start the ID check right now. Try again in a few minutes, or upload your ID instead.",
-    // No ID type we accept is switched on with our ID check provider, so
+    // No ID document we accept is available with our ID check provider, so
     // trying again won't help: the upload is the way through.
     autoCheckOff: "The automatic ID check isn't available at the moment, so please upload your ID and a selfie instead.",
     declined: "You chose not to share your details, so we couldn't check your ID.",
