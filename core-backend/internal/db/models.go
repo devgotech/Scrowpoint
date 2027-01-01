@@ -17,7 +17,8 @@ const (
 	RoleSeller   UserRole = "seller"
 	RoleMediator UserRole = "mediator"
 	RoleAdmin    UserRole = "admin"
-	// RoleSupport answers customer support tickets and nothing else.
+	// RoleSupport answers customer support tickets and works the courier
+	// problems queue (until a logistics role exists), and nothing else.
 	RoleSupport UserRole = "support"
 	// RoleSeniorMediator is a mediator who also takes the cases above a
 	// mediator's ruling limit or flagged as risky, approves big rulings, and
@@ -670,6 +671,9 @@ type Order struct {
 	FulfillmentMethod FulfillmentMethod `json:"fulfillmentMethod" db:"fulfillment_method"`
 	EscrowState       EscrowState       `json:"escrowState" db:"escrow_state"`
 	ItemPrice         float64           `json:"itemPrice" db:"item_price"`
+	// ChatPaused: a mediator has the case, so the two sides can't message each
+	// other. Worked out for GET /api/orders/{id}; never saved.
+	ChatPaused bool `json:"chatPaused,omitempty" db:"-"`
 	// DeliveryFee is the seller's delivery fee paid at checkout. It is held in
 	// escrow with the item price: paid to the seller on release, refunded to
 	// the buyer with the item. Zero when delivery is paid on collection or in
@@ -903,6 +907,15 @@ type Dispute struct {
 	// no return needed (a counterfeit or unsafe item, or one that costs more
 	// to send back than it's worth), and says why.
 	RulingNoReturnReason string `json:"rulingNoReturnReason,omitempty" db:"-"`
+	// RulingCourierWaived: the mediator chose not to charge the seller the
+	// courier cost Scrowpoint paid, and RulingCourierWaiveReason says why.
+	// Part of the ruling, so an appeal replaces it with the new ruling's.
+	RulingCourierWaived      bool   `json:"rulingCourierWaived,omitempty" db:"-"`
+	// RulingCourierCharge: the ruling that stands charges the seller the
+	// courier cost (set when it was made; rulings before this existed, and
+	// refunds with no ruling, never charge).
+	RulingCourierCharge bool `json:"rulingCourierCharge,omitempty" db:"-"`
+	RulingCourierWaiveReason string `json:"rulingCourierWaiveReason,omitempty" db:"-"`
 	// Staff is what only staff see: escalation, a ruling waiting for a
 	// senior's approval, who approved it. Cleared before a dispute is sent
 	// to the buyer or seller.
@@ -952,10 +965,12 @@ type ProposedRuling struct {
 	RefundAmount float64          `json:"refundAmount,omitempty"`
 	RefundFee    bool             `json:"refundFee,omitempty"`
 	// NoReturnReason is set when the buyer keeps the item on a full refund.
-	NoReturnReason string    `json:"noReturnReason,omitempty"`
-	Notes          string    `json:"notes"`
-	By             uuid.UUID `json:"by"`
-	At             time.Time `json:"at"`
+	NoReturnReason string `json:"noReturnReason,omitempty"`
+	// CourierWaiveReason is set when the courier cost isn't charged.
+	CourierWaiveReason string    `json:"courierWaiveReason,omitempty"`
+	Notes              string    `json:"notes"`
+	By                 uuid.UUID `json:"by"`
+	At                 time.Time `json:"at"`
 }
 
 // OfferStatus is where a partial refund offer stands.
@@ -1162,6 +1177,11 @@ const (
 type PayoutDeduction struct {
 	ReturnCostID uuid.UUID `json:"returnCostId"`
 	Amount       float64   `json:"amount"`
+	// CourierRechargeID is set (ReturnCostID is then the zero ID) when the
+	// money kept back is a courier cost Scrowpoint paid on an at-fault
+	// refund (CourierRecharge); OrderID is that order.
+	CourierRechargeID *uuid.UUID `json:"courierRechargeId,omitempty"`
+	OrderID           *uuid.UUID `json:"orderId,omitempty"`
 }
 
 // ReturnCostStatus is where a return delivery cost claim is.

@@ -26,7 +26,7 @@ func staffRoleName(role string) (string, string) {
 	case "senior_mediator":
 		return "a senior mediator", "Senior mediators decide the bigger and riskier dispute cases, approve rulings above a mediator's limit, decide appeals and assign cases to mediators."
 	case "support":
-		return "a support agent", "Support agents answer customers in the support inbox."
+		return "a support agent", "Support agents answer customers in the support inbox and follow up courier problems."
 	}
 	return "a mediator", "Mediators look at the evidence in a dispute between a buyer and a seller and decide how the money held in escrow is paid out."
 }

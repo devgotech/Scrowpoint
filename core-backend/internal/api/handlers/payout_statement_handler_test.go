@@ -23,7 +23,7 @@ func newStatementHandler(t *testing.T) (*PaymentHandler, *recordingMailer, uuid.
 	orders := services.NewOrderService(listings, auth)
 	escrow := services.NewEscrowService(orders, auth)
 	payments := services.NewPaymentService("", escrow, orders, auth)
-	seller, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "seller@example.com", Password: "password-123", Name: "Ada Obi"})
+	seller, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "seller@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if err != nil {
 		t.Fatal(err)
 	}

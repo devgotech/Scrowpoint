@@ -125,7 +125,7 @@ func TestReportQueueForAdmin(t *testing.T) {
 func TestResolveReportActions(t *testing.T) {
 	ctx := context.Background()
 	f := newAdminUsersFixture(t)
-	other, err := f.auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "password-123", Name: "Bola"})
+	other, err := f.auth.SignUp(ctx, SignUpInput{Email: "bola@example.com", Password: "test-pass-123", Name: "Bola"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,9 +233,9 @@ func TestReportsAndTakeDownsSurviveRestart(t *testing.T) {
 	ctx := context.Background()
 	svc := newTestPersistentServices()
 	svc.Moderation.SetListings(svc.Listings)
-	seller, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "s@example.com", Password: "password-123", Name: "Seller"})
-	buyer, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "password-123", Name: "Buyer"})
-	admin, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "password-123", Name: "Admin", Role: db.RoleAdmin})
+	seller, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "s@example.com", Password: "test-pass-123", Name: "Seller"})
+	buyer, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "b@example.com", Password: "test-pass-123", Name: "Buyer"})
+	admin, _ := svc.Auth.SignUp(ctx, SignUpInput{Email: "a@example.com", Password: "test-pass-123", Name: "Admin", Role: db.RoleAdmin})
 	listing := &db.Listing{ID: uuid.New(), SellerID: seller.ID, Brand: "Samsung", Model: "S22", Status: db.ListingLive}
 	svc.Listings.ListingsByID[listing.ID] = listing
 	r, err := svc.Moderation.CreateReport(ctx, buyer.ID, CreateReportInput{TargetType: db.ReportTargetListing, TargetID: listing.ID, Category: db.ReportMisleading, Reason: "Photos are of another phone"})

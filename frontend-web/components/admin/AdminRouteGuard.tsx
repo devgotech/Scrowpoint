@@ -6,8 +6,11 @@ import { useAuth } from "@/components/providers/AuthContext";
 
 const noopSubscribe = () => () => {};
 
-/** The only staff area a support agent can open. */
+/** The support desk: where a support agent lands. */
 export const SUPPORT_DESK_PATH = "/admin/support";
+
+/** The staff areas a support agent can open: the support desk and courier problems. */
+const SUPPORT_PATHS = [SUPPORT_DESK_PATH, "/admin/couriers"];
 
 /**
  * True only after hydration. The saved session lives in localStorage, which the
@@ -19,13 +22,13 @@ function useHasHydrated() {
 }
 
 function isSupportDeskPath(pathname: string | null) {
-  return pathname === SUPPORT_DESK_PATH || Boolean(pathname?.startsWith(`${SUPPORT_DESK_PATH}/`));
+  return SUPPORT_PATHS.some((path) => pathname === path || Boolean(pathname?.startsWith(`${path}/`)));
 }
 
 /**
  * Staff-only pages. Admins and mediators see the staff area (each page and the
  * API limit what a mediator can do); support agents are kept on the support
- * desk. The API enforces the same rules, so this only decides what to show.
+ * desk and the courier problems queue. The API enforces the same rules, so this only decides what to show.
  */
 export function AdminRouteGuard({ children }: { children: ReactNode }) {
   const { isAdmin, isMediator, isSupport, isAuthenticated } = useAuth();

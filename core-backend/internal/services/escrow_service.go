@@ -769,9 +769,11 @@ func (s *EscrowService) GetEscrowStatus(ctx context.Context, orderID, requestorI
 }
 
 func (s *EscrowService) GetLedger(ctx context.Context, orderID, requestorID uuid.UUID) ([]db.EscrowTransaction, error) {
-	if _, err := s.orderService.GetOrderByID(ctx, orderID, requestorID); err != nil {
+	order, err := s.orderService.GetOrderByID(ctx, orderID, requestorID)
+	if err != nil {
 		return nil, err
 	}
+	isBuyer := order.BuyerID == requestorID
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -779,6 +781,10 @@ func (s *EscrowService) GetLedger(ctx context.Context, orderID, requestorID uuid
 	entries := s.ledger[orderID]
 	var copyEntries []db.EscrowTransaction
 	for _, e := range entries {
+		// What the seller owes for the courier is between the seller and us.
+		if isBuyer && e.TransactionType == db.EscrowTxCourierCostRecharge {
+			continue
+		}
 		copyEntries = append(copyEntries, e)
 	}
 	return copyEntries, nil

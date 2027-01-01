@@ -14,7 +14,7 @@ func TestUpdateProfileAndAvatar(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
 	user, err := auth.SignUp(ctx, SignUpInput{
-		Email: "profile@example.com", Password: "password-123", Name: "Original Name",
+		Email: "profile@example.com", Password: "test-pass-123", Name: "Original Name",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)

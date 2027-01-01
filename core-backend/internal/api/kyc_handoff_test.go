@@ -22,7 +22,7 @@ func TestKYCHandoffToPhone(t *testing.T) {
 
 	auth := services.NewAuthService()
 	user, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "handoff@example.com", Password: "password-123", Name: "Handoff User",
+		Email: "handoff@example.com", Password: "test-pass-123", Name: "Handoff User",
 	})
 	if err != nil {
 		t.Fatal(err)

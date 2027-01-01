@@ -27,7 +27,7 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
 	signUp := func(email, name string) *db.User {
-		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "password-123", Name: name, Role: db.RoleAdmin})
+		u, err := auth.SignUp(ctx, services.SignUpInput{Email: email, Password: "test-pass-123", Name: name, Role: db.RoleAdmin})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}
@@ -75,7 +75,7 @@ func TestAdminCantReviewTheirOwnIdentityCheck(t *testing.T) {
 	owner.Role = db.RoleAdmin
 	stored := func() *db.UserVerification { return kyc.Verifications[owner.ID][0] }
 	review := func(as *db.User) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+check.ID.String()+"/review", strings.NewReader(`{"approve":true}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+check.ID.String()+"/review", strings.NewReader(`{"approve":true,"legalName":"Ada Obi"}`))
 		req.Header.Set("Authorization", "Bearer "+token(as))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)

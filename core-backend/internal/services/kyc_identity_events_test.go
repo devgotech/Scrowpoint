@@ -224,7 +224,7 @@ func TestReviewIdentityCheckRecordsWhoDecided(t *testing.T) {
 	}
 	reviewer := uuid.New()
 	before := time.Now()
-	reviewed, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: reviewer, Approve: true})
+	reviewed, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: reviewer, Approve: true, LegalName: "Ada Obi"})
 	if err != nil {
 		t.Fatalf("review by another admin: %v", err)
 	}
@@ -233,5 +233,30 @@ func TestReviewIdentityCheckRecordsWhoDecided(t *testing.T) {
 	}
 	if stored := service.Verifications[user.ID][0]; stored.ReviewedBy == nil || *stored.ReviewedBy != reviewer {
 		t.Fatalf("reviewer not kept on the stored check: %+v", stored)
+	}
+}
+
+func TestReviewIdentityCheckRequiresLegalNameToApprove(t *testing.T) {
+	service, user, recorder := kycWithEvents(t)
+	check, err := service.SubmitKYC(context.Background(), user.ID, manualKYCInput(user.ID))
+	if err != nil {
+		t.Fatalf("SubmitKYC: %v", err)
+	}
+	recorder.reset()
+	before := user.LegalName
+
+	for _, name := range []string{"", "   ", "\t\n"} {
+		_, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: uuid.New(), Approve: true, LegalName: name})
+		if !errors.Is(err, ErrKYCLegalNameRequired) {
+			t.Fatalf("legal name %q: err = %v, want ErrKYCLegalNameRequired", name, err)
+		}
+	}
+	if user.KYCStatus == db.KYCApproved || user.LegalName != before || user.LegalNameVerifiedAt != nil || check.ReviewedBy != nil || len(recorder.kinds()) != 0 {
+		t.Fatalf("a refused approval changed something: status %q, name %q, reviewer %v, events %v", user.KYCStatus, user.LegalName, check.ReviewedBy, recorder.kinds())
+	}
+
+	// Rejecting doesn't need a name.
+	if _, err := service.ReviewIdentityCheck(context.Background(), check.ID, KYCReviewInput{ReviewerID: uuid.New(), Approve: false, Reason: "The photo is blurred"}); err != nil {
+		t.Fatalf("reject without a legal name: %v", err)
 	}
 }

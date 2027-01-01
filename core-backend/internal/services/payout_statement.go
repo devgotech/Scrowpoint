@@ -86,7 +86,7 @@ type StatementRow struct {
 	Order      string    // "#B58F953A", or "" when there is no order
 	Item       string    // the listing's brand, model and storage; "" if unknown
 	Sale       float64   // the sale amount before return costs were kept
-	Deductions float64   // return delivery costs kept from it
+	Deductions float64   // return delivery and courier costs kept from it
 	Amount     float64   // what goes to the bank
 	Status     string    // Paid, Sending, Waiting on you, Didn't go through
 	Account    string    // "GTBank ••1234"
@@ -495,7 +495,7 @@ func (st *Statement) PDF() ([]byte, error) {
 	for _, total := range []struct{ label, value string }{
 		{"Paid out in this period", StatementNaira(st.PaidOut)},
 		{"Still on its way", StatementNaira(st.OnTheWay)},
-		{"Return costs kept", StatementNaira(st.Deductions)},
+		{"Return and courier costs kept", StatementNaira(st.Deductions)},
 	} {
 		pdf.SetFont("Helvetica", "", 10)
 		pdf.CellFormat(55, 6, tr(total.label), "", 0, "L", false, 0, "")

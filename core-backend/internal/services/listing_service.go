@@ -37,7 +37,20 @@ type ListingFilter struct {
 	// VerifiedOnly keeps listings whose seller is ID-verified and not
 	// suspended, the same rule as the seller's "verified" badge.
 	VerifiedOnly bool
-	Page         int
+	// WithVideo keeps listings that have the seller's inspection video.
+	WithVideo bool
+	// What the seller declared: no faults, never repaired, battery health at
+	// least MinBattery percent, a warranty that hasn't ended, and willing to
+	// meet in person. Listings without the answer are left out only while
+	// that filter is set.
+	NoFaults     bool
+	NoRepairs    bool
+	MinBattery   int
+	Warranty     bool
+	MeetInPerson bool
+	// State keeps listings that ship from this state ("Lagos", "FCT").
+	State string
+	Page      int
 	Limit        int
 }
 
@@ -163,6 +176,11 @@ func formatNaira(v float64) string {
 	}
 	return string(out)
 }
+
+// MinListingPhotos is how many listing photos publishing needs: front, back,
+// screen on and ports (or strap). The private IMEI or serial photo is needed
+// too and isn't counted here.
+const MinListingPhotos = 4
 
 // MaxListingPhotos caps the photos on one listing.
 const MaxListingPhotos = 10
@@ -412,7 +430,7 @@ func (s *ListingService) UpdateDraft(ctx context.Context, sellerID uuid.UUID, in
 	if in.LocationState != "" {
 		draft.LocationState = strings.TrimSpace(in.LocationState)
 	}
-	if in.DeliveryFeeMode != "" {
+	if in.DeliveryFeeMode != "" && in.DeliveryFeeMode != draft.DeliveryFeeMode {
 		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
 			return nil, err
 		}
@@ -585,8 +603,11 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 			photos++
 		}
 	}
-	if photos < 1 {
-		return nil, errors.New("a live gadget listing requires at least 1 verified photo")
+	if photos < MinListingPhotos {
+		return nil, fmt.Errorf("add at least %d photos of the gadget before publishing: front, back, screen and ports", MinListingPhotos)
+	}
+	if s.imeiPhotoLocked(draft.ID) == "" {
+		return nil, errors.New("add the private photo of the gadget's IMEI or serial number before publishing")
 	}
 
 	if draft.Brand == "" || draft.Model == "" {
@@ -638,6 +659,10 @@ func (s *ListingService) PublishListing(ctx context.Context, sellerID uuid.UUID)
 		return nil, err
 	}
 
+	if s.gadgetAlreadyListedLocked(draft) {
+		return nil, ErrGadgetAlreadyListed
+	}
+
 	if draft.SKU == "" || strings.HasPrefix(draft.SKU, "--") {
 		draft.SKU = db.GenerateSKU(draft.Category, draft.Brand, draft.Model, "STD", draft.Condition)
 	}
@@ -665,12 +690,41 @@ func (s *ListingService) GetListingByID(ctx context.Context, id uuid.UUID) (*db.
 	return &listingCopy, nil
 }
 
+// matchesDeclared applies the filters on what the seller declared. month is
+// the current one in Lagos ("2026-12"): a warranty lasts to the end of its month.
+func matchesDeclared(l *db.Listing, f ListingFilter, month string) bool {
+	switch {
+	case f.NoFaults && !onlyNone(l.Faults),
+		f.NoRepairs && !onlyNone(l.Repairs),
+		f.MinBattery > 0 && l.BatteryHealth < f.MinBattery,
+		f.Warranty && l.WarrantyUntil < month,
+		f.MeetInPerson && !l.Accepts(db.FulfillmentLocalHandoff):
+		return false
+	}
+	return true
+}
+
+// onlyNone reports whether the seller answered "none" (not merely nothing).
+func onlyNone(answers []string) bool {
+	return len(answers) == 1 && answers[0] == "none"
+}
+
+func hasVideo(media []db.ListingMedia) bool {
+	for _, m := range media {
+		if m.MediaType == "video" {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilter) ([]db.Listing, int, error) {
 	s.Mu.RLock()
 	defer s.Mu.RUnlock()
 
 	results := []db.Listing{}
 	terms := strings.Fields(strings.ToLower(filter.Search))
+	month := time.Now().In(lagos).Format("2006-01")
 
 	for _, l := range s.ListingsByID {
 		if l.Status != db.ListingLive || l.DeletedAt != nil {
@@ -686,6 +740,14 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 		}
 
 		if filter.Condition != "" && l.Condition != filter.Condition {
+			continue
+		}
+
+		if !matchesDeclared(l, filter, month) {
+			continue
+		}
+
+		if filter.State != "" && !db.SameState(l.LocationState, filter.State) {
 			continue
 		}
 
@@ -724,6 +786,9 @@ func (s *ListingService) SearchListings(ctx context.Context, filter ListingFilte
 
 		item := s.publicListing(ctx, l)
 		if filter.VerifiedOnly && (item.Seller == nil || !item.Seller.Verified) {
+			continue
+		}
+		if filter.WithVideo && !hasVideo(item.Media) {
 			continue
 		}
 		results = append(results, item)
@@ -1018,7 +1083,9 @@ func (s *ListingService) UpdateListing(ctx context.Context, sellerID, listingID 
 	if err := applyDelivery(&updated, in); err != nil {
 		return nil, err
 	}
-	if in.DeliveryFeeMode != "" {
+	// Only a change to courier is checked: a seller can still edit a listing that
+	// already uses it while courier is paused.
+	if in.DeliveryFeeMode != "" && in.DeliveryFeeMode != listing.DeliveryFeeMode {
 		if err := s.checkCourierChoice(sellerID, in.DeliveryFeeMode); err != nil {
 			return nil, err
 		}
@@ -1068,6 +1135,25 @@ func (s *ListingService) DelistListing(ctx context.Context, sellerID, listingID 
 	return nil
 }
 
+// ErrGadgetAlreadyListed is shown to the seller as it is.
+var ErrGadgetAlreadyListed = errors.New("You already have a listing for this IMEI or serial number. Edit that one instead.")
+
+// gadgetAlreadyListedLocked reports whether the seller has another listing up
+// (or in a sale) for the same gadget: it could be sold to two buyers. The
+// caller holds s.Mu.
+func (s *ListingService) gadgetAlreadyListedLocked(listing *db.Listing) bool {
+	if listing.IMEI == "" {
+		return false
+	}
+	for _, l := range s.ListingsByID {
+		if l.ID != listing.ID && l.SellerID == listing.SellerID && l.DeletedAt == nil && l.IMEI == listing.IMEI &&
+			(l.Status == db.ListingLive || l.Status == db.ListingLocked) {
+			return true
+		}
+	}
+	return false
+}
+
 // RelistListing puts an unpublished listing back on the marketplace, with
 // the same checks as publishing.
 func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID uuid.UUID) (*db.Listing, error) {
@@ -1105,6 +1191,9 @@ func (s *ListingService) RelistListing(ctx context.Context, sellerID, listingID 
 	}
 	if err := checkDeliveryReady(listing); err != nil {
 		return nil, err
+	}
+	if s.gadgetAlreadyListedLocked(listing) {
+		return nil, ErrGadgetAlreadyListed
 	}
 
 	listing.Status = db.ListingLive

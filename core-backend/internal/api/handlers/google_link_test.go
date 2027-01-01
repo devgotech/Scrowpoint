@@ -26,7 +26,7 @@ type googleLinkFixture struct {
 func newGoogleLinkFixture(t *testing.T) *googleLinkFixture {
 	t.Helper()
 	auth := services.NewAuthService()
-	user, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "Ada@Gmail.com", Password: "password-123", Name: "Ada"})
+	user, err := auth.SignUp(context.Background(), services.SignUpInput{Email: "Ada@Gmail.com", Password: "test-pass-123", Name: "Ada"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
@@ -84,7 +84,7 @@ func TestLinkGoogleNeedsThePasswordAndTheSameEmail(t *testing.T) {
 	}
 
 	f.google = &services.GoogleIdentity{Subject: "g-2", Email: "someone.else@gmail.com"}
-	rec := f.link(`{"credential":"c","password":"password-123"}`)
+	rec := f.link(`{"credential":"c","password":"test-pass-123"}`)
 	assertHandlerStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "different email") {
 		t.Fatalf("mismatch message = %s", rec.Body.String())
@@ -95,7 +95,7 @@ func TestLinkGoogleNeedsThePasswordAndTheSameEmail(t *testing.T) {
 
 	// Same email, different letters: fine.
 	f.google = &services.GoogleIdentity{Subject: "g-1", Email: "ADA@gmail.com"}
-	assertHandlerStatus(t, f.link(`{"credential":"c","password":"password-123"}`), http.StatusOK)
+	assertHandlerStatus(t, f.link(`{"credential":"c","password":"test-pass-123"}`), http.StatusOK)
 	f.handler.WaitForEmails()
 
 	s := f.status(t)
@@ -112,7 +112,7 @@ func TestLinkGoogleNeedsThePasswordAndTheSameEmail(t *testing.T) {
 
 func TestStatusNeverShowsTheFullGoogleEmail(t *testing.T) {
 	f := newGoogleLinkFixture(t)
-	assertHandlerStatus(t, f.link(`{"credential":"c","password":"password-123"}`), http.StatusOK)
+	assertHandlerStatus(t, f.link(`{"credential":"c","password":"test-pass-123"}`), http.StatusOK)
 	rec := f.call(f.handler.GoogleLink, http.MethodGet, "")
 	if strings.Contains(strings.ToLower(rec.Body.String()), "ada@gmail.com") {
 		t.Fatalf("status leaked the email: %s", rec.Body.String())
@@ -121,9 +121,9 @@ func TestStatusNeverShowsTheFullGoogleEmail(t *testing.T) {
 
 func TestUnlinkGoogleNeedsThePasswordAndEmailsTheOwner(t *testing.T) {
 	f := newGoogleLinkFixture(t)
-	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"password-123"}`), http.StatusConflict)
+	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"test-pass-123"}`), http.StatusConflict)
 
-	assertHandlerStatus(t, f.link(`{"credential":"c","password":"password-123"}`), http.StatusOK)
+	assertHandlerStatus(t, f.link(`{"credential":"c","password":"test-pass-123"}`), http.StatusOK)
 
 	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{}`), http.StatusBadRequest)
 	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"nope-nope-1"}`), http.StatusBadRequest)
@@ -131,7 +131,7 @@ func TestUnlinkGoogleNeedsThePasswordAndEmailsTheOwner(t *testing.T) {
 		t.Fatal("unlinked without confirming")
 	}
 
-	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"password-123"}`), http.StatusOK)
+	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"test-pass-123"}`), http.StatusOK)
 	f.handler.WaitForEmails()
 	if f.status(t).Linked {
 		t.Fatal("still linked")
@@ -144,7 +144,7 @@ func TestUnlinkGoogleNeedsThePasswordAndEmailsTheOwner(t *testing.T) {
 	} else if !(got[0] == "account.google_unlinked" || got[1] == "account.google_unlinked") {
 		t.Fatalf("audit = %v, missing unlink", got)
 	}
-	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"password-123"}`), http.StatusConflict)
+	assertHandlerStatus(t, f.call(f.handler.UnlinkGoogle, http.MethodPost, `{"password":"test-pass-123"}`), http.StatusConflict)
 }
 
 func TestUnlinkGoogleRefusedWhenItIsTheOnlyWayIn(t *testing.T) {
@@ -174,7 +174,7 @@ func TestWrongPasswordsLockLinkingForAWhile(t *testing.T) {
 		assertHandlerStatus(t, f.link(`{"credential":"c","password":"wrong-password"}`), http.StatusBadRequest)
 	}
 	// Even the right password is refused now.
-	assertHandlerStatus(t, f.link(`{"credential":"c","password":"password-123"}`), http.StatusTooManyRequests)
+	assertHandlerStatus(t, f.link(`{"credential":"c","password":"test-pass-123"}`), http.StatusTooManyRequests)
 }
 
 func dbAuditFilter() db.AuditFilter { return db.AuditFilter{} }

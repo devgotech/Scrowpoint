@@ -174,6 +174,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
           itemPrice={c.itemPrice}
           deliveryFee={c.deliveryFee}
           fees={c.fees}
+          courierCost={c.courierCost?.amount}
           caseId={caseId}
           blockedReason={props.appealBlockedReason}
           photos={props.appealPhotos}
@@ -184,6 +185,14 @@ export function DecisionPanel(props: DecisionPanelProps) {
         <p className="rounded-ui border border-state-warning-strong/30 bg-state-warning/15 px-4 py-3 text-sm leading-relaxed text-ink tabular-nums">
           This case is above your ruling limit ({formatNaira(limit)}), so your ruling goes to a senior mediator to approve
           before the buyer and seller are told.
+        </p>
+      )}
+
+      {c?.courierCost && (
+        <p className="text-sm leading-relaxed text-ink tabular-nums">
+          {c.courierCost.waived
+            ? `Courier cost waived: ${c.courierCost.waiveReason ?? ""}`
+            : `Courier cost ${formatNaira(c.courierCost.amount)} is charged to the seller on a full refund.`}
         </p>
       )}
 
@@ -225,6 +234,7 @@ export function DecisionPanel(props: DecisionPanelProps) {
           itemPrice={c?.itemPrice ?? 0}
           deliveryFee={c?.deliveryFee ?? 0}
           fees={c?.fees ?? 0}
+          courierCost={c?.courierCost?.amount}
           caseId={caseId}
           disabledReason={disabledReason}
           title={props.rulingTitle}

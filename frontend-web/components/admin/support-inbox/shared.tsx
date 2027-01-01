@@ -1,3 +1,4 @@
+import { lagosStamp } from "@/lib/lagosTime";
 import React from "react";
 import { Star } from "lucide-react";
 import type { SupportTicketStatus } from "@/lib/api";
@@ -35,9 +36,7 @@ export function fmtWait(seconds: number): string {
 }
 
 export function fmtDate(value?: string) {
-  if (!value) return "";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" });
+  return lagosStamp(value);
 }
 
 export function Stars({ value, className }: { value: number; className?: string }) {

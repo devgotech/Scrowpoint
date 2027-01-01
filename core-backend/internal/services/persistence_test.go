@@ -23,7 +23,7 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	waitlist := NewWaitlistService()
 	support := NewSupportService()
 
-	user, err := auth.SignUp(ctx, SignUpInput{Email: "persist@example.com", Password: "password123", Name: "Persisted User"})
+	user, err := auth.SignUp(ctx, SignUpInput{Email: "persist@example.com", Password: "test-pass-123", Name: "Persisted User"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if _, err := auth2.GetUserByID(ctx, user.ID); err != nil {
 		t.Fatalf("restored user: %v", err)
 	}
-	if _, _, err := auth2.Login(ctx, "persist@example.com", "password123", "", ""); err != nil {
+	if _, _, err := auth2.Login(ctx, "persist@example.com", "test-pass-123", "", ""); err != nil {
 		t.Fatalf("password sign-in after restore: %v", err)
 	}
 	googleUser, _, err := auth2.GoogleLogin(&GoogleIdentity{Subject: "persisted-google-sub", Email: "changed@gmail.com"}, "", "", false, "v1")
@@ -118,7 +118,7 @@ func TestPersistentServicesRoundTrip(t *testing.T) {
 	if auth2.FacebookAccounts["persisted-facebook-id"] != user.ID {
 		t.Fatal("Facebook link lost on restore")
 	}
-	invitedMediator, err := auth2.AcceptMediatorInvitation(ctx, invitationToken, "Persisted Mediator", "mediator-password-123")
+	invitedMediator, err := auth2.AcceptMediatorInvitation(ctx, invitationToken, "Persisted Mediator", "mediator-test-pass-123")
 	if err != nil || invitedMediator.Role != db.RoleMediator {
 		t.Fatalf("restored mediator invitation = %v, %v", invitedMediator, err)
 	}

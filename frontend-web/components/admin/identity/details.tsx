@@ -87,16 +87,20 @@ export function IdCheckDetail({
   const name = item.fullName || item.email;
   const manual = item.source === "manual_upload";
   const waitingForSmileId = item.status === "pending";
-  const legalName = (draft.name ?? item.verifiedName ?? item.legalName ?? "").trim();
+  // Prefilled with the best name we have; the reviewer confirms or corrects it against the ID.
+  const legalNameValue = draft.name ?? item.verifiedName ?? item.legalName ?? item.fullName ?? "";
+  const legalName = legalNameValue.trim();
+  const [nameError, setNameError] = useState<string | null>(null);
   const reason = (draft.reason ?? "").trim();
 
   // Runs from the dialog. A failure throws, so the dialog stays open and shows it.
   const save = async (approve: boolean) => {
     if (!approve && !hasReason(reason)) throw new Error("Write the reason the person will see before rejecting.");
+    if (approve && !legalName) throw new Error("Enter the legal name as printed on the ID before approving.");
     const result = await adminApi.reviewKYC(item.id, {
       approve,
       reason: approve ? undefined : reason,
-      legalName: approve && legalName ? legalName : undefined,
+      legalName: approve ? legalName : undefined,
     });
     if (!result.ok) throw new Error(`Not saved: ${result.error || "request failed"}`);
     await onDecided(
@@ -182,10 +186,18 @@ export function IdCheckDetail({
       </Block>
 
       <Block title="Your decision">
-        <Field label="Legal name as printed on the ID" hint="Saved when you approve. Payout bank accounts must be in this name." optional>
+        <Field
+          label="Legal name as printed on the ID"
+          hint="Needed to approve. Check it against the ID and correct it if it differs. Payout bank accounts must be in this name."
+          error={nameError ?? undefined}
+          required
+        >
           <Input
-            value={draft.name ?? item.verifiedName ?? item.legalName ?? ""}
-            onChange={(e) => onDraft({ name: e.target.value })}
+            value={legalNameValue}
+            onChange={(e) => {
+              onDraft({ name: e.target.value });
+              if (e.target.value.trim()) setNameError(null);
+            }}
             placeholder="e.g. Ngozi Adaeze Eze"
             autoComplete="off"
             disabled={isOwn}
@@ -196,7 +208,13 @@ export function IdCheckDetail({
       <DecisionBar
         disabled={isOwn}
         hint={isOwn ? "This is your own identity check. Another admin has to review it." : undefined}
-        onApprove={() => setConfirming("approve")}
+        onApprove={() => {
+          if (!legalName) {
+            setNameError("Enter the legal name as printed on the ID to approve.");
+            return;
+          }
+          setConfirming("approve");
+        }}
         onReject={() => setConfirming("reject")}
       />
 
@@ -209,9 +227,7 @@ export function IdCheckDetail({
         description={
           confirming === "reject"
             ? "They'll be emailed your reason and asked to try again."
-            : legalName
-              ? `They'll be emailed that they're verified. Their legal name is saved as ${legalName}, and payout bank accounts must be in that name.`
-              : "They'll be emailed that they're verified."
+            : `They'll be emailed that they're verified. Their legal name is saved as ${legalName}, and payout bank accounts must be in that name.`
         }
         confirmLabel={confirming === "reject" ? "Reject" : "Approve"}
         tone={confirming === "reject" ? "danger" : "default"}

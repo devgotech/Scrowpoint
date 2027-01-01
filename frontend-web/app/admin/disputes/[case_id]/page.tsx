@@ -169,6 +169,9 @@ export default function ArbitrationRoomPage({ caseId: providedCaseId }: Arbitrat
       refundFee: type === "refund_buyer" && options.refundFee,
       ...(type === "split" ? { refundAmount: options.refundAmount } : {}),
       ...(type === "refund_buyer" && options.noReturn ? { noReturn: true, noReturnReason: options.noReturnReason } : {}),
+      ...(type === "refund_buyer" && options.waiveCourierCost
+        ? { waiveCourierCost: true, courierWaiveReason: options.courierWaiveReason }
+        : {}),
     });
     if (!result.ok) {
       setVerdictMessage(null);

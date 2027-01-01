@@ -31,7 +31,8 @@ import {
   type DeliveryMethod,
   type EscrowQuoteDTO,
 } from "@/lib/api";
-import { CourierAddressFields, EMPTY_COURIER_ADDRESS, courierAddressErrors } from "@/components/delivery/courier";
+import { CourierAddressFields, EMPTY_COURIER_ADDRESS, courierAddressErrors, useCourierEnabled } from "@/components/delivery/courier";
+import { KnownFaults } from "@/components/listing/ListingDetails";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import { toGadgetListing } from "@/lib/listingView";
 
@@ -55,16 +56,20 @@ const naira = (amount: number) => `₦${Math.round(amount).toLocaleString("en-NG
 /** Orders that exist but aren't paid yet: the buyer finishes paying in the escrow room. */
 const UNPAID = ["created", "pending_payment"];
 
-type Load = { id: string; gadget: GadgetListingData | null; status: string };
+type Load = { id: string; gadget: GadgetListingData | null; status: string; faults?: string[] };
 
 /** What one delivery method costs and how it works, for its choice. */
-function methodNote(method: DeliveryMethod, d: GadgetDelivery): string {
+function methodNote(method: DeliveryMethod, d: GadgetDelivery, courierPaused = false): string {
   if (method === "local_handoff") return `Meet the seller${d.fromState ? ` in ${d.fromState}` : ""}. No delivery fee.`;
   const how = method === "park" ? "Collect it at the arrival park. " : "";
   if (d.feeMode === "courier") {
     // Courier via Scrowpoint (D6): the courier is booked by us; park delivery
     // on such a listing is paid to the driver.
-    if (method === "shipping") return "We book the courier, with tracking. Enter your address to see prices.";
+    if (method === "shipping") {
+      return courierPaused
+        ? "Paused for now. Scrowpoint isn't booking couriers at the moment."
+        : "We book the courier, with tracking. Enter your address to see prices.";
+    }
     return `${how}Pay the driver or park when you collect it.`;
   }
   if (d.feeMode === "on_collection") return `${how}Pay the ${method === "park" ? "driver or park" : "courier"} when you collect it.`;
@@ -140,6 +145,8 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     delivery && method !== "local_handoff" && delivery.feeMode === "checkout" && delivery.feeSameStateKobo !== delivery.feeOtherStateKobo,
   );
   const courierMode = delivery?.feeMode === "courier" && method === "shipping";
+  // Admins can pause Courier via Scrowpoint; then say so before the buyer types an address.
+  const courierPaused = useCourierEnabled() === false && delivery?.feeMode === "courier";
   // The seller books the courier themselves, so they need the full address.
   const sellerCourier = Boolean(delivery) && method === "shipping" && !courierMode;
   // For the seller's own courier, the address's state also prices delivery.
@@ -158,7 +165,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
           setLoad({ id: listingId, gadget: null, status: res.status === 404 ? "missing" : "failed" });
           return;
         }
-        setLoad({ id: listingId, gadget: toGadgetListing(res.data, { imageWidth: 640 }), status: res.data.status?.toLowerCase() ?? "" });
+        setLoad({ id: listingId, gadget: toGadgetListing(res.data, { imageWidth: 640 }), status: res.data.status?.toLowerCase() ?? "", faults: res.data.faults });
       })
       .catch(() => active && setLoad({ id: listingId, gadget: null, status: "failed" }));
     return () => {
@@ -279,7 +286,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
     );
   }
 
-  const stateMissing = (needsState && !pricingState) || (courierMode && !chosenRate);
+  const stateMissing = (needsState && !pricingState) || (courierMode && (courierPaused || !chosenRate));
   const shipToErrors = sellerCourier ? courierAddressErrors(shipTo) : {};
   const priced = !stateMissing && quote?.key === quoteKey ? quote.data : null;
   const quoteLoading = !stateMissing && quote?.key !== quoteKey;
@@ -370,6 +377,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
             <div className="min-w-0 space-y-1">
               <p className="text-base font-semibold sm:text-lg">{gadget.title}</p>
               <p className="text-sm text-ink-medium">{[gadget.storage, condition].filter(Boolean).join(" · ")}</p>
+              <KnownFaults faults={current?.faults} />
               {gadget.sellerName && (
                 <p className="text-sm text-ink-medium">
                   From {gadget.sellerName}
@@ -398,7 +406,7 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
                         setPayError(null);
                       }}
                       title={DELIVERY_METHOD_LABELS[m]}
-                      description={methodNote(m, delivery)}
+                      description={methodNote(m, delivery, courierPaused)}
                     />
                   ))}
                 </div>
@@ -415,7 +423,16 @@ export default function CheckoutPage({ orderId: providedOrderId, onBackToGadget 
                 </p>
               )}
 
-              {courierMode && (
+              {courierMode && courierPaused && (
+                <p role="status" className="rounded-ui bg-state-warning/10 px-4 py-3 text-sm text-ink">
+                  Courier via Scrowpoint is paused right now, so this listing can&apos;t be sent by courier.{" "}
+                  {delivery.methods.length > 1
+                    ? "Choose another way to get it above, or come back later."
+                    : "Please check back later."}
+                </p>
+              )}
+
+              {courierMode && !courierPaused && (
                 <div className="space-y-4">
                   <CourierAddressFields
                     idPrefix="delivery"

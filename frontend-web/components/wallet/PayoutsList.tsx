@@ -6,7 +6,7 @@ import { StateFigure } from "@/components/empty-states/StateFigure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { PayoutDTO, PayoutMonthDTO, PayoutStatusFilter } from "@/lib/api";
+import type { PayoutDTO, PayoutMonthDTO, PayoutStatusFilter, SellerEarningsSummaryDTO } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Amount } from "./Amount";
 import { SectionError } from "./SectionError";
@@ -41,9 +41,12 @@ function matchesSearch(p: PayoutDTO, q: string) {
 export function PayoutsList({
   payouts,
   onGetStatement,
+  courierCharges = [],
 }: {
   payouts: PayoutHistoryState;
   onGetStatement: () => void;
+  /** Courier costs still to be taken from the next payouts (after at-fault refunds). */
+  courierCharges?: NonNullable<SellerEarningsSummaryDTO["pendingCourierCharges"]>;
 }) {
   const { history, needsAction, status, search, query, refreshing, more, hasAny } = payouts;
   const filtered = status !== "all" || query.trim() !== "";
@@ -68,6 +71,40 @@ export function PayoutsList({
           Get a statement
         </Button>
       </div>
+
+      {courierCharges.length > 0 && (
+        <div className="border-b border-ink/10">
+          <h3 className="bg-state-warning/10 px-5 py-2.5 text-sm font-semibold text-ink">Coming out of your next payout</h3>
+          <ul className="divide-y divide-ink/10">
+            {courierCharges.map((c) => (
+              <li key={c.orderId} className="flex items-start justify-between gap-4 p-5">
+                <div className="min-w-0">
+                  <p className="text-base font-semibold text-ink">
+                    <Link
+                      href={`/escrow/${c.orderId}`}
+                      className="inline-flex min-h-11 items-center underline decoration-ink/25 underline-offset-4 hover:decoration-ink sm:min-h-0"
+                    >
+                      Courier cost, order {shortOrder(c.orderId)}
+                    </Link>
+                  </p>
+                  <p className="mt-0.5 text-sm text-ink-medium">
+                    The buyer was refunded because of a problem with the item, and we had already paid the courier. It&apos;s taken from your
+                    next payout, and the rest from the ones after if that one is smaller.
+                  </p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-base font-semibold text-ink">
+                    −<Amount value={c.owed} />
+                  </p>
+                  <span className="mt-1 inline-block rounded-full border border-state-warning-strong/40 px-2.5 py-0.5 text-xs font-semibold text-ink">
+                    Pending
+                  </span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {(hasAny || filtered) && history.state !== "error" && (
         <div className="flex flex-col gap-3 border-b border-ink/10 p-5">
@@ -244,12 +281,23 @@ function PayoutRow({ payout: p }: { payout: PayoutDTO }) {
       {p.deductions && p.deductions.length > 0 && (
         <p className="text-sm text-ink-medium">
           <Amount value={p.deductions.reduce((sum, d) => sum + d.amount, 0)} /> of <Amount value={p.gross ?? p.amount} /> kept
-          for a buyer&apos;s return delivery cost.
+          for {keptFor(p.deductions)}.
         </p>
       )}
       {(p.status === "held" || p.status === "failed") && p.failureReason && <p className="text-sm text-ink">{p.failureReason}</p>}
     </li>
   );
+}
+
+/** What a payout's deductions were kept for, in words: a return delivery cost, a courier cost for an order, or both. */
+function keptFor(deductions: NonNullable<PayoutDTO["deductions"]>): string {
+  const courier = deductions.filter((d) => d.courierRechargeId);
+  const returns = deductions.length - courier.length;
+  const parts: string[] = [];
+  if (returns > 0) parts.push("a buyer's return delivery cost");
+  const orders = [...new Set(courier.map((d) => (d.orderId ? shortOrder(d.orderId) : "")).filter(Boolean))];
+  if (courier.length > 0) parts.push(orders.length > 0 ? `courier cost, order ${orders.join(", ")}` : "a courier cost");
+  return parts.join(" and ");
 }
 
 function groupByMonth(items: PayoutDTO[]): { key: string; items: PayoutDTO[] }[] {

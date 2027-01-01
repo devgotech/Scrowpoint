@@ -18,11 +18,11 @@ func testVideoURL(sellerID uuid.UUID, ext string) string {
 func TestListingVideoIsOptionalOneAndChecked(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(ctx, SignUpInput{Email: "video-seller@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(ctx, SignUpInput{Email: "video-seller@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := auth.SignUp(ctx, SignUpInput{Email: "video-other@example.com", Password: "password-123", Name: "Other"})
+	other, _ := auth.SignUp(ctx, SignUpInput{Email: "video-other@example.com", Password: "test-pass-123", Name: "Other"})
 	auth.Mu.Lock()
 	seller.KYCStatus = db.KYCApproved
 	auth.Mu.Unlock()
@@ -69,6 +69,7 @@ func TestListingVideoIsOptionalOneAndChecked(t *testing.T) {
 			t.Fatalf("photo %d: %v", i+1, err)
 		}
 	}
+	addPublishPhotos(t, service, seller.ID)
 	listing, err := service.PublishListing(ctx, seller.ID)
 	if err != nil {
 		t.Fatalf("publish: %v", err)

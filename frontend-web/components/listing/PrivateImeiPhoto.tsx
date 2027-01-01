@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  */
 export function PrivateImeiPhoto({
   source,
-  label = "IMEI screen",
+  label = "IMEI or serial photo",
   note,
   className,
 }: {

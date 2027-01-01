@@ -189,6 +189,7 @@ func (h *OrderHandler) GetOrderDetail(w http.ResponseWriter, r *http.Request, us
 		JSONError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	order.ChatPaused = h.orderService.ChatPaused(order.ID, order.EscrowState)
 
 	JSONSuccess(w, http.StatusOK, order)
 }

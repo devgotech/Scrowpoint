@@ -3,6 +3,7 @@
 import { Choice, ChoiceGroup, Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { ListingConditionFields, ListingOriginField } from "@/components/seller/ListingDetailsFields";
+import { conditionNote } from "@/components/listing/ListingDetails";
 import { LISTING_CONDITIONS } from "@/lib/listingCategories";
 import type { PostGadgetForm } from "./usePostGadget";
 
@@ -26,7 +27,7 @@ export function ConditionStep({ form }: { form: PostGadgetForm }) {
               checked={condition === item.id}
               onChange={() => setCondition(item.id)}
               title={item.title}
-              description={item.description}
+              description={conditionNote(item.description, details.faults)}
             />
           ))}
         </div>

@@ -165,7 +165,7 @@ export function StatementDialog({
         <DialogHeader>
           <DialogTitle>Get a statement</DialogTitle>
           <DialogDescription className="text-sm">
-            Every payout in the period, with what was kept for return costs and where each one went.
+            Every payout in the period, with what was kept for return and courier costs and where each one went.
           </DialogDescription>
         </DialogHeader>
 

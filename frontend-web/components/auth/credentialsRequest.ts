@@ -51,6 +51,9 @@ function serverError(raw: string | undefined, status: number): CredentialsResult
   if (/password must be at least/i.test(text)) {
     return { kind: "error", field: "password", message: "Use at least 8 characters." };
   }
+  if (/password is too common/i.test(text)) {
+    return { kind: "error", field: "password", message: "That password is too common. Pick another." };
+  }
   if (/invalid email or password/i.test(text)) {
     return {
       kind: "error",

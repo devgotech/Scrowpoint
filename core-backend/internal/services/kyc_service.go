@@ -18,9 +18,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -119,8 +121,8 @@ type SmileIDWebSession struct {
 	// UserDetailsBound is true when the token already carries the person's
 	// names and email (a sandbox test identity), so the page mustn't send its own.
 	UserDetailsBound bool `json:"userDetailsBound"`
-	// IDTypes are the Nigerian ID types enabled for Biometric KYC on our Smile
-	// ID account (from v3 /services/config); the widget only accepts these.
+	// IDTypes are the Nigerian ID document types the widget may offer (Smile
+	// ID's supported documents, kept to our allowlist).
 	IDTypes     []string `json:"idTypes"`
 	PartnerName string   `json:"partnerName"`
 	LogoURL     string   `json:"logoUrl"`
@@ -134,6 +136,46 @@ type SmileIDClient struct {
 	apiBaseURL  string
 	environment string
 	httpClient  *http.Client
+
+	autoCheckMu     sync.Mutex
+	autoCheckStatus string
+}
+
+// Values for SmileIDClient.AutoCheckStatus: what the last look at the Smile ID
+// account's enabled ID types found.
+const (
+	// AutoCheckUnknown: no session has been started since the server began.
+	AutoCheckUnknown = "unknown"
+	// AutoCheckAvailable: at least one ID document type we accept is listed.
+	AutoCheckAvailable = "available"
+	// AutoCheckNoUsableIDType: Smile ID's list has none of the ID documents we
+	// accept for the country.
+	AutoCheckNoUsableIDType = "no_usable_id_type"
+	// AutoCheckLookupFailed: Smile ID's config answer couldn't be fetched or read.
+	AutoCheckLookupFailed = "lookup_failed"
+)
+
+// AutoCheckStatus reports the outcome of the last ID type lookup, for /health.
+func (c *SmileIDClient) AutoCheckStatus() string {
+	if c == nil {
+		return AutoCheckUnknown
+	}
+	c.autoCheckMu.Lock()
+	defer c.autoCheckMu.Unlock()
+	if c.autoCheckStatus == "" {
+		return AutoCheckUnknown
+	}
+	return c.autoCheckStatus
+}
+
+// setAutoCheckStatus records a lookup outcome and says whether it changed, so
+// the caller can log once per change instead of once per seller.
+func (c *SmileIDClient) setAutoCheckStatus(status string) (changed bool) {
+	c.autoCheckMu.Lock()
+	defer c.autoCheckMu.Unlock()
+	changed = c.autoCheckStatus != status
+	c.autoCheckStatus = status
+	return changed
 }
 
 type SmileIDClientConfig struct {
@@ -201,9 +243,12 @@ func (c *SmileIDClient) CreateWebToken(
 	if err != nil {
 		return "", fmt.Errorf("encode Smile ID partner parameters: %w", err)
 	}
+	// Document Verification reads the name and date of birth from the ID
+	// document itself, so in production the token carries only the callback and
+	// the widget asks for the person's details. The sandbox refuses anyone who
+	// isn't one of its test identities (HTTP 400), so there the token carries
+	// one, which also skips the widget's details form.
 	payload := map[string]string{"callback_url": callbackURL}
-	// Sandbox only: bind a Smile ID test identity so the outcome is
-	// deterministic. Never applied in production.
 	if identity, ok := sandboxTestIdentity(c.environment, sandboxOutcome); ok {
 		payload["given_names"] = identity.givenNames
 		payload["last_name"] = identity.lastName
@@ -214,7 +259,7 @@ func (c *SmileIDClient) CreateWebToken(
 		return "", fmt.Errorf("encode Smile ID token payload: %w", err)
 	}
 	return c.mintV3Token(ctx, map[string]string{
-		"product":        "biometric_kyc",
+		"product":        smileIDProductDocV,
 		"user_id":        userID.String(),
 		"partner_params": string(partnerParams),
 		"payload":        string(encodedPayload),
@@ -281,11 +326,46 @@ func (c *SmileIDClient) signature(timestamp string) string {
 	return base64.StdEncoding.EncodeToString(mac.Sum(nil))
 }
 
+// Callbacks older than smileIDWebhookMaxAge, or dated more than
+// smileIDWebhookMaxAhead in the future, are refused: the signature covers only
+// the timestamp and partner ID, so an old valid pair mustn't be reusable.
+const (
+	smileIDWebhookMaxAge   = 5 * time.Minute
+	smileIDWebhookMaxAhead = time.Minute
+)
+
+// smileIDClock is the clock the webhook age check uses (replaced in tests).
+var smileIDClock = time.Now
+
+// parseSmileIDTimestamp reads Smile ID's timestamp: ISO 8601, or Unix time in
+// seconds or milliseconds.
+func parseSmileIDTimestamp(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	if t, err := time.Parse(time.RFC3339Nano, value); err == nil {
+		return t, true
+	}
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil && n > 0 {
+		if n > 1e11 {
+			return time.UnixMilli(n), true
+		}
+		return time.Unix(n, 0), true
+	}
+	return time.Time{}, false
+}
+
 func (c *SmileIDClient) VerifyWebhookSignature(timestamp, signature string) bool {
 	if c.partnerID == "" || c.apiKey == "" || timestamp == "" || signature == "" {
 		return false
 	}
-	return hmac.Equal([]byte(c.signature(timestamp)), []byte(signature))
+	if !hmac.Equal([]byte(c.signature(timestamp)), []byte(signature)) {
+		return false
+	}
+	sent, ok := parseSmileIDTimestamp(timestamp)
+	if !ok {
+		return false
+	}
+	age := smileIDClock().Sub(sent)
+	return age <= smileIDWebhookMaxAge && age >= -smileIDWebhookMaxAhead
 }
 
 type KYCService struct {
@@ -426,6 +506,10 @@ func IdentityNumberHash(number string) string {
 	if number == "" {
 		return ""
 	}
+	return identityKeyedHash(number)
+}
+
+func identityKeyedHash(value string) string {
 	key := os.Getenv("IDENTITY_HASH_KEY")
 	if key == "" {
 		key = os.Getenv("JWT_SECRET")
@@ -434,8 +518,66 @@ func IdentityNumberHash(number string) string {
 		key = "scrowpoint-identity-dev"
 	}
 	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte(number))
+	mac.Write([]byte(value))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// identityName puts a name in a form that matches however it was written: lower
+// case, punctuation and spacing dropped, and the names in alphabetical order, so
+// "Fashola Adeola" and "ADEOLA  FASHOLA" are the same.
+func identityName(name string) string {
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	sort.Strings(words)
+	return strings.Join(words, " ")
+}
+
+// IdentityNameDOBHash is a keyed fingerprint of a verified name plus date of
+// birth, so a second account for the same person can be spotted without
+// storing a new copy of either. Empty when either is missing.
+func IdentityNameDOBHash(name, dob string) string {
+	name, dob = identityName(name), strings.TrimSpace(dob)
+	if name == "" || dob == "" {
+		return ""
+	}
+	return identityKeyedHash("name-dob:" + name + "|" + dob)
+}
+
+// nameDOBHashOnOtherAccount reports whether another user already has an
+// approved check with this name-and-date-of-birth fingerprint.
+func (s *KYCService) nameDOBHashOnOtherAccount(userID uuid.UUID, hash string) bool {
+	if hash == "" {
+		return false
+	}
+	s.Mu.RLock()
+	defer s.Mu.RUnlock()
+	for other, records := range s.Verifications {
+		if other == userID {
+			continue
+		}
+		for _, record := range records {
+			if record.Status != db.KYCApproved {
+				continue
+			}
+			var meta struct {
+				NameDOBHash  string `json:"nameDobHash"`
+				VerifiedName string `json:"verifiedName"`
+				DateOfBirth  string `json:"dateOfBirth"`
+			}
+			_ = json.Unmarshal(record.Metadata, &meta)
+			// Older approvals and staff approvals carry no stored hash, so
+			// work it out from the name and date of birth kept on the record.
+			stored := meta.NameDOBHash
+			if stored == "" {
+				stored = IdentityNameDOBHash(meta.VerifiedName, meta.DateOfBirth)
+			}
+			if stored == hash {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // IdentityNumberShared reports whether the ID number on userID's approved
@@ -508,8 +650,9 @@ func (s *KYCService) emitIdentityOutcome(userID uuid.UUID, previous db.KYCStatus
 	}
 }
 
-// StartSmileIDSession mints a Biometric KYC session. sandboxOutcome picks a
-// Smile ID test identity (see SandboxOutcomes) and is ignored in production.
+// StartSmileIDSession mints a Document Verification session (ID document and
+// selfie). sandboxOutcome picks the test identity in Smile ID's sandbox and is
+// ignored in production.
 func (s *KYCService) StartSmileIDSession(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -527,6 +670,9 @@ func (s *KYCService) StartSmileIDSession(
 	if user.KYCStatus == db.KYCApproved {
 		return nil, ErrKYCAlreadyApproved
 	}
+	if s.smileIDClient.environment != "production" && !sandboxChecksAllowed(frontendBaseURL) {
+		return nil, ErrSandboxNotAllowed
+	}
 	sessionID := uuid.New()
 	token, err := s.smileIDClient.CreateWebToken(ctx, userID, sessionID, callbackURL, sandboxOutcome)
 	if err != nil {
@@ -539,7 +685,7 @@ func (s *KYCService) StartSmileIDSession(
 		UserID:      user.ID,
 		ProviderRef: sessionID.String(),
 		Status:      db.KYCPending,
-		Metadata:    []byte(`{"provider":"SmileID","product":"biometric_kyc"}`),
+		Metadata:    []byte(`{"provider":"SmileID","product":"` + smileIDProductDocV + `"}`),
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -569,16 +715,31 @@ func (s *KYCService) StartSmileIDSession(
 		SessionID:   sessionID.String(),
 		UserID:      userID.String(),
 		JobID:       sessionID.String(),
-		IDTypes:     s.smileIDClient.BiometricKYCIDTypes(ctx, token, "NG"),
-		UserDetailsBound: func() bool {
-			_, bound := sandboxTestIdentity(environment, sandboxOutcome)
-			return bound
-		}(),
+		IDTypes:     s.smileIDClient.DocumentVerificationIDTypes(ctx, "NG"),
 		PartnerName: "Scrowpoint",
 		LogoURL:     baseURL + "/favicon.ico",
 		PolicyURL:   baseURL + "/legal/privacy",
 		ThemeColor:  "#FF5A25",
 	}, nil
+}
+
+// ErrSandboxNotAllowed stops the live website from running sandbox checks:
+// they pass a made-up person, so anyone would be verified.
+var ErrSandboxNotAllowed = errors.New("the ID check isn't set up for this site yet")
+
+// sandboxChecksAllowed reports whether the website (FRONTEND_BASE_URL) may run
+// sandbox checks: only staging or a local copy. Any other address, including
+// an empty or mistyped one, is refused, so a setup mistake can't verify people.
+func sandboxChecksAllowed(frontendBaseURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(frontendBaseURL))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "staging.scrowpoint.com", "localhost", "127.0.0.1":
+		return true
+	}
+	return false
 }
 
 // ErrKYCAlreadyApproved is returned when a verified user tries to start KYC again.
@@ -635,7 +796,9 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return errors.New("invalid Smile ID webhook payload")
 	}
-	if event.Product != "" && event.Product != "biometric_kyc" {
+	// Document Verification is current. "doc_verification" is its older name,
+	// and "biometric_kyc" covers sessions started before the switch.
+	if event.Product != "" && !smileIDAcceptedProducts[event.Product] {
 		return fmt.Errorf("unsupported Smile ID product %q", event.Product)
 	}
 	// The session ID is sent both as our internal_reference and as the job_id
@@ -695,9 +858,19 @@ func (s *KYCService) HandleSmileIDWebhook(timestamp, signature string, payload [
 			logUnrecognisedSmileIDPayload(payload)
 			return fmt.Errorf("unsupported Smile ID verification status %q", event.Status)
 		}
+		// A pass that reads no name off the document can't set the legal name
+		// that payouts are matched against, so a person looks at it.
+		if status == db.KYCApproved && (event.IDFields == nil || event.IDFields.officialName() == "") {
+			status = db.KYCManualReviewRequired
+			reviewReason = "The ID check passed but no name could be read from the ID."
+		}
 	}
 
-	return s.settleSmileIDResult(sessionID.String(), expectedUserID, status, reviewReason, event.IDType, event.IDFields)
+	idType := event.IDType
+	if idType == "" && event.IDFields != nil {
+		idType = event.IDFields.IDType
+	}
+	return s.settleSmileIDResult(sessionID.String(), expectedUserID, status, reviewReason, idType, event.IDFields)
 }
 
 // settleSmileIDResult records a Smile ID decision, stores the verified
@@ -714,7 +887,17 @@ func (s *KYCService) settleSmileIDResult(sessionID string, expectedUserID uuid.U
 	}
 	s.authService.Mu.RUnlock()
 
+	// A second account for someone who already has a verified one (same name and
+	// date of birth, whichever ID document was used) goes to staff.
+	if status == db.KYCApproved && fields != nil && userID != uuid.Nil &&
+		s.nameDOBHashOnOtherAccount(userID, IdentityNameDOBHash(fields.officialName(), fields.DateOfBirth)) {
+		status = db.KYCManualReviewRequired
+		reviewReason = "Another verified account has the same name and date of birth."
+	}
 	if err := s.applySmileIDResult(sessionID, expectedUserID, status, reviewReason); err != nil {
+		if errors.Is(err, errSmileIDResultAlreadyRecorded) {
+			return nil // the same result twice: nothing more to record or announce
+		}
 		return err
 	}
 	if status == db.KYCApproved && fields != nil {
@@ -730,6 +913,16 @@ func (s *KYCService) settleSmileIDResult(sessionID string, expectedUserID uuid.U
 // applySmileIDResult records a Smile ID decision on the verification for
 // sessionID and on the user. expectedUserID, when set, must own the session.
 func (s *KYCService) applySmileIDResult(sessionID string, expectedUserID uuid.UUID, status db.KYCStatus, reviewReason string) error {
+	s.Mu.RLock()
+	knownUser := s.activeJobMap[sessionID]
+	s.Mu.RUnlock()
+	s.authService.Mu.RLock()
+	var current db.KYCStatus
+	if u := s.authService.UsersByID[knownUser]; u != nil {
+		current = u.KYCStatus
+	}
+	s.authService.Mu.RUnlock()
+
 	s.Mu.Lock()
 	userID, exists := s.activeJobMap[sessionID]
 	if !exists || (expectedUserID != uuid.Nil && userID != expectedUserID) {
@@ -748,6 +941,25 @@ func (s *KYCService) applySmileIDResult(sessionID string, expectedUserID uuid.UU
 		return errors.New("Smile ID verification record not found")
 	}
 	now := time.Now()
+	// Only a check still waiting for Smile ID takes a result. One that is
+	// already final, or whose user staff (or an earlier result) has settled,
+	// keeps its decision; the late result is noted on the record for staff.
+	// The same result arriving twice (webhook, then reconciler) is a no-op.
+	if verification.Status == status && current == status {
+		s.Mu.Unlock()
+		return errSmileIDResultAlreadyRecorded
+	}
+	if verification.Status != db.KYCPending || current == db.KYCApproved {
+		metadata := map[string]any{}
+		_ = json.Unmarshal(verification.Metadata, &metadata)
+		metadata["ignoredResult"] = string(status)
+		metadata["ignoredResultAt"] = now.Format(time.RFC3339)
+		if encoded, err := json.Marshal(metadata); err == nil {
+			verification.Metadata = encoded
+		}
+		s.Mu.Unlock()
+		return ErrSmileIDResultIgnored
+	}
 	verification.Status = status
 	verification.RejectionReason = reviewReason
 	verification.UpdatedAt = now
@@ -834,8 +1046,8 @@ func (s *KYCService) GetStatus(ctx context.Context, userID uuid.UUID) (*KYCStatu
 	}, nil
 }
 
-// sandboxOutcomes returns the test identities testers can pick, or nil
-// outside Smile ID's sandbox.
+// sandboxOutcomes returns the test identities testers can pick, only when
+// talking to Smile ID's sandbox.
 func (s *KYCService) sandboxOutcomes() []SandboxOutcome {
 	if s.smileIDClient == nil || s.smileIDClient.environment != "sandbox" {
 		return nil
@@ -1008,7 +1220,8 @@ type KYCReviewInput struct {
 	// Reason is shown to the user when rejecting (required then).
 	Reason string
 	// LegalName, when approving, is the full name as printed on the ID. It
-	// becomes the name payouts are matched against. Optional.
+	// becomes the name payouts are matched against, so it's required then:
+	// payouts must never rest on the name the person typed at sign-up.
 	LegalName string
 }
 
@@ -1016,11 +1229,12 @@ type KYCReviewInput struct {
 var (
 	ErrKYCRejectReasonRequired = errors.New("tell the person why: a reason is required to reject")
 	ErrKYCReviewSuperseded     = errors.New("this person has submitted a newer check; review that one instead")
+	ErrKYCLegalNameRequired    = errors.New("enter the legal name as printed on the ID to approve")
 )
 
 // AdminReviewDecision approves or rejects an identity check.
-func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason string) (*db.UserVerification, error) {
-	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason})
+func (s *KYCService) AdminReviewDecision(ctx context.Context, reviewerID, verificationID uuid.UUID, approve bool, reason, legalName string) (*db.UserVerification, error) {
+	return s.ReviewIdentityCheck(ctx, verificationID, KYCReviewInput{ReviewerID: reviewerID, Approve: approve, Reason: reason, LegalName: legalName})
 }
 
 // ReviewIdentityCheck records an admin's decision on the person's latest
@@ -1059,6 +1273,10 @@ func (s *KYCService) ReviewIdentityCheck(ctx context.Context, verificationID uui
 	if !latest {
 		s.Mu.Unlock()
 		return nil, ErrKYCReviewSuperseded
+	}
+	if in.Approve && legalName == "" {
+		s.Mu.Unlock()
+		return nil, ErrKYCLegalNameRequired
 	}
 
 	user, err := s.authService.GetUserByID(ctx, target.UserID)
@@ -1145,6 +1363,8 @@ func logUnrecognisedSmileIDPayload(payload []byte) {
 // ErrSmileIDResultIgnored means a signed Smile ID callback was valid but
 // carried no verification decision (e.g. the ID-information callback), so
 // nothing was changed. It should still be acknowledged.
+var errSmileIDResultAlreadyRecorded = errors.New("Smile ID result already recorded")
+
 var ErrSmileIDResultIgnored = errors.New("Smile ID callback carried no verification decision")
 
 // smileIDLegacyResultStatus maps Biometric KYC result codes from the legacy
@@ -1259,6 +1479,7 @@ type pendingSmileIDJob struct {
 	userID     uuid.UUID
 	sessionID  string
 	smileJobID string // set for v3 jobs
+	docV       bool   // started as a Document Verification session
 }
 
 // ReconcilePendingSmileIDJobs looks up Smile ID results for submitted jobs
@@ -1276,6 +1497,7 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 			var metadata struct {
 				CaptureSubmittedAt string `json:"captureSubmittedAt"`
 				SmileJobID         string `json:"smileJobId"`
+				Product            string `json:"product"`
 			}
 			_ = json.Unmarshal(record.Metadata, &metadata)
 			submittedAt, err := time.Parse(time.RFC3339, metadata.CaptureSubmittedAt)
@@ -1285,7 +1507,7 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 			if age := now.Sub(submittedAt); age < smileIDReconcileAfter || age > smileIDReconcileGiveUp {
 				continue
 			}
-			jobs = append(jobs, pendingSmileIDJob{userID: userID, sessionID: record.ProviderRef, smileJobID: metadata.SmileJobID})
+			jobs = append(jobs, pendingSmileIDJob{userID: userID, sessionID: record.ProviderRef, smileJobID: metadata.SmileJobID, docV: metadata.Product == smileIDProductDocV})
 		}
 	}
 	s.Mu.RUnlock()
@@ -1302,7 +1524,16 @@ func (s *KYCService) ReconcilePendingSmileIDJobs(ctx context.Context) int {
 		if !decided {
 			continue
 		}
+		// A status lookup carries no name, so a passed Document Verification
+		// can't set the legal name payouts are matched against: staff look at it.
+		if status == db.KYCApproved && job.docV {
+			status = db.KYCManualReviewRequired
+			reason = "The ID check passed but no name could be read from the ID."
+		}
 		if err := s.settleSmileIDResult(job.sessionID, job.userID, status, reason, "", nil); err != nil {
+			if errors.Is(err, ErrSmileIDResultIgnored) {
+				continue
+			}
 			log.Printf("[KYC] Could not record Smile ID result for session %s: %v", job.sessionID, err)
 			continue
 		}
@@ -1377,7 +1608,19 @@ func smileIDReasonText(reason, message string) string {
 	case "spoof_detected":
 		return "The liveness check failed: the selfie may not be of a live person."
 	case "face_verification_failed":
-		return "Your selfie didn't match the photo on your ID record."
+		return "Your selfie didn't match the photo on your ID."
+	case "document_expired":
+		return "The ID has expired. Use one that hasn't."
+	case "document_copy_detected":
+		return "The ID looks like a copy of a document. A person will check it."
+	case "document_check_failed":
+		return "The ID didn't pass Smile ID's document check."
+	case "unsupported_document", "document_unclassifiable":
+		return "We couldn't read that kind of ID. Try a passport, driver's licence or voter's card."
+	case "invalid_id_number":
+		return "We couldn't read the ID number. Try again with a clearer photo."
+	case "content_policy_violated":
+		return "The photo couldn't be used. Try again."
 	case "identifier_not_found":
 		return "We couldn't find that ID number. Check it and try again."
 	case "high_risk", "account_locked_fraud":
@@ -1385,7 +1628,7 @@ func smileIDReasonText(reason, message string) string {
 	case "medium_risk":
 		return "Smile ID flagged this verification for a manual check."
 	case "image_unavailable_or_invalid":
-		return "The selfie couldn't be used. Try again in better light."
+		return "The photos couldn't be used. Try again in better light."
 	case "service_unavailable":
 		return "The ID authority was unavailable. Try again later."
 	case "internal_error":
@@ -1400,7 +1643,7 @@ func smileIDReasonText(reason, message string) string {
 }
 
 // smileIDSandboxIdentity is one of Smile ID's sandbox test identities for
-// Biometric KYC. The sandbox matches on given names, last name and email
+// Document Verification. The sandbox matches on given names, last name and email
 // together, returns a fixed result for each, and rejects any other name.
 // Source: docs.usesmileid.com, Testing in Sandbox.
 type smileIDSandboxIdentity struct {
@@ -1417,27 +1660,27 @@ type SandboxOutcome struct {
 }
 
 var smileIDSandboxIdentities = map[string]smileIDSandboxIdentity{
-	"clear":               {"Amina Fatou", "Clearwater", "amina.clearwater@example.com", "Verified", "clear"},
-	"attention":           {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com", "Needs a manual check (medium risk)", "attention · medium_risk"},
-	"many_flags":          {"Bayo Oluwaseun", "Manyflags", "bayo.manyflags+promo@tempmail.example.com", "Needs a manual check (many fraud signals)", "attention · medium_risk"},
-	"face_mismatch":       {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com", "Rejected: selfie doesn't match the ID", "block · face_verification_failed"},
-	"not_found":           {"Fatima Bello", "Ghostwell", "fatima.ghostwell@example.com", "Rejected: ID number not found", "block · identifier_not_found"},
-	"spoof":               {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com", "Rejected: liveness check failed", "block · spoof_detected"},
-	"spoof_ring":          {"Adaora Ngozi", "Spoofring", "adaora.spoofring@example.com", "Rejected: spoof ring", "block · spoof_detected"},
-	"classic_spoof":       {"Lerato Naledi", "Classicspoof", "lerato.classicspoof@example.com", "Rejected: photo-of-a-photo spoof", "block · spoof_detected"},
-	"high_risk":           {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com", "Rejected: high risk", "block · high_risk"},
-	"fraud_network":       {"Sipho Themba", "Fraudnet", "sipho.fraudnet@example.com", "Rejected: linked to a fraud network", "block · high_risk"},
-	"error":               {"Kofi Mensah", "Blurton", "kofi.blurton@example.com", "Error: selfie unusable", "error · image_unavailable_or_invalid"},
-	"no_id_photo":         {"Imran John", "Facelessby", "imran.facelessby@example.com", "Error: ID record has no photo", "error · image_unavailable_or_invalid"},
-	"service_unavailable": {"Ngozi Ifeoma", "Downsworth", "ngozi.downsworth@example.com", "Error: ID authority unavailable", "error · service_unavailable"},
-	"internal_error":      {"Chidinma Obi", "Glitchford", "chidinma.glitchford@example.com", "Error: Smile ID internal error", "error · internal_error"},
+	"clear":                   {"Amina Fatou", "Clearwater", "amina.clearwater@example.com", "Verified", "clear"},
+	"attention":               {"Thandiwe Nomsa", "Fewflags", "thandiwe.fewflags@example.com", "Needs a manual check (medium risk)", "attention · medium_risk"},
+	"document_copy":           {"Adaeze Nnamdi", "Xeroxley", "adaeze.xeroxley@example.com", "Needs a manual check (copy of an ID)", "attention · document_copy_detected"},
+	"document_expired":        {"Tunde Bakare", "Oldfield", "tunde.oldfield@example.com", "Needs a manual check (expired ID)", "attention · document_expired"},
+	"face_mismatch":           {"Obinna Chukwu", "Twinley", "obinna.twinley@example.com", "Rejected: selfie doesn't match the ID", "block · face_verification_failed"},
+	"document_failed":         {"Ade Ogundimu", "Forgeman", "ade.forgeman@example.com", "Rejected: ID failed the document check", "block · document_check_failed"},
+	"document_unsupported":    {"Olumide Fashola", "Oddpaper", "olumide.oddpaper@example.com", "Rejected: ID type not supported", "block · unsupported_document"},
+	"underage":                {"Funke Adebayo", "Minorson", "funke.minorson@example.com", "Rejected: under the minimum age", "block · age_requirement_not_met"},
+	"spoof":                   {"Taiwo Adeyemi", "Masquero", "taiwo.masquero@example.com", "Rejected: liveness check failed", "block · spoof_detected"},
+	"high_risk":               {"Rashid Omar", "Dangerfield", "rashid.dangerfield@example.com", "Rejected: high risk", "block · high_risk"},
+	"document_unclassifiable": {"Segun Olawale", "Puzzleton", "segun.puzzleton@example.com", "Error: ID couldn't be read", "error · document_unclassifiable"},
+	"error":                   {"Kofi Mensah", "Blurton", "kofi.blurton@example.com", "Error: photo unusable", "error · image_unavailable_or_invalid"},
+	"internal_error":          {"Chidinma Obi", "Glitchford", "chidinma.glitchford@example.com", "Error: Smile ID internal error", "error · internal_error"},
 }
 
 // smileIDSandboxIdentityOrder is the order the verify page lists them in.
 var smileIDSandboxIdentityOrder = []string{
-	"clear", "attention", "many_flags", "face_mismatch", "not_found", "spoof",
-	"spoof_ring", "classic_spoof", "high_risk", "fraud_network", "error",
-	"no_id_photo", "service_unavailable", "internal_error",
+	"clear", "attention", "document_copy", "document_expired",
+	"face_mismatch", "document_failed", "document_unsupported", "underage",
+	"spoof", "high_risk", "document_unclassifiable", "error",
+	"internal_error",
 }
 
 // sandboxTestIdentity returns the test identity for a session, only when
@@ -1506,67 +1749,100 @@ func (c *SmileIDClient) VerificationStatus(ctx context.Context, smileJobID strin
 	return &SmileIDVerificationStatus{Complete: complete, Status: result.Status, Message: result.Message, Reason: result.Reason}, nil
 }
 
-// smileIDSupportedIDTypes lists, per country, the Biometric KYC ID types our
-// verify page can collect. Nigeria's come from Smile ID's coverage page
-// (docs.usesmileid.com/id-coverage/verify-with-id-number/nigeria). BVN_MFA is
-// not here: Smile ID doesn't support it in the v3 biometric flow.
-var smileIDSupportedIDTypes = map[string]map[string]bool{
-	"NG": {"NIN_V2": true, "BVN": true, "NIN_SLIP": true, "V_NIN": true},
+// smileIDProductDocV is the Smile ID web SDK / token product for Document
+// Verification: a photo of an ID document plus a selfie, compared to each
+// other (docs.usesmileid.com, Web SDK, "document_verification").
+const smileIDProductDocV = "document_verification"
+
+// smileIDAcceptedProducts are the webhook products we handle. The two older
+// names stay so results for sessions started before the switch aren't lost.
+var smileIDAcceptedProducts = map[string]bool{
+	smileIDProductDocV: true,
+	"doc_verification": true,
+	"biometric_kyc":    true,
 }
 
-// BiometricKYCIDTypes returns the ID types enabled for Biometric KYC in a
-// country on our Smile ID account, as the v12 widget sees them, keeping only
-// the ones in smileIDSupportedIDTypes. Anything else the account reports is
-// dropped with a warning, since Smile ID would reject it. Returns nil if the
-// lookup fails or nothing usable is enabled, so the page can send the user to
-// the manual upload instead.
-func (c *SmileIDClient) BiometricKYCIDTypes(ctx context.Context, token, country string) []string {
+// smileIDSupportedDocuments lists, per country, the ID document types we offer
+// a seller. They are Smile ID's Document Verification types for Nigeria
+// (docs.usesmileid.com/id-coverage/verify-with-document/africa). Company
+// registration certificates and travel documents are left out: they aren't a
+// person's ID.
+var smileIDSupportedDocuments = map[string]map[string]bool{
+	"NG": {"PASSPORT": true, "DRIVERS_LICENSE": true, "VOTER_ID": true, "IDENTITY_CARD": true, "RESIDENT_ID": true},
+}
+
+// DocumentVerificationIDTypes returns the ID document types a person can use
+// for the automatic check in a country: Smile ID's supported documents for it,
+// kept to the ones in smileIDSupportedDocuments. Smile ID's list is public and
+// doesn't say what our account has switched on; if the account lacks Document
+// Verification for the country, the web SDK reports NOT_PERMITTED and the
+// seller is sent to the manual upload. Returns nil if the lookup fails or
+// nothing usable comes back.
+func (c *SmileIDClient) DocumentVerificationIDTypes(ctx context.Context, country string) []string {
+	types, status := c.lookupDocumentVerificationIDTypes(ctx, country)
+	if c.setAutoCheckStatus(status) {
+		switch status {
+		case AutoCheckNoUsableIDType:
+			log.Printf("[KYC] ACTION NEEDED: Smile ID lists no usable ID document for %s. "+
+				"Sellers are sent to manual ID upload until that changes", country)
+		case AutoCheckLookupFailed:
+			log.Printf("[KYC] WARNING: could not read Smile ID's supported documents for %s; "+
+				"sellers are sent to manual ID upload until the lookup works", country)
+		case AutoCheckAvailable:
+			log.Printf("[KYC] Smile ID automatic ID check is available for %s", country)
+		}
+	}
+	return types
+}
+
+func (c *SmileIDClient) lookupDocumentVerificationIDTypes(ctx context.Context, country string) ([]string, string) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		c.apiBaseURL+"/v3/services/config?product=biometric_kyc&country="+url.QueryEscape(country), nil)
+		c.apiBaseURL+"/v3/services/supported_documents?country_code="+url.QueryEscape(country), nil)
 	if err != nil {
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("smileid-token", token)
-	req.Header.Set("smileid-partner-id", c.partnerID)
 	req.Header.Set("User-Agent", smileIDUserAgent)
 	res, err := c.httpClient.Do(req)
 	if err != nil {
-		log.Printf("[KYC] Smile ID services config: %v", err)
-		return nil
+		return nil, AutoCheckLookupFailed
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		log.Printf("[KYC] Smile ID services config: HTTP %d", res.StatusCode)
-		return nil
+		log.Printf("[KYC] Smile ID supported documents: HTTP %d", res.StatusCode)
+		return nil, AutoCheckLookupFailed
 	}
-	var config struct {
-		IDSelection map[string]map[string][]string `json:"idSelection"`
+	var list struct {
+		ValidDocuments []struct {
+			Country struct {
+				Code string `json:"code"`
+			} `json:"country"`
+			IDTypes []struct {
+				Code string `json:"code"`
+			} `json:"id_types"`
+		} `json:"valid_documents"`
 	}
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&config); err != nil {
-		return nil
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&list); err != nil {
+		return nil, AutoCheckLookupFailed
 	}
-	supported := smileIDSupportedIDTypes[country]
-	var types, dropped []string
-	for _, idType := range config.IDSelection["biometric_kyc"][country] {
-		switch {
-		case supported[idType]:
-			types = append(types, idType)
-		case idType == "BVN_MFA":
-			// Expected on many accounts; never usable in v3, so not worth a warning.
-		default:
-			dropped = append(dropped, idType)
+	supported := smileIDSupportedDocuments[country]
+	seen := map[string]bool{}
+	var types []string
+	for _, doc := range list.ValidDocuments {
+		if doc.Country.Code != country {
+			continue
+		}
+		for _, idType := range doc.IDTypes {
+			if supported[idType.Code] && !seen[idType.Code] {
+				seen[idType.Code] = true
+				types = append(types, idType.Code)
+			}
 		}
 	}
-	if len(dropped) > 0 {
-		log.Printf("[KYC] WARNING: Smile ID account has unsupported Biometric KYC ID types for %s: %s (ignored)",
-			country, strings.Join(dropped, ", "))
-	}
 	if len(types) == 0 {
-		log.Printf("[KYC] WARNING: no supported Biometric KYC ID type is enabled for %s on the Smile ID account; "+
-			"automatic ID checks can't start until one is enabled in the Smile ID dashboard", country)
+		return nil, AutoCheckNoUsableIDType
 	}
-	return types
+	return types, AutoCheckAvailable
 }
 
 // smileIDFields is the subset of a v3 result's id_fields we keep.
@@ -1577,6 +1853,8 @@ type smileIDFields struct {
 	FullName    string `json:"full_name"`
 	IDNumber    string `json:"id_number"`
 	DateOfBirth string `json:"date_of_birth"`
+	// IDType is the document type Document Verification read ("PASSPORT").
+	IDType string `json:"id_type"`
 }
 
 // officialName builds the full name from the ID record, falling back to the
@@ -1634,6 +1912,9 @@ func (s *KYCService) recordVerifiedIdentity(sessionID, idType string, fields smi
 			}
 			if idType != "" {
 				metadata["idType"] = idType
+			}
+			if hash := IdentityNameDOBHash(name, fields.DateOfBirth); hash != "" {
+				metadata["nameDobHash"] = hash
 			}
 			if digits := strings.TrimSpace(fields.IDNumber); len(digits) >= 4 {
 				metadata["idNumberLast4"] = digits[len(digits)-4:]
@@ -1711,9 +1992,8 @@ func (s *KYCService) RequestReverification(_ context.Context, adminID, userID uu
 	s.Mu.Lock()
 	s.Verifications[userID] = append(s.Verifications[userID], record)
 	s.Mu.Unlock()
-	safeReasonForLog := strings.ReplaceAll(reason, "\n", "")
-	safeReasonForLog = strings.ReplaceAll(safeReasonForLog, "\r", "")
-	log.Printf("[KYC] Admin %s requested re-verification for user %s: %s", adminID, userID, safeReasonForLog)
+	// The reason is staff text: it stays in the KYC history, never in logs.
+	log.Printf("[KYC] Admin %s requested re-verification for user %s", adminID, userID)
 	s.events.emit(Event{Kind: EventIdentityReverify, UserID: userID, Reason: reason})
 	return record, nil
 }
@@ -1764,4 +2044,10 @@ func (s *KYCService) holdRecoveryRecheck(sessionID, verifiedName string) bool {
 	s.Mu.Unlock()
 	log.Printf("[KYC] Recovery identity re-check for user %s needs manual review", userID)
 	return true
+}
+
+// SmileIDAutoCheckStatus says whether the automatic ID check can start, for
+// /health. It reflects the last session start, so it is "unknown" until then.
+func (s *KYCService) SmileIDAutoCheckStatus() string {
+	return s.smileIDClient.AutoCheckStatus()
 }

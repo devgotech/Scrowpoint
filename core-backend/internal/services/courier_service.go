@@ -195,6 +195,11 @@ type CourierService struct {
 	delivery map[uuid.UUID]*db.CourierAddress
 	// seen are webhook keys already applied, with when.
 	seen map[string]time.Time
+	// paused is the admin's switch (courier_switch.go): Off means no new
+	// courier orders. The host's provider setting still decides first.
+	paused courierSwitch
+	// switchMu serialises SetSwitch (swap, save, roll back).
+	switchMu sync.Mutex
 }
 
 // NewCourierService wires courier delivery into the order and listing
@@ -220,12 +225,26 @@ func NewCourierService(provider courier.Provider, orders *OrderService, auth *Au
 	return c
 }
 
-// Enabled reports whether courier through Scrowpoint is on. Safe on nil.
-func (c *CourierService) Enabled() bool { return c != nil && c.provider != nil }
+// Configured reports whether the host has a courier provider and key set.
+// While it is true, orders already booked keep tracking, webhooks and label
+// cancels, whatever the admin's switch says. Safe on nil.
+func (c *CourierService) Configured() bool { return c != nil && c.provider != nil }
 
-// ProviderName is the provider's key, or "" when off.
+// AcceptingNew reports whether new things may use courier through Scrowpoint:
+// quotes, checkout and seller listing options. It needs the host's
+// configuration and the admin's switch on. Safe on nil.
+func (c *CourierService) AcceptingNew() bool {
+	if !c.Configured() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.paused.Off
+}
+
+// ProviderName is the provider's key, or "" when it isn't configured.
 func (c *CourierService) ProviderName() string {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ""
 	}
 	return c.provider.Name()
@@ -336,7 +355,7 @@ func (c *CourierService) PickupAddress(userID uuid.UUID) (*db.CourierAddress, bo
 // sellerReady says whether a seller can offer courier delivery through
 // Scrowpoint: it must be on and they must have a pickup address.
 func (c *CourierService) sellerReady(sellerID uuid.UUID) error {
-	if !c.Enabled() {
+	if !c.AcceptingNew() {
 		return ErrCourierOff
 	}
 	if _, ok := c.PickupAddress(sellerID); !ok {
@@ -386,7 +405,7 @@ func newQuoteID() string {
 // buyer's address and keeps them for their lifetime. The seller's pickup
 // address goes to the provider, never to the buyer.
 func (c *CourierService) QuoteForListing(ctx context.Context, buyerID, listingID uuid.UUID, in db.CourierAddress, now time.Time) (*CourierQuoteView, error) {
-	if !c.Enabled() {
+	if !c.AcceptingNew() {
 		return nil, ErrCourierOff
 	}
 	if c.auth != nil && c.auth.userIsStaff(buyerID) {
@@ -436,7 +455,7 @@ func (c *CourierService) QuoteForListing(ctx context.Context, buyerID, listingID
 		return nil, ErrCourierNoRoute
 	}
 	if err != nil {
-		log.Print("[COURIER] Courier prices couldn't be fetched from the provider")
+		log.Printf("[COURIER] Courier prices couldn't be fetched from the provider: %s", courier.Describe(err))
 		return nil, ErrCourierUnavailable
 	}
 	sort.SliceStable(rates, func(i, j int) bool { return rates[i].Amount < rates[j].Amount })
@@ -530,6 +549,49 @@ func (c *CourierService) DeliveryAddress(orderID uuid.UUID) (*db.CourierAddress,
 	return &out, true
 }
 
+// deliveryAddressOrders lists the orders a delivery address is kept for. Safe
+// on nil.
+func (c *CourierService) deliveryAddressOrders() []uuid.UUID {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := make([]uuid.UUID, 0, len(c.delivery))
+	for id := range c.delivery {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// forgetDeliveryAddresses deletes orders' delivery addresses and returns how
+// many there were. Safe on nil.
+func (c *CourierService) forgetDeliveryAddresses(orderIDs ...uuid.UUID) int {
+	if c == nil {
+		return 0
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, id := range orderIDs {
+		if _, ok := c.delivery[id]; ok {
+			delete(c.delivery, id)
+			n++
+		}
+	}
+	return n
+}
+
+// forgetPickupAddress deletes a seller's pickup address. Safe on nil.
+func (c *CourierService) forgetPickupAddress(userID uuid.UUID) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.pickup, userID)
+}
+
 // ---- Booking ----
 
 // updateCourierLocked replaces the order's courier record with an edited
@@ -551,7 +613,9 @@ func timePtr(t time.Time) *time.Time { return &t }
 // Paystack just confirmed. The booking runs in the background; the sweep
 // catches any it misses.
 func (c *CourierService) OrderFunded(orderID uuid.UUID) {
-	if !c.Enabled() || !c.autoBook {
+	// Configured, not AcceptingNew: an order paid after the switch went off was
+	// placed before it, so it is still booked.
+	if !c.Configured() || !c.autoBook {
 		return
 	}
 	c.wg.Add(1)
@@ -593,7 +657,7 @@ func (c *CourierService) sellerOfLocked(o *db.Order) uuid.UUID {
 // never retried: a failure leaves the seller to send it the usual way and
 // raises it with staff.
 func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now time.Time) error {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ErrCourierOff
 	}
 	c.orders.Mu.Lock()
@@ -612,10 +676,12 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 	listingID := o.ListingID
 	c.orders.Mu.Unlock()
 
-	fail := func(reason string) error {
-		c.recordBookingFailure(orderID, reason, now)
+	// cause is courier.Describe(err) for a failed provider call, or "".
+	failWith := func(reason, cause string) error {
+		c.recordBookingFailure(orderID, reason, cause, now)
 		return errors.New("courier booking failed")
 	}
+	fail := func(reason string) error { return failWith(reason, "") }
 
 	pickup, ok := c.PickupAddress(sellerID)
 	delivery, okDelivery := c.DeliveryAddress(orderID)
@@ -662,7 +728,7 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 	cancel()
 	if err != nil {
 		// Nothing is paid for at this step.
-		return fail("The shipment couldn't be created with the courier provider.")
+		return failWith("The shipment couldn't be created with the courier provider.", courier.Describe(err))
 	}
 	c.orders.Mu.Lock()
 	if o, ok := c.orders.OrdersByID[orderID]; ok {
@@ -702,7 +768,7 @@ func (c *CourierService) BookOrder(ctx context.Context, orderID uuid.UUID, now t
 		}
 	}
 	if err != nil {
-		return fail("The courier provider refused the booking (for example the wallet balance or the rate). The seller was told to send it the usual way.")
+		return failWith("The courier provider refused the booking (for example the wallet balance or the rate). The seller was told to send it the usual way.", courier.Describe(err))
 	}
 	c.recordBooking(orderID, booked, cost, now)
 	return nil
@@ -736,7 +802,7 @@ func (c *CourierService) recordBooking(orderID uuid.UUID, sh courier.Shipment, c
 
 // recordBookingFailure marks the booking failed: the seller sends it the
 // usual way and staff see why.
-func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason string, now time.Time) {
+func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason, cause string, now time.Time) {
 	c.orders.Mu.Lock()
 	defer c.orders.Mu.Unlock()
 	o, ok := c.orders.OrdersByID[orderID]
@@ -749,7 +815,11 @@ func (c *CourierService) recordBookingFailure(orderID uuid.UUID, reason string, 
 		cs.StaffAlert = "Courier booking failed: " + reason
 		cs.StaffAlertAt = timePtr(now)
 	})
-	log.Print("[COURIER] A booking failed; the seller was told to send it themselves")
+	if cause != "" {
+		log.Printf("[COURIER] A booking failed; the seller was told to send it themselves: %s", cause)
+	} else {
+		log.Print("[COURIER] A booking failed; the seller was told to send it themselves")
+	}
 	if o.EscrowState == db.EscrowStateFundsHeld {
 		c.events.emit(c.courierEventLocked(EventOrderCourierBookingFailed, o))
 	}
@@ -774,7 +844,7 @@ type CourierSweep struct {
 // it every minute.
 func (c *CourierService) Sweep(ctx context.Context, now time.Time) CourierSweep {
 	var run CourierSweep
-	if !c.Enabled() {
+	if !c.Configured() {
 		return run
 	}
 	var toBook, stale, toCancel []uuid.UUID
@@ -839,11 +909,11 @@ func (c *CourierService) resolveStaleBooking(ctx context.Context, orderID uuid.U
 			return true
 		}
 		if err != nil {
-			c.recordBookingFailure(orderID, "The booking was interrupted and the shipment couldn't be read. Check it in the provider's dashboard before sending anything again.", now)
+			c.recordBookingFailure(orderID, "The booking was interrupted and the shipment couldn't be read. Check it in the provider's dashboard before sending anything again.", courier.Describe(err), now)
 			return true
 		}
 	}
-	c.recordBookingFailure(orderID, "The booking was interrupted before it was confirmed.", now)
+	c.recordBookingFailure(orderID, "The booking was interrupted before it was confirmed.", "", now)
 	return true
 }
 
@@ -886,7 +956,7 @@ func (c *CourierService) cancelLabel(ctx context.Context, orderID uuid.UUID, now
 			cs.StaffAlert = "The order was refunded but the courier label couldn't be cancelled. Cancel it in the provider's dashboard so the wallet is refunded."
 			cs.StaffAlertAt = timePtr(now)
 		})
-		log.Print("[COURIER] A refunded order's label couldn't be cancelled; raised with staff")
+		log.Printf("[COURIER] A refunded order's label couldn't be cancelled; raised with staff: %s", courier.Describe(err))
 		return false
 	}
 	updateCourierLocked(o, func(cs *db.CourierShipment) {
@@ -937,7 +1007,7 @@ func toCourierEvents(in []courier.TrackEvent) []db.CourierEvent {
 // replays of an event already applied do nothing. An event for a shipment
 // we don't know is accepted and ignored.
 func (c *CourierService) HandleWebhook(ctx context.Context, providerName string, body []byte, header http.Header, now time.Time) error {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return ErrCourierOff
 	}
 	if providerName != c.provider.Name() {
@@ -1047,6 +1117,29 @@ func (c *CourierService) applyWebhook(shipmentID string, ev courier.WebhookEvent
 		if s := lastStatus(ev.Events); s != "" && s != courier.StatusUnknown {
 			updateCourierLocked(o, func(cs *db.CourierShipment) { cs.Status = s })
 		}
+		// A plain update can still say the courier has it or delivered it
+		// (Terminal doesn't always send the step's own event).
+		c.progressLocked(o, ev.Progress, ev.ProgressAt, now)
+	}
+}
+
+// progressLocked takes the step the provider's shipment has reached, as its
+// own webhook would; each step happens once (pickedUpLocked and
+// deliveredLocked check). at is when the tracking line says it happened, or
+// now if none says or it's in the future. The caller holds the order lock.
+func (c *CourierService) progressLocked(o *db.Order, step courier.EventKind, at, now time.Time) {
+	if o.Courier == nil || o.Courier.BookedAt == nil {
+		return
+	}
+	if at.IsZero() || at.After(now) {
+		at = now
+	}
+	switch step {
+	case courier.EventPickedUp:
+		c.pickedUpLocked(o, at, now)
+	case courier.EventDelivered:
+		c.pickedUpLocked(o, at, now)
+		c.deliveredLocked(o, at, now)
 	}
 }
 
@@ -1088,6 +1181,21 @@ func (c *CourierService) emitUpdateLocked(o *db.Order, reason, text string) {
 	c.events.emit(ev)
 }
 
+// trustedCourierTime is the time a courier's pickup or delivery is recorded
+// at. A time the courier gives that is impossible, before we booked the
+// shipment or in the future, is not believed: it counts as now. (A tracking
+// line dated before the booking must not make a pickup look like it was
+// before a ship-by cancel.)
+func trustedCourierTime(o *db.Order, at, now time.Time) time.Time {
+	if at.IsZero() || at.After(now) {
+		return now
+	}
+	if o.Courier != nil && o.Courier.BookedAt != nil && at.Before(*o.Courier.BookedAt) {
+		return now
+	}
+	return at
+}
+
 // pickedUpLocked is the courier collecting the parcel: the order is sent,
 // with the courier's tracking. During a ship-by cancel it counts as the
 // seller's proof when the courier collected it before the cancel. The
@@ -1096,6 +1204,7 @@ func (c *CourierService) pickedUpLocked(o *db.Order, at, now time.Time) {
 	if o.Courier.PickedUpAt != nil {
 		return
 	}
+	at = trustedCourierTime(o, at, now)
 	updateCourierLocked(o, func(cs *db.CourierShipment) {
 		cs.PickedUpAt = timePtr(at)
 		cs.Status = courier.StatusInTransit
@@ -1148,7 +1257,9 @@ func (c *CourierService) pickedUpLocked(o *db.Order, at, now time.Time) {
 // releases money; the buyer can still report a problem or say it never
 // came. The caller holds the order lock.
 func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
-	if o.Courier.DeliveredAt == nil {
+	at = trustedCourierTime(o, at, now)
+	first := o.Courier.DeliveredAt == nil
+	if first {
 		updateCourierLocked(o, func(cs *db.CourierShipment) {
 			cs.DeliveredAt = timePtr(at)
 			cs.Status = courier.StatusDelivered
@@ -1167,7 +1278,8 @@ func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
 		c.events.emit(c.courierEventLocked(EventOrderDelivered, o))
 		c.emitUpdateLocked(o, CourierUpdateDelivered, "")
 	case db.EscrowStateCancelPending:
-		if o.ShipCancel != nil && o.ShipCancel.Outcome == "" {
+		// Told once: delivery can be reported again by later updates.
+		if first && o.ShipCancel != nil && o.ShipCancel.Outcome == "" {
 			staffAlertLocked(o, "The courier delivered the parcel of an order cancelled for late shipping. The buyer can keep the order; otherwise the refund goes ahead.", now)
 			c.emitUpdateLocked(o, CourierUpdateDeliveredAfterCancel, "")
 		}
@@ -1177,10 +1289,12 @@ func (c *CourierService) deliveredLocked(o *db.Order, at, now time.Time) {
 // ---- Reading ----
 
 // RefreshTracking reads the shipment from the provider (at most every
-// courierRefreshEvery) and adds new tracking lines. It only adds to the
-// timeline: order steps come from webhooks.
+// courierRefreshEvery) and adds new tracking lines. If the provider says the
+// courier has collected or delivered it, the order takes that step as it
+// would from the webhook (which Terminal doesn't always send): marked sent,
+// or the buyer's 48-hour check started. No money moves.
 func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID, now time.Time) {
-	if !c.Enabled() {
+	if !c.Configured() {
 		return
 	}
 	c.orders.Mu.Lock()
@@ -1202,7 +1316,7 @@ func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID,
 	}
 	c.orders.Mu.Lock()
 	defer c.orders.Mu.Unlock()
-	if o, ok := c.orders.OrdersByID[orderID]; ok && o.Courier != nil {
+	if o, ok := c.orders.OrdersByID[orderID]; ok && o.Courier != nil && o.Courier.ShipmentID == shipmentID {
 		updateCourierLocked(o, func(cs *db.CourierShipment) {
 			cs.Events = mergeCourierEvents(cs.Events, toCourierEvents(sh.Events))
 			if sh.TrackingNumber != "" {
@@ -1215,6 +1329,8 @@ func (c *CourierService) RefreshTracking(ctx context.Context, orderID uuid.UUID,
 				cs.LabelURL = sh.LabelURL
 			}
 		})
+		step, at := sh.Progress()
+		c.progressLocked(o, step, at, now)
 	}
 }
 
@@ -1335,6 +1451,8 @@ type courierState struct {
 	Pickup   map[uuid.UUID]*db.CourierAddress `json:"pickup,omitempty"`
 	Delivery map[uuid.UUID]*db.CourierAddress `json:"delivery,omitempty"`
 	Seen     map[string]time.Time             `json:"seen,omitempty"`
+	// Switch is the admin's on/off switch; absent means never touched (on).
+	Switch *courierSwitch `json:"switch,omitempty"`
 }
 
 func (c *CourierService) exportState() courierState {
@@ -1352,6 +1470,10 @@ func (c *CourierService) exportState() courierState {
 	for k, v := range c.seen {
 		out.Seen[k] = v
 	}
+	if c.paused.At != nil {
+		sw := c.paused
+		out.Switch = &sw
+	}
 	return out
 }
 
@@ -1366,6 +1488,9 @@ func (c *CourierService) restoreState(st courierState) {
 	}
 	if st.Seen != nil {
 		c.seen = st.Seen
+	}
+	if st.Switch != nil {
+		c.paused = *st.Switch
 	}
 }
 

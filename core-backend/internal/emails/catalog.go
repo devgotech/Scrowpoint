@@ -43,8 +43,9 @@ func Samples() []Email {
 		ReturnCostApproved{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13"},
 		ReturnCostDeclined{UserName: "Ada Obi", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The receipt is for a different date and route."},
 		ReturnCostCharged{UserName: "Tunde Bakare", Amount: "₦6,500", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
+		CourierCostCharged{UserName: "Tunde Bakare", Amount: "₦3,200", Order: "#1A2B3C4D", Item: "Apple iPhone 13", Reason: "The phone had a replaced screen not shown in the listing."},
 		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Account: "Access Bank •••• 1180"},
-		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
+		ReturnCostRepaid{UserName: "Ada Obi", Amount: "₦6,500", Held: true, Reason: "Add a bank account in your name or your verified business's name so we can pay you."},
 		ListingTakenDown{UserName: "Tunde Bakare", Item: "Apple iPhone 14 Pro", Reason: "The IMEI is on a stolen-phone list."},
 
 		OrderPlaced{BuyerName: "Ada Obi", Order: order},
@@ -80,6 +81,8 @@ func Samples() []Email {
 		OrderDelivered{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(48 * time.Hour)},
 		OrderInspectionEnding{BuyerName: "Ada Obi", Order: order, InspectionEnds: at.Add(12 * time.Hour)},
 		OrderFundsReleased{SellerName: "Tunde Bakare", Order: order},
+		OrderFundsReleased{SellerName: "Tunde Bakare", Order: Order{ID: order.ID, Ref: order.Ref, Item: order.Item, Amount: "₦689,500"}, ItemPrice: "₦685,000", DeliveryFee: "₦4,500"},
+		OrderFundsReleased{SellerName: "Tunde Bakare", Order: order, CourierPaid: "₦4,500"},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order},
 		OrderCancelled{UserName: "Tunde Bakare", Role: Seller, Order: order, Lapsed: true},
 		OrderCancelled{UserName: "Ada Obi", Role: Buyer, Order: order, Lapsed: true},
@@ -98,11 +101,12 @@ func Samples() []Email {
 
 		OrderMessage{UserName: "Tunde Bakare", SenderName: "Ada", Text: "Could you share the tracking number?", Order: order},
 		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦697,275", PaidAt: at},
+		OrderReceipt{BuyerName: "Ada Obi", Order: order, Price: "₦685,000", Delivery: "₦4,500", DeliveryLabel: "Courier (booked by Scrowpoint)", EscrowFee: "₦10,275", PaymentFee: "₦2,000", Total: "₦701,775", PaidAt: at},
 
 		PayoutRequested{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821"},
 		PayoutSent{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Reference: "PSTK-93820144"},
 		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Account: "GTBank •••• 4821", Order: "#3F2A9C1B", Reason: "Your bank didn't accept the payout (failed). Check your bank details or add another account; we'll try again."},
-		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Order: "#3F2A9C1B", Held: true, Reason: "Add a bank account in your own name so we can pay you."},
+		PayoutFailed{UserName: "Tunde Bakare", Amount: "₦674,725", Order: "#3F2A9C1B", Held: true, Reason: "Add a bank account in your name or your verified business's name so we can pay you."},
 		RefundIssued{UserName: "Ada Obi", Order: order, Refund: "₦685,000"},
 		PayoutAccountHeld{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},
 		PayoutAccountApproved{UserName: "Tunde Bakare", Account: "Access Bank •••• 1180"},

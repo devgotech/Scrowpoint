@@ -62,7 +62,7 @@ func TestReferralEndpointsClaimAndStatus(t *testing.T) {
 
 	joined, _ := waitlist.JoinWaitlist(ctx, services.WaitlistSignupInput{FullName: "Ada Obi", Email: "ada@example.com"})
 	waitlist.InviteEntries(ctx, 1, nil, joined.Entry.CreatedAt)
-	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "ada@example.com", Password: "password-123", Name: "Ada Obi"})
+	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "ada@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestReferralEndpointsClaimAndStatus(t *testing.T) {
 		t.Fatalf("status = %s", res.Body.String())
 	}
 
-	other, _ := auth.SignUp(ctx, services.SignUpInput{Email: "other@example.com", Password: "password-123", Name: "Other"})
+	other, _ := auth.SignUp(ctx, services.SignUpInput{Email: "other@example.com", Password: "test-pass-123", Name: "Other"})
 	rec := httptest.NewRecorder()
 	h.ClaimReferral(rec, httptest.NewRequest(http.MethodPost, "/api/referrals/claim", strings.NewReader(`{"invite":"`+joined.Entry.ReferralCode+`"}`)), other.ID)
 	assertHandlerStatus(t, rec, http.StatusConflict)

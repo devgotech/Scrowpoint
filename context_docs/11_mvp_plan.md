@@ -49,7 +49,7 @@ Paystack setup before M3 and M4 go live: settle payments to the Paystack balance
 
 | # | Item | Status | Why |
 |---|---|---|---|
-| T1 | Smile ID enables NIN, BVN, NIN slip, virtual NIN | Waiting on Smile ID | You need to ask them; both sandbox and production. |
+| T1 | Smile ID Document Verification and SmartSelfie enabled for Nigeria, and the wallet funded | Waiting on the owner | Smile ID can't enable NIN or BVN lookups for a sole proprietorship (17 Dec 2026), so the automatic check is a photo of an ID document (passport, driver's licence, voter's card) plus a selfie. Enable it in the Smile ID portal for sandbox and production. |
 | T2 | Manual-review fallback when Smile ID can't start | Built | "Upload my ID instead" on `/verify-identity` when Smile ID fails; photos to the private bucket. Needs S3 set up to test uploads end to end. |
 | T3 | Admin KYC review shows the person's details and Smile ID result | Built | Details, Smile ID result, photos and history; reason required to reject; legal name on approve; row stays if saving fails. |
 | T4 | Tell users their identity result (email + in-app) | Built | All five identity emails plus in-app notices, once per status change; staff alert to `COMPLIANCE_INBOX_EMAIL`. |

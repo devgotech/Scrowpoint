@@ -23,7 +23,7 @@ func kycTestFixture(t *testing.T) (*KYCService, *AuthService, *db.User) {
 	t.Helper()
 	auth := NewAuthService()
 	user, err := auth.SignUp(context.Background(), SignUpInput{
-		Email: "kyc@example.com", Password: "password-123", Name: "KYC User",
+		Email: "kyc@example.com", Password: "test-pass-123", Name: "KYC User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp returned error: %v", err)
@@ -124,14 +124,14 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 	if len(pending) != 1 || pending[0].ID != verification.ID || pending[0].Email != user.Email {
 		t.Fatalf("ListPendingReviews = %+v, want the one submission", pending)
 	}
-	if _, err := service.AdminReviewDecision(context.Background(), uuid.New(), uuid.New(), true, ""); err == nil {
+	if _, err := service.AdminReviewDecision(context.Background(), uuid.New(), uuid.New(), true, "", "Ada Obi"); err == nil {
 		t.Fatal("an unknown verification ID was resolved to some other submission")
 	}
 	if user.KYCStatus == db.KYCApproved {
 		t.Fatal("an unknown verification ID approved the latest submission")
 	}
 
-	reviewed, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, false, "Document is unreadable")
+	reviewed, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, false, "Document is unreadable", "")
 	if err != nil {
 		t.Fatalf("AdminReviewDecision returned error: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 		t.Errorf("rejection was not propagated: verification=%+v userStatus=%q", reviewed, user.KYCStatus)
 	}
 
-	approved, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, true, "")
+	approved, err := service.AdminReviewDecision(context.Background(), uuid.New(), verification.ID, true, "", "Ada Obi")
 	if err != nil {
 		t.Fatalf("AdminReviewDecision approval returned error: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestAdminReviewDecisionUpdatesVerificationAndUser(t *testing.T) {
 func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	auth := NewAuthService()
 	user, err := auth.SignUp(context.Background(), SignUpInput{
-		Email: "smile@example.com", Password: "password-123", Name: "Smile User",
+		Email: "smile@example.com", Password: "test-pass-123", Name: "Smile User",
 	})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
@@ -171,12 +171,13 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 	t.Setenv("SMILE_ID_SANDBOX_OUTCOME", "clear")
 	var requested, partnerParams, payload map[string]string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v3/services/config" {
-			if r.Header.Get("smileid-token") != "sdk-session-token" || r.URL.Query().Get("country") != "NG" {
-				w.WriteHeader(http.StatusUnauthorized)
+		if r.URL.Path == "/v3/services/supported_documents" {
+			if r.URL.Query().Get("country_code") != "NG" {
+				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["BVN_MFA","NATIONAL_ID","NIN_V2"]}}}`))
+			_, _ = w.Write([]byte(`{"valid_documents":[{"country":{"code":"NG"},"id_types":[` +
+				`{"code":"PASSPORT"},{"code":"REGISTRATION_CERTIFICATE"},{"code":"VOTER_ID"},{"code":"TRAVEL_DOC"}]}]}`))
 			return
 		}
 		if r.Method != http.MethodPost || r.URL.Path != "/v3/token" {
@@ -194,7 +195,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		requested = map[string]string{"product": r.FormValue("product"), "user_id": r.FormValue("user_id")}
 		_ = json.Unmarshal([]byte(r.FormValue("partner_params")), &partnerParams)
 		_ = json.Unmarshal([]byte(r.FormValue("payload")), &payload)
-		if requested["product"] != "biometric_kyc" || requested["user_id"] != user.ID.String() {
+		if requested["product"] != "document_verification" || requested["user_id"] != user.ID.String() {
 			t.Errorf("unexpected Smile ID token fields: %v", requested)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -212,7 +213,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		context.Background(),
 		user.ID,
 		"https://public.example/api/kyc/smile/webhook",
-		"https://app.example",
+		"https://staging.scrowpoint.com",
 		"",
 	)
 	if err != nil {
@@ -225,21 +226,24 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 		payload["callback_url"] != session.CallbackURL || session.UserID != requested["user_id"] {
 		t.Fatalf("Smile ID session correlation fields are incorrect: params=%v payload=%v", partnerParams, payload)
 	}
-	// The session lists only the enabled ID types the page supports: BVN_MFA
-	// (not in v3 biometric) and NATIONAL_ID (not a Nigerian type) are dropped.
-	if strings.Join(session.IDTypes, ",") != "NIN_V2" {
+	// Only a person's ID documents are offered: company certificates and
+	// travel documents are dropped.
+	if strings.Join(session.IDTypes, ",") != "PASSPORT,VOTER_ID" {
 		t.Fatalf("session ID types = %v", session.IDTypes)
 	}
-	// Sandbox binds the chosen test identity into the token.
+	// The sandbox only accepts its own test identities, so one is sent.
 	if payload["last_name"] != "Clearwater" || payload["given_names"] != "Amina Fatou" || payload["email"] != "amina.clearwater@example.com" {
-		t.Fatalf("sandbox test identity not bound: %v", payload)
+		t.Fatalf("sandbox token should bind the test identity: %v", payload)
+	}
+	if string(service.Verifications[user.ID][0].Metadata) != `{"provider":"SmileID","product":"document_verification"}` {
+		t.Fatalf("metadata = %s", service.Verifications[user.ID][0].Metadata)
 	}
 
 	webhook := []byte(fmt.Sprintf(
-		`{"product":"biometric_kyc","status":"clear","partner_params":{"internal_reference":%q}}`,
+		`{"product":"document_verification","status":"clear","partner_params":{"internal_reference":%q},"id_fields":{"full_name":"Smile User"}}`,
 		session.SessionID,
 	))
-	timestamp := "2026-11-08T22:00:00Z"
+	timestamp := freshTimestamp()
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
 	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
@@ -256,7 +260,7 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 
 	// An approved user can't start a new session (it would reset them to pending).
 	if _, err := service.StartSmileIDSession(context.Background(), user.ID,
-		"https://public.example/api/kyc/smile/webhook", "https://app.example", ""); err != ErrKYCAlreadyApproved {
+		"https://public.example/api/kyc/smile/webhook", "https://staging.scrowpoint.com", ""); err != ErrKYCAlreadyApproved {
 		t.Fatalf("StartSmileIDSession for approved user = %v, want ErrKYCAlreadyApproved", err)
 	}
 	if got, _ := auth.GetUserByID(context.Background(), user.ID); got.KYCStatus != db.KYCApproved {
@@ -266,13 +270,13 @@ func TestSmileIDSessionAndSignedWebhook(t *testing.T) {
 
 func TestSmileIDWebhookSignatureInBody(t *testing.T) {
 	auth := NewAuthService()
-	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "body@example.com", Password: "password-123", Name: "Body"})
+	user, _ := auth.SignUp(context.Background(), SignUpInput{Email: "body@example.com", Password: "test-pass-123", Name: "Body"})
 	service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
 	sessionID := uuid.New()
 	service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID.String(), Status: db.KYCPending}}
 	service.activeJobMap[sessionID.String()] = user.ID
 
-	timestamp := "2026-11-28T18:00:00.000Z"
+	timestamp := freshTimestamp()
 	mac := hmac.New(sha256.New, []byte("sandbox-api-key"))
 	_, _ = mac.Write([]byte(timestamp + "12345" + "sid_request"))
 	signature := base64.StdEncoding.EncodeToString(mac.Sum(nil))
@@ -297,7 +301,7 @@ func TestSmileIDWebhookSignatureInBody(t *testing.T) {
 func TestKYCStageDistinguishesNotStartedFromAwaitingResult(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "stage@example.com", Password: "password-123", Name: "Stage"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "stage@example.com", Password: "test-pass-123", Name: "Stage"})
 	service := NewKYCService(auth, NewSmileIDClient("12345", "key", SmileIDClientConfig{Environment: "sandbox"}))
 
 	stage := func() string {
@@ -352,7 +356,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 	setup := func(t *testing.T) (*KYCService, *AuthService, uuid.UUID, string) {
 		t.Helper()
 		auth := NewAuthService()
-		user, _ := auth.SignUp(ctx, SignUpInput{Email: uuid.NewString() + "@example.com", Password: "password-123", Name: "Legacy"})
+		user, _ := auth.SignUp(ctx, SignUpInput{Email: uuid.NewString() + "@example.com", Password: "test-pass-123", Name: "Legacy"})
 		service := NewKYCService(auth, NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{Environment: "sandbox"}))
 		sessionID := uuid.NewString()
 		service.Verifications[user.ID] = []*db.UserVerification{{ID: uuid.New(), UserID: user.ID, ProviderRef: sessionID, Status: db.KYCPending}}
@@ -361,7 +365,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 	}
 	// Shape of a real legacy callback (fields as logged from the sandbox run).
 	callback := func(code, text, jobID, userID string) []byte {
-		ts := "2026-11-29T18:48:09.123Z"
+		ts := freshTimestamp()
 		return []byte(fmt.Sprintf(`{"ResultCode":%q,"ResultText":%q,"SmileJobID":"0000012345",`+
 			`"PartnerParams":{"job_id":%q,"user_id":%q,"job_type":1,"internal_reference":%q},`+
 			`"ImageLinks":{},"KYCReceipt":"r","timestamp":%q,"signature":%q}`,
@@ -412,7 +416,7 @@ func TestSmileIDLegacyResultCallbacks(t *testing.T) {
 func TestReconcilePendingSmileIDJobs(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "reconcile@example.com", Password: "password-123", Name: "Reconcile"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "reconcile@example.com", Password: "test-pass-123", Name: "Reconcile"})
 
 	// Fake Smile ID job_status: results keyed by job ID.
 	results := map[string]string{} // job_id -> JSON "result" value
@@ -519,7 +523,7 @@ func TestSandboxTestIdentityOnlyInSandbox(t *testing.T) {
 func TestSandboxOutcomesOnlyListedInSandbox(t *testing.T) {
 	sandbox := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "sandbox"}))
 	if got := sandbox.sandboxOutcomes(); len(got) != len(smileIDSandboxIdentityOrder) || got[0].Key != "clear" {
-		t.Fatalf("sandbox outcomes = %+v", got)
+		t.Fatalf("sandbox outcomes = %+v, want every test identity with clear first", got)
 	}
 	production := NewKYCService(nil, NewSmileIDClient("1", "k", SmileIDClientConfig{Environment: "production"}))
 	if got := production.sandboxOutcomes(); got != nil {
@@ -553,7 +557,7 @@ func TestSmileIDV3Decisions(t *testing.T) {
 func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	user, _ := auth.SignUp(ctx, SignUpInput{Email: "v3status@example.com", Password: "password-123", Name: "V3"})
+	user, _ := auth.SignUp(ctx, SignUpInput{Email: "v3status@example.com", Password: "test-pass-123", Name: "V3"})
 	var statusCalls []string
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -601,19 +605,59 @@ func TestReconcileUsesV3StatusForV3Jobs(t *testing.T) {
 	}
 }
 
-// An account with only unsupported Nigerian types (staging had just
-// NATIONAL_ID) yields no types, so the page goes straight to manual upload.
-func TestBiometricKYCIDTypesDropsUnsupported(t *testing.T) {
-	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"idSelection":{"biometric_kyc":{"NG":["NATIONAL_ID","BVN_MFA"]}}}`))
-	}))
-	defer provider.Close()
-	client := NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
-		Environment: "sandbox",
-		APIBaseURL:  provider.URL,
-		HTTPClient:  provider.Client(),
-	})
-	if types := client.BiometricKYCIDTypes(context.Background(), "token", "NG"); len(types) != 0 {
+// A list with no document we accept yields no types, so the page goes
+// straight to manual upload.
+func TestDocumentVerificationIDTypesDropsUnsupported(t *testing.T) {
+	client := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"REGISTRATION_CERTIFICATE"},{"code":"TRAVEL_DOC"}]}]}`)
+	if types := client.DocumentVerificationIDTypes(context.Background(), "NG"); len(types) != 0 {
 		t.Fatalf("expected no usable ID types, got %v", types)
+	}
+}
+
+func smileConfigClient(t *testing.T, status int, body string) *SmileIDClient {
+	t.Helper()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(provider.Close)
+	return NewSmileIDClient("12345", "sandbox-api-key", SmileIDClientConfig{
+		Environment: "sandbox", APIBaseURL: provider.URL, HTTPClient: provider.Client(),
+	})
+}
+
+func TestAutoCheckStatusFollowsAccount(t *testing.T) {
+	ctx := context.Background()
+	client := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"TRAVEL_DOC"}]}]}`)
+	if got := client.AutoCheckStatus(); got != AutoCheckUnknown {
+		t.Fatalf("before any lookup = %q", got)
+	}
+	if types := client.DocumentVerificationIDTypes(ctx, "NG"); len(types) != 0 {
+		t.Fatalf("types = %v", types)
+	}
+	if got := client.AutoCheckStatus(); got != AutoCheckNoUsableIDType {
+		t.Fatalf("status = %q, want no_usable_id_type", got)
+	}
+
+	ok := smileConfigClient(t, 200, `{"valid_documents":[{"country":{"code":"NG"},"id_types":[{"code":"DRIVERS_LICENSE"},{"code":"IDENTITY_CARD"},{"code":"PASSPORT"},{"code":"RESIDENT_ID"},{"code":"VOTER_ID"},{"code":"TRAVEL_DOC"}]},{"country":{"code":"GH"},"id_types":[{"code":"GHANA_CARD"}]}]}`)
+	if got := strings.Join(ok.DocumentVerificationIDTypes(ctx, "NG"), ","); got != "DRIVERS_LICENSE,IDENTITY_CARD,PASSPORT,RESIDENT_ID,VOTER_ID" {
+		t.Fatalf("types = %q", got)
+	}
+	if got := ok.AutoCheckStatus(); got != AutoCheckAvailable {
+		t.Fatalf("status = %q, want available", got)
+	}
+}
+
+func TestAutoCheckStatusLookupFailed(t *testing.T) {
+	for name, c := range map[string]*SmileIDClient{
+		"http error": smileConfigClient(t, 403, `{"message":"forbidden"}`),
+		"bad json":   smileConfigClient(t, 200, `not json`),
+	} {
+		if types := c.DocumentVerificationIDTypes(context.Background(), "NG"); len(types) != 0 {
+			t.Fatalf("%s: types = %v", name, types)
+		}
+		if got := c.AutoCheckStatus(); got != AutoCheckLookupFailed {
+			t.Fatalf("%s: status = %q, want lookup_failed", name, got)
+		}
 	}
 }

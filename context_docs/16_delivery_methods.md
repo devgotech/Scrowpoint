@@ -89,6 +89,10 @@ We looked at what others do before building the agreed 50/50 split. eBay lets a 
 
 Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Africa** as the first provider, so Shipbubble or another aggregator can replace it. Off unless `COURIER_PROVIDER=terminal` and `TERMINAL_API_KEY` are set (see `ENVIRONMENT_VARIABLES_GUIDE.md`); while it's off nothing in the app changes.
 
+**The admin switch (17 Dec 2026).** On /admin/couriers an admin can turn Courier via Scrowpoint on and off by hand (`POST /api/admin/couriers/switch` with `{"on": true|false}`, admins only; support agents see the status, not the switch). The switch is saved with the app's other state, so it survives restarts and redeploys, and it starts on. The host's setting stays the master: with no `COURIER_PROVIDER` and key it's off whatever the switch says, and the panel says so and disables the switch. Two states in code: `Configured()` (the host has a provider) and `AcceptingNew()` (configured and switched on). **Off (not accepting new) refuses new things only:** live prices, checkout with courier (a price taken before the switch can't be used) and a seller newly choosing or publishing with Courier via Scrowpoint; other delivery methods work. A seller can still edit a listing that already uses it. **Off keeps running for orders already placed:** booking of a courier order that's paid (including one paid after the switch went off, because it was placed before it), the sweep, tracking refresh, provider webhooks, and cancelling the label after a refund. The panel shows "Turned off by <admin> on <date>" (Lagos time), the audit log records `courier.turned_off` / `courier.turned_on` with who and when, and a seller whose listing uses courier sees "Courier via Scrowpoint is paused. Buyers can't check out with it until it's back; other delivery options still work." on the edit listing page and in their listings.
+
+**Address fields Terminal requires.** Every pickup and delivery address sent to Terminal has a second line, an email and a postcode, never empty. Second line: the city or area (we don't store a landmark). Email: `COURIER_CONTACT_EMAIL`, else `SUPPORT_INBOX_EMAIL`, else `support@scrowpoint.com`, the same on both addresses and never a user's own. Postcode: the one the person gave, else the state's main postcode from a small verified table (`courier/postcode.go`), else one generic code. The phone stays the person's so the courier can call.
+
 **How it works**
 
 1. **The seller picks "Courier via Scrowpoint"** as the delivery payment option (`deliveryFeeMode: courier`). It's offered only while couriers are on, needs courier as a delivery method, and needs the seller's pickup address (name, phone, street, city, state) saved on their profile. The pickup address goes to the courier provider only; buyers never see it.
@@ -97,6 +101,7 @@ Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Af
 4. **If booking fails** (wallet empty, courier refuses, no answer), the order stays paid and the seller is told to send it the usual way, with the delivery fee paid to them on release as in option 1. Staff see the failure in `GET /api/admin/couriers`.
 5. **The courier's updates come by webhook** (signed, deduplicated, older than 7 days refused):
    - collected → the order is marked sent with the courier's tracking number;
+   - (Terminal doesn't always send the step's own event, so every shipment update and every "Check for updates" also carries how far the shipment has got by its status; collected may also be read from a tracking line's words, delivered only from Terminal's status. Each step is taken once.)
    - delivered → the buyer's 48-hour inspection starts. **No money moves.** The buyer can still report a problem or say it never arrived, and the usual auto-release after 48 hours applies;
    - returned, failed pickup, "take it to the hub", cancelled by the courier → both sides (or the seller) are told and staff alerted; no money moves.
    - During a ship-by cancel (`cancel_pending`, doc 13): collected *before* the cancel counts like the seller's dated proof (order back in transit, no strike); collected or delivered *after* it, the cancel stands, the buyer can keep the order if it arrives, and staff are alerted.
@@ -107,11 +112,20 @@ Built behind a thin adapter (`core-backend/internal/courier`) with **Terminal Af
 | When | Option 1 (fee at checkout) | Courier via Scrowpoint, label booked |
 |---|---|---|
 | Release to the seller | Item price + delivery fee to the seller | **Item price only.** The delivery fee is Scrowpoint's (it paid the courier); it leaves escrow as a `courier_fee` ledger entry |
-| Full refund (not sent, not received, seller at fault) | Buyer gets the delivery fee back | Same: the buyer gets the delivery fee back. If the courier had already collected it, Scrowpoint has paid the courier and absorbs that cost (open question below) |
+| Full refund (not sent, not received, seller at fault) | Buyer gets the delivery fee back | Same: the buyer gets the delivery fee back. If the courier had already collected it and the dispute ended with the buyer refunded because of the seller (not "never arrived"), Scrowpoint's courier cost comes out of the seller's next payout, unless the mediator waives it (see "Courier cost on at-fault refunds" below). Lost in transit or never arrived: Scrowpoint absorbs it and staff claim it from the courier |
 | Partial refund / split | Seller keeps the delivery fee | The delivery fee is Scrowpoint's; the seller gets the rest of the item price |
 | Booking failed or cancelled by the courier | n/a | As option 1: the seller sends it and gets the delivery fee |
 
-Lost in delivery with a courier Scrowpoint booked follows the same rule for the buyer (full refund if there's no proof it arrived). Who carries the loss between Scrowpoint and the seller is open (below); for now the seller's payout is not touched and staff handle the claim with the courier.
+Lost in delivery with a courier Scrowpoint booked follows the same rule for the buyer (full refund if there's no proof it arrived). Scrowpoint carries the loss, not the seller: the seller's payout is not touched and staff handle the claim with the courier.
+
+**Courier cost on at-fault refunds (owner's decision, 17 Dec 2026; built).** When the courier Scrowpoint booked had collected the parcel (picked-up time set, label paid, courier cost above zero) and a dispute ends with the buyer refunded in full because of the seller, the courier cost (what Scrowpoint paid, never more) is taken from the seller's next payouts that haven't been sent, exactly like an approved return delivery cost (`courier_recharge.go`, sharing `takeFromPayoutsLocked` with `return_costs.go`). The money stays with Scrowpoint; it is not paid to the buyer. What a payout can't cover stays owed and is taken from the ones after; it shows to the seller as a pending line in their wallet, to admins under Payouts, and on the payout as "kept for courier cost, order #…" once taken.
+
+- **When it applies:** only a full "refund the buyer" ending of a dispute on that order, by a mediator's ruling (or an appeal decision). Not for refunds with no ruling (the seller accepting the returned device, or giving no return address), and not for "never arrived" or "damaged in delivery" claims (usually the courier's fault), a label cancelled or a parcel the courier never collected, a mediator's partial refund, a release to the seller, or a refund that isn't from a dispute (buyer cancels, mutual cancel, ship-by cancels).
+- **The ruling decides it.** The ruling form shows "the courier cost (₦X) comes out of the seller's next payout". The mediator can tick "Don't charge the seller the courier cost" and must write a reason (10 to 300 characters). The default is to charge. The choice is part of the ruling, so an appeal can change it, and the case history records both the charge and any waiver with its reason. The reason is kept on the ruling and the admin audit log only, never in server logs.
+- **When it is charged.** Only once the refund has been paid (the order is refunded), which is after the appeal window or the appeal decision. So an appeal that changes the ruling changes the charge too: nothing exists to cancel, and nothing is ever taken for a ruling that is overturned. One charge per order, saved with the payment data so a restart or a second sweep can't charge twice.
+- **The seller is told** in the ruling email and bell notice ("₦X for the courier on order #… will be taken from your next payout"), and again, with the mediator's notes, when the charge is made (email `courier_cost_charged` and a bell notice). A waived charge isn't mentioned.
+- **Ledger.** Each amount taken is written to the order's ledger as a `courier_cost_recharge` entry (from the seller, to Scrowpoint). It doesn't change the escrow balance.
+- **Not built:** an admin button to waive a charge after it was made (a mediator waives it in the ruling).
 
 **Open questions (business)**
 
@@ -119,10 +133,9 @@ Lost in delivery with a courier Scrowpoint booked follows the same rule for the 
 - **Under-declared weight.** Terminal bills differences after the courier weighs the parcel (about 7 days later). We estimate weight by category (phone 0.5 kg, tablet 1 kg, laptop 2.5 kg). Who pays a surcharge: Scrowpoint, or the seller from their next payout?
 - **Label cancel and refund.** Terminal says shipments can be cancelled before pickup and the wallet refunded; the timing and any fee aren't documented. Check in the sandbox.
 - **Failed pickup.** Whether a failed pickup is charged, and who pays (seller not ready vs courier no-show).
-- **Courier cost on refunds after pickup** (lost, not as described, ship-by cancel): Scrowpoint currently absorbs it. Recharge the seller when they're at fault?
 - **Price changes between quote and booking:** Scrowpoint absorbs a higher price (or keeps a lower one).
 - **Postcode.** Terminal's address form lists a zip code; Nigerian addresses usually have none, so it's sent empty. Check the sandbox accepts that.
-- **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work).
+- **Switching couriers off** while courier listings exist: buyers can't check out with courier on those listings until it's on again (other methods still work). Sellers see a pause notice on those listings (see the admin switch above).
 
 ## Build order
 
