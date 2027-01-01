@@ -1,3 +1,4 @@
+import { isLagosToday, lagosClock, lagosDay } from "@/lib/lagosTime";
 import type { SupportMessageDTO } from "@/lib/api";
 
 export const SUPPORT_EMAIL = "support@scrowpoint.com";
@@ -78,10 +79,7 @@ export function chatStatusLabel(status: string) {
 export function shortDate(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const today = new Date();
-  return d.toDateString() === today.toDateString()
-    ? d.toLocaleTimeString("en-NG", { hour: "numeric", minute: "2-digit", hour12: true })
-    : d.toLocaleDateString("en-NG", { day: "numeric", month: "short" });
+  return isLagosToday(d) ? lagosClock(d) : lagosDay(d);
 }
 
 export function toChatMessage(m: SupportMessageDTO): ChatMessage {
@@ -90,7 +88,7 @@ export function toChatMessage(m: SupportMessageDTO): ChatMessage {
     sender: m.sender === "user" ? "user" : "agent",
     senderName: m.sender === "agent" ? m.senderName : undefined,
     text: m.text,
-    time: m.time || "",
+    time: lagosClock(m.createdAt) || m.time || "",
   };
 }
 

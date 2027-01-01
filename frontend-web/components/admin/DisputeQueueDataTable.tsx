@@ -354,7 +354,7 @@ export function DisputeQueueDataTable({
         </>
       ),
     },
-    { key: "held", header: "Held", className: "whitespace-nowrap font-semibold tabular-nums", cell: held },
+    { key: "held", header: "Buyer paid", className: "whitespace-nowrap font-semibold tabular-nums", cell: held },
     {
       key: "stage",
       header: "Stage",
@@ -416,7 +416,7 @@ export function DisputeQueueDataTable({
           </span>
           <span className="mt-3 block text-sm font-medium text-ink">{c.stage}</span>
           <span className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-ink-faint pt-2 text-sm">
-            <span className="font-semibold tabular-nums text-ink">{held(c)} held</span>
+            <span className="font-semibold tabular-nums text-ink">{held(c)} paid</span>
             <span className="text-ink/65">{assignee(c)}</span>
           </span>
         </>

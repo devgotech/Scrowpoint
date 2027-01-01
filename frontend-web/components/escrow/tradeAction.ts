@@ -37,6 +37,9 @@ export function tradeAction(t: EscrowTrade, now?: number): NextAction {
     shipCancelRefund: t.cancelReason === "ship_deadline_missed" ? t.buyerRefundAmount ?? t.totalAmount : undefined,
     // The list sends a disputed order's case, so the step is the case's real one.
     dispute: t.dispute,
+    courier: t.courier
+      ? { name: t.courier.courierName, bookingStatus: t.courier.bookingStatus, pickupFailed: Boolean(t.courier.pickupFailedAt) }
+      : null,
     now,
   });
 }

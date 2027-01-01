@@ -391,7 +391,7 @@ export const kycApi = {
       jobId: string;
       /** True when the token already carries names/email (sandbox test identity). */
       userDetailsBound?: boolean;
-      /** Nigerian ID types enabled for Biometric KYC on our Smile ID account. */
+      /** Nigerian ID document types the check accepts (Document Verification). */
       idTypes?: string[];
       partnerName: string;
       logoUrl: string;
@@ -647,6 +647,8 @@ export const listingsApi = {
     condition?: string;
     /** Where it's from: new_sealed, open_box, foreign_used or nigerian_used. */
     origin?: string;
+    /** The state it ships from, e.g. "Lagos" or "FCT". */
+    state?: string;
     /** Whole storage size, e.g. "256GB". */
     storage?: string;
     /** RAM in GB: listings with at least this much (1 to 128). */
@@ -654,6 +656,15 @@ export const listingsApi = {
     search?: string;
     maxPrice?: number;
     verifiedOnly?: boolean;
+    /** Only listings with the seller's inspection video. */
+    withVideo?: boolean;
+    /** What the seller declared: no faults, never repaired, under warranty, will meet in person. */
+    noFaults?: boolean;
+    noRepairs?: boolean;
+    warranty?: boolean;
+    meet?: boolean;
+    /** Battery health of at least this percent (1 to 100). */
+    minBattery?: number;
     page?: number;
     limit?: number;
   }) => {
@@ -662,11 +673,15 @@ export const listingsApi = {
     if (params?.brand && params.brand !== "all") qs.set("brand", params.brand);
     if (params?.condition && params.condition !== "all") qs.set("condition", params.condition);
     if (params?.origin && params.origin !== "all") qs.set("origin", params.origin);
+    if (params?.state && params.state !== "all") qs.set("state", params.state);
     if (params?.storage && params.storage !== "all") qs.set("storage", params.storage);
     if (params?.minRam && params.minRam > 0) qs.set("minRam", String(params.minRam));
     if (params?.search?.trim()) qs.set("search", params.search.trim());
     if (params?.maxPrice && params.maxPrice > 0) qs.set("maxPrice", String(params.maxPrice));
     if (params?.verifiedOnly) qs.set("verified", "true");
+    if (params?.withVideo) qs.set("video", "true");
+    for (const name of ["noFaults", "noRepairs", "warranty", "meet"] as const) if (params?.[name]) qs.set(name, "true");
+    if (params?.minBattery && params.minBattery > 0) qs.set("minBattery", String(params.minBattery));
     if (params?.page) qs.set("page", String(params.page));
     if (params?.limit) qs.set("limit", String(params.limit));
     const query = qs.toString();
@@ -835,6 +850,8 @@ export interface ListingSnapshotDTO {
 
 export interface BackendOrderDTO {
   id: string;
+  /** A mediator has the case, so the two sides can't message each other. Only on GET /api/orders/{id}. */
+  chatPaused?: boolean;
   listing_id: string;
   listing_title?: string;
   buyer_id: string;
@@ -916,6 +933,7 @@ export interface BackendOrderDTO {
   /** Last 4 of the IMEI or serial the seller read off the device when packing. */
   shippedImeiLast4?: string;
   listing?: {
+    faults?: string[];
     sellerId?: string;
     /** Last 4 of the IMEI or serial recorded at listing. */
     imeiLast4?: string;
@@ -949,6 +967,8 @@ export interface OrderCourierDTO {
   pickedUpAt?: string;
   deliveredAt?: string;
   returnedAt?: string;
+  /** The courier's pickup failed or was called off: the seller may have to take it to the courier. */
+  pickupFailedAt?: string;
 }
 
 /** An address for the courier: the seller's pickup address or the buyer's delivery address. */
@@ -1065,9 +1085,21 @@ export interface AdminCourierIssueDTO {
   trackingUrl?: string;
 }
 
-/** GET /api/admin/couriers. */
-export interface AdminCourierIssuesDTO {
+/** The admin's courier switch, as GET /api/admin/couriers and POST /api/admin/couriers/switch answer. */
+export interface CourierSwitchDTO {
+  /** New orders may use courier: the server has a provider and the switch is on. */
   enabled: boolean;
+  /** The server has a courier provider and key. Without them it is off whatever the switch says. */
+  configured: boolean;
+  /** The admin's switch. On until someone turns it off. */
+  switchOn: boolean;
+  /** Who last used the switch, and when (ISO). Missing until it has been used. */
+  changedBy?: string;
+  changedAt?: string | null;
+}
+
+/** GET /api/admin/couriers. */
+export interface AdminCourierIssuesDTO extends CourierSwitchDTO {
   items: AdminCourierIssueDTO[] | null;
 }
 
@@ -1464,8 +1496,9 @@ export const ordersApi = {
 
   /**
    * The buyer's delivery address when the seller sends it with their own
-   * courier: for the buyer, the seller once it's paid (403 before), and
-   * admins. 404 for other delivery methods and after the order has ended.
+   * courier, or when the one Scrowpoint books isn't coming: for the buyer, the seller
+   * once it's paid (403 before), and admins. 404 otherwise, and from 14 days
+   * after the order ended.
    */
   deliveryAddress: (id: string) =>
     apiFetch<{ deliveryAddress: CourierAddressDTO; viewer: "buyer" | "seller" | "staff" }>(
@@ -1640,6 +1673,8 @@ export interface SellerEarningsSummaryDTO {
   inDisputeBalance?: number;
   totalPaidOut: number;
   currency: string;
+  /** Courier costs (after at-fault refunds) still to be taken from the next payouts. */
+  pendingCourierCharges?: { orderId: string; currency: string; owed: number; amount: number; createdAt: string }[];
 }
 
 /**
@@ -1809,7 +1844,7 @@ export interface PayoutDTO {
   returnCostId?: string;
   /** Before a return cost was taken out of it. */
   gross?: number;
-  deductions?: { returnCostId: string; amount: number }[];
+  deductions?: { returnCostId: string; amount: number; courierRechargeId?: string; orderId?: string }[];
 }
 
 /**
@@ -1839,6 +1874,26 @@ export interface ReturnCostDTO {
   decidedAt?: string;
   collectedAt?: string;
   repaidAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A courier cost charged to a seller after an at-fault refund, on the admin Payouts page. */
+export interface AdminCourierChargeDTO {
+  id: string;
+  disputeId: string;
+  orderId: string;
+  sellerId: string;
+  sellerName: string;
+  sellerEmail?: string;
+  gadget?: string;
+  currency: string;
+  status: "owed" | "collected";
+  /** What Scrowpoint paid the courier; the whole charge. */
+  amount: number;
+  /** Taken from the seller's payouts so far. */
+  collected?: number;
+  collectedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -1999,6 +2054,8 @@ export interface ProposedRulingDTO {
   refundFee?: boolean;
   /** A full refund with no return needed: why. */
   noReturnReason?: string;
+  /** Set when the courier cost isn't charged to the seller. */
+  courierWaiveReason?: string;
   notes: string;
   by: string;
   at: string;
@@ -2408,6 +2465,8 @@ export interface AdminDisputeCaseDTO {
   returnNotArrived?: boolean;
   /** A full refund ruled with no return needed, and why. */
   rulingNoReturnReason?: string;
+  /** A courier Scrowpoint booked had collected the item: what a full refund charges the seller, unless waived. */
+  courierCost?: { amount: number; currency: string; waived?: boolean; waiveReason?: string };
   /** When a case waiting on a mediator's decision becomes overdue (7 days after it opened). */
   rulingDueAt?: string;
   /** The latest partial refund offer or suggestion. */
@@ -2819,6 +2878,9 @@ export const adminApi = {
         refundFee?: boolean;
         noReturn?: boolean;
         noReturnReason?: string;
+        /** Full refund only: don't charge the seller the courier cost, with a 10 to 300 character reason. */
+        waiveCourierCost?: boolean;
+        courierWaiveReason?: string;
       };
     }
   ) =>
@@ -2852,6 +2914,9 @@ export const adminApi = {
       /** Full refund with no return needed (refund_buyer only), with a 5 to 300 character reason. */
       noReturn?: boolean;
       noReturnReason?: string;
+      /** Full refund only: don't charge the seller the courier cost, with a 10 to 300 character reason. */
+      waiveCourierCost?: boolean;
+      courierWaiveReason?: string;
     }
   ) =>
     apiFetch<BackendDisputeDTO>(
@@ -2893,7 +2958,7 @@ export const adminApi = {
 
   /** Admin or mediator: return delivery costs, those to decide first. */
   listReturnCosts: () =>
-    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number } }>(
+    apiFetch<{ items: AdminReturnCostDTO[]; counts: { toDecide: number; owed: number; owedAmount: number }; courierCharges?: AdminCourierChargeDTO[] }>(
       "/api/admin/return-costs",
       { cache: "no-store" }
     ),
@@ -2924,6 +2989,14 @@ export const adminApi = {
    * 404 while courier delivery isn't set up; `items` may be null.
    */
   listCouriers: () => apiFetch<AdminCourierIssuesDTO>("/api/admin/couriers", { cache: "no-store" }),
+
+  /**
+   * Admin only: turn courier delivery through Scrowpoint on or off for new
+   * orders. Orders already booked keep tracking. 409 when the server has no
+   * courier provider; support agents get 403.
+   */
+  setCourierSwitch: (on: boolean) =>
+    apiFetch<CourierSwitchDTO>("/api/admin/couriers/switch", { method: "POST", body: JSON.stringify({ on }) }),
 
   /**
    * Admin only: mark an order's courier problem as dealt with, with an
@@ -3332,6 +3405,8 @@ export interface EscrowTradeDTO {
   id: string;
   listingId: string;
   buyerId: string;
+  /** The courier Scrowpoint booked (courier orders). */
+  courier?: OrderCourierDTO;
   escrowState: string;
   totalAmount: number;
   currency: string;

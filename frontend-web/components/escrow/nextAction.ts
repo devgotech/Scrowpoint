@@ -48,6 +48,8 @@ export interface NextActionContext {
   /** A payment that arrived after the order was cancelled, being refunded. */
   lateRefund?: number;
   payoutNote?: string;
+  /** The payout can't go until the seller adds a bank account. */
+  addBankNeeded?: boolean;
   dispute?: DeviceCheckDTO["dispute"];
   /** The seller's deadline to send a paid order (paid + 3 days, or later after an extension). */
   shipBy?: string | null;
@@ -56,6 +58,8 @@ export interface NextActionContext {
   shipCancel?: ShipCancelDTO | null;
   /** What the buyer gets back after a missed-deadline cancel (everything, our fee included). */
   shipCancelRefund?: number;
+  /** The courier Scrowpoint booked (courier orders): who, and how the booking stands. */
+  courier?: { name: string; bookingStatus?: string; pickupFailed?: boolean } | null;
   /** The time now in ms; defaults to the clock. */
   now?: number;
 }
@@ -82,6 +86,12 @@ export function shipExtensionReasonText(reason?: ShipExtensionReason, note?: str
 }
 
 const naira = (value: number) => `₦${Math.round(value).toLocaleString("en-NG")}`;
+
+/** Scrowpoint has booked (or is booking) the courier: nobody sends it by hand. */
+function courierBooked(ctx: NextActionContext): boolean {
+  const status = ctx.courier?.bookingStatus;
+  return (status === "booked" || status === "booking") && !ctx.courier?.pickupFailed;
+}
 
 export function nextAction(ctx: NextActionContext): NextAction {
   const buyer = ctx.role === "buyer";
@@ -116,9 +126,19 @@ export function nextAction(ctx: NextActionContext): NextAction {
               ? "Your money is held. You'll see the arrival park and the driver's name and number here, and by email, once it's sent."
               : ctx.method === "local_handoff"
               ? "Your money is held. Agree where to meet in the chat, and only confirm you have it once it's in your hands."
+              : courierBooked(ctx)
+              ? `Your money is held. ${ctx.courier?.name} is booked to collect it from the seller. Follow it with the tracking below.`
               : "Your money is held. You'll see the courier and tracking number here, and by email, once it ships.",
           deadline: sendBy,
           waitingOn: seller,
+        };
+      }
+      if (courierBooked(ctx)) {
+        return {
+          tone: "action",
+          title: "Pack it for the courier",
+          reason: `The buyer has paid and we're holding the money. ${ctx.courier?.name} will collect it from your pickup address, and the order moves on by itself once they have it. You get ${naira(ctx.sellerAmount)} once the buyer has checked it.`,
+          deadline: sendBy,
         };
       }
       return {
@@ -191,7 +211,9 @@ export function nextAction(ctx: NextActionContext): NextAction {
     case "released_manual":
       return buyer
         ? { tone: "done", title: "Done. The seller has been paid", reason: "The trade is finished, and your check is over. If you haven't yet, leave the seller a review below." }
-        : { tone: "done", title: "Done. You've been paid", reason: ctx.payoutNote ?? "The trade is finished." };
+        : ctx.addBankNeeded
+          ? { tone: "action", title: "Add a bank account to get paid", reason: ctx.payoutNote ?? "Your payout is waiting for a bank account." }
+          : { tone: "done", title: "Done. You've been paid", reason: ctx.payoutNote ?? "The trade is finished." };
 
     case "refunded":
       if (ctx.sellerCancel) return sellerCancelAction(ctx, ctx.sellerCancel);

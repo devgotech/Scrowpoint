@@ -1,5 +1,6 @@
 "use client";
 
+import { lagosStamp } from "@/lib/lagosTime";
 import { useEffect, useState, type FormEvent } from "react";
 import { recoveryApi, type AccountRecoveryDTO } from "@/lib/api";
 import { AuthCard, AuthHeading, FormNotice, authTextLink, useFocusHeadingOnChange } from "@/components/auth/AuthCard";
@@ -181,7 +182,7 @@ export function AccountRecoveryFlow({
           <p className="rounded-ui border border-state-warning/50 bg-state-warning/15 p-3 text-sm text-ink">
             Found your authenticator or a recovery code? Just sign in with it: that cancels this request automatically.
           </p>
-          {request?.createdAt && <p className="text-sm">Requested {new Date(request.createdAt).toLocaleString()}</p>}
+          {request?.createdAt && <p className="text-sm">Requested {lagosStamp(request.createdAt)}</p>}
           <Button size="lg" block onClick={onExit}>
             Done
           </Button>

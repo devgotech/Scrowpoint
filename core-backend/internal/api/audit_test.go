@@ -131,6 +131,33 @@ func TestSellerStrikeRoutesAreForAdminsAndSeniorMediators(t *testing.T) {
 	}
 }
 
+// The courier problems queue is for admins and support agents; whole orders
+// and other admin routes stay with admins.
+func TestCourierQueueRoutesAreForAdminsAndSupport(t *testing.T) {
+	for _, c := range []struct{ method, path string }{
+		{http.MethodGet, "/api/admin/couriers"},
+		{http.MethodPost, "/api/admin/couriers/o1/resolve"},
+	} {
+		perm := adminRoutePermission(c.path, c.method, splitPath(c.path))
+		for role, want := range map[db.UserRole]bool{
+			db.RoleAdmin: true, db.RoleSupport: true, db.RoleSeniorMediator: false, db.RoleMediator: false, db.RoleBuyer: false,
+		} {
+			if got := middleware.HasPermission(role, perm); got != want {
+				t.Errorf("%s %s as %s: allowed %v, want %v", c.method, c.path, role, got, want)
+			}
+		}
+	}
+	// A wrong method on the queue, and the rest of the admin area, need admin.
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/api/admin/couriers"},
+		{http.MethodGet, "/api/admin/users"},
+	} {
+		if perm := adminRoutePermission(c.path, c.method, splitPath(c.path)); middleware.HasPermission(db.RoleSupport, perm) {
+			t.Errorf("%s %s open to support", c.method, c.path)
+		}
+	}
+}
+
 // An extension of the seller's return-address deadline is recorded with the
 // new deadline only: no reason text or other request values.
 func TestAuditRecordsAReturnAddressExtensionWithoutRequestValues(t *testing.T) {
@@ -187,5 +214,33 @@ func TestCaseTakingAndRoleRoutePermissions(t *testing.T) {
 				t.Errorf("%s %s as %s: allowed %v, want %v", c.method, c.path, role, got, c.allowed[role])
 			}
 		}
+	}
+}
+
+// The courier switch is for admins only: support agents see the status on the
+// courier page but not the switch.
+func TestCourierSwitchIsForAdminsOnly(t *testing.T) {
+	const path = "/api/admin/couriers/switch"
+	perm := adminRoutePermission(path, http.MethodPost, splitPath(path))
+	for role, want := range map[db.UserRole]bool{
+		db.RoleAdmin: true, db.RoleSupport: false, db.RoleSeniorMediator: false, db.RoleMediator: false, db.RoleBuyer: false,
+	} {
+		if got := middleware.HasPermission(role, perm); got != want {
+			t.Errorf("POST %s as %s: allowed %v, want %v", path, role, got, want)
+		}
+	}
+}
+
+func TestAuditRecordsTheCourierSwitch(t *testing.T) {
+	const path = "/api/admin/couriers/switch"
+	spec := auditSpecFor(http.MethodPost, path, splitPath(path))
+	if spec == nil || spec.action != "courier.turned_off" || spec.refine == nil {
+		t.Fatalf("spec = %+v", spec)
+	}
+	if got := spec.refine(map[string]interface{}{"on": true}, nil); got != "courier.turned_on" {
+		t.Errorf("on recorded as %q", got)
+	}
+	if got := spec.refine(map[string]interface{}{"on": false}, nil); got != "" {
+		t.Errorf("off recorded as %q, want the default", got)
 	}
 }

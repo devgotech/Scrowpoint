@@ -210,7 +210,7 @@ func TestPublishChecksAccountLockAndRequiredDetails(t *testing.T) {
 func TestPublishNeedsDetailsButEditingDoesNot(t *testing.T) {
 	ctx := context.Background()
 	auth := NewAuthService()
-	seller, err := auth.SignUp(ctx, SignUpInput{Email: "details-seller@example.com", Password: "password-123", Name: "Seller"})
+	seller, err := auth.SignUp(ctx, SignUpInput{Email: "details-seller@example.com", Password: "test-pass-123", Name: "Seller"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +224,7 @@ func TestPublishNeedsDetailsButEditingDoesNot(t *testing.T) {
 	if _, err := service.UpdateDraft(ctx, seller.ID, base); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.AddDraftMedia(ctx, seller.ID, MediaUploadInput{MediaURL: testPhotoURL(seller.ID), MediaType: "photo"}); err != nil {
-		t.Fatal(err)
-	}
+	addPublishPhotos(t, service, seller.ID)
 	auth.Mu.Lock()
 	seller.KYCStatus = db.KYCApproved
 	auth.Mu.Unlock()

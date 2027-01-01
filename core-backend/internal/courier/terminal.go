@@ -70,9 +70,13 @@ type Terminal struct {
 	baseURL       string
 	client        *http.Client
 	now           func() time.Time
+	contactEmail  string // sent as the email of every address; see ContactEmailFromEnv
 
 	mu          sync.Mutex
 	packagingID string
+	states      map[string]string            // Terminal's Nigerian states, see states.go
+	stateCodes  map[string]string            // Terminal's state name -> its isoCode, for GET /cities
+	cities      map[string]map[string]string // isoCode -> Terminal's cities by cityKey, see cities.go
 }
 
 // NewTerminal returns a Terminal client. webhookSecret defaults to apiKey:
@@ -140,7 +144,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		if method != http.MethodGet {
 			return fmt.Errorf("%w (%s)", ErrUncertain, transportReason(err))
 		}
-		return fmt.Errorf("Terminal can't be reached (%s)", transportReason(err))
+		return safeError(fmt.Sprintf("Terminal can't be reached (%s)", transportReason(err)))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -148,7 +152,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		if method != http.MethodGet {
 			return fmt.Errorf("%w (reading the answer failed)", ErrUncertain)
 		}
-		return errors.New("reading Terminal's answer failed")
+		return safeError("reading Terminal's answer failed")
 	}
 	var env envelope
 	_ = json.Unmarshal(raw, &env)
@@ -163,7 +167,7 @@ func (t *Terminal) call(ctx context.Context, method, path string, body any, out 
 		return nil
 	}
 	if err := json.Unmarshal(env.Data, out); err != nil {
-		return errors.New("Terminal's answer wasn't in the expected shape")
+		return safeError("Terminal's answer wasn't in the expected shape")
 	}
 	return nil
 }
@@ -255,13 +259,14 @@ func idOf(raw json.RawMessage, key string) string {
 type tAddress struct {
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
-	Email     string `json:"email,omitempty"`
+	Email     string `json:"email"`
 	Phone     string `json:"phone"`
 	Line1     string `json:"line1"`
+	Line2     string `json:"line2"`
 	City      string `json:"city"`
 	State     string `json:"state"`
 	Country   string `json:"country"`
-	Zip       string `json:"zip,omitempty"`
+	Zip       string `json:"zip"`
 }
 
 // internationalPhone writes 0XXXXXXXXXX as +234XXXXXXXXXX, as in
@@ -273,13 +278,24 @@ func internationalPhone(p string) string {
 	return p
 }
 
-func toTAddress(a Address) tAddress {
+// toTAddress maps an address for Terminal, which requires line2, email and
+// zip: line2 falls back to the city, email to contactEmail (never a user's
+// own), zip to the state's main postcode.
+func toTAddress(a Address, contactEmail string) tAddress {
 	last := a.LastName
 	if last == "" {
 		last = a.FirstName // Terminal asks for both; one-word names repeat
 	}
-	return tAddress{FirstName: a.FirstName, LastName: last, Email: a.Email, Phone: internationalPhone(a.Phone),
-		Line1: a.Line1, City: a.City, State: a.State, Country: "NG", Zip: a.Postcode}
+	line2 := strings.TrimSpace(a.Line2)
+	if line2 == "" {
+		line2 = a.City
+	}
+	email := strings.TrimSpace(contactEmail)
+	if email == "" {
+		email = DefaultContactEmail
+	}
+	return tAddress{FirstName: a.FirstName, LastName: last, Email: email, Phone: internationalPhone(a.Phone),
+		Line1: a.Line1, Line2: line2, City: a.City, State: a.State, Country: "NG", Zip: PostcodeFor(a.Postcode, a.State)}
 }
 
 type tItem struct {
@@ -314,7 +330,7 @@ func (t *Terminal) defaultPackaging(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if pkg.PackagingID == "" {
-		return "", errors.New("Terminal has no default packaging")
+		return "", safeError("Terminal has no default packaging")
 	}
 	t.mu.Lock()
 	t.packagingID = pkg.PackagingID
@@ -348,15 +364,28 @@ type tRate struct {
 func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) {
 	pkg, err := t.defaultPackaging(ctx)
 	if err != nil {
-		return nil, err
+		return nil, &stepError{Step: "packaging", Err: err}
 	}
 	name := req.Parcel.Name
 	if name == "" {
 		name = "Gadget"
 	}
+	pickup, delivery := toTAddress(req.Pickup, t.contactEmail), toTAddress(req.Delivery, t.contactEmail)
+	if pickup.State, err = t.terminalState(ctx, pickup.State); err != nil {
+		return nil, &stepError{Step: "pickup_state", Err: err}
+	}
+	if delivery.State, err = t.terminalState(ctx, delivery.State); err != nil {
+		return nil, &stepError{Step: "delivery_state", Err: err}
+	}
+	if pickup.City, err = t.terminalCity(ctx, pickup.State, pickup.City, pickup.Line2); err != nil {
+		return nil, &stepError{Step: "pickup_city", Err: err}
+	}
+	if delivery.City, err = t.terminalCity(ctx, delivery.State, delivery.City, delivery.Line2); err != nil {
+		return nil, &stepError{Step: "delivery_city", Err: err}
+	}
 	body := map[string]any{
-		"pickup_address":   toTAddress(req.Pickup),
-		"delivery_address": toTAddress(req.Delivery),
+		"pickup_address":   pickup,
+		"delivery_address": delivery,
 		"parcel": tParcel{Description: req.Parcel.Description, Packaging: pkg, WeightUnit: "kg", Items: []tItem{{
 			Description: req.Parcel.Description, Name: name, Type: "parcel", Currency: "NGN",
 			Value: req.Parcel.Value, Quantity: 1, Weight: req.Parcel.WeightKg,
@@ -368,9 +397,9 @@ func (t *Terminal) Quote(ctx context.Context, req QuoteRequest) ([]Rate, error) 
 	if err := t.call(ctx, http.MethodPost, "/rates/shipment/quotes", body, &raw); err != nil {
 		if errors.Is(err, ErrUncertain) {
 			// Asking for prices changes nothing we pay for.
-			return nil, errors.New("Terminal didn't answer in time")
+			return nil, &stepError{Step: "quotes", Err: safeError("Terminal didn't answer in time")}
 		}
-		return nil, err
+		return nil, &stepError{Step: "quotes", Err: err}
 	}
 	now := t.now()
 	var rates []Rate
@@ -420,7 +449,7 @@ func (t *Terminal) Prepare(ctx context.Context, req PrepareRequest) (string, err
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments", body, &out); err != nil {
-		return "", err
+		return "", &stepError{Step: "prepare", Err: err}
 	}
 	if out.ShipmentID == "" {
 		return "", errors.New("Terminal didn't return a shipment id")
@@ -455,7 +484,8 @@ func normStatus(s string) string {
 		return StatusDraft
 	case "confirmed", "pending":
 		return StatusBooked
-	case "in-transit", "in_transit", "intransit":
+	case "in-transit", "in_transit", "intransit", "in transit", "transit",
+		"picked-up", "picked_up", "pickedup", "picked up":
 		return StatusInTransit
 	case "delivered":
 		return StatusDelivered
@@ -463,6 +493,23 @@ func normStatus(s string) string {
 		return StatusReturned
 	case "cancelled", "canceled":
 		return StatusCancelled
+	}
+	return StatusUnknown
+}
+
+// statusFromWords reads a tracking line's words for one step only: the
+// courier collected it (which moves no money). Delivered is never read from
+// words. Anything hedged ("not", "failed", "to be", "scheduled"...) stays
+// unknown.
+func statusFromWords(d string) string {
+	d = strings.ToLower(d)
+	for _, no := range []string{"not ", "n't", "fail", "attempt", "return", "cancel", "to be ", "will be", "schedul", "await", "pending", "ready for", "deliver"} {
+		if strings.Contains(d, no) {
+			return StatusUnknown
+		}
+	}
+	if strings.Contains(d, "picked up") || strings.Contains(d, "collected") || strings.Contains(d, "in transit") {
+		return StatusInTransit
 	}
 	return StatusUnknown
 }
@@ -482,7 +529,14 @@ func (s tShipment) shipment() Shipment {
 	out := Shipment{ID: s.ShipmentID, Status: normStatus(s.Status), TrackingNumber: shortText(tracking),
 		TrackingURL: onlyHTTPS(s.Extras.TrackingURL), LabelURL: onlyHTTPS(s.Extras.ShippingLabelURL)}
 	for _, e := range s.Events {
-		out.Events = append(out.Events, TrackEvent{At: e.CreatedAt.time(), Status: normStatus(e.Status),
+		status := normStatus(e.Status)
+		if status == StatusUnknown {
+			// The sandbox's tracking lines come with a status we don't know;
+			// their words say what happened ("Shipment picked up",
+			// "Shipment delivered").
+			status = statusFromWords(e.Description)
+		}
+		out.Events = append(out.Events, TrackEvent{At: e.CreatedAt.time(), Status: status,
 			Description: shortText(e.Description), Location: shortText(e.Location)})
 	}
 	return out
@@ -496,7 +550,7 @@ func (t *Terminal) Book(ctx context.Context, shipmentID, rateID string) (Shipmen
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments/pickup", map[string]any{"rate_id": rateID, "shipment_id": shipmentID}, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "book", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {
@@ -512,7 +566,7 @@ func (t *Terminal) GetShipment(ctx context.Context, shipmentID string) (Shipment
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodGet, "/shipments/"+shipmentID, nil, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "get_shipment", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {
@@ -528,7 +582,7 @@ func (t *Terminal) Cancel(ctx context.Context, shipmentID string) (Shipment, err
 	}
 	var out tShipment
 	if err := t.call(ctx, http.MethodPost, "/shipments/cancel", map[string]any{"shipment_id": shipmentID}, &out); err != nil {
-		return Shipment{}, err
+		return Shipment{}, &stepError{Step: "cancel", Err: err}
 	}
 	s := out.shipment()
 	if s.ID == "" {
@@ -648,6 +702,10 @@ func (t *Terminal) ParseWebhook(body []byte, header http.Header, now time.Time) 
 		default:
 			ev.Kind = EventIgnored
 		}
+		// Terminal doesn't always send shipment.in-transit (the sandbox's
+		// pickup came as a plain update), so every shipment event says how
+		// far the shipment has got; the service takes a step once.
+		ev.Progress, ev.ProgressAt = sh.Progress()
 	} else {
 		ev.Kind = EventIgnored
 		ev.Key = hook.EventID

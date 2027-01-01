@@ -55,7 +55,7 @@ func (h *CourierHandler) Status(w http.ResponseWriter, r *http.Request) {
 		couriers = h.couriers
 	}
 	JSONSuccess(w, http.StatusOK, map[string]interface{}{
-		"enabled":  couriers.Enabled(),
+		"enabled":  couriers.AcceptingNew(),
 		"provider": couriers.ProviderName(),
 	})
 }
@@ -100,7 +100,7 @@ func (h *CourierHandler) PickupAddress(w http.ResponseWriter, r *http.Request, u
 	switch r.Method {
 	case http.MethodGet:
 		addr, ok := h.couriers.PickupAddress(userID)
-		out := map[string]interface{}{"enabled": h.couriers.Enabled(), "address": nil}
+		out := map[string]interface{}{"enabled": h.couriers.AcceptingNew(), "address": nil}
 		if ok {
 			out["address"] = addr
 		}
@@ -119,7 +119,7 @@ func (h *CourierHandler) PickupAddress(w http.ResponseWriter, r *http.Request, u
 			JSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		JSONSuccess(w, http.StatusOK, map[string]interface{}{"enabled": h.couriers.Enabled(), "address": addr})
+		JSONSuccess(w, http.StatusOK, map[string]interface{}{"enabled": h.couriers.AcceptingNew(), "address": addr})
 	default:
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
@@ -210,7 +210,11 @@ func (h *CourierHandler) AdminIssues(w http.ResponseWriter, r *http.Request) {
 		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
-	JSONSuccess(w, http.StatusOK, map[string]interface{}{"enabled": h.couriers.Enabled(), "items": h.couriers.Issues()})
+	view := h.couriers.SwitchView()
+	JSONSuccess(w, http.StatusOK, map[string]interface{}{
+		"enabled": view.Enabled, "configured": view.Configured, "switchOn": view.SwitchOn,
+		"changedBy": view.ChangedBy, "changedAt": view.ChangedAt, "items": h.couriers.Issues(),
+	})
 }
 
 // AdminResolve is POST /api/admin/couriers/{orderId}/resolve: staff dealt
@@ -246,4 +250,37 @@ func (h *CourierHandler) AdminResolve(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 	JSONSuccess(w, http.StatusOK, map[string]bool{"resolved": true})
+}
+
+// AdminSwitch is POST /api/admin/couriers/switch with {"on": true|false}:
+// turns courier delivery through Scrowpoint on or off for new orders. Admins
+// only (the router checks). Orders already placed keep working. Nothing from
+// the request is logged; the audit log records who and when.
+func (h *CourierHandler) AdminSwitch(w http.ResponseWriter, r *http.Request, adminID uuid.UUID, adminName string) {
+	if h.notSetUp(w) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		JSONError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCourierBodyBytes)).Decode(&in); err != nil || in.On == nil {
+		JSONError(w, http.StatusBadRequest, "Say whether to turn courier delivery on or off")
+		return
+	}
+	view, err := h.couriers.SetSwitch(r.Context(), *in.On, adminID, adminName, time.Now())
+	switch {
+	case err == nil:
+		JSONSuccess(w, http.StatusOK, map[string]interface{}{
+			"enabled": view.Enabled, "configured": view.Configured, "switchOn": view.SwitchOn,
+			"changedBy": view.ChangedBy, "changedAt": view.ChangedAt,
+		})
+	case errors.Is(err, services.ErrCourierNotConfigured):
+		JSONError(w, http.StatusConflict, err.Error())
+	default:
+		JSONError(w, http.StatusInternalServerError, err.Error())
+	}
 }

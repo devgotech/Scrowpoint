@@ -153,6 +153,11 @@ const (
 	EventReturnCostDeclined EventKind = "return_cost_declined"
 	EventReturnCostCharged  EventKind = "return_cost_charged"
 
+	// EventCourierCostCharged tells the seller (UserID) the courier cost
+	// Scrowpoint paid on a refunded order (CourierRecharge) will be taken from
+	// their next payouts. Item is the gadget, Reason the mediator's notes.
+	EventCourierCostCharged EventKind = "courier_cost_charged"
+
 	// Staff alerts. EventDisputeUnassigned tells a staff member (UserID) a
 	// case (DisputeID, about Order) has waited on staff with nobody assigned
 	// since Since, longer than UnassignedAlertAfter; Reason "needs_senior"
@@ -188,6 +193,10 @@ type Event struct {
 	// EventListingTakenDown and return costs: the gadget's brand and model.
 	Item       string
 	ReturnCost *db.ReturnCost
+	// EventCourierCostCharged: the charge. EventDisputeRuled, for the seller:
+	// CourierCost is what the ruling charges them (0 when nothing).
+	CourierRecharge *db.CourierRecharge
+	CourierCost     float64
 	// EventOrderReleased: the inspection time ran out and the worker released it.
 	Automatic bool
 	// EventDisputeRuled and EventDisputeAppealDecided: the ruling is a full

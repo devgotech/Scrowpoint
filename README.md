@@ -45,7 +45,7 @@ scrowpoint_workspace/
 2. **Sessions** live in an **httpOnly `sp_token` cookie** (7 days) that page scripts can't read. The browser calls the API through the website's own `/api/*` path, which Vercel forwards to the API. Cookie-authenticated `POST`/`PUT`/`DELETE` requests must carry the `X-Scrowpoint-Client` header (CSRF protection). API clients can use `Authorization: Bearer <token>` instead.
 3. **Two-step sign-in (optional)** with an authenticator app and 10 one-time recovery codes. If both are lost, **account recovery** confirms the account email and goes to admin review; approval removes 2FA, signs out every device and freezes payouts for 72 hours.
 4. **Optional inactivity sign-out** after 30 minutes; **email change** needs codes from both addresses.
-5. **Smile ID biometric KYC** (v3, web SDK v12), with an option to continue on a phone via QR code. The signed Smile ID webhook (`/api/kyc/smile/webhook`) is the source of truth, so it must be publicly reachable over HTTPS. The verified name becomes the account's locked legal name.
+5. **Smile ID Document Verification** (a photo of an ID document and a selfie; v3, web SDK v12), with an option to continue on a phone via QR code. The signed Smile ID webhook (`/api/kyc/smile/webhook`) is the source of truth, so it must be publicly reachable over HTTPS. The verified name becomes the account's locked legal name.
 
 ### B. Listings, payment and payouts
 1. **Sellers post a gadget** with specs, IMEI/serial checks, photos and an inspection video. Sellers pay no fee.

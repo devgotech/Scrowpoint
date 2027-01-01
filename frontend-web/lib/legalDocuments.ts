@@ -100,7 +100,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
         body: ["We hold a payout, and tell you why, when:"],
         items: [
           "your identity isn't verified yet;",
-          "you haven't added a bank account in your own name, or the name on the account doesn't match your verified name (we check it by hand);",
+          "you haven't added a bank account in your own name or your verified business's name, or the name on the account doesn't match (we check it by hand);",
           "your account was recently recovered: payouts pause for 72 hours as a safety measure.",
         ],
       },
@@ -318,7 +318,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
         title: "4. What other users see",
         body: [
           "Buyers see a seller's store name (or first name), whether they're verified, and when they joined. Sellers see the buyer's first name, and the delivery details below when they send it with their own courier. For park delivery, the buyer sees the driver's name and phone number. Neither side sees the other's email or bank details, or the phone number on their account.",
-          "When the seller sends it with their own courier, the name, phone number and delivery address you enter at checkout are shared with that seller only for that order, once you've paid: in the escrow room and in the email telling them to send it. We delete it 14 days after the order ends (later if a dispute is still open), and the seller stops seeing it then; we can't delete the seller's copy of that email.",
+          "When the seller sends it with their own courier, or because the courier we book can't collect it, the name, phone number and delivery address you enter at checkout are shared with that seller only for that order, once you've paid: in the escrow room and in the email telling them to send it. We delete it 14 days after the order ends (later if a dispute is still open), and the seller stops seeing it then; we can't delete the seller's copy of that email.",
           "Reviews are public: when a buyer rates a seller, anyone can see the stars, the comment, the buyer's first name, the item and the date on the seller's listings, with the seller's answer.",
           "A listing's inspection video is public, with its sound. It's recorded in your browser, which doesn't add your location; don't show your face, your address or the IMEI, or say personal details, while recording.",
           "Listing photos are public too. The photo of the IMEI or serial screen you add when selling is private: only the buyer, once they've paid, and the staff handling that order see it, through links that expire after a few minutes. Don't show the IMEI or serial in your other listing photos.",
@@ -348,7 +348,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
           "Account details: while your account is open.",
           "Reviews: while the seller's account is open. If you close your account, reviews you wrote stay but show \"A Scrowpoint buyer\" instead of your name.",
           "Trades, payments and payouts: as long as the law requires us to keep financial and transaction records, even after you close your account.",
-          "Your delivery address for a seller's own courier: until 14 days after the order ends (longer while a dispute about it is open), or until you close your account.",
+          "Your delivery address for courier delivery, whether the seller or Scrowpoint books the courier: until 14 days after the order ends (longer while a dispute about it is open), or until you close your account.",
           "Backups: we keep hourly copies of our data for 7 days.",
           "When we no longer need data, we delete it or remove what identifies you.",
         ],
@@ -403,7 +403,7 @@ export const LEGAL_DOCUMENTS_CONTENT: Record<LegalSlug, LegalDocument> = {
         items: [
           "You must be 18 or older and able to enter a binding contract.",
           "One account per person. Keep your sign-in details safe: you're responsible for what's done with your account.",
-          "To sell or receive payouts you must verify your identity (see Identity Verification) and add a bank account in your own name.",
+          "To sell or receive payouts you must verify your identity (see Identity Verification) and add a bank account in your own name or your verified business's name.",
         ],
       },
       {

@@ -160,8 +160,6 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
               </div>
 
               {/* Phones and tablets: back, preview and next stay in reach, above the app's tab bar. */}
-              {/* Room for the fixed bar, so the last field can scroll clear of it. */}
-              <div aria-hidden="true" className="h-16 lg:hidden" />
               <div
                 className={cn(
                   "fixed inset-x-0 bottom-0 z-30 border-t border-ink/15 bg-surface/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-md sm:px-8 lg:hidden",
@@ -249,7 +247,38 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
       </Dialog>
 
       <MinimalistAuthFooter />
+      {/* Room for the fixed bar, so it never covers the end of the page. */}
+      <div aria-hidden="true" className="h-[calc(4.5rem+env(safe-area-inset-bottom))] shrink-0 lg:hidden" />
     </div>
+  );
+}
+
+/** The next button while photos are taken one at a time. */
+function PhotoNext({ form, className }: { form: PostGadgetForm; className?: string }) {
+  const { photoView, privateSlot, slotFilled, numberDraft, saveNumber, confirmNumber, nextPhoto } = form;
+  if (photoView === "review") return null;
+  if (!slotFilled(photoView)) {
+    return (
+      <Button key="later" variant="ghost" onClick={nextPhoto} className={className}>
+        Do this later
+      </Button>
+    );
+  }
+  if (photoView === privateSlot) {
+    return numberDraft !== null ? (
+      <Button key="save" onClick={saveNumber} className={className}>
+        Save number
+      </Button>
+    ) : (
+      <Button key="match" onClick={confirmNumber} className={className}>
+        Yes, they match
+      </Button>
+    );
+  }
+  return (
+    <Button key="next" onClick={nextPhoto} trailingIcon={<ArrowRight aria-hidden="true" />} className={className}>
+      Next
+    </Button>
   );
 }
 
@@ -260,11 +289,13 @@ export default function PostGadgetPage({ onSuccess, onNavigateDashboard }: PostG
 function StepActions({ form, compact }: { form: PostGadgetForm; compact?: boolean }) {
   const { currentStep, goToStep, goForward, isAdvancing, cancel, handlePublish, isSubmitting } = form;
 
+  const guiding = currentStep === 3 && form.draftLoaded && form.photoView !== "review";
+
   const back =
     currentStep > 1 ? (
       <Button
         variant="secondary"
-        onClick={() => goToStep(currentStep - 1)}
+        onClick={() => (guiding ? form.previousPhoto() : goToStep(currentStep - 1))}
         leadingIcon={compact ? undefined : <ArrowLeft aria-hidden="true" />}
         className={compact ? "px-4" : undefined}
       >
@@ -276,8 +307,9 @@ function StepActions({ form, compact }: { form: PostGadgetForm; compact?: boolea
       </Button>
     );
 
-  const next =
-    currentStep < 4 ? (
+  const next = guiding ? (
+    <PhotoNext form={form} className={compact ? "flex-1 px-4" : undefined} />
+  ) : currentStep < 4 ? (
       <Button
         onClick={() => void goForward(currentStep + 1)}
         loading={isAdvancing}

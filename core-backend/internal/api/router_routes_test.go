@@ -24,32 +24,32 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 
 	auth := services.NewAuthService()
 	buyer, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-buyer@example.com", Password: "password-123", Name: "Router Buyer",
+		Email: "router-buyer@example.com", Password: "test-pass-123", Name: "Router Buyer",
 	})
 	if err != nil {
 		t.Fatalf("create buyer: %v", err)
 	}
 	admin, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-admin@example.com", Password: "password-123", Name: "Router Admin", Role: db.RoleAdmin,
+		Email: "router-admin@example.com", Password: "test-pass-123", Name: "Router Admin", Role: db.RoleAdmin,
 	})
 	if err != nil {
 		t.Fatalf("create admin: %v", err)
 	}
 	mediator, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-mediator@example.com", Password: "password-123", Name: "Router Mediator", Role: db.RoleMediator,
+		Email: "router-mediator@example.com", Password: "test-pass-123", Name: "Router Mediator", Role: db.RoleMediator,
 	})
 	if err != nil {
 		t.Fatalf("create mediator: %v", err)
 	}
 	supportAgent, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-support@example.com", Password: "password-123", Name: "Router Support", Role: db.RoleSupport,
+		Email: "router-support@example.com", Password: "test-pass-123", Name: "Router Support", Role: db.RoleSupport,
 	})
 	if err != nil {
 		t.Fatalf("create support agent: %v", err)
 	}
 	tokenMiddleware := middleware.NewAuthMiddleware("router-test-secret")
 	reported, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-reported@example.com", Password: "password-123", Name: "Router Reported",
+		Email: "router-reported@example.com", Password: "test-pass-123", Name: "Router Reported",
 	})
 	if err != nil {
 		t.Fatalf("SignUp reported returned error: %v", err)
@@ -71,7 +71,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		t.Fatalf("generate support token: %v", err)
 	}
 	senior, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-senior@example.com", Password: "password-123", Name: "Router Senior", Role: db.RoleSeniorMediator,
+		Email: "router-senior@example.com", Password: "test-pass-123", Name: "Router Senior", Role: db.RoleSeniorMediator,
 	})
 	if err != nil {
 		t.Fatalf("create senior mediator: %v", err)
@@ -82,7 +82,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	}
 
 	roleSwap, err := auth.SignUp(context.Background(), services.SignUpInput{
-		Email: "router-roleswap@example.com", Password: "password-123", Name: "Router Roleswap", Role: db.RoleSupport,
+		Email: "router-roleswap@example.com", Password: "test-pass-123", Name: "Router Roleswap", Role: db.RoleSupport,
 	})
 	if err != nil {
 		t.Fatalf("create role-swap agent: %v", err)
@@ -136,6 +136,11 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"courier issues are admin only", http.MethodGet, "/api/admin/couriers", "", mediatorToken, http.StatusForbidden},
 		{"courier resolve is admin only", http.MethodPost, "/api/admin/couriers/00000000-0000-0000-0000-000000000001/resolve", "{}", mediatorToken, http.StatusForbidden},
 		{"courier issues while off", http.MethodGet, "/api/admin/couriers", "", adminToken, http.StatusNotFound},
+		{"courier switch is closed to support", http.MethodPost, "/api/admin/couriers/switch", `{"on":false}`, supportToken, http.StatusForbidden},
+		{"courier switch is closed to mediators", http.MethodPost, "/api/admin/couriers/switch", `{"on":false}`, mediatorToken, http.StatusForbidden},
+		{"courier switch is closed to senior mediators", http.MethodPost, "/api/admin/couriers/switch", `{"on":false}`, seniorToken, http.StatusForbidden},
+		{"courier switch is closed to buyers", http.MethodPost, "/api/admin/couriers/switch", `{"on":false}`, buyerToken, http.StatusForbidden},
+		{"courier switch for admins (no courier service here)", http.MethodPost, "/api/admin/couriers/switch", `{"on":false}`, adminToken, http.StatusNotFound},
 		{"signup", http.MethodPost, "/api/auth/register", "{}", "", http.StatusBadRequest},
 		{"login", http.MethodPost, "/api/auth/login", "{}", "", http.StatusUnauthorized},
 		{"oauth", http.MethodPost, "/api/auth/oauth/google", "{}", "", http.StatusBadRequest},
@@ -301,7 +306,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		{"mediator kyc forbidden", http.MethodPost, "/api/admin/kyc/" + id + "/review", "{}", mediatorToken, http.StatusForbidden},
 		{"mediator invitation forbidden", http.MethodPost, "/api/admin/mediators/invitations", `{"email":"new-mediator@example.com"}`, mediatorToken, http.StatusForbidden},
 		{"admin mediator invitation", http.MethodPost, "/api/admin/mediators/invitations", `{"email":"new-mediator@example.com"}`, adminToken, http.StatusCreated},
-		{"mediator invitation acceptance invalid token", http.MethodPost, "/api/auth/mediator-invitations/accept", `{"token":"invalid","name":"New Mediator","password":"mediator-password-123"}`, "", http.StatusBadRequest},
+		{"mediator invitation acceptance invalid token", http.MethodPost, "/api/auth/mediator-invitations/accept", `{"token":"invalid","name":"New Mediator","password":"mediator-test-pass-123"}`, "", http.StatusBadRequest},
 		{"admin disputes", http.MethodGet, "/api/admin/disputes", "", adminToken, http.StatusOK},
 		{"admin assign", http.MethodPost, "/api/admin/disputes/" + id + "/assign", "", adminToken, http.StatusNotFound},
 		{"admin evidence", http.MethodGet, "/api/admin/disputes/" + id + "/evidence", "", adminToken, http.StatusNotFound},
@@ -384,7 +389,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/api/auth/mediator-invitations/accept",
-		strings.NewReader(`{"token":"`+invitationToken+`","name":"Accepted Mediator","password":"mediator-password-123"}`),
+		strings.NewReader(`{"token":"`+invitationToken+`","name":"Accepted Mediator","password":"mediator-test-pass-123"}`),
 	)
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
@@ -401,7 +406,7 @@ func TestRouterDispatchesPublicAndAuthenticatedRoutes(t *testing.T) {
 		t.Fatalf("create support invitation: %v", err)
 	}
 	request = httptest.NewRequest(http.MethodPost, "/api/auth/mediator-invitations/accept",
-		strings.NewReader(`{"token":"`+supportInvite+`","name":"Accepted Agent","password":"support-password-123"}`))
+		strings.NewReader(`{"token":"`+supportInvite+`","name":"Accepted Agent","password":"support-test-pass-123"}`))
 	recorder = httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusCreated || !strings.Contains(recorder.Body.String(), `"role":"support"`) {

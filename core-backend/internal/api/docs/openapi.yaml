@@ -1451,6 +1451,41 @@ paths:
         schema:
           type: boolean
         description: When true, only listings whose seller is ID-verified and not suspended.
+      - name: video
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings with the seller's inspection video.
+      - name: state
+        in: query
+        schema:
+          type: string
+        description: The state it ships from (e.g. Lagos, FCT). Case and a trailing "State" are ignored.
+      - name: noFaults
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller said it has no faults.
+      - name: noRepairs
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller said it was never repaired.
+      - name: minBattery
+        in: query
+        schema:
+          type: integer
+        description: Battery health of at least this percent (1 to 100).
+      - name: warranty
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings with a maker's or shop warranty that hasn't ended.
+      - name: meet
+        in: query
+        schema:
+          type: boolean
+        description: When true, only listings whose seller will meet in person.
       - name: page
         in: query
         schema:
@@ -1485,8 +1520,8 @@ paths:
       responses:
         '201':
           description: Listing published
-      description: Publishes the seller's draft. Requires at least one photo, brand, model, a price, the IMEI or serial, the
-        city it ships from, and an approved identity check (403 otherwise).
+      description: Publishes the seller's draft. Requires at least 4 photos, the private IMEI or serial
+        photo, brand, model, a price, the IMEI or serial, the city it ships from, and an approved identity check (403 otherwise).
   /api/listings/draft:
     post:
       tags:
@@ -1528,7 +1563,7 @@ paths:
       description: mediaUrl must be a fileUrl returned by POST /api/media/complete for a listing photo or listing video of
         this seller. At most 10 photos per listing. With mediaType video (and durationSec), it sets the draft's one
         optional inspection video, replacing any earlier one; the video doesn't count as a photo, and publishing still
-        needs at least one photo.
+        needs at least 4 photos and the private IMEI or serial photo.
   /api/listings/draft/media/reorder:
     put:
       tags:
@@ -2030,8 +2065,10 @@ paths:
     get:
       tags:
       - Orders
-      summary: Where the seller sends it (the seller's own courier)
-      description: The buyer's delivery address for an order sent by courier that the seller books themselves. Same
+      summary: Where the seller sends it (when the seller sends it by courier themselves)
+      description: The buyer's delivery address for an order sent by courier that the seller books themselves, or whose
+        courier booked through Scrowpoint isn't coming (booking failed, cancelled, or not collected) so the seller was
+        told to send it. Same
         access as the order itself (GET /api/orders/{id}) - its buyer, its seller or an admin - and the seller only
         once the buyer has paid. Deleted 14 days after the order is completed, released, refunded or cancelled (later
         while a dispute or appeal is open); after that it answers 404. Never cached (Cache-Control no-store).
@@ -4713,9 +4750,8 @@ paths:
       responses:
         '200':
           description: OK
-      description: 'Mints a Smile ID Biometric KYC token. In Smile ID''s sandbox the session uses a test identity, which decides
-        the result: `sandboxOutcome` picks one (keys from `sandboxOutcomes` on GET /api/kyc/status), else SMILE_ID_SANDBOX_OUTCOME,
-        else `clear`. Ignored in production.'
+      description: 'Mints a Smile ID Document Verification token (a photo of an ID document and a selfie; the name and date of birth
+        come off the document). In the sandbox, `sandboxOutcome` picks the Smile ID test identity (default `clear`); sandbox checks run only on staging or a local website. Production ignores it.'
       requestBody:
         required: false
         content:
@@ -5216,6 +5252,9 @@ paths:
       tags:
       - Orders
       summary: Send a trade chat message
+      description: Refused with 400 while a mediator has the order's case (GET /api/orders/{id} then says chatPaused).
+        Before that, while the buyer adds evidence, the seller answers or an agreed return is on its way, both sides can
+        still write.
       operationId: sendOrderMessage
       security:
       - BearerAuth: []

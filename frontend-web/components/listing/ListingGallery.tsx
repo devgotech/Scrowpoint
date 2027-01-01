@@ -31,6 +31,26 @@ export function ListingGallery({
     setIndex((i) => (i + by + total) % total);
   };
 
+  const videoThumb = video ? (
+    <li key="video" className="shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowVideo(true)}
+                aria-current={showVideo ? "true" : undefined}
+                className={cn(
+                  "flex size-16 flex-col items-center justify-center gap-1 rounded-ui border-2 bg-ink text-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 sm:size-20",
+                  showVideo ? "border-accent-orange" : "border-transparent hover:bg-ink/85"
+                )}
+              >
+                <Play className="size-5 fill-current" aria-hidden="true" />
+                <span className="text-xs tabular-nums">
+                  <span className="sr-only">Seller&apos;s video, </span>
+                  {video.durationSec ? formatVideoTime(video.durationSec) : "Video"}
+                </span>
+              </button>
+            </li>
+  ) : null;
+
   return (
     <section aria-label="Photos and video" className="space-y-3">
       {showVideo && video ? (
@@ -134,9 +154,10 @@ export function ListingGallery({
 
       {(total > 1 || video) && (
         <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 py-1" aria-label="Choose a photo or the video">
-          {images.map((src, i) => {
+          {/* The video comes right after the cover. */}
+          {images.flatMap((src, i) => {
             const current = !showVideo && i === index;
-            return (
+            const photo = (
               <li key={src} className="shrink-0">
                 <button
                   type="button"
@@ -155,26 +176,9 @@ export function ListingGallery({
                 </button>
               </li>
             );
+            return i === 0 && videoThumb ? [photo, videoThumb] : [photo];
           })}
-          {video && (
-            <li className="shrink-0">
-              <button
-                type="button"
-                onClick={() => setShowVideo(true)}
-                aria-current={showVideo ? "true" : undefined}
-                className={cn(
-                  "flex size-16 flex-col items-center justify-center gap-1 rounded-ui border-2 bg-ink text-surface transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 sm:size-20",
-                  showVideo ? "border-accent-orange" : "border-transparent hover:bg-ink/85"
-                )}
-              >
-                <Play className="size-5 fill-current" aria-hidden="true" />
-                <span className="text-xs tabular-nums">
-                  <span className="sr-only">Seller&apos;s video, </span>
-                  {video.durationSec ? formatVideoTime(video.durationSec) : "Video"}
-                </span>
-              </button>
-            </li>
-          )}
+          {images.length === 0 && videoThumb}
         </ul>
       )}
     </section>

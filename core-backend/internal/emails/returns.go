@@ -121,3 +121,28 @@ func detailsWithItem(item string, rows ...Detail) []Detail {
 	}
 	return append([]Detail{{Label: "Gadget", Value: item}}, rows...)
 }
+
+// CourierCostCharged tells the seller the courier cost Scrowpoint paid on a
+// refunded order will be taken from their next payout.
+type CourierCostCharged struct {
+	payments
+	UserName string
+	Amount   string
+	Order    string // short order number, e.g. "#1A2B3C4D"
+	Item     string
+	Reason   string
+}
+
+func (CourierCostCharged) Name() string { return "courier_cost_charged" }
+
+func (e CourierCostCharged) Build(links Links) (string, Content) {
+	return "The courier cost for order " + e.Order + " comes out of your next payout", Content{
+		Preheader:  e.Amount + " for the courier on order " + e.Order + ".",
+		Heading:    "The courier cost comes out of your next payout",
+		Greeting:   greet(e.UserName),
+		Paragraphs: []string{e.Amount + " for the courier on order " + e.Order + " will be taken from your next payout. The order was refunded to the buyer because of a problem with the item, and we had already paid the courier to collect it. If your next payout is smaller than this, we take the rest from the ones after it."},
+		Details:    detailsWithItem(e.Item, Detail{Label: "Order", Value: e.Order}, Detail{Label: "Courier cost", Value: e.Amount}, Detail{Label: "Why", Value: e.Reason}),
+		Action:     walletAction(links, "Go to my wallet"),
+		Note:       "If you think this is wrong, reply to this email before your next sale is paid out.",
+	}
+}

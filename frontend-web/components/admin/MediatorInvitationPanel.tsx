@@ -23,7 +23,8 @@ const ROLE_OPTIONS: { value: InvitableStaffRole; label: string; description: str
   {
     value: "support",
     label: "Support agent",
-    description: "Reads and answers customer support tickets. No access to disputes, accounts, identity checks or payouts.",
+    description:
+      "Reads and answers customer support tickets, and follows up courier problems (failed pickups, returned parcels). No access to disputes, accounts, identity checks, payouts or whole orders.",
   },
 ];
 

@@ -13,8 +13,9 @@ import (
 // Where the seller sends it, for courier delivery the seller arranges
 // themselves (context_docs/16_delivery_methods.md, "Seller's own courier:
 // the buyer's address"). Courier through Scrowpoint (D6) keeps its own
-// address with the courier service; park delivery and meeting in person
-// need none.
+// address with the courier service, on the same rules: the seller sees it
+// only when no courier is coming and they were told to send it themselves. Park
+// delivery and meeting in person need none.
 //
 // The buyer's full address is kept apart from the order (OrderService.shipTo,
 // saved with the orders), so no order response, list, chat or listing can
@@ -46,6 +47,17 @@ var (
 // delivery address for the seller.
 func SellerSendsByCourier(method db.FulfillmentMethod, feeMode db.DeliveryFeeMode) bool {
 	return method == db.FulfillmentShipping && feeMode != db.DeliveryFeeCourier
+}
+
+// sellerSendsInstead reports whether the courier Scrowpoint books isn't coming
+// (it couldn't be booked, it cancelled, or it failed to collect), so the
+// seller was told to send it themselves.
+func sellerSendsInstead(o *db.Order) bool {
+	if o == nil || o.DeliveryFeeMode != db.DeliveryFeeCourier || o.Courier == nil || o.Courier.PickedUpAt != nil {
+		return false
+	}
+	return o.Courier.BookingStatus == db.CourierBookingFailed || o.Courier.BookingStatus == db.CourierBookingCancelled ||
+		o.Courier.PickupFailedAt != nil
 }
 
 func orderNeedsShipTo(o *db.Order) bool {
@@ -149,27 +161,43 @@ func (s *OrderService) ShipToFor(ctx context.Context, orderID, viewerID uuid.UUI
 	case order.Listing != nil && order.Listing.SellerID == viewerID:
 		viewer = "seller"
 	}
-	if !orderNeedsShipTo(order) || shipToExpired(order, now) {
+	ownCourier := orderNeedsShipTo(order)
+	if (!ownCourier && !sellerSendsInstead(order)) || shipToExpired(order, now) {
 		return nil, ErrNoShipTo
 	}
 	if viewer == "seller" && (orderUnpaid(*order) || order.EscrowState == db.EscrowStateCancelled) {
 		return nil, ErrShipToNotYet
 	}
+	// Told to send it only while the sale is on: not once it was refunded or is
+	// being cancelled without ever being sent.
+	if viewer == "seller" && !ownCourier && order.EscrowState != db.EscrowStateFundsHeld && order.ShippedAt == nil {
+		return nil, ErrNoShipTo
+	}
 	addr := s.shipToCopy(orderID)
+	if !ownCourier {
+		addr, _ = s.couriers.DeliveryAddress(orderID)
+	}
 	if addr == nil {
 		return nil, ErrNoShipTo
 	}
 	return &ShipToView{Address: *addr, Viewer: viewer}, nil
 }
 
-// SweepShipTo deletes the delivery addresses of orders that ended more than
+// SweepShipTo deletes the delivery addresses (the seller's own courier, and
+// courier through Scrowpoint) of orders that ended more than
 // ShipToKeepAfterEnd ago, and of orders that no longer exist. caseOpen, when
 // set, keeps the address of an order with a dispute or appeal still open.
 // Returns how many it deleted.
 func (s *OrderService) SweepShipTo(now time.Time, caseOpen func(orderID uuid.UUID) bool) int {
+	courierIDs := s.couriers.deliveryAddressOrders()
 	s.Mu.RLock()
-	var due []uuid.UUID
+	kept := make([]uuid.UUID, 0, len(s.shipTo)+len(courierIDs))
 	for id := range s.shipTo {
+		kept = append(kept, id)
+	}
+	kept = append(kept, courierIDs...)
+	var due []uuid.UUID
+	for _, id := range kept {
 		o, ok := s.OrdersByID[id]
 		if !ok || o.DeletedAt != nil || shipToExpired(o, now) {
 			due = append(due, id)
@@ -188,18 +216,23 @@ func (s *OrderService) SweepShipTo(now time.Time, caseOpen func(orderID uuid.UUI
 			n++
 		}
 		s.Mu.Unlock()
+		n += s.couriers.forgetDeliveryAddresses(id)
 	}
 	return n
 }
 
-// ForgetShipToOf deletes the delivery addresses on a buyer's orders (their
-// account is being deleted, which needs every order settled first).
-func (s *OrderService) ForgetShipToOf(buyerID uuid.UUID) {
+// ForgetShipToOf deletes the delivery addresses on a user's orders and their
+// courier pickup address (their account is being deleted, which needs every
+// order settled first).
+func (s *OrderService) ForgetShipToOf(userID uuid.UUID) {
 	s.Mu.Lock()
-	defer s.Mu.Unlock()
-	for _, id := range s.OrdersByBuyer[buyerID] {
+	ids := append([]uuid.UUID(nil), s.OrdersByBuyer[userID]...)
+	for _, id := range ids {
 		delete(s.shipTo, id)
 	}
+	s.Mu.Unlock()
+	s.couriers.forgetDeliveryAddresses(ids...)
+	s.couriers.forgetPickupAddress(userID)
 }
 
 // OrderCaseOpen reports whether an order has a dispute that isn't resolved

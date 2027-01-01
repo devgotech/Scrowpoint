@@ -42,7 +42,7 @@ func newReturnFixture(t *testing.T) *returnFixture {
 	ctx := context.Background()
 	auth := NewAuthService()
 	signUp := func(email string) *db.User {
-		user, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "password-123", Name: "Return Test"})
+		user, err := auth.SignUp(ctx, SignUpInput{Email: email, Password: "test-pass-123", Name: "Return Test"})
 		if err != nil {
 			t.Fatalf("SignUp %s: %v", email, err)
 		}

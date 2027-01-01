@@ -31,7 +31,7 @@ func TestIdentityPhotosGoToThePrivateBucket(t *testing.T) {
 func TestKYCReviewListLinksPhotosAndDecisionsNeedAReason(t *testing.T) {
 	ctx := context.Background()
 	auth := services.NewAuthService()
-	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "manual@example.com", Password: "password-123", Name: "Ada Obi"})
+	user, err := auth.SignUp(ctx, services.SignUpInput{Email: "manual@example.com", Password: "test-pass-123", Name: "Ada Obi"})
 	if err != nil {
 		t.Fatalf("SignUp: %v", err)
 	}
@@ -82,6 +82,16 @@ func TestKYCReviewListLinksPhotosAndDecisionsNeedAReason(t *testing.T) {
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(`{"approve":false}`)), uuid.New())
 	assertHandlerStatus(t, recorder, http.StatusBadRequest)
+
+	// Approving needs the legal name read off the ID: blank or spaces only is refused.
+	for _, blank := range []string{`{"approve":true}`, `{"approve":true,"legalName":"   "}`} {
+		recorder = httptest.NewRecorder()
+		handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review", strings.NewReader(blank)), uuid.New())
+		assertHandlerStatus(t, recorder, http.StatusBadRequest)
+		if !strings.Contains(recorder.Body.String(), "legal name") || user.KYCStatus == db.KYCApproved {
+			t.Fatalf("%s: approved without a legal name or wrong error: %s", blank, recorder.Body.String())
+		}
+	}
 
 	recorder = httptest.NewRecorder()
 	handler.AdminReview(recorder, httptest.NewRequest(http.MethodPost, "/api/admin/kyc/"+id+"/review",

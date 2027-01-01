@@ -355,7 +355,7 @@ export function Navbar({ className, unreadNotificationsCount: unreadOverride, on
                     id="nav-notifications"
                     role="region"
                     aria-label="Recent notifications"
-                    className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] rounded-card border border-ink-faint bg-surface p-2 text-ink shadow-soft-lg"
+                    className="absolute right-0 top-full z-50 mt-2 w-[min(22rem,calc(100vw-2rem))] max-sm:fixed max-sm:inset-x-4 max-sm:top-16 max-sm:max-h-[calc(100dvh-10rem)] max-sm:w-auto max-sm:overflow-y-auto rounded-card border border-ink-faint bg-surface p-2 text-ink shadow-soft-lg"
                   >
                     <div className="flex items-baseline justify-between px-3 pb-2 pt-2">
                       <h2 className="font-primary text-base font-semibold">Notifications</h2>
